@@ -451,7 +451,13 @@ theorem hndlLink1_core_tight {ιG ιW ιT : Type} {G : OracleSpec ιG} {W : Orac
       unfold pqxdhAddrBudget pqxdhTimeH linkOverhead; dsimp only
       have : nIO + 1 ≤ (b.q_total + 1) * (nIO + 1) := Nat.le_mul_of_pos_left _ (Nat.succ_pos _)
       clear * - this; omega
-    have hT1 : min T_unif T_split * 2 ≤ min (pqxdhRAMTime S b nIO) (pqxdhRAMTimeSplit S b q_off nIO) := by omega
+    have hT1 : min T_unif T_split * 2 ≤ min (pqxdhRAMTime S b nIO) (pqxdhRAMTimeSplit S b q_off nIO) := by
+      have h1 : T_unif * 2 ≤ pqxdhRAMTime S b nIO := by
+        rw [Nat.mul_comm]; exact le_trans (Nat.le_add_right _ _) (le_trans (Nat.le_add_right _ _) hTu)
+      have h2 : T_split * 2 ≤ pqxdhRAMTimeSplit S b q_off nIO := by
+        rw [Nat.mul_comm]; exact le_trans (Nat.le_add_right _ _) (le_trans (Nat.le_add_right _ _) hTs)
+      exact le_min (le_trans (Nat.mul_le_mul_right 2 (Nat.min_le_left _ _)) h1)
+                   (le_trans (Nat.mul_le_mul_right 2 (Nat.min_le_right _ _)) h2)
     unfold Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly.pqxdhRAMTimeMin at hMin
     dsimp only [P_lk, mkLink1Params, bankSz]; clear * - hMin hIO_le_addr hT1; omega) hAddrLtBank
   have hTH_fit : T_H ≤ 2 ^ w :=
@@ -672,7 +678,7 @@ private theorem capQ_stateless_eq {ιW₂ : Type} {W₂ : OracleSpec ιW₂} {Ou
   exact hObs.symm
 
 private def primStateImpl (P : Primitives) (σ : Type) : QueryImpl primSpec (StateT σ ProbComp) :=
-  fun q₁ => ((primBaseImpl P).liftTarget (StateT σ ProbComp)) (.inr q₁)
+  QueryImpl.mk fun q₁ => ((primBaseImpl P).liftTarget (StateT σ ProbComp)) (.inr q₁)
 
 private theorem capQ_stateful_eq {ιW₂ : Type} {W₂ : OracleSpec ιW₂} {Out σ : Type}
     [BitCodec W₂.Domain] [BitCodec (Σ q : W₂.Domain, W₂.Range q)]
@@ -697,7 +703,8 @@ private theorem capQ_stateful_eq {ιW₂ : Type} {W₂ : OracleSpec ιW₂} {Out
         (simulateQ (routeUnifAssoc primSpec W₂) oa₂)).run s₀ := by
   unfold capQ₀
   rw [capQ_simulateQ_routeUnifAssoc, simulateQ_routeUnifAssoc_split, simulateQ_routeUnifAssoc_split]
-  change (simulateQ ((fun u => ((primBaseImpl P).liftTarget _) (.inl u)) + (primStateImpl P σ + impl₂))
+  change (simulateQ ((QueryImpl.mk (spec := unifSpec) (m := StateT σ ProbComp)
+      fun u => ((primBaseImpl P).liftTarget (StateT σ ProbComp)) (.inl u)) + (primStateImpl P σ + impl₂))
     (capQ (fun j t => preds j (assocDom t)) caps _ oa₁)).run s₀ = _
   rw [simulateQ_stateful_capQ_eq_of_restrictAnsAt (W := primSpec + W₂) _ _ _ (primBaseImpl_liftTarget_inl_run P)
     (fun s hs q out hout => ⟨(hHon s hs q out hout).1.2, (hHon s hs q out hout).2⟩) _ hCaps s₀ hs₀]
@@ -778,7 +785,7 @@ theorem hndl_kemCca_link_tight {q_dec q_prim : ℕ}
       rw [encode_prod_len, encode_prod_len]; dsimp only
       rw [encode_bytes_len, encode_bytes_len, encode_bytes_len, hPkLen, hEncLen.2, hSsLen]
       unfold kyberPkLen ramWireMin; decide
-    let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
+    let decImpl : QueryImpl kemCcaSpec ProbComp := QueryImpl.mk fun (.decaps ct) =>
       if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps kp.2 ct)
     have hHonImpl : ∀ q a, a ∈ support ((primImpl P + decImpl) q) →
         KemCcaAnsHonest q a ∧ ShortAnsAt (primSpec + kemCcaSpec) (ansBudgetSum primAnsBudget kemCcaAnsBudget) q a := by
@@ -849,7 +856,7 @@ theorem hndl_hkdfPrf_link_tight {q_prf q_prim : ℕ}
   let P_dk : DRKey → Prop := fun dk => dk.rootKey.length = 32 ∧ dk.chainKey.length = 32 ∧ dk.pqrKey.length = 32
   refine OracleComp.bind_congr_of_forall_mem_support _ fun bBit _ =>
     OracleComp.bind_congr_of_forall_mem_support _ fun ss _ => ?_
-  let implPrf : QueryImpl hkdfPrfSpec (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) := fun q => do
+  let implPrf : QueryImpl hkdfPrfSpec (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) := QueryImpl.mk fun q => do
     if bBit then return P.hkdfDerive96 (q.buildIkm ss)
     else
       let cache ← get
@@ -945,9 +952,9 @@ theorem hndl_sig_link_tight_gen {q_sig q_ddh q_prim : ℕ}
   unfold gapSigEufCmaExp
   refine OracleComp.bind_congr_of_forall_mem_support _ fun sk _ => ?_
   set pk := P.sigPkGen sk; obtain ⟨hHonPk, hFitPk⟩ := sigPkGen_honest_and_fit ctx.hP sk
-  set sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := fun (.sign m) => do
+  set sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := QueryImpl.mk fun (.sign m) => do
     let r ← liftM sampleRandom64; let sig := P.sigSign sk m r; modify (m :: ·); return sig
-  set ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+  set ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
   have hBSig : sigAndDdhAnsBudget =
       ansBudgetSum (W₁ := sigOracleSpec) (W₂ := gapDhOracleSpec) (fun _ => 2 ^ 17) (fun _ => 2 ^ 17) := by
     funext x; rcases x with _ | _ <;> rfl
@@ -1030,8 +1037,8 @@ theorem hndl_gdh_link_tight_gen {q_ddh q_sig q_prim : ℕ}
     OracleComp.bind_congr_of_forall_mem_support _ fun v _ => ?_
   set U := P.x25519Base u; set V := P.x25519Base v
   obtain ⟨hHonUV, hFitUV⟩ := x25519Base_pair_honest_and_fit ctx.hP u v
-  set sigImpl : QueryImpl sigOracleSpec ProbComp := fun (.sign m) => do let r ← sampleRandom64; return P.sigSign u m r
-  set ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+  set sigImpl : QueryImpl sigOracleSpec ProbComp := QueryImpl.mk fun (.sign m) => do let r ← sampleRandom64; return P.sigSign u m r
+  set ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
   have hHonImpl : ∀ q a, a ∈ support ((primImpl P + (sigImpl + ddhImpl)) q) →
       SigDdhAnsHonest q a ∧ ShortAnsAt (primSpec + sigAndDdhSpec) (ansBudgetSum primAnsBudget sigAndDdhAnsBudget) q a :=
     fun q a ha =>

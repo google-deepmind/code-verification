@@ -170,13 +170,13 @@ open Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon
   let TrM := StateT (LibsignalToModularSchemeSimState PQ Pt ℓ × KemFailTrackState P.C.F) M
   let liftS {α : Type} (m : StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) M α) : TrM α := do
     let (sC, tr) ← get; let (a, sC') ← StateT.lift (m.run sC); set (sC', tr); return a
-  let c : QueryImpl unifSpec TrM := fun n =>
+  let c : QueryImpl unifSpec TrM := QueryImpl.mk fun n =>
     StateT.lift (H.lift (liftM (query (spec := unifSpec) n : ProbComp _) : Fig8Comp Pt ℓ _))
   let i₁ : QueryImpl ((Party × Plain ℓ × Option (BitVec 512)) →ₒ Option (List (BitVec 8))) TrM :=
-    fun ⟨Q, m, r⟩ => simSendCTrackHalted P K qep fig H Q m none r
+    QueryImpl.mk fun ⟨Q, m, r⟩ => simSendCTrackHalted P K qep fig H Q m none r
   let i₂ : QueryImpl ((Party × Plain ℓ × Plain ℓ × Option (BitVec 512)) →ₒ Option (List (BitVec 8))) TrM :=
-    fun ⟨Q, m₀, m₁, r⟩ => simSendCTrackHalted P K qep fig H Q m₀ (some m₁) r
-  let i₃ : QueryImpl ((Party × List (BitVec 8)) →ₒ Option (RecvResult (Plain ℓ))) TrM := fun ⟨Q, w⟩ => do
+    QueryImpl.mk fun ⟨Q, m₀, m₁, r⟩ => simSendCTrackHalted P K qep fig H Q m₀ (some m₁) r
+  let i₃ : QueryImpl ((Party × List (BitVec 8)) →ₒ Option (RecvResult (Plain ℓ))) TrM := QueryImpl.mk fun ⟨Q, w⟩ => do
     let (sC, _) ← get
     let j? := sC.base.honest.reverse.findIdx? (fun wc => wc.1 == w && Party.senderOf wc.2.1.1 == Q.other)
     let res ← liftS (guardC (simRecvC (P := P) (encT := encT) (decT := decT) (qep := qep)
@@ -185,9 +185,9 @@ open Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon
     | some (.accepted _ _ _), some j => modify fun (sC', tr) => (sC', stepKemFailDeliver P.C.F K tr Q j)
     | _, _ => pure ()
     return res
-  let i₄ : QueryImpl ((Party × List (BitVec 8)) →ₒ Option (RecvResult (Plain ℓ))) TrM := fun ⟨Q, w⟩ =>
+  let i₄ : QueryImpl ((Party × List (BitVec 8)) →ₒ Option (RecvResult (Plain ℓ))) TrM := QueryImpl.mk fun ⟨Q, w⟩ =>
     liftS (guardC (simRecvC (P := P) (encT := encT) (decT := decT) (qep := qep) (fig := fig) (fs := fs) (H := H) Q w false))
-  let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) TrM := fun Q =>
+  let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) TrM := QueryImpl.mk fun Q =>
     liftS (guardC (simCorrC (P := P) (encT := encT) (H := H) Dh Q))
   HAdd.hAdd c (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅)
 
@@ -257,15 +257,15 @@ open Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon
   let liftSan {α : Type}
       (m : StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) (Fig8Comp Pt ℓ) α) : TrM α :=
     StateT.mk fun (sC, tr) => (fun (a, sC') => (a, (sC', tr))) <$> m.run sC
-  let c : QueryImpl unifSpec TrM := fun n => liftSan (baseSan (.inl n))
+  let c : QueryImpl unifSpec TrM := QueryImpl.mk fun n => liftSan (baseSan (.inl n))
   let i₁ : QueryImpl ((Party × Plain ℓ × Option (BitVec 512)) →ₒ Option Bytes) TrM :=
-    fun ⟨Q, m, r⟩ => StateT.mk fun st =>
+    QueryImpl.mk fun ⟨Q, m, r⟩ => StateT.mk fun st =>
       semSendHookHalted P K Dh encPt encT lam qep st Q m none r
   let i₂ : QueryImpl ((Party × Plain ℓ × Plain ℓ × Option (BitVec 512)) →ₒ Option Bytes) TrM :=
-    fun ⟨Q, m₀, m₁, r⟩ => StateT.mk fun st =>
+    QueryImpl.mk fun ⟨Q, m₀, m₁, r⟩ => StateT.mk fun st =>
       semSendHookHalted P K Dh encPt encT lam qep st Q m₀ (some m₁) r
   let i₃ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) TrM :=
-    fun ⟨Q, w⟩ => StateT.mk fun (sC, tr) => do
+    QueryImpl.mk fun ⟨Q, w⟩ => StateT.mk fun (sC, tr) => do
       let j? := sC.base.honest.reverse.findIdx?
         (fun wc => wc.1 == (w : List (BitVec 8)) && Party.senderOf wc.2.1.1 == Q.other)
       let (res, sC') ← (baseSan (.inr (.inl (.inl (.inr (Q, w)))))).run sC
@@ -274,9 +274,9 @@ open Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon
         | _, _ => tr
       return (res, (sC', tr'))
   let i₄ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) TrM :=
-    fun q => liftSan (baseSan (.inr (.inl (.inr q))))
+    QueryImpl.mk fun q => liftSan (baseSan (.inr (.inl (.inr q))))
   let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) TrM :=
-    fun q => liftSan (baseSan (.inr (.inr q)))
+    QueryImpl.mk fun q => liftSan (baseSan (.inr (.inr q)))
   HAdd.hAdd c (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅)
 
 /-- Sanitized clamped tracker-halted Figure 8 simulator adversary. -/

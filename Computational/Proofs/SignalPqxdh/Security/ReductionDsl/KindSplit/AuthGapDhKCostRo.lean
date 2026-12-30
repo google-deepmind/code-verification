@@ -9,51 +9,24 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- proof-setup: allow-public-import
-public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets  -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK -- proof-setup: allow-public-import
-import Computational.Proofs.ReductionDsl.KindedCost
+-- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhKCost
+public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.PqAstSpecs
 import Computational.Proofs.ReductionDsl.Size
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableCost
-import Computational.Proofs.GameHop.Swap
-import Computational.Proofs.ReductionDsl.AtomicSizeHonest
-import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHop
-import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopA
-import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopB2
-import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopB3
-import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopC1
-import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopC2
-import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopC3
-import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopC3b
-import Computational.Proofs.SignalPqxdh.Security.AuthHopInterface
-import Computational.Proofs.SignalPqxdh.Security.CollisionsA
-import Computational.Proofs.SignalPqxdh.Security.CollisionsB
-import Computational.Proofs.SignalPqxdh.Security.FgGapDhA
-import Computational.Proofs.SignalPqxdh.Security.FgGapDhB
-import Computational.Proofs.SignalPqxdh.Security.FgGapDhC
-import Computational.Proofs.SignalPqxdh.Security.FgGapDhCouplingA
-import Computational.Proofs.SignalPqxdh.Security.FgGapDhD
-import Computational.Proofs.SignalPqxdh.Security.FgGapDhE
-import Computational.Proofs.SignalPqxdh.Security.FgGapDhIk
-import Computational.Proofs.SignalPqxdh.Security.FgGapDhIkInv
-import Computational.Proofs.SignalPqxdh.Security.FgGapDhOpk
-import Computational.Proofs.SignalPqxdh.Security.FgGapDhOpkInv
-import Computational.Proofs.SignalPqxdh.Security.RoKemHop
-import Computational.Proofs.SignalPqxdh.Security.RoKemHopA
-import Computational.Proofs.SignalPqxdh.Security.RoKemHopB
-import Computational.Proofs.SignalPqxdh.Security.SigHop
-import Computational.Proofs.SignalPqxdh.Security.SigHopA
-import Computational.Proofs.SignalPqxdh.Security.SigHopB
-import Computational.Proofs.SignalPqxdh.Security.SigHopC
-import VCVio.OracleComp.Constructions.SampleableType.Measure
-import VCVio.ProgramLogic.Unary.HoareTriple
+meta import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 
 /-!
 # Kind-1 Random-Oracle Arm Cost, Query, and Size Bounds
 
-Proves per-arm syntactic `.cost`, `.queries`, and `.size` upper bounds for the
-`.roQuery` and `.roRootQuery` arms of `a1g2KindProg` and `a1s2KindProg`.
+Provides the shared `tlAuthSigDdh` / `liftGdhComp` exact `AstCostSpec` cost, size, and query-weight
+bridges and `a1g` / `a1s` arm-wrapper bounds reused across `AuthGapDhK*Cost*`, and proves per-arm
+syntactic `.cost`, `.queries`, and `.size` upper bounds for the `.roQuery` and `.roRootQuery` arms
+of `a1g2KindProg` and `a1s2KindProg`.
 -/
 
 public section
@@ -62,399 +35,978 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCostRo
 
-open _root_.SignalPqxdh (F_X25519)
-open _root_.SignalPqxdh.LegacyCosted (B BOp pqSig pqxdhOps pqGapDhIface pqSigAndDdhIface
-  chalIfaceDdhQueryWeight chalIfaceSigQueryWeight chalIfacePrimQueryWeight)
+open _root_.SignalPqxdh.LegacyCosted (
+  B PSamp ChallengerOracle pqSig pqxdhOps pqPrimIface pqChalIface pqGapDhIface pqSigAndDdhIface
+  chalIfaceSigQueryWeight)
 open _root_.SignalPqxdh.Costed (pqAuthSigAndDdhIface)
-open _root_.SignalPqxdh.Security (authChalIfaceDdhQueryWeight authChalIfaceSigQueryWeight
+open _root_.SignalPqxdh.Security (
+  authChalIfaceDdhQueryWeight authChalIfaceSigQueryWeight
   authChalIfacePrimQueryWeight samplerZeroQueryWeight)
 open _root_.SignalPqxdh.Security.ReductionDsl (fgPosTy)
+open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd (liftBase)
 open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh (liftGdhComp)
-open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs (v letV bindV caseOptV caseSumV eCaseOpt
-  findMV natEq slice32 rootEntryTy fgSimTy patchKeyTy fsBase fsL fsRootL fsRaw fsLog fsResp fsPows
-  fsUpd pkP1 pkP2 pkP3 pkP4 pkSs feP1 feP2 feP3 feP4 feSs reRk rePos aDrKey aRootKdf mkSecretPosC
-  ddhEqC ddhEqOptC entryMatchesC)
-open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.Comp (queryDdh)
-open _root_.ReductionDsl (Ty Var Expr Comp PTag pqAtomicSig pqAtomicOps pqAtomicSamplers
-  AtomicPureOp atomicPureOps atomicBaseSamplers unifSamplers AtomicBaseUnif PB drKeyT bits
-  bits_mul bits_le_succ)
-open _root_.ReductionDsl.Expr (litBytes)
-open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (embedTy compRename mapOpExpr mapExpr
-  mapComp mapSamp mapSampH mapSampCast castLegacySamp mapAuthPrimQuery aiAuthSigDdh aiOfIface
-  AtomicIface tlAuthSigDdh compRename_cost compRename_queries exprRename_size compRename_size
-  mapExpr_size exprLitSize pqOpLitSize pqxdhOps_opSize mapOpExpr_size mapSampH_queries_zero
-  mapSampH_size_le compLitSize mapComp_size_le tlAuthSigDdh_sizeLe mapComp_queries_le
-  tlAuthSigDdh_ddhW tlAuthSigDdh_sigW tlAuthSigDdh_primW samplerZeroQueryWeight_eq)
-open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (aop
-  avlHeightCap avlSearchResTy avlSearchB192C avlSearchPair32C avlInsertAtPathC)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs (
+  fgSimTy patchKeyTy mkSecretPosC)
+open _root_.ReductionDsl (
+  Ty Expr Comp Iface pqAtomicSig pqAtomicOps PB bits bits_mul bits_le_succ)
+open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (
+  embedTy embedCtx mapExpr mapComp mapSamp mapSampH
+  aiAuthSigDdh tlAuthSigDdh
+  exprRename_cost exprRename_size compRename_cost compRename_queries compRename_size
+  mapExpr_size exprLitSize pqOpLitSize mapSampH_size_le mapSampH_queries_zero
+  mapComp_queries_le tlAuthSigDdh_sigW samplerZeroQueryWeight_eq)
+open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (
+  avlHeightCap avlTy avlPathItemTy avlSearchB192C avlSearchPair32C avlInsertAtPathC)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableCost (
-  avlSearchB192C_cost_le avlSearchPair32C_cost_le avlInsertAtPathC_cost_le avlSearchB192C_queries
-  avlSearchPair32C_queries avlInsertAtPathC_queries avlSearchB192C_size_le avlSearchPair32C_size_le
-  avlInsertAtPathC_size_le)
+  avlSearchB192C_cost_le avlSearchPair32C_cost_le avlInsertAtPathC_cost_le
+  avlSearchB192C_queries avlSearchPair32C_queries avlInsertAtPathC_queries
+  avlSearchB192C_size_le avlSearchPair32C_size_le avlInsertAtPathC_size_le)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (
-  AuthKindFuels wk1 liftExpr1 liftExpr2 authQueryAtomicTy authRespAtomicTy aNoneAtomicE
-  aDrKeyAtomicE aRootKdfAtomicE)
+  AuthKindFuels liftExpr1 liftExpr2 authQueryAtomicTy aNoneAtomicE)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK (
-  seqFgEntryTy seqRootEntryTy fgRoAvlTy fgRootRoAvlTy rawAvlTy fgAuthShadowAuxTy a1g2ShadowStTy
-  a1s2ShadowStTy fgCoreOutTy auxFgSessE auxFgCtrE auxFgRoAvlE auxFgRootSessE auxFgRootCtrE
-  auxFgRootRoAvlE auxRawAvlE fgAuxMkE wk0 liftCs0 liftCs1 liftGdh0 liftGdh1 sampleRootPair64LegC
-  roParsedPrePosC fgSessScanC rootSessScanC simPrependLogE simPrependRawAndLogE simPrependFgAndLogE
-  simPrependRootE fgCoreArm_roQuery fgCoreArm_roRootQuery a1gWrapCoreArm a1gArm_roQuery
-  a1gArm_roRootQuery a1sCaseAPa2AtomicE a1sSimAtomicE a1sSigBAtomicE a1sDelegateCoreArm
-  a1sWrapNonSendArm a1sArm_roQuery a1sArm_roRootQuery a1gHaltGuard2E_cost_le a1gHaltGuard2E_size_le
-  a1sIsFrozenE_cost_le a1sIsFrozenE_size_le a1sCaseAPa2AtomicE_cost_le a1sCaseAPa2AtomicE_size_le
+  seqFgEntryTy seqRootEntryTy fgAuthShadowAuxTy a1g2ShadowStTy a1s2ShadowStTy fgCoreOutTy
+  liftCs0 liftCs1 liftGdh0 liftGdh1
+  roParsedPrePosC fgSessScanC rootSessScanC
+  fgCoreArm_roQuery fgCoreArm_roRootQuery
+  a1gWrapCoreArm a1gArm_roQuery a1gArm_roRootQuery
+  a1sCaseAPa2AtomicE a1sSimAtomicE a1sSigBAtomicE a1sDelegateCoreArm a1sWrapNonSendArm
+  a1sArm_roQuery a1sArm_roRootQuery
+  a1gHaltGuard2E_cost_le a1gHaltGuard2E_size_le
+  a1sIsFrozenE_cost_le a1sIsFrozenE_size_le
+  a1sCaseAPa2AtomicE_cost_le a1sCaseAPa2AtomicE_size_le
   a1sPutSimSigBE_cost_le a1sPutSimSigBE_size_le)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhKCost (
+  pqSampAtomicCost atomicLiftCostSpec gdhAtomicSpec primAtomicSpec
+  mapExpr_cost_eq_astW)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.PqAstSpecs (
+  dslSizeSpec dslCostSpec expr_size_eq_astM comp_size_eq_astM
+  expr_cost_eq_astW comp_cost_eq_astW expr_sqWeight_zero comp_queries_eq_astW)
+open Computational.Proofs.WordRAM.Compile.Auto.AstMetric (
+  AstCostSpec astExprM astCompM astExprW astCompW sqWeightSpec)
+
+set_option allowUnsafeReducibility true in
+attribute [local implicit_reducible]
+  _root_.SignalPqxdh.LegacyCosted.sigAndDdhOracle
+  _root_.SignalPqxdh.LegacyCosted.gapDhDdhOracle
+  _root_.SignalPqxdh.LegacyCosted.pqChalIface
+  _root_.SignalPqxdh.LegacyCosted.pqPrimIface
+  _root_.SignalPqxdh.LegacyCosted.pqGapDhIface
+  _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface
+  _root_.SignalPqxdh.LegacyCosted.pqSamplers
+  _root_.SignalPqxdh.Costed.pqAuthSigAndDdhIface
+  _root_.SignalPqxdh.Costed.pqAuthChalIface
+  _root_.SignalPqxdh.Costed.sigAndDdhOracle
+
+/-! ## §1. Shared `tlAuthSigDdh` / `liftGdhComp` `AstMetric` Bridges & Arm Wrappers -/
+
+/-- Canonical atomic-lift cost `AstCostSpec` for `pqSigAndDdhIface` (reused across `AuthGapDhK*Cost*`). -/
+abbrev sigDdhAtomicSpec : AstCostSpec pqSig pqxdhOps pqSigAndDdhIface :=
+  atomicLiftCostSpec pqSigAndDdhIface pqSampAtomicCost
+
+/-- Exact atomic-lift syntax-tree size `AstCostSpec` for `mapExpr` / `mapComp tlAuthSigDdh`. -/
+@[expose] def atomicLiftSizeSpec {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T) :
+    AstCostSpec pqSig pqxdhOps I :=
+  { dslSizeSpec (O := pqxdhOps) I with
+    cOp := fun o => pqOpLitSize o + 1
+    cSample := fun _ => 19 }
+
+/-- Pulls a `pqAuthSigAndDdhIface` query weight back along `tlAuthSigDdh.mapQuery`. -/
+@[expose] def pullSigDdhW (w : pqAuthSigAndDdhIface.Tag → ℕ) (g : pqSigAndDdhIface.Tag) : ℕ :=
+  (tlAuthSigDdh.mapQuery g
+    (Expr.var (Γ := [embedTy (pqSigAndDdhIface.dom g)]) .zero)).queries w (fun _ => 0)
+
+/-- Pulls a `pqAuthSigAndDdhIface` query weight back along `tlAuthSigDdh ∘ liftGdhComp`. -/
+@[expose] def pullGdhW (w : pqAuthSigAndDdhIface.Tag → ℕ) : pqGapDhIface.Tag → ℕ
+  | .inl t => pullSigDdhW w (.inl t)
+  | .inr () => pullSigDdhW w (.inr (.inr ()))
+
+private theorem mapSamp_aiAuthSigDdh_cost {Γ : List (Ty pqAtomicSig)} (s : PSamp) :
+    (mapSamp aiAuthSigDdh (Γ := Γ) s).cost = pqSampAtomicCost s := by
+  cases s
+  all_goals rfl
+
+private theorem tlAuthSigDdh_mapQuery_size {Γ : List (Ty pqAtomicSig)}
+    (g : pqSigAndDdhIface.Tag) (e : Expr pqAtomicOps Γ (embedTy (pqSigAndDdhIface.dom g))) :
+    (tlAuthSigDdh.mapQuery g e).size = e.size + 1 := by
+  rcases g with t | (m | ⟨⟩)
+  · cases t
+    all_goals rfl
+  · rfl
+  · rfl
+
+private theorem tlAuthSigDdh_mapQuery_queries {Γ : List (Ty pqAtomicSig)}
+    (w : pqAuthSigAndDdhIface.Tag → ℕ) (g : pqSigAndDdhIface.Tag)
+    (e : Expr pqAtomicOps Γ (embedTy (pqSigAndDdhIface.dom g))) :
+    (tlAuthSigDdh.mapQuery g e).queries w (fun _ => 0) = pullSigDdhW w g := by
+  rcases g with t | (m | ⟨⟩)
+  · cases t
+    all_goals rfl
+  · rfl
+  · rfl
+
+/-- Tight atomic step-cost upper bound `(mapComp tlAuthSigDdh c).cost ≤ astCompW sigDdhAtomicSpec c`. -/
+theorem mapComp_tlAuthSigDdh_cost_le_astW {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqSigAndDdhIface Γ τ) :
+    (mapComp tlAuthSigDdh c).cost ≤ astCompW sigDdhAtomicSpec c := by
+  have he : ∀ {Δ u} (e : Expr pqxdhOps Δ u), (mapExpr e).cost = astExprW sigDdhAtomicSpec e :=
+    fun e => mapExpr_cost_eq_astW pqSigAndDdhIface pqSampAtomicCost e
+  induction c with
+  | sample s e =>
+    change (mapSamp aiAuthSigDdh s).cost ≤ pqSampAtomicCost s + astExprW sigDdhAtomicSpec e
+    rw [mapSamp_aiAuthSigDdh_cost]
+    exact Nat.le_add_right _ _
+  | query g e =>
+    have hq := tlAuthSigDdh.cost_le g (mapExpr e)
+    rw [he e] at hq
+    change (tlAuthSigDdh.mapQuery g (mapExpr e)).cost ≤
+      pqSigAndDdhIface.qCost g + astExprW sigDdhAtomicSpec e
+    omega
+  | iter n e _ ih | findM n e _ ih | anyM n e _ ih | mapM n e _ ih =>
+    change (mapExpr e).cost + n * (_ + 1) + 1 ≤ (n + 1) + astExprW sigDdhAtomicSpec e + n * _
+    rw [he, Nat.mul_add, Nat.mul_one]
+    have hmul := Nat.mul_le_mul_left n ih
+    omega
+  | consumeFirstM n l _ mk ih =>
+    change (mapExpr l).cost + n * (_ + (mapExpr mk).cost + 1) + 1 ≤
+      (n + 1) + astExprW sigDdhAtomicSpec l + n * (_ + astExprW sigDdhAtomicSpec mk)
+    rw [he l, he mk, Nat.mul_add, Nat.mul_one]
+    have hmul := Nat.mul_le_mul_left n (Nat.add_le_add_right ih (astExprW sigDdhAtomicSpec mk))
+    omega
+  | foldM n l z _ ih =>
+    change (mapExpr l).cost + (mapExpr z).cost + n * (_ + 1) + 1 ≤
+      (n + 1) + astExprW sigDdhAtomicSpec l + astExprW sigDdhAtomicSpec z + n * _
+    rw [he l, he z, Nat.mul_add, Nat.mul_one]
+    have hmul := Nat.mul_le_mul_left n ih
+    omega
+  | bind _ _ ih1 ih2 =>
+    change _ + _ + 1 ≤ 1 + _ + _
+    omega
+  | _ =>
+    simp only [mapComp, Comp.cost, astCompW, he]
+    dsimp only [sigDdhAtomicSpec, atomicLiftCostSpec, dslCostSpec] at *
+    omega
+
+private theorem liftChal_eq_liftBase {C : ChallengerOracle} {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    (c : Comp pqxdhOps pqPrimIface Γ t) :
+    Comp.liftChal (C := C) c = liftBase (C := C) c := by
+  induction c
+  all_goals simp only [Comp.liftChal, liftBase, *]
+
+/-- `liftGdhComp` preserves `astCompW` from `sigDdhAtomicSpec` to `gdhAtomicSpec`. -/
+theorem astW_sigDdhAtomic_liftGdhComp {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqGapDhIface Γ τ) :
+    astCompW sigDdhAtomicSpec (liftGdhComp c) = astCompW gdhAtomicSpec c := by
+  have he : ∀ {Δ u} (e : Expr pqxdhOps Δ u),
+      astExprW sigDdhAtomicSpec e = astExprW gdhAtomicSpec e := fun e =>
+    (mapExpr_cost_eq_astW pqSigAndDdhIface pqSampAtomicCost e).symm.trans
+      (mapExpr_cost_eq_astW pqGapDhIface pqSampAtomicCost e)
+  induction c with
+  | query g _ =>
+    rcases g with _ | u
+    · simp only [liftGdhComp, astCompW, *]
+      rfl
+    · cases u
+      simp only [liftGdhComp, astCompW, *]
+      rfl
+  | _ =>
+    simp only [liftGdhComp, astCompW, *]
+    rfl
+
+/-- Polymorphic `liftBase` transport for `atomicLiftCostSpec` across any challenger oracle `C`. -/
+theorem astW_atomicLift_liftBase_gen {C : ChallengerOracle} {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqPrimIface Γ τ) :
+    astCompW (atomicLiftCostSpec (pqChalIface C) pqSampAtomicCost) (liftBase (C := C) c) =
+      astCompW primAtomicSpec c := by
+  have he : ∀ {Δ u} (e : Expr pqxdhOps Δ u),
+      astExprW (atomicLiftCostSpec (pqChalIface C) pqSampAtomicCost) e =
+        astExprW primAtomicSpec e := fun e =>
+    (mapExpr_cost_eq_astW (pqChalIface C) pqSampAtomicCost e).symm.trans
+      (mapExpr_cost_eq_astW pqPrimIface pqSampAtomicCost e)
+  induction c
+  all_goals
+    simp only [liftBase, astCompW, *]
+    rfl
+
+/-- Polymorphic `Comp.liftChal` transport for `atomicLiftCostSpec` across any challenger oracle `C`. -/
+theorem astW_atomicLift_liftChal_gen {C : ChallengerOracle} {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqPrimIface Γ τ) :
+    astCompW (atomicLiftCostSpec (pqChalIface C) pqSampAtomicCost) (Comp.liftChal (C := C) c) =
+      astCompW primAtomicSpec c :=
+  liftChal_eq_liftBase c ▸ astW_atomicLift_liftBase_gen c
+
+/-- Tight atomic step-cost upper bound for `mapComp tlAuthSigDdh (liftGdhComp c)`. -/
+theorem mapComp_liftGdhComp_cost_le_astW {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqGapDhIface Γ τ) :
+    (mapComp tlAuthSigDdh (liftGdhComp c)).cost ≤ astCompW gdhAtomicSpec c := by
+  rw [← astW_sigDdhAtomic_liftGdhComp]
+  exact mapComp_tlAuthSigDdh_cost_le_astW (liftGdhComp c)
+
+private theorem mapExpr_size_eq_astM {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T)
+    {Γ : List (Ty pqSig)} {τ : Ty pqSig} (e : Expr pqxdhOps Γ τ) :
+    (mapExpr e).size = astExprM (atomicLiftSizeSpec I) e := by
+  rw [mapExpr_size]
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op o a ih =>
+    have ho : pqxdhOps.opSize o = 0 := by
+      rcases o with o | o
+      · rfl
+      · rfl
+    change a.size + pqxdhOps.opSize o + 1 + (exprLitSize a + pqOpLitSize o) =
+      (pqOpLitSize o + 1) + astExprM (atomicLiftSizeSpec I) a
+    omega
+  | _ =>
+    simp only [Expr.size, exprLitSize, astExprM, *]
+    dsimp only [atomicLiftSizeSpec, dslSizeSpec] at *
+    omega
+
+/-- Tight atomic syntax-tree size upper bound `(mapComp tlAuthSigDdh c).size ≤ astCompM (atomicLiftSizeSpec ...) c`. -/
+private theorem mapComp_tlAuthSigDdh_size_le_astM {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqSigAndDdhIface Γ τ) :
+    (mapComp tlAuthSigDdh c).size ≤ astCompM (atomicLiftSizeSpec pqSigAndDdhIface) c := by
+  have he : ∀ {Δ u} (e : Expr pqxdhOps Δ u),
+      (mapExpr e).size = astExprM (atomicLiftSizeSpec pqSigAndDdhIface) e :=
+    fun e => mapExpr_size_eq_astM pqSigAndDdhIface e
+  induction c with
+  | @sample Γ' s e =>
+    have hs := mapSampH_size_le (Γ := embedCtx Γ') aiAuthSigDdh tlAuthSigDdh.hsmp s
+    change (mapSampH aiAuthSigDdh tlAuthSigDdh.hsmp s).size ≤
+      19 + astExprM (atomicLiftSizeSpec pqSigAndDdhIface) e
+    omega
+  | query g e =>
+    have hq := tlAuthSigDdh_mapQuery_size g (mapExpr e)
+    change (tlAuthSigDdh.mapQuery g (mapExpr e)).size ≤
+      1 + astExprM (atomicLiftSizeSpec pqSigAndDdhIface) e
+    rw [hq, he]
+    omega
+  | bind _ _ ih1 ih2 =>
+    change _ + _ + 1 ≤ 1 + _ + _
+    omega
+  | _ =>
+    simp only [mapComp, Comp.size, astCompM, he]
+    dsimp only [atomicLiftSizeSpec, dslSizeSpec] at *
+    omega
+
+/-- `liftGdhComp` preserves `astCompM (atomicLiftSizeSpec ...)`. -/
+theorem astM_atomicSize_liftGdhComp {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqGapDhIface Γ τ) :
+    astCompM (atomicLiftSizeSpec pqSigAndDdhIface) (liftGdhComp c) =
+      astCompM (atomicLiftSizeSpec pqGapDhIface) c := by
+  have he : ∀ {Δ u} (e : Expr pqxdhOps Δ u),
+      astExprM (atomicLiftSizeSpec pqSigAndDdhIface) e =
+        astExprM (atomicLiftSizeSpec pqGapDhIface) e := fun e =>
+    (mapExpr_size_eq_astM pqSigAndDdhIface e).symm.trans (mapExpr_size_eq_astM pqGapDhIface e)
+  induction c with
+  | query g _ =>
+    rcases g with _ | u
+    · simp only [liftGdhComp, astCompM, *]
+      rfl
+    · cases u
+      simp only [liftGdhComp, astCompM, *]
+      rfl
+  | _ =>
+    simp only [liftGdhComp, astCompM, *]
+    rfl
+
+/-- `liftBase` preserves `astCompM (atomicLiftSizeSpec ...)`. -/
+theorem astM_atomicSize_liftBase {C : ChallengerOracle} {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqPrimIface Γ τ) :
+    astCompM (atomicLiftSizeSpec (pqChalIface C)) (liftBase (C := C) c) =
+      astCompM (atomicLiftSizeSpec pqPrimIface) c := by
+  have he : ∀ {Δ u} (e : Expr pqxdhOps Δ u),
+      astExprM (atomicLiftSizeSpec (pqChalIface C)) e =
+        astExprM (atomicLiftSizeSpec pqPrimIface) e := fun e =>
+    (mapExpr_size_eq_astM (pqChalIface C) e).symm.trans (mapExpr_size_eq_astM pqPrimIface e)
+  induction c
+  all_goals
+    simp only [liftBase, astCompM, *]
+    rfl
+
+/-- `Comp.liftChal` preserves `astCompM (atomicLiftSizeSpec ...)`. -/
+theorem astM_atomicSize_liftChal {C : ChallengerOracle} {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqPrimIface Γ τ) :
+    astCompM (atomicLiftSizeSpec (pqChalIface C)) (Comp.liftChal (C := C) c) =
+      astCompM (atomicLiftSizeSpec pqPrimIface) c :=
+  liftChal_eq_liftBase c ▸ astM_atomicSize_liftBase c
+
+/-- Tight atomic syntax-tree size upper bound for `mapComp tlAuthSigDdh (liftGdhComp c)`. -/
+theorem mapComp_liftGdhComp_size_le_astM {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqGapDhIface Γ τ) :
+    (mapComp tlAuthSigDdh (liftGdhComp c)).size ≤ astCompM (atomicLiftSizeSpec pqGapDhIface) c := by
+  rw [← astM_atomicSize_liftGdhComp]
+  exact mapComp_tlAuthSigDdh_size_le_astM (liftGdhComp c)
+
+/-- Polymorphic `liftBase` query-weight transport under `sqWeightSpec`. -/
+theorem astW_q_liftBase {C : ChallengerOracle}
+    (w : (pqChalIface C).Tag → ℕ) (ws : PSamp → ℕ) {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqPrimIface Γ τ) :
+    astCompW (sqWeightSpec (pqChalIface C) ws w) (liftBase (C := C) c) =
+      astCompW (sqWeightSpec pqPrimIface ws (fun g => w (.inl g))) c := by
+  induction c
+  all_goals
+    simp only [liftBase, astCompW, expr_sqWeight_zero, *]
+    rfl
+
+/-- Polymorphic `Comp.liftChal` query-weight transport under `sqWeightSpec`. -/
+theorem astW_q_liftChal {C : ChallengerOracle}
+    (w : (pqChalIface C).Tag → ℕ) (ws : PSamp → ℕ) {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqPrimIface Γ τ) :
+    astCompW (sqWeightSpec (pqChalIface C) ws w) (Comp.liftChal (C := C) c) =
+      astCompW (sqWeightSpec pqPrimIface ws (fun g => w (.inl g))) c :=
+  liftChal_eq_liftBase c ▸ astW_q_liftBase w ws c
+
+/-- Polymorphic `liftGdhComp` query-weight transport under `sqWeightSpec`. -/
+theorem astW_q_liftGdhComp (w : pqSigAndDdhIface.Tag → ℕ) (ws : PSamp → ℕ)
+    {Γ : List (Ty pqSig)} {τ : Ty pqSig} (c : Comp pqxdhOps pqGapDhIface Γ τ) :
+    astCompW (sqWeightSpec pqSigAndDdhIface ws w) (liftGdhComp c) =
+      astCompW (sqWeightSpec pqGapDhIface ws
+        (fun g => match g with | .inl t => w (.inl t) | .inr () => w (.inr (.inr ())))) c := by
+  induction c with
+  | query g _ =>
+    rcases g with _ | u
+    · simp only [liftGdhComp, astCompW, expr_sqWeight_zero]
+      rfl
+    · cases u
+      simp only [liftGdhComp, astCompW, expr_sqWeight_zero]
+      rfl
+  | _ =>
+    simp only [liftGdhComp, astCompW, expr_sqWeight_zero, *]
+    rfl
+
+/-- Exact query-weight identity for `mapComp tlAuthSigDdh` under any weight `w`. -/
+private theorem mapComp_tlAuthSigDdh_queries_eq_astW (w : pqAuthSigAndDdhIface.Tag → ℕ)
+    {Γ : List (Ty pqSig)} {τ : Ty pqSig} (c : Comp pqxdhOps pqSigAndDdhIface Γ τ) :
+    (mapComp tlAuthSigDdh c).queries w (fun _ => 0) =
+      astCompW (sqWeightSpec pqSigAndDdhIface (fun _ => 0) (pullSigDdhW w)) c := by
+  induction c with
+  | ret e =>
+    simp only [mapComp, Comp.queries, astCompW, expr_sqWeight_zero]
+    rfl
+  | @sample Γ' s e =>
+    have hs := mapSampH_queries_zero (Γ := embedCtx Γ') aiAuthSigDdh tlAuthSigDdh.hsmp w s
+    change (mapSampH aiAuthSigDdh tlAuthSigDdh.hsmp (Γ := embedCtx Γ') s).queries w (fun _ => 0) =
+      0 + astExprW (sqWeightSpec pqSigAndDdhIface (fun _ => 0) (pullSigDdhW w)) e
+    rw [expr_sqWeight_zero]
+    exact hs
+  | query g e =>
+    change (tlAuthSigDdh.mapQuery g (mapExpr e)).queries w (fun _ => 0) =
+      pullSigDdhW w g + astExprW (sqWeightSpec pqSigAndDdhIface (fun _ => 0) (pullSigDdhW w)) e
+    rw [tlAuthSigDdh_mapQuery_queries, expr_sqWeight_zero, Nat.add_zero]
+  | _ =>
+    simp only [mapComp, Comp.queries, astCompW, expr_sqWeight_zero, *]
+    dsimp only [sqWeightSpec]
+    simp only [Nat.zero_add, Nat.add_zero]
+
+/-- Exact query-weight identity for `mapComp tlAuthSigDdh (liftGdhComp c)` under any weight `w`. -/
+theorem mapComp_liftGdhComp_queries_eq_astW (w : pqAuthSigAndDdhIface.Tag → ℕ)
+    {Γ : List (Ty pqSig)} {τ : Ty pqSig} (c : Comp pqxdhOps pqGapDhIface Γ τ) :
+    (mapComp tlAuthSigDdh (liftGdhComp c)).queries w (fun _ => 0) =
+      astCompW (sqWeightSpec pqGapDhIface (fun _ => 0) (pullGdhW w)) c := by
+  rw [mapComp_tlAuthSigDdh_queries_eq_astW, astW_q_liftGdhComp]
+  have hw : (fun g : pqGapDhIface.Tag => match g with
+      | .inl t => pullSigDdhW w (.inl t)
+      | .inr () => pullSigDdhW w (.inr (.inr ()))) = pullGdhW w := by
+    funext g
+    rcases g with _ | u
+    · rfl
+    · cases u
+      rfl
+  exact congrArg (fun f => astCompW (sqWeightSpec pqGapDhIface (fun _ => 0) f) c) hw
+
+/-- `liftGdhComp` makes `0` signature oracle queries after atomic lifting via `tlAuthSigDdh`. -/
+theorem liftGdhComp_atomic_sig_zero {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Comp pqxdhOps pqGapDhIface Γ τ) :
+    (mapComp tlAuthSigDdh (liftGdhComp c)).queries authChalIfaceSigQueryWeight (fun _ => 0) = 0 := by
+  have h2 : (liftGdhComp c).queries chalIfaceSigQueryWeight (fun _ => 0) = 0 := by
+    induction c with
+    | query g _ =>
+      rcases g with _ | u
+      · rfl
+      · cases u
+        rfl
+    | _ => simp [liftGdhComp, Comp.queries, *]
+  have h1 := mapComp_queries_le tlAuthSigDdh chalIfaceSigQueryWeight (fun _ => 0)
+    authChalIfaceSigQueryWeight tlAuthSigDdh_sigW (liftGdhComp c)
+  omega
+
+/-- Bundled atomic cost, query, and size bounds for a `pqGapDhIface` leg lifted via `tlAuthSigDdh ∘ liftGdhComp`. -/
+@[expose] def GdhLegBnd {Δ : List (Ty pqSig)} {out : Ty pqSig}
+    (c : Comp pqxdhOps pqGapDhIface Δ out) (Bc Bd Bp Bsz : ℕ) : Prop :=
+  (mapComp tlAuthSigDdh (liftGdhComp c)).cost ≤ Bc ∧
+  (mapComp tlAuthSigDdh (liftGdhComp c)).queries authChalIfaceDdhQueryWeight (fun _ => 0) ≤ Bd ∧
+  (mapComp tlAuthSigDdh (liftGdhComp c)).queries authChalIfaceSigQueryWeight (fun _ => 0) = 0 ∧
+  (mapComp tlAuthSigDdh (liftGdhComp c)).queries authChalIfacePrimQueryWeight (fun _ => 0) ≤ Bp ∧
+  (mapComp tlAuthSigDdh (liftGdhComp c)).size ≤ Bsz
+
+/-- Bundled atomic cost, query, and size bounds for a `pqSigAndDdhIface` leg lifted via `tlAuthSigDdh`. -/
+@[expose] def SigDdhLegBnd {Δ : List (Ty pqSig)} {out : Ty pqSig}
+    (c : Comp pqxdhOps pqSigAndDdhIface Δ out) (Bc Bd Bs Bp Bsz : ℕ) : Prop :=
+  (mapComp tlAuthSigDdh c).cost ≤ Bc ∧
+  (mapComp tlAuthSigDdh c).queries authChalIfaceDdhQueryWeight (fun _ => 0) ≤ Bd ∧
+  (mapComp tlAuthSigDdh c).queries authChalIfaceSigQueryWeight (fun _ => 0) ≤ Bs ∧
+  (mapComp tlAuthSigDdh c).queries authChalIfacePrimQueryWeight (fun _ => 0) ≤ Bp ∧
+  (mapComp tlAuthSigDdh c).size ≤ Bsz
+
+/-- Proves `GdhLegBnd c Bc Bd Bp Bsz` from the four `astCompW`/`astCompM` bounds (for `auto_ast`). -/
+theorem liftGdh_bounds_of {Δ : List (Ty pqSig)} {out : Ty pqSig}
+    (c : Comp pqxdhOps pqGapDhIface Δ out) {Bc Bd Bp Bsz : ℕ}
+    (hc : astCompW gdhAtomicSpec c ≤ Bc)
+    (hd : astCompW (sqWeightSpec pqGapDhIface (fun _ => 0)
+      (pullGdhW authChalIfaceDdhQueryWeight)) c ≤ Bd)
+    (hp : astCompW (sqWeightSpec pqGapDhIface (fun _ => 0)
+      (pullGdhW authChalIfacePrimQueryWeight)) c ≤ Bp)
+    (hsz : astCompM (atomicLiftSizeSpec pqGapDhIface) c ≤ Bsz) :
+    GdhLegBnd c Bc Bd Bp Bsz :=
+  ⟨(mapComp_liftGdhComp_cost_le_astW c).trans hc,
+   (mapComp_liftGdhComp_queries_eq_astW _ c).le.trans hd,
+   liftGdhComp_atomic_sig_zero c,
+   (mapComp_liftGdhComp_queries_eq_astW _ c).le.trans hp,
+   (mapComp_liftGdhComp_size_le_astM c).trans hsz⟩
+
+/-- Proves `SigDdhLegBnd c Bc Bd Bs Bp Bsz` from the five `astCompW`/`astCompM` bounds (for `auto_ast`). -/
+theorem sigDdh_bounds_of {Δ : List (Ty pqSig)} {out : Ty pqSig}
+    (c : Comp pqxdhOps pqSigAndDdhIface Δ out) {Bc Bd Bs Bp Bsz : ℕ}
+    (hc : astCompW sigDdhAtomicSpec c ≤ Bc)
+    (hd : astCompW (sqWeightSpec pqSigAndDdhIface (fun _ => 0)
+      (pullSigDdhW authChalIfaceDdhQueryWeight)) c ≤ Bd)
+    (hs : astCompW (sqWeightSpec pqSigAndDdhIface (fun _ => 0)
+      (pullSigDdhW authChalIfaceSigQueryWeight)) c ≤ Bs)
+    (hp : astCompW (sqWeightSpec pqSigAndDdhIface (fun _ => 0)
+      (pullSigDdhW authChalIfacePrimQueryWeight)) c ≤ Bp)
+    (hsz : astCompM (atomicLiftSizeSpec pqSigAndDdhIface) c ≤ Bsz) :
+    SigDdhLegBnd c Bc Bd Bs Bp Bsz :=
+  ⟨(mapComp_tlAuthSigDdh_cost_le_astW c).trans hc,
+   (mapComp_tlAuthSigDdh_queries_eq_astW _ c).le.trans hd,
+   (mapComp_tlAuthSigDdh_queries_eq_astW _ c).le.trans hs,
+   (mapComp_tlAuthSigDdh_queries_eq_astW _ c).le.trans hp,
+   (mapComp_tlAuthSigDdh_size_le_astM c).trans hsz⟩
+
+section LiftAndAvlBridges
+
+variable {a b c out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+
+/-- Exact cost equation for `liftCs1`. -/
+theorem liftCs1_cost (p : Comp pqxdhOps pqSigAndDdhIface [a] out)
+    (argE : Expr pqAtomicOps Γ (embedTy a)) :
+    (liftCs1 p argE).cost = 2 + argE.cost + (mapComp tlAuthSigDdh p).cost := by
+  simp only [liftCs1, Comp.cost, compRename_cost]
+  omega
+
+/-- Exact query-count equation for `liftCs1`. -/
+theorem liftCs1_queries (p : Comp pqxdhOps pqSigAndDdhIface [a] out)
+    (argE : Expr pqAtomicOps Γ (embedTy a)) (w : pqAuthSigAndDdhIface.Tag → ℕ) :
+    (liftCs1 p argE).queries w samplerZeroQueryWeight =
+      (mapComp tlAuthSigDdh p).queries w (fun _ => 0) := by
+  simp only [liftCs1, Comp.queries, samplerZeroQueryWeight_eq, compRename_queries]
+  omega
+
+/-- Exact size equation for `liftCs1`. -/
+theorem liftCs1_size (p : Comp pqxdhOps pqSigAndDdhIface [a] out)
+    (argE : Expr pqAtomicOps Γ (embedTy a)) :
+    (liftCs1 p argE).size = 2 + argE.size + (mapComp tlAuthSigDdh p).size := by
+  simp only [liftCs1, Comp.size, compRename_size]
+  omega
+
+/-- Exact cost equation for `liftGdh1`. -/
+theorem liftGdh1_cost (p : Comp pqxdhOps pqGapDhIface [a] out)
+    (argE : Expr pqAtomicOps Γ (embedTy a)) :
+    (liftGdh1 p argE).cost = 2 + argE.cost + (mapComp tlAuthSigDdh (liftGdhComp p)).cost :=
+  liftCs1_cost (liftGdhComp p) argE
+
+/-- Exact query-count equation for `liftGdh1`. -/
+theorem liftGdh1_queries (p : Comp pqxdhOps pqGapDhIface [a] out)
+    (argE : Expr pqAtomicOps Γ (embedTy a)) (w : pqAuthSigAndDdhIface.Tag → ℕ) :
+    (liftGdh1 p argE).queries w samplerZeroQueryWeight =
+      (mapComp tlAuthSigDdh (liftGdhComp p)).queries w (fun _ => 0) :=
+  liftCs1_queries (liftGdhComp p) argE w
+
+/-- Exact size equation for `liftGdh1`. -/
+theorem liftGdh1_size (p : Comp pqxdhOps pqGapDhIface [a] out)
+    (argE : Expr pqAtomicOps Γ (embedTy a)) :
+    (liftGdh1 p argE).size = 2 + argE.size + (mapComp tlAuthSigDdh (liftGdhComp p)).size :=
+  liftCs1_size (liftGdhComp p) argE
+
+/-- `astExprW` cost bridge for `liftExpr1` (keeps `auto_ast` from unfolding `mapExpr`). -/
+theorem astW_cost_liftExpr1 (e : Expr pqxdhOps [a] b) (argE : Expr pqAtomicOps Γ (embedTy a)) :
+    astExprW (dslCostSpec pqAuthSigAndDdhIface) (liftExpr1 e argE) =
+      1 + astExprW (dslCostSpec pqAuthSigAndDdhIface) argE + astExprW gdhAtomicSpec e := by
+  rw [← expr_cost_eq_astW, ← expr_cost_eq_astW, ← mapExpr_cost_eq_astW]
+  simp only [liftExpr1, Expr.cost, exprRename_cost]
+  omega
+
+/-- `astExprW` cost bridge for `liftExpr2` (keeps `auto_ast` from unfolding `mapExpr`). -/
+theorem astW_cost_liftExpr2 (e : Expr pqxdhOps [a, b] c) (a0 : Expr pqAtomicOps Γ (embedTy a))
+    (a1 : Expr pqAtomicOps Γ (embedTy b)) :
+    astExprW (dslCostSpec pqAuthSigAndDdhIface) (liftExpr2 e a0 a1) =
+      2 + astExprW (dslCostSpec pqAuthSigAndDdhIface) a0 +
+        astExprW (dslCostSpec pqAuthSigAndDdhIface) a1 + astExprW gdhAtomicSpec e := by
+  rw [← expr_cost_eq_astW, ← expr_cost_eq_astW, ← expr_cost_eq_astW, ← mapExpr_cost_eq_astW]
+  simp only [liftExpr2, Expr.cost, exprRename_cost]
+  omega
+
+private theorem astM_size_liftExpr1 (e : Expr pqxdhOps [a] b)
+    (argE : Expr pqAtomicOps Γ (embedTy a)) :
+    astExprM (dslSizeSpec pqAuthSigAndDdhIface) (liftExpr1 e argE) =
+      1 + astExprM (dslSizeSpec pqAuthSigAndDdhIface) argE +
+        astExprM (atomicLiftSizeSpec pqGapDhIface) e := by
+  rw [← expr_size_eq_astM, ← expr_size_eq_astM, ← mapExpr_size_eq_astM]
+  simp only [liftExpr1, Expr.size, exprRename_size]
+  omega
+
+private theorem astM_size_liftExpr2 (e : Expr pqxdhOps [a, b] c)
+    (a0 : Expr pqAtomicOps Γ (embedTy a)) (a1 : Expr pqAtomicOps Γ (embedTy b)) :
+    astExprM (dslSizeSpec pqAuthSigAndDdhIface) (liftExpr2 e a0 a1) =
+      2 + astExprM (dslSizeSpec pqAuthSigAndDdhIface) a0 +
+        astExprM (dslSizeSpec pqAuthSigAndDdhIface) a1 +
+        astExprM (atomicLiftSizeSpec pqGapDhIface) e := by
+  rw [← expr_size_eq_astM, ← expr_size_eq_astM, ← expr_size_eq_astM, ← mapExpr_size_eq_astM]
+  simp only [liftExpr2, Expr.size, exprRename_size]
+  omega
+
+/-- `astCompW` cost bridge for `liftGdh0` (used by `auto_ast` on atomic RO arms). -/
+theorem astW_cost_liftGdh0 (p : Comp pqxdhOps pqGapDhIface [] out) :
+    astCompW (dslCostSpec pqAuthSigAndDdhIface) (liftGdh0 (Γ := Γ) p) ≤
+      astCompW gdhAtomicSpec p := by
+  rw [← comp_cost_eq_astW, liftGdh0, liftCs0, compRename_cost]
+  exact mapComp_liftGdhComp_cost_le_astW p
+
+/-- `astCompW` cost bridge for `liftGdh1` (used by `auto_ast` on atomic RO arms). -/
+theorem astW_cost_liftGdh1 (p : Comp pqxdhOps pqGapDhIface [a] out)
+    (argE : Expr pqAtomicOps Γ (embedTy a)) :
+    astCompW (dslCostSpec pqAuthSigAndDdhIface) (liftGdh1 p argE) ≤
+      2 + astExprW (dslCostSpec pqAuthSigAndDdhIface) argE + astCompW gdhAtomicSpec p := by
+  rw [← comp_cost_eq_astW, ← expr_cost_eq_astW, liftGdh1_cost]
+  have hc := mapComp_liftGdhComp_cost_le_astW p
+  omega
+
+private theorem astM_size_liftGdh0 (p : Comp pqxdhOps pqGapDhIface [] out) :
+    astCompM (dslSizeSpec pqAuthSigAndDdhIface) (liftGdh0 (Γ := Γ) p) ≤
+      astCompM (atomicLiftSizeSpec pqGapDhIface) p := by
+  rw [← comp_size_eq_astM, liftGdh0, liftCs0, compRename_size]
+  exact mapComp_liftGdhComp_size_le_astM p
+
+private theorem astM_size_liftGdh1 (p : Comp pqxdhOps pqGapDhIface [a] out)
+    (argE : Expr pqAtomicOps Γ (embedTy a)) :
+    astCompM (dslSizeSpec pqAuthSigAndDdhIface) (liftGdh1 p argE) ≤
+      2 + astExprM (dslSizeSpec pqAuthSigAndDdhIface) argE +
+        astCompM (atomicLiftSizeSpec pqGapDhIface) p := by
+  rw [← comp_size_eq_astM, ← expr_size_eq_astM, liftGdh1_size]
+  have hs := mapComp_liftGdhComp_size_le_astM p
+  omega
+
+private theorem astW_q_liftGdh0 (w : pqAuthSigAndDdhIface.Tag → ℕ)
+    (p : Comp pqxdhOps pqGapDhIface [] out) :
+    astCompW (sqWeightSpec pqAuthSigAndDdhIface samplerZeroQueryWeight w) (liftGdh0 (Γ := Γ) p) =
+      astCompW (sqWeightSpec pqGapDhIface (fun _ => 0) (pullGdhW w)) p := by
+  rw [← comp_queries_eq_astW, liftGdh0, liftCs0, samplerZeroQueryWeight_eq,
+    compRename_queries, mapComp_liftGdhComp_queries_eq_astW]
+
+private theorem astW_q_liftGdh1 (w : pqAuthSigAndDdhIface.Tag → ℕ)
+    (p : Comp pqxdhOps pqGapDhIface [a] out) (argE : Expr pqAtomicOps Γ (embedTy a)) :
+    astCompW (sqWeightSpec pqAuthSigAndDdhIface samplerZeroQueryWeight w) (liftGdh1 p argE) =
+      astCompW (sqWeightSpec pqGapDhIface (fun _ => 0) (pullGdhW w)) p := by
+  rw [← comp_queries_eq_astW, liftGdh1_queries, mapComp_liftGdhComp_queries_eq_astW]
+
+private theorem bits_avlHeightCap_le (cap : ℕ) : bits (avlHeightCap cap) ≤ bits cap + 3 := by
+  have hm := bits_mul 2 (bits cap)
+  have hb2 : bits 2 = 2 := rfl
+  have hs := bits_le_succ (bits cap)
+  dsimp only [avlHeightCap]
+  omega
+
+section AvlBridges
+
+variable (cap : ℕ) {K V : Ty pqAtomicSig}
+
+private theorem astW_cost_avlSearchB192C
+    (tblE : Expr pqAtomicOps Γ (avlTy (_root_.ReductionDsl.B 192) V))
+    (keyE : Expr pqAtomicOps Γ (_root_.ReductionDsl.B 192)) :
+    astCompW (dslCostSpec pqAuthSigAndDdhIface)
+        (avlSearchB192C (I := pqAuthSigAndDdhIface) cap tblE keyE) ≤
+      1108 * bits cap + 489 +
+        astExprW (dslCostSpec pqAuthSigAndDdhIface) tblE +
+        astExprW (dslCostSpec pqAuthSigAndDdhIface) keyE := by
+  rw [← comp_cost_eq_astW, ← expr_cost_eq_astW, ← expr_cost_eq_astW]
+  exact avlSearchB192C_cost_le cap tblE keyE
+
+/-- `astCompW` cost bridge for `avlSearchPair32C` on `pqAuthSigAndDdhIface`. -/
+theorem astW_cost_avlSearchPair32C
+    (tblE : Expr pqAtomicOps Γ
+      (avlTy (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32)) V))
+    (keyE : Expr pqAtomicOps Γ (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32))) :
+    astCompW (dslCostSpec pqAuthSigAndDdhIface)
+        (avlSearchPair32C (I := pqAuthSigAndDdhIface) cap tblE keyE) ≤
+      768 * bits cap + 243 +
+        astExprW (dslCostSpec pqAuthSigAndDdhIface) tblE +
+        astExprW (dslCostSpec pqAuthSigAndDdhIface) keyE := by
+  rw [← comp_cost_eq_astW, ← expr_cost_eq_astW, ← expr_cost_eq_astW]
+  exact avlSearchPair32C_cost_le cap tblE keyE
+
+/-- `astCompW` cost bridge for `avlInsertAtPathC` on `pqAuthSigAndDdhIface`. -/
+theorem astW_cost_avlInsertAtPathC
+    (tblE : Expr pqAtomicOps Γ (avlTy K V)) (pathE : Expr pqAtomicOps Γ (.list avlPathItemTy))
+    (keyE : Expr pqAtomicOps Γ K) (valE : Expr pqAtomicOps Γ V) :
+    astCompW (dslCostSpec pqAuthSigAndDdhIface)
+        (avlInsertAtPathC (I := pqAuthSigAndDdhIface) cap tblE pathE keyE valE) ≤
+      3312 * bits cap + 340 +
+        astExprW (dslCostSpec pqAuthSigAndDdhIface) tblE +
+        astExprW (dslCostSpec pqAuthSigAndDdhIface) pathE +
+        astExprW (dslCostSpec pqAuthSigAndDdhIface) keyE +
+        astExprW (dslCostSpec pqAuthSigAndDdhIface) valE := by
+  rw [← comp_cost_eq_astW, ← expr_cost_eq_astW, ← expr_cost_eq_astW, ← expr_cost_eq_astW,
+    ← expr_cost_eq_astW]
+  exact avlInsertAtPathC_cost_le cap tblE pathE keyE valE
+
+private theorem astM_size_avlSearchB192C
+    (tblE : Expr pqAtomicOps Γ (avlTy (_root_.ReductionDsl.B 192) V))
+    (keyE : Expr pqAtomicOps Γ (_root_.ReductionDsl.B 192)) :
+    astCompM (dslSizeSpec pqAuthSigAndDdhIface)
+        (avlSearchB192C (I := pqAuthSigAndDdhIface) cap tblE keyE) ≤
+      203 + bits cap +
+        astExprM (dslSizeSpec pqAuthSigAndDdhIface) tblE +
+        astExprM (dslSizeSpec pqAuthSigAndDdhIface) keyE := by
+  rw [← comp_size_eq_astM, ← expr_size_eq_astM, ← expr_size_eq_astM]
+  have h1 := avlSearchB192C_size_le (I := pqAuthSigAndDdhIface) cap tblE keyE
+  have h2 := bits_avlHeightCap_le cap
+  omega
+
+private theorem astM_size_avlSearchPair32C
+    (tblE : Expr pqAtomicOps Γ
+      (avlTy (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32)) V))
+    (keyE : Expr pqAtomicOps Γ (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32))) :
+    astCompM (dslSizeSpec pqAuthSigAndDdhIface)
+        (avlSearchPair32C (I := pqAuthSigAndDdhIface) cap tblE keyE) ≤
+      253 + bits cap +
+        astExprM (dslSizeSpec pqAuthSigAndDdhIface) tblE +
+        astExprM (dslSizeSpec pqAuthSigAndDdhIface) keyE := by
+  rw [← comp_size_eq_astM, ← expr_size_eq_astM, ← expr_size_eq_astM]
+  have h1 := avlSearchPair32C_size_le (I := pqAuthSigAndDdhIface) cap tblE keyE
+  have h2 := bits_avlHeightCap_le cap
+  omega
+
+private theorem astM_size_avlInsertAtPathC
+    (tblE : Expr pqAtomicOps Γ (avlTy K V)) (pathE : Expr pqAtomicOps Γ (.list avlPathItemTy))
+    (keyE : Expr pqAtomicOps Γ K) (valE : Expr pqAtomicOps Γ V) :
+    astCompM (dslSizeSpec pqAuthSigAndDdhIface)
+        (avlInsertAtPathC (I := pqAuthSigAndDdhIface) cap tblE pathE keyE valE) ≤
+      1503 + bits cap +
+        astExprM (dslSizeSpec pqAuthSigAndDdhIface) tblE +
+        astExprM (dslSizeSpec pqAuthSigAndDdhIface) pathE +
+        astExprM (dslSizeSpec pqAuthSigAndDdhIface) keyE +
+        astExprM (dslSizeSpec pqAuthSigAndDdhIface) valE := by
+  rw [← comp_size_eq_astM, ← expr_size_eq_astM, ← expr_size_eq_astM, ← expr_size_eq_astM,
+    ← expr_size_eq_astM]
+  have h1 := avlInsertAtPathC_size_le (I := pqAuthSigAndDdhIface) cap tblE pathE keyE valE
+  have h2 := bits_avlHeightCap_le cap
+  omega
+
+private theorem astW_q_eq_zero_of (w : pqAuthSigAndDdhIface.Tag → ℕ)
+    {τ : Ty pqAtomicSig} (p : Comp pqAtomicOps pqAuthSigAndDdhIface Γ τ)
+    (h : p.queries w samplerZeroQueryWeight = 0) :
+    astCompW (sqWeightSpec pqAuthSigAndDdhIface samplerZeroQueryWeight w) p = 0 :=
+  (comp_queries_eq_astW w samplerZeroQueryWeight p).symm.trans h
+
+end AvlBridges
+
+end LiftAndAvlBridges
+
+/-- Cost bound for the `a1gWrapCoreArm` halt-guard wrapper. -/
+theorem a1gWrapCoreArm_cost_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    (stE : Expr pqAtomicOps Γ a1g2ShadowStTy)
+    (core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy) :
+    (a1gWrapCoreArm F stE core).cost ≤ 3 * stE.cost + 5 * F.K_on + 60 + core.cost := by
+  have hHalt := a1gHaltGuard2E_cost_le F.K_on (.fst (.fst (.fst stE))) (.snd (.fst (.fst stE)))
+  simp only [Expr.cost] at hHalt
+  simp only [a1gWrapCoreArm, aNoneAtomicE, Expr.v0, Expr.v1, Comp.cost, Expr.cost, compRename_cost]
+  omega
+
+/-- Cost bound for the `a1sDelegateCoreArm` wrapper. -/
+theorem a1sDelegateCoreArm_cost_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    (stE : Expr pqAtomicOps Γ a1s2ShadowStTy)
+    (core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy) :
+    (a1sDelegateCoreArm F stE core).cost ≤ 3 * stE.cost + 5 * F.K_on + 110 + core.cost := by
+  have hPa := a1sCaseAPa2AtomicE_cost_le (.fst stE)
+  have hHalt := a1gHaltGuard2E_cost_le F.K_on (a1sCaseAPa2AtomicE (.fst stE))
+    (a1sSimAtomicE (.fst stE))
+  have hPut := a1sPutSimSigBE_cost_le (Γ := fgCoreOutTy :: .prod a1s2ShadowStTy .unit :: Γ)
+    (.fst (.fst .v1)) (.fst (.snd .v0))
+  simp only [a1sSimAtomicE, Expr.v0, Expr.v1, Expr.cost] at hPa hHalt hPut
+  simp only [a1sDelegateCoreArm, a1sSimAtomicE, aNoneAtomicE, Expr.v0, Expr.v1,
+    Comp.cost, Expr.cost, compRename_cost]
+  omega
+
+/-- Query-count preservation for `a1sDelegateCoreArm`. -/
+theorem a1sDelegateCoreArm_queries (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    (stE : Expr pqAtomicOps Γ a1s2ShadowStTy)
+    (core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy)
+    (w : pqAuthSigAndDdhIface.Tag → ℕ) :
+    (a1sDelegateCoreArm F stE core).queries w samplerZeroQueryWeight =
+      core.queries w samplerZeroQueryWeight := by
+  simp [a1sDelegateCoreArm, Comp.queries, compRename_queries]
+
+/-- Size bound for the `a1sDelegateCoreArm` wrapper. -/
+theorem a1sDelegateCoreArm_size_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    (stE : Expr pqAtomicOps Γ a1s2ShadowStTy)
+    (core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy) :
+    (a1sDelegateCoreArm F stE core).size ≤ 4 * stE.size + bits F.K_on + 120 + core.size := by
+  have hPa := a1sCaseAPa2AtomicE_size_le (.fst stE)
+  have hHalt := a1gHaltGuard2E_size_le F.K_on (a1sCaseAPa2AtomicE (.fst stE))
+    (a1sSimAtomicE (.fst stE))
+  have hPut := a1sPutSimSigBE_size_le (Γ := fgCoreOutTy :: .prod a1s2ShadowStTy .unit :: Γ)
+    (.fst (.fst .v1)) (.fst (.snd .v0))
+  simp only [a1sSimAtomicE, Expr.v0, Expr.v1, Expr.size] at hPa hHalt hPut
+  simp only [a1sDelegateCoreArm, a1sSimAtomicE, aNoneAtomicE, Expr.v0, Expr.v1,
+    Comp.size, Expr.size, compRename_size]
+  omega
+
+/-- Cost bound for the `a1sWrapNonSendArm` frozen-guard wrapper. -/
+theorem a1sWrapNonSendArm_cost_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    (stE : Expr pqAtomicOps Γ a1s2ShadowStTy)
+    (core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy) :
+    (a1sWrapNonSendArm F stE core).cost ≤ 4 * stE.cost + 5 * F.K_on + 130 + core.cost := by
+  have hFrz := a1sIsFrozenE_cost_le (.fst stE)
+  have hDel := a1sDelegateCoreArm_cost_le F stE core
+  simp only [Expr.cost] at hFrz
+  simp only [a1sWrapNonSendArm, aNoneAtomicE, Comp.cost, Expr.cost]
+  omega
+
+/-- Bundled syntactic cost, DDH/Sig/Prim query, and size bounds for an atomic `Auth` arm
+(shared across `AuthGapDhKCostRo`, `AuthGapDhKCostOn`, `AuthGapDhKCost`, `AuthGapDhKRecvCost`). -/
+@[expose] def ArmBnd {Γ : List (Ty pqAtomicSig)} {out : Ty pqAtomicSig}
+    (c : Comp pqAtomicOps pqAuthSigAndDdhIface Γ out) (cb db sb pb szb : ℕ) : Prop :=
+  c.cost ≤ cb ∧ c.queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ db ∧
+  c.queries authChalIfaceSigQueryWeight samplerZeroQueryWeight ≤ sb ∧
+  c.queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ pb ∧ c.size ≤ szb
+
+/-- Lifts a core-arm `ArmBnd` through `a1gWrapCoreArm F .v1` (reused by `AuthGapDhKCostOn`). -/
+theorem a1gWrap_bnd (F : AuthKindFuels) {qTy : Ty pqAtomicSig}
+    (core : Comp pqAtomicOps pqAuthSigAndDdhIface [qTy, a1g2ShadowStTy, authQueryAtomicTy]
+      fgCoreOutTy)
+    {cb db sb pb szb cb' db' sb' pb' szb' : ℕ} (hc : ArmBnd core cb db sb pb szb)
+    (h1 : 5 * F.K_on + 63 + cb ≤ cb') (h2 : db ≤ db') (h3 : sb ≤ sb') (h4 : pb ≤ pb')
+    (h5 : bits F.K_on + 79 + szb ≤ szb') :
+    ArmBnd (a1gWrapCoreArm F .v1 core) cb' db' sb' pb' szb' := by
+  let Γ0 : List (Ty pqAtomicSig) := [qTy, a1g2ShadowStTy, authQueryAtomicTy]
+  have hC := a1gWrapCoreArm_cost_le F (Γ := Γ0) .v1 core
+  have hHaltS := a1gHaltGuard2E_size_le F.K_on (Γ := Γ0)
+    (.fst (.fst (.fst .v1))) (.snd (.fst (.fst .v1)))
+  have hQ : ∀ w, (a1gWrapCoreArm F .v1 core).queries w samplerZeroQueryWeight =
+      core.queries w samplerZeroQueryWeight := fun w => by
+    simp [a1gWrapCoreArm, compRename_queries, Comp.queries]
+  rcases hc with ⟨hc1, hc2, hc3, hc4, hc5⟩
+  refine ⟨?_, (hQ _).trans_le (hc2.trans h2), (hQ _).trans_le (hc3.trans h3),
+    (hQ _).trans_le (hc4.trans h4), ?_⟩
+  · dsimp only [Expr.v1, Expr.cost] at hC ⊢
+    omega
+  · simp only [a1gWrapCoreArm, aNoneAtomicE, Expr.v0, Expr.v1,
+      Comp.size, Expr.size, compRename_size] at hHaltS ⊢
+    omega
+
+/-- Lifts a core-arm `ArmBnd` through `a1sWrapNonSendArm F .v1` (reused by `AuthGapDhKCostOn`). -/
+theorem a1sWrap_bnd (F : AuthKindFuels) {qTy : Ty pqAtomicSig}
+    (core : Comp pqAtomicOps pqAuthSigAndDdhIface [qTy, a1s2ShadowStTy, authQueryAtomicTy]
+      fgCoreOutTy)
+    {cb db sb pb szb cb' db' sb' pb' szb' : ℕ} (hc : ArmBnd core cb db sb pb szb)
+    (h1 : 5 * F.K_on + 134 + cb ≤ cb') (h2 : db ≤ db') (h3 : sb ≤ sb') (h4 : pb ≤ pb')
+    (h5 : bits F.K_on + 151 + szb ≤ szb') :
+    ArmBnd (a1sWrapNonSendArm F .v1 core) cb' db' sb' pb' szb' := by
+  let Γ0 : List (Ty pqAtomicSig) := [qTy, a1s2ShadowStTy, authQueryAtomicTy]
+  have hC := a1sWrapNonSendArm_cost_le F (Γ := Γ0) .v1 core
+  have hFrzS := a1sIsFrozenE_size_le (Γ := Γ0) (.fst .v1)
+  have hDelS := a1sDelegateCoreArm_size_le F (Γ := Γ0) .v1 core
+  have hQ : ∀ w, (a1sWrapNonSendArm F .v1 core).queries w samplerZeroQueryWeight =
+      core.queries w samplerZeroQueryWeight := fun w => by
+    simp [a1sWrapNonSendArm, a1sDelegateCoreArm, Comp.queries, compRename_queries]
+  rcases hc with ⟨hc1, hc2, hc3, hc4, hc5⟩
+  refine ⟨?_, (hQ _).trans_le (hc2.trans h2), (hQ _).trans_le (hc3.trans h3),
+    (hQ _).trans_le (hc4.trans h4), ?_⟩
+  · dsimp only [Expr.v1, Expr.cost] at hC ⊢
+    omega
+  · simp only [a1sWrapNonSendArm, aNoneAtomicE, Expr.v1, Comp.size, Expr.size] at hFrzS hDelS ⊢
+    omega
+
+/-! ## §2. Kind-1 Envelopes & Subroutine Atomic Bounds -/
 
 /-- Unified per-step `Comp.cost` upper-bound envelope for all four kind-1 `Auth` arms. -/
-@[expose] def authKind1ArmCostBound (F : AuthKindFuels) : ℕ := 4420 * bits F.K_cap + 1364 * F.K_on + 5150
+@[expose] def authKind1ArmCostBound (F : AuthKindFuels) : ℕ :=
+  4420 * bits F.K_cap + 1364 * F.K_on + 5150
+
 /-- Tight per-step `Comp.cost` upper-bound envelope for kind-1 `.roRootQuery` arms. -/
-@[expose] def authKind1RoRootArmCostBound (F : AuthKindFuels) : ℕ := 4080 * bits F.K_cap + 394 * F.K_on + 1850
+@[expose] def authKind1RoRootArmCostBound (F : AuthKindFuels) : ℕ :=
+  4080 * bits F.K_cap + 394 * F.K_on + 1850
+
 /-- Unified static syntax-tree `Comp.size` upper-bound envelope for all four kind-1 `Auth` arms. -/
-@[expose] def authKind1ArmSizeBound (F : AuthKindFuels) : ℕ := 4 * bits F.K_cap + 4 * bits F.K_on + 7300
+@[expose] def authKind1ArmSizeBound (F : AuthKindFuels) : ℕ :=
+  4 * bits F.K_cap + 4 * bits F.K_on + 7300
 
 theorem authKind1RoRootArmCostBound_le (F : AuthKindFuels) :
     authKind1RoRootArmCostBound F ≤ authKind1ArmCostBound F := by
-  dsimp only [authKind1RoRootArmCostBound, authKind1ArmCostBound]; omega
+  dsimp only [authKind1RoRootArmCostBound, authKind1ArmCostBound]
+  omega
 
-private theorem bits_avlHeightCap_le (cap : ℕ) : bits (avlHeightCap cap) ≤ bits cap + 3 := by
-  have hm := bits_mul 2 (bits cap); have hb2 : bits 2 = 2 := rfl; have hs := bits_le_succ (bits cap)
-  dsimp only [avlHeightCap]; omega
+private theorem liftGdh1_cost_le_of {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+    (c : Comp pqxdhOps pqGapDhIface [a] out) (argE : Expr pqAtomicOps Γ (embedTy a)) {B : ℕ}
+    (h : astCompW gdhAtomicSpec c ≤ B) : (liftGdh1 c argE).cost ≤ argE.cost + (B + 2) := by
+  rw [liftGdh1_cost]
+  have hc := (mapComp_liftGdhComp_cost_le_astW c).trans h
+  omega
 
-private theorem F_X25519_length : F_X25519.length = 32 := rfl
-private theorem mapExpr_litBytes32_F_X25519_cost {Γ : List (Ty pqSig)} :
-    (mapExpr (litBytes (Γ := Γ) 32 F_X25519)).cost = 65 := by
-  simp only [litBytes, mapExpr, mapOpExpr, Expr.cost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost, F_X25519_length]
-  rfl
-private theorem mapExpr_litBytes32_F_X25519_size {Γ : List (Ty pqSig)} :
-    (mapExpr (litBytes (Γ := Γ) 32 F_X25519)).size = 34 := by
-  simp only [litBytes, mapExpr, mapOpExpr, Expr.size, pqAtomicOps, atomicPureOps, AtomicPureOp.opSize, F_X25519_length]
+private theorem liftGdh1_size_le_of {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+    (c : Comp pqxdhOps pqGapDhIface [a] out) (argE : Expr pqAtomicOps Γ (embedTy a)) {B : ℕ}
+    (h : astCompM (atomicLiftSizeSpec pqGapDhIface) c ≤ B) :
+    (liftGdh1 c argE).size ≤ argE.size + (B + 2) := by
+  rw [liftGdh1_size]
+  have hs := (mapComp_liftGdhComp_size_le_astM c).trans h
+  omega
 
-private theorem liftExpr1_cost_eq {a b : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqxdhOps [a] b) (argE : Expr pqAtomicOps Γ (embedTy a)) :
-    (liftExpr1 e argE).cost = 1 + argE.cost + (mapExpr e).cost := by simp [liftExpr1, Expr.cost]; omega
-private theorem liftExpr1_size_eq {a b : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqxdhOps [a] b) (argE : Expr pqAtomicOps Γ (embedTy a)) :
-    (liftExpr1 e argE).size = 1 + argE.size + (mapExpr e).size := by simp [liftExpr1, Expr.size, exprRename_size]; omega
-private theorem liftExpr2_cost_eq {a b c : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqxdhOps [a, b] c) (a0 : Expr pqAtomicOps Γ (embedTy a)) (a1 : Expr pqAtomicOps Γ (embedTy b)) :
-    (liftExpr2 e a0 a1).cost = 2 + a0.cost + a1.cost + (mapExpr e).cost := by simp [liftExpr2, Expr.cost]; omega
-private theorem liftExpr2_size_eq {a b c : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqxdhOps [a, b] c) (a0 : Expr pqAtomicOps Γ (embedTy a)) (a1 : Expr pqAtomicOps Γ (embedTy b)) :
-    (liftExpr2 e a0 a1).size = 2 + a0.size + a1.size + (mapExpr e).size := by
-  simp [liftExpr2, Expr.size, exprRename_size]; omega
+private theorem liftGdh1_q_le_of {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+    (w : pqAuthSigAndDdhIface.Tag → ℕ) (c : Comp pqxdhOps pqGapDhIface [a] out)
+    (argE : Expr pqAtomicOps Γ (embedTy a)) {B : ℕ}
+    (h : astCompW (sqWeightSpec pqGapDhIface (fun _ => 0) (pullGdhW w)) c ≤ B) :
+    (liftGdh1 c argE).queries w samplerZeroQueryWeight ≤ B := by
+  rw [liftGdh1_queries, mapComp_liftGdhComp_queries_eq_astW]
+  exact h
 
-private theorem aDrKeyAtomicE_cs {Γ : List (Ty pqAtomicSig)} (dkE : Expr pqAtomicOps Γ (drKeyT (ℓ := 0)
-    (Pt := Empty))) :
-    (aDrKeyAtomicE dkE).cost ≤ dkE.cost + 20 ∧ (aDrKeyAtomicE dkE).size ≤ dkE.size + 20 :=
-  ⟨by rw [aDrKeyAtomicE, liftExpr1_cost_eq]; simp only [aDrKey, mapExpr, Expr.cost]; omega,
-   by rw [aDrKeyAtomicE, liftExpr1_size_eq]; simp only [aDrKey, mapExpr_size, Expr.size, exprLitSize]; omega⟩
-private theorem aRootKdfAtomicE_cs {Γ : List (Ty pqAtomicSig)} (rkCkE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
-    (aRootKdfAtomicE rkCkE).cost ≤ rkCkE.cost + 20 ∧ (aRootKdfAtomicE rkCkE).size ≤ rkCkE.size + 20 :=
-  ⟨by rw [aRootKdfAtomicE, liftExpr1_cost_eq]; simp only [aRootKdf, mapExpr, Expr.cost]; omega,
-   by rw [aRootKdfAtomicE, liftExpr1_size_eq]; simp only [aRootKdf, mapExpr_size, Expr.size, exprLitSize]; omega⟩
-private theorem simPrependLogE_cs {Γ : List (Ty pqAtomicSig)}
-    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (secE : Expr pqAtomicOps Γ (PB 192)) :
-    (simPrependLogE simE secE).cost ≤ simE.cost + secE.cost + 60 ∧
-    (simPrependLogE simE secE).size ≤ simE.size + secE.size + 60 :=
-  ⟨by rw [simPrependLogE, liftExpr2_cost_eq]; simp only [mapExpr, Expr.cost]; omega,
-   by rw [simPrependLogE, liftExpr2_size_eq]; simp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows,
-      Expr.listCons, mapExpr_size, Expr.size, exprLitSize]; omega⟩
-private theorem simPrependRawAndLogE_cs {Γ : List (Ty pqAtomicSig)}
-    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
-    (secDkE : Expr pqAtomicOps Γ (.prod (PB 192) (drKeyT (ℓ := 0) (Pt := Empty)))) :
-    (simPrependRawAndLogE simE secDkE).cost ≤ simE.cost + secDkE.cost + 70 ∧
-    (simPrependRawAndLogE simE secDkE).size ≤ simE.size + secDkE.size + 70 :=
-  ⟨by rw [simPrependRawAndLogE, liftExpr2_cost_eq]; simp only [mapExpr, Expr.cost]; omega,
-   by rw [simPrependRawAndLogE, liftExpr2_size_eq]; simp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows,
-      Expr.listCons, mapExpr_size, Expr.size, exprLitSize]; omega⟩
-private theorem simPrependFgAndLogE_cs {Γ : List (Ty pqAtomicSig)}
-    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
-    (pkSecDkE : Expr pqAtomicOps Γ (.prod (embedTy patchKeyTy) (.prod (PB 192) (drKeyT (ℓ := 0) (Pt := Empty))))) :
-    (simPrependFgAndLogE simE pkSecDkE).cost ≤ simE.cost + pkSecDkE.cost + 100 ∧
-    (simPrependFgAndLogE simE pkSecDkE).size ≤ simE.size + pkSecDkE.size + 100 :=
-  ⟨by rw [simPrependFgAndLogE, liftExpr2_cost_eq]; simp only [mapExpr, Expr.cost]; omega,
-   by rw [simPrependFgAndLogE, liftExpr2_size_eq]; simp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows,
-      pkP1, pkP2, pkP3, pkP4, pkSs, Expr.listCons, mapExpr_size, Expr.size, exprLitSize]; omega⟩
-private theorem simPrependRootE_cs {Γ : List (Ty pqAtomicSig)}
-    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (newReE : Expr pqAtomicOps Γ (embedTy rootEntryTy)) :
-    (simPrependRootE simE newReE).cost ≤ simE.cost + newReE.cost + 60 ∧
-    (simPrependRootE simE newReE).size ≤ simE.size + newReE.size + 60 :=
-  ⟨by rw [simPrependRootE, liftExpr2_cost_eq]; simp only [mapExpr, Expr.cost]; omega,
-   by rw [simPrependRootE, liftExpr2_size_eq]; simp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows,
-      Expr.listCons, mapExpr_size, Expr.size, exprLitSize]; omega⟩
+private theorem liftGdh1_q_zero_of {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+    (w : pqAuthSigAndDdhIface.Tag → ℕ) (c : Comp pqxdhOps pqGapDhIface [a] out)
+    (argE : Expr pqAtomicOps Γ (embedTy a))
+    (h : astCompW (sqWeightSpec pqGapDhIface (fun _ => 0) (pullGdhW w)) c ≤ 0) :
+    (liftGdh1 c argE).queries w samplerZeroQueryWeight = 0 :=
+  Nat.eq_zero_of_le_zero (liftGdh1_q_le_of w c argE h)
 
-private theorem liftCs0_cost {out : Ty pqSig} {Γ : List (Ty pqAtomicSig)} (c : Comp pqxdhOps pqSigAndDdhIface [] out) :
-    (liftCs0 (Γ := Γ) c).cost = (mapComp tlAuthSigDdh c).cost := compRename_cost wk0 (mapComp tlAuthSigDdh c)
-private theorem liftCs0_queries {out : Ty pqSig} {Γ : List (Ty pqAtomicSig)} (c : Comp pqxdhOps pqSigAndDdhIface [] out)
-    (w : pqAuthSigAndDdhIface.Tag → ℕ) :
-    (liftCs0 (Γ := Γ) c).queries w samplerZeroQueryWeight = (mapComp tlAuthSigDdh c).queries w (fun _ => 0) := by
-  rw [liftCs0, samplerZeroQueryWeight_eq]; exact compRename_queries w (fun _ => 0) wk0 (mapComp tlAuthSigDdh c)
-private theorem liftCs0_size {out : Ty pqSig} {Γ : List (Ty pqAtomicSig)} (c : Comp pqxdhOps pqSigAndDdhIface [] out) :
-    (liftCs0 (Γ := Γ) c).size = (mapComp tlAuthSigDdh c).size := compRename_size wk0 (mapComp tlAuthSigDdh c)
+theorem mkSecretPosAtomic_cost_le {Γ : List (Ty pqAtomicSig)}
+    (argE : Expr pqAtomicOps Γ (PB 32)) :
+    (liftGdh1 (mkSecretPosC (Δ := [B 32]) (.var .vz)) argE).cost ≤ argE.cost + 60 :=
+  liftGdh1_cost_le_of (mkSecretPosC (Δ := [B 32]) (.var .vz)) argE (B := 58) (by auto_ast)
 
-private theorem liftCs1_cost {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
-    (c : Comp pqxdhOps pqSigAndDdhIface [a] out) (argE : Expr pqAtomicOps Γ (embedTy a)) :
-    (liftCs1 c argE).cost = 2 + argE.cost + (mapComp tlAuthSigDdh c).cost := by
-  have h : (compRename (I := pqAuthSigAndDdhIface) (Δ := _ :: Γ) wk1 (mapComp tlAuthSigDdh c)).cost =
-      (mapComp tlAuthSigDdh c).cost := compRename_cost wk1 (mapComp tlAuthSigDdh c)
-  simp only [liftCs1, Comp.cost, h]; omega
-private theorem liftCs1_queries {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
-    (c : Comp pqxdhOps pqSigAndDdhIface [a] out) (argE : Expr pqAtomicOps Γ (embedTy a))
-    (w : pqAuthSigAndDdhIface.Tag → ℕ) :
-    (liftCs1 c argE).queries w samplerZeroQueryWeight = (mapComp tlAuthSigDdh c).queries w (fun _ => 0) := by
-  have h : (compRename (I := pqAuthSigAndDdhIface) (Δ := _ :: Γ) wk1 (mapComp tlAuthSigDdh c)).queries
-      w (fun _ => 0) = (mapComp tlAuthSigDdh c).queries w (fun _ => 0) :=
-    compRename_queries w (fun _ => 0) wk1 (mapComp tlAuthSigDdh c)
-  simp only [liftCs1, Comp.queries, samplerZeroQueryWeight_eq, h]; omega
-private theorem liftCs1_size {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
-    (c : Comp pqxdhOps pqSigAndDdhIface [a] out) (argE : Expr pqAtomicOps Γ (embedTy a)) :
-    (liftCs1 c argE).size = 2 + argE.size + (mapComp tlAuthSigDdh c).size := by
-  have h : (compRename (I := pqAuthSigAndDdhIface) (Δ := _ :: Γ) wk1 (mapComp tlAuthSigDdh c)).size =
-      (mapComp tlAuthSigDdh c).size := compRename_size wk1 (mapComp tlAuthSigDdh c)
-  simp only [liftCs1, Comp.size, h]; omega
-
-private theorem liftGdh1_ddh_le {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
-    (c : Comp pqxdhOps pqGapDhIface [a] out) (argE : Expr pqAtomicOps Γ (embedTy a))
-    (N : ℕ) (hc : (liftGdhComp c).queries chalIfaceDdhQueryWeight (fun _ => 0) ≤ N) :
-    (liftGdh1 c argE).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ N :=
-  Eq.trans_le (liftCs1_queries (liftGdhComp c) argE authChalIfaceDdhQueryWeight)
-    (Nat.le_trans (mapComp_queries_le tlAuthSigDdh chalIfaceDdhQueryWeight (fun _ => 0)
-      authChalIfaceDdhQueryWeight (fun g e => tlAuthSigDdh_ddhW g e) (liftGdhComp c)) hc)
-private theorem liftGdh1_ddh_eq {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
-    (c : Comp pqxdhOps pqGapDhIface [a] out) (argE : Expr pqAtomicOps Γ (embedTy a))
-    (hc : (liftGdhComp c).queries chalIfaceDdhQueryWeight (fun _ => 0) = 0) :
-    (liftGdh1 c argE).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight = 0 :=
-  Nat.eq_zero_of_le_zero (liftGdh1_ddh_le c argE 0 (Nat.le_of_eq hc))
-private theorem liftGdh1_sig_eq {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
-    (c : Comp pqxdhOps pqGapDhIface [a] out) (argE : Expr pqAtomicOps Γ (embedTy a))
-    (hc : (liftGdhComp c).queries chalIfaceSigQueryWeight (fun _ => 0) = 0) :
-    (liftGdh1 c argE).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
-  Nat.eq_zero_of_le_zero (Eq.trans_le (liftCs1_queries (liftGdhComp c) argE authChalIfaceSigQueryWeight)
-    (Nat.le_trans (mapComp_queries_le tlAuthSigDdh chalIfaceSigQueryWeight (fun _ => 0)
-      authChalIfaceSigQueryWeight (fun g e => tlAuthSigDdh_sigW g e) (liftGdhComp c)) (Nat.le_of_eq hc)))
-private theorem liftGdh1_prim_le {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
-    (c : Comp pqxdhOps pqGapDhIface [a] out) (argE : Expr pqAtomicOps Γ (embedTy a))
-    (N : ℕ) (hc : (liftGdhComp c).queries chalIfacePrimQueryWeight (fun _ => 0) ≤ N) :
-    (liftGdh1 c argE).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ N :=
-  Eq.trans_le (liftCs1_queries (liftGdhComp c) argE authChalIfacePrimQueryWeight)
-    (Nat.le_trans (mapComp_queries_le tlAuthSigDdh chalIfacePrimQueryWeight (fun _ => 0)
-      authChalIfacePrimQueryWeight (fun g e => tlAuthSigDdh_primW g e) (liftGdhComp c)) hc)
-
-private theorem castLegacySamp_eq (s : SignalPqxdh.LegacyCosted.PSamp) :
-    castLegacySamp tlAuthSigDdh.hsmp s = s := rfl
-
-private theorem liftGdh0_sampleDrKey96C_cost_le {Γ : List (Ty pqAtomicSig)} :
-    (liftGdh0 (Γ := Γ) .sampleDrKey96C).cost ≤ 130 := by
-  rw [liftGdh0, liftCs0_cost]
-  simp [liftGdhComp, Comp.sampleDrKey96C, mapComp, tlAuthSigDdh, mapSampCast, mapSampH,
-    castLegacySamp_eq, mapSamp, _root_.Computational.Proofs.SignalPqxdh.AtomicLift.aop,
-    aiAuthSigDdh, aiOfIface, AtomicIface.toIface, pqAuthSigAndDdhIface, pqAtomicOps, atomicPureOps,
-    AtomicPureOp.cost, pqAtomicSamplers, atomicBaseSamplers, unifSamplers, AtomicBaseUnif.cost,
-    Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2]
-
-private theorem liftGdh0_sampleDrKey96C_queries {Γ : List (Ty pqAtomicSig)}
-    (w : pqAuthSigAndDdhIface.Tag → ℕ) :
-    (liftGdh0 (Γ := Γ) .sampleDrKey96C).queries w samplerZeroQueryWeight = 0 := by
-  rw [liftGdh0, liftCs0_queries]; exact mapSampH_queries_zero aiAuthSigDdh tlAuthSigDdh.hsmp w .drKey96
-
-private theorem liftGdh0_sampleDrKey96C_size_le {Γ : List (Ty pqAtomicSig)} :
-    (liftGdh0 (Γ := Γ) .sampleDrKey96C).size ≤ 160 := by
-  rw [liftGdh0, liftCs0_size]
-  exact Nat.le_trans (mapSampH_size_le aiAuthSigDdh tlAuthSigDdh.hsmp .drKey96) (by omega)
-
-private theorem liftGdh0_sampleRootPair64LegC_cost_le {Γ : List (Ty pqAtomicSig)} :
-    (liftGdh0 (Γ := Γ) sampleRootPair64LegC).cost ≤ 90 := by
-  rw [liftGdh0, liftCs0_cost]
-  simp [sampleRootPair64LegC, liftGdhComp, bindV, Comp.sampleBytes32C, v, mapComp, tlAuthSigDdh,
-    mapSampCast, mapSampH, castLegacySamp_eq, mapSamp, mapExpr,
-    _root_.Computational.Proofs.SignalPqxdh.AtomicLift.aop, aiAuthSigDdh, aiOfIface,
-    AtomicIface.toIface, pqAuthSigAndDdhIface, pqAtomicOps, atomicPureOps, AtomicPureOp.cost,
-    pqAtomicSamplers, atomicBaseSamplers, unifSamplers, AtomicBaseUnif.cost, Comp.cost, Expr.cost, Expr.v0]
-
-private theorem liftGdh0_sampleRootPair64LegC_queries {Γ : List (Ty pqAtomicSig)}
-    (w : pqAuthSigAndDdhIface.Tag → ℕ) :
-    (liftGdh0 (Γ := Γ) sampleRootPair64LegC).queries w samplerZeroQueryWeight = 0 := by
-  rw [liftGdh0, liftCs0_queries]
-  simp [sampleRootPair64LegC, liftGdhComp, bindV, Comp.sampleBytes32C,
-    mapComp, tlAuthSigDdh, mapSampCast, mapSampH, castLegacySamp_eq, mapSamp, Comp.queries]
-
-private theorem liftGdh0_sampleRootPair64LegC_size_le {Γ : List (Ty pqAtomicSig)} :
-    (liftGdh0 (Γ := Γ) sampleRootPair64LegC).size ≤ 110 := by
-  rw [liftGdh0, liftCs0_size]
-  refine Nat.le_trans (mapComp_size_le tlAuthSigDdh tlAuthSigDdh_sizeLe (liftGdhComp sampleRootPair64LegC)) ?_
-  simp only [sampleRootPair64LegC, liftGdhComp, bindV, v, Comp.sampleBytes32C,
-    Comp.size, Expr.size, compLitSize, exprLitSize]; omega
-
-theorem mkSecretPosAtomic_cost_le {Γ : List (Ty pqAtomicSig)} (argE : Expr pqAtomicOps Γ (PB 32)) :
-    (liftGdh1 (mkSecretPosC (Δ := [B 32]) (.var .vz)) argE).cost ≤ argE.cost + 60 := by
-  rw [liftGdh1, liftCs1_cost]
-  simp only [mkSecretPosC, liftGdhComp, bindV, letV, v, Comp.letC, Comp.queryPrimC, mapComp, mapExpr,
-    tlAuthSigDdh, mapAuthPrimQuery, aiAuthSigDdh, aiOfIface, AtomicIface.toIface, pqAuthSigAndDdhIface,
-    SignalPqxdh.Costed.pqAuthChalIface, SignalPqxdh.Costed.AuthPTag.qCost, PTag.qCost,
-    pqAtomicOps, atomicPureOps, Comp.cost, Expr.cost]; omega
-
-theorem mkSecretPosAtomic_ddh_eq {Γ : List (Ty pqAtomicSig)} (argE : Expr pqAtomicOps Γ (PB 32)) :
+theorem mkSecretPosAtomic_ddh_eq {Γ : List (Ty pqAtomicSig)}
+    (argE : Expr pqAtomicOps Γ (PB 32)) :
     (liftGdh1 (mkSecretPosC (Δ := [B 32])
         (.var .vz)) argE).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight = 0 :=
-  liftGdh1_ddh_eq (mkSecretPosC (Δ := [B 32])
-      (.var .vz)) argE (by simp only [mkSecretPosC, liftGdhComp, bindV, letV, Comp.letC, Comp.queryPrimC, chalIfaceDdhQueryWeight, Comp.queries])
-theorem mkSecretPosAtomic_sig_eq {Γ : List (Ty pqAtomicSig)} (argE : Expr pqAtomicOps Γ (PB 32)) :
+  liftGdh1_q_zero_of _ (mkSecretPosC (Δ := [B 32]) (.var .vz)) argE (by auto_ast)
+
+theorem mkSecretPosAtomic_sig_eq {Γ : List (Ty pqAtomicSig)}
+    (argE : Expr pqAtomicOps Γ (PB 32)) :
     (liftGdh1 (mkSecretPosC (Δ := [B 32])
         (.var .vz)) argE).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
-  liftGdh1_sig_eq (mkSecretPosC (Δ := [B 32])
-      (.var .vz)) argE (by simp only [mkSecretPosC, liftGdhComp, bindV, letV, Comp.letC, Comp.queryPrimC, chalIfaceSigQueryWeight, Comp.queries])
-theorem mkSecretPosAtomic_prim_le {Γ : List (Ty pqAtomicSig)} (argE : Expr pqAtomicOps Γ (PB 32)) :
+  (liftGdh1_queries (mkSecretPosC (Δ := [B 32]) (.var .vz)) argE _).trans
+    (liftGdhComp_atomic_sig_zero _)
+
+theorem mkSecretPosAtomic_prim_le {Γ : List (Ty pqAtomicSig)}
+    (argE : Expr pqAtomicOps Γ (PB 32)) :
     (liftGdh1 (mkSecretPosC (Δ := [B 32])
         (.var .vz)) argE).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 1 :=
-  liftGdh1_prim_le (mkSecretPosC (Δ := [B 32])
-      (.var .vz)) argE 1 (by simp only [mkSecretPosC, liftGdhComp, bindV, letV, Comp.letC, Comp.queryPrimC, chalIfacePrimQueryWeight, Comp.queries]; omega)
+  liftGdh1_q_le_of _ (mkSecretPosC (Δ := [B 32]) (.var .vz)) argE (by auto_ast)
 
-theorem mkSecretPosAtomic_size_le {Γ : List (Ty pqAtomicSig)} (argE : Expr pqAtomicOps Γ (PB 32)) :
-    (liftGdh1 (mkSecretPosC (Δ := [B 32]) (.var .vz)) argE).size ≤ argE.size + 150 := by
-  rw [liftGdh1, liftCs1_size]
-  refine Nat.le_trans (Nat.add_le_add_left
-    (mapComp_size_le tlAuthSigDdh tlAuthSigDdh_sizeLe (liftGdhComp (mkSecretPosC (Δ := [B 32]) (.var .vz)))) _) ?_
-  simp only [mkSecretPosC, liftGdhComp, bindV, letV, v, Comp.letC, Comp.queryPrimC,
-    Comp.size, Expr.size, compLitSize, exprLitSize]; omega
+theorem mkSecretPosAtomic_size_le {Γ : List (Ty pqAtomicSig)}
+    (argE : Expr pqAtomicOps Γ (PB 32)) :
+    (liftGdh1 (mkSecretPosC (Δ := [B 32]) (.var .vz)) argE).size ≤ argE.size + 150 :=
+  liftGdh1_size_le_of (mkSecretPosC (Δ := [B 32]) (.var .vz)) argE (B := 148) (by auto_ast)
 
 theorem roParsedPrePosAtomic_cost_le {Γ : List (Ty pqAtomicSig)}
     (secE : Expr pqAtomicOps Γ (PB 192)) :
-    (liftGdh1 roParsedPrePosC secE).cost ≤ secE.cost + 3200 := by
-  rw [liftGdh1, liftCs1_cost]
-  simp only [roParsedPrePosC, mkSecretPosC, slice32, natEq, liftGdhComp, bindV, letV, v,
-    Comp.iteC, Comp.letC, Comp.queryPrimC, Expr.bytesBeq, Expr.bytesTakeK, Expr.bytesDrop,
-    Expr.bytesLen, Expr.boolAnd, Expr.boolOr, Expr.litNat, Expr.someE, Expr.noneE,
-    mapExpr_litBytes32_F_X25519_cost, mapComp, mapExpr, mapOpExpr,
-    _root_.Computational.Proofs.SignalPqxdh.AtomicLift.aop, tlAuthSigDdh, mapAuthPrimQuery,
-    aiAuthSigDdh, aiOfIface, AtomicIface.toIface, pqAuthSigAndDdhIface,
-    SignalPqxdh.Costed.pqAuthChalIface, SignalPqxdh.Costed.AuthPTag.qCost, PTag.qCost,
-    pqAtomicOps, atomicPureOps, AtomicPureOp.cost, Comp.cost, Expr.cost]
-  norm_num
-  simp only [show bits 96 = 7 from rfl, show bits 128 = 8 from rfl,
-    show bits 160 = 8 from rfl, show bits 192 = 8 from rfl]
-  norm_num [Nat.max_def]; omega
+    (liftGdh1 roParsedPrePosC secE).cost ≤ secE.cost + 3200 :=
+  liftGdh1_cost_le_of roParsedPrePosC secE (B := 3198) (by auto_ast)
 
-theorem roParsedPrePosAtomic_ddh_eq {Γ : List (Ty pqAtomicSig)} (secE : Expr pqAtomicOps Γ (PB 192)) :
-    (liftGdh1 roParsedPrePosC secE).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight = 0 :=
-  liftGdh1_ddh_eq roParsedPrePosC secE (by simp only [roParsedPrePosC, mkSecretPosC, liftGdhComp, bindV, letV, Comp.iteC, Comp.letC, Comp.queryPrimC, chalIfaceDdhQueryWeight, Comp.queries]; omega)
-theorem roParsedPrePosAtomic_sig_eq {Γ : List (Ty pqAtomicSig)} (secE : Expr pqAtomicOps Γ (PB 192)) :
-    (liftGdh1 roParsedPrePosC secE).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
-  liftGdh1_sig_eq roParsedPrePosC secE (by simp only [roParsedPrePosC, mkSecretPosC, liftGdhComp, bindV, letV, Comp.iteC, Comp.letC, Comp.queryPrimC, chalIfaceSigQueryWeight, Comp.queries]; omega)
-theorem roParsedPrePosAtomic_prim_le {Γ : List (Ty pqAtomicSig)} (secE : Expr pqAtomicOps Γ (PB 192)) :
-    (liftGdh1 roParsedPrePosC secE).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 4 :=
-  liftGdh1_prim_le roParsedPrePosC secE 4 (by simp only [roParsedPrePosC, mkSecretPosC, liftGdhComp, bindV, letV, Comp.iteC, Comp.letC, Comp.queryPrimC, chalIfacePrimQueryWeight, Comp.queries]; omega)
+theorem roParsedPrePosAtomic_ddh_eq {Γ : List (Ty pqAtomicSig)}
+    (secE : Expr pqAtomicOps Γ (PB 192)) :
+    (liftGdh1 roParsedPrePosC secE).queries
+      authChalIfaceDdhQueryWeight samplerZeroQueryWeight = 0 :=
+  liftGdh1_q_zero_of _ roParsedPrePosC secE (by auto_ast)
 
-theorem roParsedPrePosAtomic_size_le {Γ : List (Ty pqAtomicSig)} (secE : Expr pqAtomicOps Γ (PB 192)) :
-    (liftGdh1 roParsedPrePosC secE).size ≤ secE.size + 1500 := by
-  rw [liftGdh1, liftCs1_size]
-  simp only [roParsedPrePosC, mkSecretPosC, slice32, natEq, liftGdhComp, bindV, letV, v,
-    Comp.iteC, Comp.letC, Comp.queryPrimC, Expr.bytesBeq, Expr.bytesTakeK, Expr.bytesDrop,
-    Expr.bytesLen, Expr.boolAnd, Expr.boolOr, Expr.litNat, Expr.someE, Expr.noneE,
-    mapExpr_litBytes32_F_X25519_size, mapComp, mapExpr, mapOpExpr,
-    _root_.Computational.Proofs.SignalPqxdh.AtomicLift.aop, tlAuthSigDdh, mapAuthPrimQuery,
-    pqAtomicOps, atomicPureOps, AtomicPureOp.opSize, Comp.size, Expr.size]
-  norm_num
-  simp only [show bits 96 = 7 from rfl, show bits 128 = 8 from rfl,
-    show bits 160 = 8 from rfl, show bits 192 = 8 from rfl]; omega
+theorem roParsedPrePosAtomic_sig_eq {Γ : List (Ty pqAtomicSig)}
+    (secE : Expr pqAtomicOps Γ (PB 192)) :
+    (liftGdh1 roParsedPrePosC secE).queries
+      authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
+  (liftGdh1_queries roParsedPrePosC secE _).trans (liftGdhComp_atomic_sig_zero _)
+
+theorem roParsedPrePosAtomic_prim_le {Γ : List (Ty pqAtomicSig)}
+    (secE : Expr pqAtomicOps Γ (PB 192)) :
+    (liftGdh1 roParsedPrePosC secE).queries
+      authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 4 :=
+  liftGdh1_q_le_of _ roParsedPrePosC secE (by auto_ast)
+
+theorem roParsedPrePosAtomic_size_le {Γ : List (Ty pqAtomicSig)}
+    (secE : Expr pqAtomicOps Γ (PB 192)) :
+    (liftGdh1 roParsedPrePosC secE).size ≤ secE.size + 1500 :=
+  liftGdh1_size_le_of roParsedPrePosC secE (B := 1498) (by auto_ast)
 
 theorem fgSessScanAtomic_cost_le (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
     (argE : Expr pqAtomicOps Γ (embedTy (.prod patchKeyTy (.prod .nat (.list seqFgEntryTy))))) :
-    (liftGdh1 (fgSessScanC K_on) argE).cost ≤ argE.cost + 20 + 1359 * K_on := by
-  rw [liftGdh1, liftCs1_cost]
-  simp only [fgSessScanC, entryMatchesC, ddhEqOptC, ddhEqC, liftGdhComp, findMV, letV, bindV,
-    caseOptV, caseSumV, eCaseOpt, v, Comp.iteC, Comp.letC, Comp.caseOptC, Comp.findBoundedM,
-    queryDdh, Comp.queryChal, Expr.bytesBeq, Expr.boolNot, Expr.litBool,
-    pkP1, pkP2, pkP3, pkP4, pkSs, feP1, feP2, feP3, feP4, feSs, mapComp, mapExpr, mapOpExpr,
-    tlAuthSigDdh, aiAuthSigDdh, aiOfIface, AtomicIface.toIface, pqAuthSigAndDdhIface,
-    SignalPqxdh.Costed.pqAuthChalIface, SignalPqxdh.Costed.sigAndDdhOracle,
-    pqAtomicOps, atomicPureOps, AtomicPureOp.cost, Comp.cost, Expr.cost]
-  norm_num [Nat.max_def]; omega
+    (liftGdh1 (fgSessScanC K_on) argE).cost ≤ argE.cost + 20 + 1359 * K_on :=
+  (liftGdh1_cost_le_of (fgSessScanC K_on) argE (B := 18 + 1359 * K_on) (by auto_ast)).trans
+    (by omega)
 
 theorem fgSessScanAtomic_ddh_le (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
     (argE : Expr pqAtomicOps Γ (embedTy (.prod patchKeyTy (.prod .nat (.list seqFgEntryTy))))) :
-    (liftGdh1 (fgSessScanC K_on) argE).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ 4 * K_on :=
-  liftGdh1_ddh_le (fgSessScanC K_on) argE (4 * K_on) (by
-    simp only [fgSessScanC, entryMatchesC, ddhEqOptC, ddhEqC, liftGdhComp, findMV, letV, bindV,
-      caseOptV, caseSumV, Comp.iteC, Comp.letC, Comp.caseOptC, Comp.findBoundedM, queryDdh, Comp.queryChal,
-      chalIfaceDdhQueryWeight, Comp.queries]; norm_num [Nat.max_def]; omega)
+    (liftGdh1 (fgSessScanC K_on) argE).queries
+      authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ 4 * K_on :=
+  liftGdh1_q_le_of _ (fgSessScanC K_on) argE (by auto_ast)
+
 theorem fgSessScanAtomic_sig_eq (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
     (argE : Expr pqAtomicOps Γ (embedTy (.prod patchKeyTy (.prod .nat (.list seqFgEntryTy))))) :
-    (liftGdh1 (fgSessScanC K_on) argE).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
-  liftGdh1_sig_eq (fgSessScanC K_on) argE (by
-    simp [fgSessScanC, entryMatchesC, ddhEqOptC, ddhEqC, liftGdhComp, findMV, letV, bindV,
-      caseOptV, caseSumV, Comp.iteC, Comp.letC, Comp.caseOptC, Comp.findBoundedM, queryDdh, Comp.queryChal,
-      chalIfaceSigQueryWeight, Comp.queries])
+    (liftGdh1 (fgSessScanC K_on) argE).queries
+      authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
+  (liftGdh1_queries (fgSessScanC K_on) argE _).trans (liftGdhComp_atomic_sig_zero _)
+
 theorem fgSessScanAtomic_prim_eq (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
     (argE : Expr pqAtomicOps Γ (embedTy (.prod patchKeyTy (.prod .nat (.list seqFgEntryTy))))) :
-    (liftGdh1 (fgSessScanC K_on) argE).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight = 0 :=
-  Nat.eq_zero_of_le_zero (liftGdh1_prim_le (fgSessScanC K_on) argE 0 (by
-    simp [fgSessScanC, entryMatchesC, ddhEqOptC, ddhEqC, liftGdhComp, findMV, letV, bindV,
-      caseOptV, caseSumV, Comp.iteC, Comp.letC, Comp.caseOptC, Comp.findBoundedM, queryDdh, Comp.queryChal,
-      chalIfacePrimQueryWeight, Comp.queries]))
+    (liftGdh1 (fgSessScanC K_on) argE).queries
+      authChalIfacePrimQueryWeight samplerZeroQueryWeight = 0 :=
+  liftGdh1_q_zero_of _ (fgSessScanC K_on) argE (by auto_ast)
 
 theorem fgSessScanAtomic_size_le (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
     (argE : Expr pqAtomicOps Γ (embedTy (.prod patchKeyTy (.prod .nat (.list seqFgEntryTy))))) :
-    (liftGdh1 (fgSessScanC K_on) argE).size ≤ argE.size + bits K_on + 700 := by
-  rw [liftGdh1, liftCs1_size]
-  simp only [fgSessScanC, entryMatchesC, ddhEqOptC, ddhEqC, liftGdhComp, findMV, letV, bindV,
-    caseOptV, caseSumV, eCaseOpt, v, Comp.iteC, Comp.letC, Comp.caseOptC, Comp.findBoundedM,
-    queryDdh, Comp.queryChal, Expr.bytesBeq, Expr.boolNot, Expr.litBool,
-    pkP1, pkP2, pkP3, pkP4, pkSs, feP1, feP2, feP3, feP4, feSs,
-    mapComp, mapExpr, mapOpExpr, tlAuthSigDdh, pqAtomicOps, atomicPureOps, AtomicPureOp.opSize,
-    Comp.size, Expr.size]; omega
+    (liftGdh1 (fgSessScanC K_on) argE).size ≤ argE.size + bits K_on + 700 :=
+  (liftGdh1_size_le_of (fgSessScanC K_on) argE (B := bits K_on + 698) (by auto_ast)).trans
+    (by omega)
 
 theorem rootSessScanAtomic_cost_le (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
-    (argE : Expr pqAtomicOps Γ (embedTy (.prod (.prod (B 32) fgPosTy) (.prod .nat (.list seqRootEntryTy))))) :
-    (liftGdh1 (rootSessScanC K_on) argE).cost ≤ argE.cost + 24 + 389 * K_on := by
-  rw [liftGdh1, liftCs1_cost]
-  simp only [rootSessScanC, ddhEqC, liftGdhComp, findMV, letV, caseSumV, v, Comp.iteC, Comp.letC,
-    Comp.findBoundedM, queryDdh, Comp.queryChal, Expr.bytesBeq, Expr.boolNot, Expr.litBool, reRk, rePos,
-    mapComp, mapExpr, mapOpExpr, tlAuthSigDdh, aiAuthSigDdh, aiOfIface, AtomicIface.toIface,
-    pqAuthSigAndDdhIface, SignalPqxdh.Costed.pqAuthChalIface, SignalPqxdh.Costed.sigAndDdhOracle,
-    pqAtomicOps, atomicPureOps, AtomicPureOp.cost, Comp.cost, Expr.cost]; norm_num [Nat.max_def]; omega
+    (argE : Expr pqAtomicOps Γ
+      (embedTy (.prod (.prod (B 32) fgPosTy) (.prod .nat (.list seqRootEntryTy))))) :
+    (liftGdh1 (rootSessScanC K_on) argE).cost ≤ argE.cost + 24 + 389 * K_on :=
+  (liftGdh1_cost_le_of (rootSessScanC K_on) argE (B := 22 + 389 * K_on) (by auto_ast)).trans
+    (by omega)
 
 theorem rootSessScanAtomic_ddh_le (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
-    (argE : Expr pqAtomicOps Γ (embedTy (.prod (.prod (B 32) fgPosTy) (.prod .nat (.list seqRootEntryTy))))) :
-    (liftGdh1 (rootSessScanC K_on) argE).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ K_on :=
-  liftGdh1_ddh_le (rootSessScanC K_on) argE K_on (by
-    simp only [rootSessScanC, ddhEqC, liftGdhComp, findMV, letV, caseSumV, Comp.iteC, Comp.letC,
-      Comp.findBoundedM, queryDdh, Comp.queryChal, chalIfaceDdhQueryWeight, Comp.queries]; norm_num [Nat.max_def])
+    (argE : Expr pqAtomicOps Γ
+      (embedTy (.prod (.prod (B 32) fgPosTy) (.prod .nat (.list seqRootEntryTy))))) :
+    (liftGdh1 (rootSessScanC K_on) argE).queries
+      authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ K_on :=
+  liftGdh1_q_le_of _ (rootSessScanC K_on) argE (by auto_ast)
+
 theorem rootSessScanAtomic_sig_eq (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
-    (argE : Expr pqAtomicOps Γ (embedTy (.prod (.prod (B 32) fgPosTy) (.prod .nat (.list seqRootEntryTy))))) :
-    (liftGdh1 (rootSessScanC K_on) argE).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
-  liftGdh1_sig_eq (rootSessScanC K_on) argE (by
-    simp [rootSessScanC, ddhEqC, liftGdhComp, findMV, letV, caseSumV, Comp.iteC, Comp.letC,
-      Comp.findBoundedM, queryDdh, Comp.queryChal, chalIfaceSigQueryWeight, Comp.queries])
+    (argE : Expr pqAtomicOps Γ
+      (embedTy (.prod (.prod (B 32) fgPosTy) (.prod .nat (.list seqRootEntryTy))))) :
+    (liftGdh1 (rootSessScanC K_on) argE).queries
+      authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
+  (liftGdh1_queries (rootSessScanC K_on) argE _).trans (liftGdhComp_atomic_sig_zero _)
+
 theorem rootSessScanAtomic_prim_eq (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
-    (argE : Expr pqAtomicOps Γ (embedTy (.prod (.prod (B 32) fgPosTy) (.prod .nat (.list seqRootEntryTy))))) :
-    (liftGdh1 (rootSessScanC K_on) argE).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight = 0 :=
-  Nat.eq_zero_of_le_zero (liftGdh1_prim_le (rootSessScanC K_on) argE 0 (by
-    simp [rootSessScanC, ddhEqC, liftGdhComp, findMV, letV, caseSumV, Comp.iteC, Comp.letC,
-      Comp.findBoundedM, queryDdh, Comp.queryChal, chalIfacePrimQueryWeight, Comp.queries]))
+    (argE : Expr pqAtomicOps Γ
+      (embedTy (.prod (.prod (B 32) fgPosTy) (.prod .nat (.list seqRootEntryTy))))) :
+    (liftGdh1 (rootSessScanC K_on) argE).queries
+      authChalIfacePrimQueryWeight samplerZeroQueryWeight = 0 :=
+  liftGdh1_q_zero_of _ (rootSessScanC K_on) argE (by auto_ast)
 
 theorem rootSessScanAtomic_size_le (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
-    (argE : Expr pqAtomicOps Γ (embedTy (.prod (.prod (B 32) fgPosTy) (.prod .nat (.list seqRootEntryTy))))) :
-    (liftGdh1 (rootSessScanC K_on) argE).size ≤ argE.size + bits K_on + 160 := by
-  rw [liftGdh1, liftCs1_size]
-  simp only [rootSessScanC, ddhEqC, liftGdhComp, findMV, letV, caseSumV, v, Comp.iteC, Comp.letC,
-    Comp.findBoundedM, queryDdh, Comp.queryChal, Expr.bytesBeq, Expr.boolNot, Expr.litBool, reRk, rePos,
-    mapComp, mapExpr, mapOpExpr, tlAuthSigDdh, pqAtomicOps, atomicPureOps, AtomicPureOp.opSize,
-    Comp.size, Expr.size]; omega
+    (argE : Expr pqAtomicOps Γ
+      (embedTy (.prod (.prod (B 32) fgPosTy) (.prod .nat (.list seqRootEntryTy))))) :
+    (liftGdh1 (rootSessScanC K_on) argE).size ≤ argE.size + bits K_on + 160 :=
+  (liftGdh1_size_le_of (rootSessScanC K_on) argE (B := bits K_on + 158) (by auto_ast)).trans
+    (by omega)
 
-private abbrev RoTup0Ty : Ty pqAtomicSig :=
-  .prod (embedTy fgSimTy)
-    (.prod .nat (.prod fgAuthShadowAuxTy (.prod (PB 192) (_root_.ReductionDsl.B 192))))
-private abbrev PkOptTy : Ty pqAtomicSig := embedTy (.opt patchKeyTy)
-private abbrev PkTy : Ty pqAtomicSig := embedTy patchKeyTy
-private abbrev RawValTy : Ty pqAtomicSig := drKeyT (ℓ := 0) (Pt := Empty)
-private abbrev FgValTy : Ty pqAtomicSig := .prod (drKeyT (ℓ := 0) (Pt := Empty)) .nat
-private abbrev RoRootTup0Ty : Ty pqAtomicSig :=
-  .prod (embedTy fgSimTy)
-    (.prod .nat (.prod fgAuthShadowAuxTy
-      (.prod (.prod (PB 32) (PB 32))
-        (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32)))))
-private abbrev PosTy : Ty pqAtomicSig := embedTy fgPosTy
-private abbrev RootValTy : Ty pqAtomicSig := .prod (.prod (PB 32) (PB 32)) .nat
+/-! ## §3. Core RO Arms (`fgCoreArm_roQuery`, `fgCoreArm_roRootQuery`) -/
+
+private theorem cost_bind_ret_bind_caseOpt_le {Γ : List (Ty pqAtomicSig)} {a b c : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ a} {m : Comp pqAtomicOps pqAuthSigAndDdhIface (a :: Γ) (.opt b)}
+    {t1 : Comp pqAtomicOps pqAuthSigAndDdhIface (.opt b :: a :: Γ) c}
+    {t2 : Comp pqAtomicOps pqAuthSigAndDdhIface (b :: .opt b :: a :: Γ) c}
+    {Be Bm B1 B2 : ℕ}
+    (he : e.cost ≤ Be) (hm : m.cost ≤ Bm) (h1 : t1.cost ≤ B1) (h2 : t2.cost ≤ B2) :
+    (Comp.bind (.ret e) (.bind m (.caseOpt .v0 t1 t2))).cost ≤ Be + Bm + max B1 B2 + 5 := by
+  simp only [Comp.cost, Expr.cost, Expr.v0]
+  omega
 
 theorem fgCoreArm_roQuery_cost_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
@@ -462,93 +1014,78 @@ theorem fgCoreArm_roQuery_cost_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig
     (fgCoreArm_roQuery F simE sigBE auxE secE).cost ≤
       4420 * bits F.K_cap + 1359 * F.K_on + 4800 +
         simE.cost + sigBE.cost + auxE.cost + 2 * secE.cost := by
-  let G0 := RoTup0Ty :: Γ; let G1 := PkOptTy :: G0
-  let GR1 := avlSearchResTy RawValTy :: G1; let GR2 := RawValTy :: GR1; let GR3 := rawAvlTy :: GR2
-  let GF1 := PkTy :: G1; let GF2 := avlSearchResTy FgValTy :: GF1
-  let GF3 := embedTy (.opt seqFgEntryTy) :: GF2; let GF4 := RawValTy :: GF3; let GF5 := fgRoAvlTy :: GF4
-  have hPre := roParsedPrePosAtomic_cost_le (Γ := G0) (.fst (.snd (.snd (.snd .v0))))
-  have hRawSrch := avlSearchB192C_cost_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := G1) (V := RawValTy)
-    (auxRawAvlE (.fst (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1))))
-  have hRawSamp := liftGdh0_sampleDrKey96C_cost_le (Γ := GR1)
-  have hRawIns := avlInsertAtPathC_cost_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := GR2)
-    (auxRawAvlE (.fst (.snd (.snd .v3)))) (.snd .v1) (.snd (.snd (.snd (.snd .v3)))) .v0
-  have hRawMissDk := (aDrKeyAtomicE_cs (Γ := GR3) .v1).1
-  have hRawMissSim := (simPrependRawAndLogE_cs (Γ := GR3) (.fst .v4) (.pair (.fst (.snd (.snd (.snd .v4)))) .v1)).1
-  have hRawHitDk := (aDrKeyAtomicE_cs (Γ := GR2) .v0).1
-  have hRawHitSim := (simPrependLogE_cs (Γ := GR2) (.fst .v3) (.fst (.snd (.snd (.snd .v3))))).1
-  have hFgSrch := avlSearchB192C_cost_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := GF1) (V := FgValTy)
-    (auxFgRoAvlE (.fst (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2))))
-  have hFgScan := fgSessScanAtomic_cost_le F.K_on (Γ := GF2)
-    (.pair .v1 (.pair (.caseOpt (.fst .v0) (.nat 0) (.add (.snd .v0) (.nat 1)))
-      (auxFgSessE (.fst (.snd (.snd .v3))))))
-  have hFgSamp := liftGdh0_sampleDrKey96C_cost_le (Γ := GF3)
-  have hFgIns := avlInsertAtPathC_cost_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := GF4)
-    (auxFgRoAvlE (.fst (.snd (.snd .v5)))) (.snd .v2) (.snd (.snd (.snd (.snd .v5))))
-    (.pair .v0 (auxFgCtrE (.fst (.snd (.snd .v5)))))
-  let tup6 : Expr pqAtomicOps GF5 RoTup0Ty := .var (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))
-  have hFgMissDk := (aDrKeyAtomicE_cs (Γ := GF5) .v1).1
-  have hFgMissSim := (simPrependFgAndLogE_cs (Γ := GF5) (.fst tup6) (.pair .v4 (.pair (.fst (.snd (.snd
-      (.snd tup6)))) .v1))).1
-  have hFgAvlHitDk := (aDrKeyAtomicE_cs (Γ := FgValTy :: GF3) (.fst .v0)).1
-  have hFgAvlHitSim := (simPrependLogE_cs (Γ := FgValTy :: GF3) (.fst .v5) (.fst (.snd (.snd (.snd .v5))))).1
-  have hFgSessHitDk := (aDrKeyAtomicE_cs (Γ := embedTy seqFgEntryTy :: GF3) (.snd (.snd (.snd (.snd (.snd
-      (.snd .v0))))))).1
-  have hFgSessHitSim := (simPrependLogE_cs (Γ := embedTy seqFgEntryTy :: GF3) (.fst .v5) (.fst (.snd (.snd
-      (.snd .v5))))).1
-  dsimp only [fgCoreArm_roQuery, auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE,
-    auxFgRootCtrE, auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, aop,
-    Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5,
-    pqAtomicOps, atomicPureOps, AtomicPureOp.cost, tup6] at *
-  simp only [show bits 0 = 1 from rfl, show bits 1 = 1 from rfl, PNat.val_ofNat] at *; omega
+  dsimp only [fgCoreArm_roQuery]
+  refine (cost_bind_ret_bind_caseOpt_le
+    (Be := simE.cost + sigBE.cost + auxE.cost + 2 * secE.cost + 205)
+    (Bm := 3210)
+    (B1 := 4420 * bits F.K_cap + 1200)
+    (B2 := 4420 * bits F.K_cap + 1359 * F.K_on + 1350) ?_ ?_ ?_ ?_).trans (by omega)
+  · simp only [Expr.cost, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
+      _root_.ReductionDsl.AtomicPureOp.cost, PNat.val_ofNat]
+    omega
+  · refine (roParsedPrePosAtomic_cost_le (.fst (.snd (.snd (.snd .v0))))).trans ?_
+    dsimp only [Expr.cost, Expr.v0]
+    omega
+  · rw [comp_cost_eq_astW]
+    have _h0 := @astW_cost_liftGdh0
+    have _h2 := @astW_cost_avlSearchB192C
+    have _h3 := @astW_cost_avlInsertAtPathC
+    have _he1 := @astW_cost_liftExpr1
+    have _he2 := @astW_cost_liftExpr2
+    auto_ast
+  · rw [comp_cost_eq_astW]
+    have _h0 := @astW_cost_liftGdh0
+    have _h1 := @astW_cost_liftGdh1
+    have _h2 := @astW_cost_avlSearchB192C
+    have _h3 := @astW_cost_avlInsertAtPathC
+    have _he1 := @astW_cost_liftExpr1
+    have _he2 := @astW_cost_liftExpr2
+    auto_ast
 
-private theorem fgCoreArm_roQuery_queries (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+private theorem fgCoreArm_roQuery_q_bounds (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
-    (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy) (secE : Expr pqAtomicOps Γ (PB 192))
-    (w : pqAuthSigAndDdhIface.Tag → ℕ) :
-    (fgCoreArm_roQuery F simE sigBE auxE secE).queries w samplerZeroQueryWeight =
-      (liftGdh1 (Γ := RoTup0Ty :: Γ) roParsedPrePosC (.fst (.snd (.snd (.snd .v0))))).queries
-          w samplerZeroQueryWeight +
-        (liftGdh1 (Γ := avlSearchResTy FgValTy :: PkTy :: PkOptTy :: RoTup0Ty :: Γ)
-          (fgSessScanC F.K_on)
-          (.pair .v1 (.pair (.caseOpt (.fst .v0) (.nat 0) (.add (.snd .v0) (.nat 1)))
-            (auxFgSessE (.fst (.snd (.snd .v3))))))).queries w samplerZeroQueryWeight := by
-  have hRS := avlSearchB192C_queries (I := pqAuthSigAndDdhIface) w samplerZeroQueryWeight F.K_cap
-    (Γ := PkOptTy :: RoTup0Ty :: Γ) (V := RawValTy)
-    (auxRawAvlE (.fst (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1))))
-  have hRD := liftGdh0_sampleDrKey96C_queries (Γ := avlSearchResTy RawValTy :: PkOptTy :: RoTup0Ty :: Γ) w
-  have hRI := avlInsertAtPathC_queries (I := pqAuthSigAndDdhIface) w samplerZeroQueryWeight F.K_cap
-    (Γ := RawValTy :: avlSearchResTy RawValTy :: PkOptTy :: RoTup0Ty :: Γ)
-    (auxRawAvlE (.fst (.snd (.snd .v3)))) (.snd .v1) (.snd (.snd (.snd (.snd .v3)))) .v0
-  have hFS := avlSearchB192C_queries (I := pqAuthSigAndDdhIface) w samplerZeroQueryWeight F.K_cap
-    (Γ := PkTy :: PkOptTy :: RoTup0Ty :: Γ) (V := FgValTy)
-    (auxFgRoAvlE (.fst (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2))))
-  have hFD := liftGdh0_sampleDrKey96C_queries
-    (Γ := embedTy (.opt seqFgEntryTy) :: avlSearchResTy FgValTy :: PkTy :: PkOptTy :: RoTup0Ty :: Γ) w
-  have hFI := avlInsertAtPathC_queries (I := pqAuthSigAndDdhIface) w samplerZeroQueryWeight F.K_cap
-    (Γ := RawValTy :: embedTy (.opt seqFgEntryTy) :: avlSearchResTy FgValTy ::
-      PkTy :: PkOptTy :: RoTup0Ty :: Γ)
-    (auxFgRoAvlE (.fst (.snd (.snd .v5)))) (.snd .v2) (.snd (.snd (.snd (.snd .v5))))
-    (.pair .v0 (auxFgCtrE (.fst (.snd (.snd .v5)))))
-  simp only [fgCoreArm_roQuery, Comp.queries, hRS, hRD, hRI, hFS, hFD, hFI]; omega
+    (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy) (secE : Expr pqAtomicOps Γ (PB 192)) :
+    (fgCoreArm_roQuery F simE sigBE auxE secE).queries
+      authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ 4 * F.K_on ∧
+    (fgCoreArm_roQuery F simE sigBE auxE secE).queries
+      authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 ∧
+    (fgCoreArm_roQuery F simE sigBE auxE secE).queries
+      authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 4 := by
+  have _h0 := @astW_q_liftGdh0
+  have _h1 := @astW_q_liftGdh1
+  have _h2 := fun {Δ V} w cap tbl key =>
+    astW_q_eq_zero_of (Γ := Δ) w _ (avlSearchB192C_queries (V := V) w samplerZeroQueryWeight cap tbl key)
+  have _h3 := fun {Δ K V} w cap tbl path key val =>
+    astW_q_eq_zero_of (Γ := Δ) w _
+      (avlInsertAtPathC_queries (K := K) (V := V) w samplerZeroQueryWeight cap tbl path key val)
+  refine ⟨?_, Nat.eq_zero_of_le_zero ?_, ?_⟩
+  · rw [comp_queries_eq_astW]
+    auto_ast
+  · rw [comp_queries_eq_astW]
+    auto_ast
+  · rw [comp_queries_eq_astW]
+    auto_ast
 
 theorem fgCoreArm_roQuery_ddh_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
     (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy) (secE : Expr pqAtomicOps Γ (PB 192)) :
-    (fgCoreArm_roQuery F simE sigBE auxE secE).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ 4 * F.K_on := by
-  refine (fgCoreArm_roQuery_queries F simE sigBE auxE secE _).trans_le ?_
-  rw [roParsedPrePosAtomic_ddh_eq, Nat.zero_add]; exact fgSessScanAtomic_ddh_le F.K_on _
+    (fgCoreArm_roQuery F simE sigBE auxE secE).queries
+      authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ 4 * F.K_on :=
+  (fgCoreArm_roQuery_q_bounds F simE sigBE auxE secE).1
+
 theorem fgCoreArm_roQuery_sig_eq (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
     (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy) (secE : Expr pqAtomicOps Γ (PB 192)) :
-    (fgCoreArm_roQuery F simE sigBE auxE secE).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 := by
-  refine (fgCoreArm_roQuery_queries F simE sigBE auxE secE _).trans ?_
-  rw [roParsedPrePosAtomic_sig_eq, fgSessScanAtomic_sig_eq]
+    (fgCoreArm_roQuery F simE sigBE auxE secE).queries
+      authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
+  (fgCoreArm_roQuery_q_bounds F simE sigBE auxE secE).2.1
+
 theorem fgCoreArm_roQuery_prim_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
     (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy) (secE : Expr pqAtomicOps Γ (PB 192)) :
-    (fgCoreArm_roQuery F simE sigBE auxE secE).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 4 := by
-  refine (fgCoreArm_roQuery_queries F simE sigBE auxE secE _).trans_le ?_
-  rw [fgSessScanAtomic_prim_eq, Nat.add_zero]; exact roParsedPrePosAtomic_prim_le _
+    (fgCoreArm_roQuery F simE sigBE auxE secE).queries
+      authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 4 :=
+  (fgCoreArm_roQuery_q_bounds F simE sigBE auxE secE).2.2
 
 theorem fgCoreArm_roQuery_size_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
@@ -556,45 +1093,17 @@ theorem fgCoreArm_roQuery_size_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig
     (fgCoreArm_roQuery F simE sigBE auxE secE).size ≤
       4 * bits F.K_cap + bits F.K_on + 6900 +
         simE.size + sigBE.size + auxE.size + 2 * secE.size := by
-  let G0 := RoTup0Ty :: Γ; let G1 := PkOptTy :: G0
-  let GR1 := avlSearchResTy RawValTy :: G1; let GR2 := RawValTy :: GR1; let GR3 := rawAvlTy :: GR2
-  let GF1 := PkTy :: G1; let GF2 := avlSearchResTy FgValTy :: GF1
-  let GF3 := embedTy (.opt seqFgEntryTy) :: GF2; let GF4 := RawValTy :: GF3; let GF5 := fgRoAvlTy :: GF4
-  have hCap := bits_avlHeightCap_le F.K_cap
-  have hPre := roParsedPrePosAtomic_size_le (Γ := G0) (.fst (.snd (.snd (.snd .v0))))
-  have hRawSrch := avlSearchB192C_size_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := G1) (V := RawValTy)
-    (auxRawAvlE (.fst (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1))))
-  have hRawSamp := liftGdh0_sampleDrKey96C_size_le (Γ := GR1)
-  have hRawIns := avlInsertAtPathC_size_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := GR2)
-    (auxRawAvlE (.fst (.snd (.snd .v3)))) (.snd .v1) (.snd (.snd (.snd (.snd .v3)))) .v0
-  have hRawMissDk := (aDrKeyAtomicE_cs (Γ := GR3) .v1).2
-  have hRawMissSim := (simPrependRawAndLogE_cs (Γ := GR3) (.fst .v4) (.pair (.fst (.snd (.snd (.snd .v4)))) .v1)).2
-  have hRawHitDk := (aDrKeyAtomicE_cs (Γ := GR2) .v0).2
-  have hRawHitSim := (simPrependLogE_cs (Γ := GR2) (.fst .v3) (.fst (.snd (.snd (.snd .v3))))).2
-  have hFgSrch := avlSearchB192C_size_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := GF1) (V := FgValTy)
-    (auxFgRoAvlE (.fst (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2))))
-  have hFgScan := fgSessScanAtomic_size_le F.K_on (Γ := GF2)
-    (.pair .v1 (.pair (.caseOpt (.fst .v0) (.nat 0) (.add (.snd .v0) (.nat 1)))
-      (auxFgSessE (.fst (.snd (.snd .v3))))))
-  have hFgSamp := liftGdh0_sampleDrKey96C_size_le (Γ := GF3)
-  have hFgIns := avlInsertAtPathC_size_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := GF4)
-    (auxFgRoAvlE (.fst (.snd (.snd .v5)))) (.snd .v2) (.snd (.snd (.snd (.snd .v5))))
-    (.pair .v0 (auxFgCtrE (.fst (.snd (.snd .v5)))))
-  let tup6 : Expr pqAtomicOps GF5 RoTup0Ty := .var (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))
-  have hFgMissDk := (aDrKeyAtomicE_cs (Γ := GF5) .v1).2
-  have hFgMissSim := (simPrependFgAndLogE_cs (Γ := GF5) (.fst tup6) (.pair .v4 (.pair (.fst (.snd (.snd
-      (.snd tup6)))) .v1))).2
-  have hFgAvlHitDk := (aDrKeyAtomicE_cs (Γ := FgValTy :: GF3) (.fst .v0)).2
-  have hFgAvlHitSim := (simPrependLogE_cs (Γ := FgValTy :: GF3) (.fst .v5) (.fst (.snd (.snd (.snd .v5))))).2
-  have hFgSessHitDk := (aDrKeyAtomicE_cs (Γ := embedTy seqFgEntryTy :: GF3) (.snd (.snd (.snd (.snd (.snd
-      (.snd .v0))))))).2
-  have hFgSessHitSim := (simPrependLogE_cs (Γ := embedTy seqFgEntryTy :: GF3) (.fst .v5) (.fst (.snd (.snd
-      (.snd .v5))))).2
-  dsimp only [fgCoreArm_roQuery, auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE,
-    auxFgRootCtrE, auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, aop,
-    Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5,
-    pqAtomicOps, atomicPureOps, AtomicPureOp.opSize, tup6] at *
-  simp only [show bits 0 = 1 from rfl, show bits 1 = 1 from rfl] at *; omega
+  rw [comp_size_eq_astM, expr_size_eq_astM pqAuthSigAndDdhIface simE,
+    expr_size_eq_astM pqAuthSigAndDdhIface sigBE,
+    expr_size_eq_astM pqAuthSigAndDdhIface auxE,
+    expr_size_eq_astM pqAuthSigAndDdhIface secE]
+  have _h0 := @astM_size_liftGdh0
+  have _h1 := @astM_size_liftGdh1
+  have _h2 := @astM_size_avlSearchB192C
+  have _h3 := @astM_size_avlInsertAtPathC
+  have _he1 := @astM_size_liftExpr1
+  have _he2 := @astM_size_liftExpr2
+  auto_ast
 
 theorem fgCoreArm_roRootQuery_cost_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
@@ -603,72 +1112,67 @@ theorem fgCoreArm_roRootQuery_cost_le (F : AuthKindFuels) {Γ : List (Ty pqAtomi
     (fgCoreArm_roRootQuery F simE sigBE auxE inpE).cost ≤
       4080 * bits F.K_cap + 389 * F.K_on + 1450 +
         simE.cost + sigBE.cost + auxE.cost + 2 * inpE.cost := by
-  let R0 := RoRootTup0Ty :: Γ; let R1 := PosTy :: R0; let R2 := avlSearchResTy RootValTy :: R1
-  let R3 := embedTy (.opt seqRootEntryTy) :: R2; let R4 := .prod (PB 32) (PB 32) :: R3
-  have hPos := mkSecretPosAtomic_cost_le (Γ := R0) (.snd (.fst (.snd (.snd (.snd .v0)))))
-  have hSrch := avlSearchPair32C_cost_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := R1) (V := RootValTy)
-    (auxFgRootRoAvlE (.fst (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1))))
-  have hScan := rootSessScanAtomic_cost_le F.K_on (Γ := R2)
-    (.pair (.pair (.fst (.fst (.snd (.snd (.snd .v2))))) .v1)
-      (.pair (.caseOpt (.fst .v0) (.nat 0) (.add (.snd .v0) (.nat 1))) (auxFgRootSessE (.fst (.snd (.snd .v2))))))
-  have hSamp := liftGdh0_sampleRootPair64LegC_cost_le (Γ := R3)
-  have hIns := avlInsertAtPathC_cost_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := R4)
-    (auxFgRootRoAvlE (.fst (.snd (.snd .v4)))) (.snd .v2) (.snd (.snd (.snd (.snd .v4))))
-    (.pair .v0 (auxFgRootCtrE (.fst (.snd (.snd .v4)))))
-  have hMissResp := (aRootKdfAtomicE_cs (Γ := fgRootRoAvlTy :: R4) .v1).1
-  have hMissSim := (simPrependRootE_cs (Γ := fgRootRoAvlTy :: R4)
-    (.fst .v5) (.pair (.fst (.fst (.snd (.snd (.snd .v5))))) (.pair .v4 .v1))).1
-  have hAvlHitResp := (aRootKdfAtomicE_cs (Γ := RootValTy :: R3) (.fst .v0)).1
-  have hSessHitResp := (aRootKdfAtomicE_cs (Γ := embedTy seqRootEntryTy :: R3) (.snd (.snd (.snd .v0)))).1
-  dsimp only [fgCoreArm_roRootQuery, auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE,
-    auxFgRootCtrE, auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, aop,
-    Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5,
-    pqAtomicOps, atomicPureOps, AtomicPureOp.cost] at *
-  simp only [show bits 0 = 1 from rfl, show bits 1 = 1 from rfl, PNat.val_ofNat] at *; omega
+  rw [comp_cost_eq_astW, expr_cost_eq_astW pqAuthSigAndDdhIface simE,
+    expr_cost_eq_astW pqAuthSigAndDdhIface sigBE,
+    expr_cost_eq_astW pqAuthSigAndDdhIface auxE,
+    expr_cost_eq_astW pqAuthSigAndDdhIface inpE]
+  have _h0 := @astW_cost_liftGdh0
+  have _h1 := @astW_cost_liftGdh1
+  have _h2 := @astW_cost_avlSearchPair32C
+  have _h3 := @astW_cost_avlInsertAtPathC
+  have _he1 := @astW_cost_liftExpr1
+  have _he2 := @astW_cost_liftExpr2
+  auto_ast
 
-private theorem fgCoreArm_roRootQuery_queries (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+private theorem fgCoreArm_roRootQuery_q_bounds (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
     (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy)
-    (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32)))
-    (w : pqAuthSigAndDdhIface.Tag → ℕ) :
-    (fgCoreArm_roRootQuery F simE sigBE auxE inpE).queries w samplerZeroQueryWeight =
-      (liftGdh1 (Γ := RoRootTup0Ty :: Γ) (mkSecretPosC (.var .vz))
-          (.snd (.fst (.snd (.snd (.snd .v0)))))).queries w samplerZeroQueryWeight +
-        (liftGdh1 (Γ := avlSearchResTy RootValTy :: PosTy :: RoRootTup0Ty :: Γ)
-          (rootSessScanC F.K_on)
-          (.pair (.pair (.fst (.fst (.snd (.snd (.snd .v2))))) .v1)
-            (.pair (.caseOpt (.fst .v0) (.nat 0) (.add (.snd .v0) (.nat 1)))
-              (auxFgRootSessE (.fst (.snd (.snd .v2))))))).queries w samplerZeroQueryWeight := by
-  have hS := avlSearchPair32C_queries (I := pqAuthSigAndDdhIface) w samplerZeroQueryWeight F.K_cap
-    (Γ := PosTy :: RoRootTup0Ty :: Γ) (V := RootValTy)
-    (auxFgRootRoAvlE (.fst (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1))))
-  have hD := liftGdh0_sampleRootPair64LegC_queries
-    (Γ := embedTy (.opt seqRootEntryTy) :: avlSearchResTy RootValTy :: PosTy :: RoRootTup0Ty :: Γ) w
-  have hI := avlInsertAtPathC_queries (I := pqAuthSigAndDdhIface) w samplerZeroQueryWeight F.K_cap
-    (Γ := .prod (PB 32) (PB 32) :: embedTy (.opt seqRootEntryTy) ::
-      avlSearchResTy RootValTy :: PosTy :: RoRootTup0Ty :: Γ)
-    (auxFgRootRoAvlE (.fst (.snd (.snd .v4)))) (.snd .v2) (.snd (.snd (.snd (.snd .v4))))
-    (.pair .v0 (auxFgRootCtrE (.fst (.snd (.snd .v4)))))
-  simp only [fgCoreArm_roRootQuery, Comp.queries, hS, hD, hI]; omega
+    (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
+    (fgCoreArm_roRootQuery F simE sigBE auxE inpE).queries
+      authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ F.K_on ∧
+    (fgCoreArm_roRootQuery F simE sigBE auxE inpE).queries
+      authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 ∧
+    (fgCoreArm_roRootQuery F simE sigBE auxE inpE).queries
+      authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 1 := by
+  have _h0 := @astW_q_liftGdh0
+  have _h1 := @astW_q_liftGdh1
+  have _h2 := fun {Δ V} w cap tbl key =>
+    astW_q_eq_zero_of (Γ := Δ) w _
+      (avlSearchPair32C_queries (V := V) w samplerZeroQueryWeight cap tbl key)
+  have _h3 := fun {Δ K V} w cap tbl path key val =>
+    astW_q_eq_zero_of (Γ := Δ) w _
+      (avlInsertAtPathC_queries (K := K) (V := V) w samplerZeroQueryWeight cap tbl path key val)
+  refine ⟨?_, Nat.eq_zero_of_le_zero ?_, ?_⟩
+  · rw [comp_queries_eq_astW]
+    auto_ast
+  · rw [comp_queries_eq_astW]
+    auto_ast
+  · rw [comp_queries_eq_astW]
+    auto_ast
 
 theorem fgCoreArm_roRootQuery_ddh_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
-    (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy) (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
-    (fgCoreArm_roRootQuery F simE sigBE auxE inpE).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ F.K_on := by
-  refine (fgCoreArm_roRootQuery_queries F simE sigBE auxE inpE _).trans_le ?_
-  rw [mkSecretPosAtomic_ddh_eq, Nat.zero_add]; exact rootSessScanAtomic_ddh_le F.K_on _
+    (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy)
+    (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
+    (fgCoreArm_roRootQuery F simE sigBE auxE inpE).queries
+      authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ F.K_on :=
+  (fgCoreArm_roRootQuery_q_bounds F simE sigBE auxE inpE).1
+
 theorem fgCoreArm_roRootQuery_sig_eq (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
-    (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy) (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
-    (fgCoreArm_roRootQuery F simE sigBE auxE inpE).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 := by
-  refine (fgCoreArm_roRootQuery_queries F simE sigBE auxE inpE _).trans ?_
-  rw [mkSecretPosAtomic_sig_eq, rootSessScanAtomic_sig_eq]
+    (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy)
+    (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
+    (fgCoreArm_roRootQuery F simE sigBE auxE inpE).queries
+      authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
+  (fgCoreArm_roRootQuery_q_bounds F simE sigBE auxE inpE).2.1
+
 theorem fgCoreArm_roRootQuery_prim_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
-    (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy) (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
-    (fgCoreArm_roRootQuery F simE sigBE auxE inpE).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 1 := by
-  refine (fgCoreArm_roRootQuery_queries F simE sigBE auxE inpE _).trans_le ?_
-  rw [rootSessScanAtomic_prim_eq, Nat.add_zero]; exact mkSecretPosAtomic_prim_le _
+    (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy)
+    (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
+    (fgCoreArm_roRootQuery F simE sigBE auxE inpE).queries
+      authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 1 :=
+  (fgCoreArm_roRootQuery_q_bounds F simE sigBE auxE inpE).2.2
 
 theorem fgCoreArm_roRootQuery_size_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
@@ -677,172 +1181,153 @@ theorem fgCoreArm_roRootQuery_size_le (F : AuthKindFuels) {Γ : List (Ty pqAtomi
     (fgCoreArm_roRootQuery F simE sigBE auxE inpE).size ≤
       2 * bits F.K_cap + bits F.K_on + 2700 +
         simE.size + sigBE.size + auxE.size + 2 * inpE.size := by
-  let R0 := RoRootTup0Ty :: Γ; let R1 := PosTy :: R0; let R2 := avlSearchResTy RootValTy :: R1
-  let R3 := embedTy (.opt seqRootEntryTy) :: R2; let R4 := .prod (PB 32) (PB 32) :: R3
-  have hCap := bits_avlHeightCap_le F.K_cap
-  have hPos := mkSecretPosAtomic_size_le (Γ := R0) (.snd (.fst (.snd (.snd (.snd .v0)))))
-  have hSrch := avlSearchPair32C_size_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := R1) (V := RootValTy)
-    (auxFgRootRoAvlE (.fst (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1))))
-  have hScan := rootSessScanAtomic_size_le F.K_on (Γ := R2)
-    (.pair (.pair (.fst (.fst (.snd (.snd (.snd .v2))))) .v1)
-      (.pair (.caseOpt (.fst .v0) (.nat 0) (.add (.snd .v0) (.nat 1))) (auxFgRootSessE (.fst (.snd (.snd .v2))))))
-  have hSamp := liftGdh0_sampleRootPair64LegC_size_le (Γ := R3)
-  have hIns := avlInsertAtPathC_size_le (I := pqAuthSigAndDdhIface) F.K_cap (Γ := R4)
-    (auxFgRootRoAvlE (.fst (.snd (.snd .v4)))) (.snd .v2) (.snd (.snd (.snd (.snd .v4))))
-    (.pair .v0 (auxFgRootCtrE (.fst (.snd (.snd .v4)))))
-  have hMissResp := (aRootKdfAtomicE_cs (Γ := fgRootRoAvlTy :: R4) .v1).2
-  have hMissSim := (simPrependRootE_cs (Γ := fgRootRoAvlTy :: R4)
-    (.fst .v5) (.pair (.fst (.fst (.snd (.snd (.snd .v5))))) (.pair .v4 .v1))).2
-  have hAvlHitResp := (aRootKdfAtomicE_cs (Γ := RootValTy :: R3) (.fst .v0)).2
-  have hSessHitResp := (aRootKdfAtomicE_cs (Γ := embedTy seqRootEntryTy :: R3) (.snd (.snd (.snd .v0)))).2
-  dsimp only [fgCoreArm_roRootQuery, auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE,
-    auxFgRootCtrE, auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, aop,
-    Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5,
-    pqAtomicOps, atomicPureOps, AtomicPureOp.opSize] at *
-  simp only [show bits 0 = 1 from rfl, show bits 1 = 1 from rfl] at *; omega
+  rw [comp_size_eq_astM, expr_size_eq_astM pqAuthSigAndDdhIface simE,
+    expr_size_eq_astM pqAuthSigAndDdhIface sigBE,
+    expr_size_eq_astM pqAuthSigAndDdhIface auxE,
+    expr_size_eq_astM pqAuthSigAndDdhIface inpE]
+  have _h0 := @astM_size_liftGdh0
+  have _h1 := @astM_size_liftGdh1
+  have _h2 := @astM_size_avlSearchPair32C
+  have _h3 := @astM_size_avlInsertAtPathC
+  have _he1 := @astM_size_liftExpr1
+  have _he2 := @astM_size_liftExpr2
+  auto_ast
 
-private theorem a1gWrapCoreArm_cost_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
-    (stE : Expr pqAtomicOps Γ a1g2ShadowStTy) (core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy) :
-    (a1gWrapCoreArm F stE core).cost ≤ core.cost + 5 * F.K_on + 3 * stE.cost + 70 := by
-  have hHalt := a1gHaltGuard2E_cost_le F.K_on (.fst (.fst (.fst stE))) (.snd (.fst (.fst stE)))
-  simp only [a1gWrapCoreArm, aNoneAtomicE, compRename_cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1] at hHalt ⊢
-  omega
+/-! ## §4. Top-Level `a1g` and `a1s` Kind-1 Arms -/
 
-private theorem a1gWrapCoreArm_queries (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
-    (stE : Expr pqAtomicOps Γ a1g2ShadowStTy) (core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy)
-    (w : pqAuthSigAndDdhIface.Tag → ℕ) :
-    (a1gWrapCoreArm F stE core).queries w samplerZeroQueryWeight = core.queries w samplerZeroQueryWeight := by
-  simp [a1gWrapCoreArm, compRename_queries, Comp.queries]
+/-- Bundled `ArmBnd` certificates for the two `a1g` kind-1 RO arms (reused by `AuthGapDhKCost`). -/
+theorem a1gRoArmBnds (F : AuthKindFuels) :
+    ArmBnd (a1gArm_roQuery F) (authKind1ArmCostBound F) (4 * F.K_on) 0 4
+      (authKind1ArmSizeBound F) ∧
+    ArmBnd (a1gArm_roRootQuery F) (authKind1RoRootArmCostBound F) F.K_on 0 1
+      (authKind1ArmSizeBound F) := by
+  refine ⟨a1gWrap_bnd F _
+      ⟨fgCoreArm_roQuery_cost_le F _ _ _ _, fgCoreArm_roQuery_ddh_le F _ _ _ _,
+       (fgCoreArm_roQuery_sig_eq F _ _ _ _).le, fgCoreArm_roQuery_prim_le F _ _ _ _,
+       fgCoreArm_roQuery_size_le F _ _ _ _⟩ ?_ le_rfl le_rfl le_rfl ?_,
+    a1gWrap_bnd F _
+      ⟨fgCoreArm_roRootQuery_cost_le F _ _ _ _, fgCoreArm_roRootQuery_ddh_le F _ _ _ _,
+       (fgCoreArm_roRootQuery_sig_eq F _ _ _ _).le, fgCoreArm_roRootQuery_prim_le F _ _ _ _,
+       fgCoreArm_roRootQuery_size_le F _ _ _ _⟩ ?_ le_rfl le_rfl le_rfl ?_⟩
+  · dsimp only [authKind1ArmCostBound, Expr.cost, Expr.v0, Expr.v1]
+    omega
+  · dsimp only [authKind1ArmSizeBound, Expr.size, Expr.v0, Expr.v1]
+    omega
+  · dsimp only [authKind1RoRootArmCostBound, Expr.cost, Expr.v0, Expr.v1]
+    omega
+  · dsimp only [authKind1ArmSizeBound, Expr.size, Expr.v0, Expr.v1]
+    omega
 
-private theorem a1gWrapCoreArm_size_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
-    (stE : Expr pqAtomicOps Γ a1g2ShadowStTy) (core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy) :
-    (a1gWrapCoreArm F stE core).size ≤ core.size + bits F.K_on + 4 * stE.size + 80 := by
-  have hHalt := a1gHaltGuard2E_size_le F.K_on (.fst (.fst (.fst stE))) (.snd (.fst (.fst stE)))
-  simp only [a1gWrapCoreArm, aNoneAtomicE, compRename_size, Comp.size, Expr.size, Expr.v0, Expr.v1] at hHalt ⊢
-  omega
+/-- Bundled `ArmBnd` certificates for the two `a1s` kind-1 RO arms (reused by `AuthGapDhKCost`). -/
+theorem a1sRoArmBnds (F : AuthKindFuels) :
+    ArmBnd (a1sArm_roQuery F) (authKind1ArmCostBound F) (4 * F.K_on) 0 4
+      (authKind1ArmSizeBound F) ∧
+    ArmBnd (a1sArm_roRootQuery F) (authKind1RoRootArmCostBound F) F.K_on 0 1
+      (authKind1ArmSizeBound F) := by
+  refine ⟨a1sWrap_bnd F _
+      ⟨fgCoreArm_roQuery_cost_le F _ _ _ _, fgCoreArm_roQuery_ddh_le F _ _ _ _,
+       (fgCoreArm_roQuery_sig_eq F _ _ _ _).le, fgCoreArm_roQuery_prim_le F _ _ _ _,
+       fgCoreArm_roQuery_size_le F _ _ _ _⟩ ?_ le_rfl le_rfl le_rfl ?_,
+    a1sWrap_bnd F _
+      ⟨fgCoreArm_roRootQuery_cost_le F _ _ _ _, fgCoreArm_roRootQuery_ddh_le F _ _ _ _,
+       (fgCoreArm_roRootQuery_sig_eq F _ _ _ _).le, fgCoreArm_roRootQuery_prim_le F _ _ _ _,
+       fgCoreArm_roRootQuery_size_le F _ _ _ _⟩ ?_ le_rfl le_rfl le_rfl ?_⟩
+  · dsimp only [a1sSimAtomicE, a1sSigBAtomicE, authKind1ArmCostBound, Expr.cost, Expr.v0, Expr.v1]
+    omega
+  · dsimp only [a1sSimAtomicE, a1sSigBAtomicE, authKind1ArmSizeBound, Expr.size, Expr.v0, Expr.v1]
+    omega
+  · dsimp only [a1sSimAtomicE, a1sSigBAtomicE, authKind1RoRootArmCostBound,
+      Expr.cost, Expr.v0, Expr.v1]
+    omega
+  · dsimp only [a1sSimAtomicE, a1sSigBAtomicE, authKind1ArmSizeBound, Expr.size, Expr.v0, Expr.v1]
+    omega
 
-private theorem a1sWrapNonSendArm_cost_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
-    (stE : Expr pqAtomicOps Γ a1s2ShadowStTy) (core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy) :
-    (a1sWrapNonSendArm F stE core).cost ≤ core.cost + 5 * F.K_on + 4 * stE.cost + 160 := by
-  have hFrz := a1sIsFrozenE_cost_le (.fst stE); have hPa := a1sCaseAPa2AtomicE_cost_le (.fst stE)
-  have hHalt := a1gHaltGuard2E_cost_le F.K_on (a1sCaseAPa2AtomicE (.fst stE)) (a1sSimAtomicE (.fst stE))
-  have hPut := a1sPutSimSigBE_cost_le (Γ := fgCoreOutTy :: .prod a1s2ShadowStTy .unit :: Γ)
-    (.fst (.fst .v1)) (.fst (.snd .v0))
-  simp only [a1sWrapNonSendArm, a1sDelegateCoreArm, a1sSimAtomicE, aNoneAtomicE,
-    compRename_cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1] at hFrz hPa hHalt hPut ⊢; omega
+theorem a1gArm_roQuery_cost_le (F : AuthKindFuels) :
+    (a1gArm_roQuery F).cost ≤ authKind1ArmCostBound F :=
+  (a1gRoArmBnds F).1.1
 
-private theorem a1sWrapNonSendArm_queries (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
-    (stE : Expr pqAtomicOps Γ a1s2ShadowStTy) (core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy)
-    (w : pqAuthSigAndDdhIface.Tag → ℕ) :
-    (a1sWrapNonSendArm F stE core).queries w samplerZeroQueryWeight = core.queries w samplerZeroQueryWeight := by
-  simp [a1sWrapNonSendArm, a1sDelegateCoreArm, compRename_queries, Comp.queries]
-
-private theorem a1sWrapNonSendArm_size_le (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
-    (stE : Expr pqAtomicOps Γ a1s2ShadowStTy) (core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy) :
-    (a1sWrapNonSendArm F stE core).size ≤ core.size + bits F.K_on + 6 * stE.size + 180 := by
-  have hFrz := a1sIsFrozenE_size_le (.fst stE); have hPa := a1sCaseAPa2AtomicE_size_le (.fst stE)
-  have hHalt := a1gHaltGuard2E_size_le F.K_on (a1sCaseAPa2AtomicE (.fst stE)) (a1sSimAtomicE (.fst stE))
-  have hPut := a1sPutSimSigBE_size_le (Γ := fgCoreOutTy :: .prod a1s2ShadowStTy .unit :: Γ)
-    (.fst (.fst .v1)) (.fst (.snd .v0))
-  simp only [a1sWrapNonSendArm, a1sDelegateCoreArm, a1sSimAtomicE, aNoneAtomicE,
-    compRename_size, Comp.size, Expr.size, Expr.v0, Expr.v1] at hFrz hPa hHalt hPut ⊢; omega
-
-theorem a1gArm_roQuery_cost_le (F : AuthKindFuels) : (a1gArm_roQuery F).cost ≤ authKind1ArmCostBound F := by
-  dsimp only [a1gArm_roQuery]
-  refine Nat.le_trans (a1gWrapCoreArm_cost_le F (Γ := [PB 192, a1g2ShadowStTy, authQueryAtomicTy]) .v1 _) ?_
-  have hC := fgCoreArm_roQuery_cost_le F (Γ := [PB 192, a1g2ShadowStTy, authQueryAtomicTy])
-    (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0
-  dsimp only [authKind1ArmCostBound, Expr.cost, Expr.v0, Expr.v1] at hC ⊢; omega
 theorem a1gArm_roQuery_ddh_le (F : AuthKindFuels) :
     (a1gArm_roQuery F).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ 4 * F.K_on :=
-  (a1gWrapCoreArm_queries F .v1 _ _).trans_le (fgCoreArm_roQuery_ddh_le F _ _ _ _)
+  (a1gRoArmBnds F).1.2.1
+
 theorem a1gArm_roQuery_sig_eq (F : AuthKindFuels) :
     (a1gArm_roQuery F).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
-  (a1gWrapCoreArm_queries F .v1 _ _).trans (fgCoreArm_roQuery_sig_eq F _ _ _ _)
+  Nat.eq_zero_of_le_zero (a1gRoArmBnds F).1.2.2.1
+
 theorem a1gArm_roQuery_prim_le (F : AuthKindFuels) :
     (a1gArm_roQuery F).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 4 :=
-  (a1gWrapCoreArm_queries F .v1 _ _).trans_le (fgCoreArm_roQuery_prim_le F _ _ _ _)
-theorem a1gArm_roQuery_size_le (F : AuthKindFuels) : (a1gArm_roQuery F).size ≤ authKind1ArmSizeBound F := by
-  dsimp only [a1gArm_roQuery]
-  refine Nat.le_trans (a1gWrapCoreArm_size_le F (Γ := [PB 192, a1g2ShadowStTy, authQueryAtomicTy]) .v1 _) ?_
-  have hC := fgCoreArm_roQuery_size_le F (Γ := [PB 192, a1g2ShadowStTy, authQueryAtomicTy])
-    (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0
-  dsimp only [authKind1ArmSizeBound, Expr.size, Expr.v0, Expr.v1] at hC ⊢; omega
+  (a1gRoArmBnds F).1.2.2.2.1
+
+theorem a1gArm_roQuery_size_le (F : AuthKindFuels) :
+    (a1gArm_roQuery F).size ≤ authKind1ArmSizeBound F :=
+  (a1gRoArmBnds F).1.2.2.2.2
 
 theorem a1gArm_roRootQuery_cost_sharp_le (F : AuthKindFuels) :
-    (a1gArm_roRootQuery F).cost ≤ authKind1RoRootArmCostBound F := by
-  dsimp only [a1gArm_roRootQuery]
-  refine Nat.le_trans (a1gWrapCoreArm_cost_le F (Γ := [.prod (PB 32) (PB 32), a1g2ShadowStTy,
-      authQueryAtomicTy]) .v1 _) ?_
-  have hC := fgCoreArm_roRootQuery_cost_le F (Γ := [.prod (PB 32) (PB 32), a1g2ShadowStTy, authQueryAtomicTy])
-    (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0
-  dsimp only [authKind1RoRootArmCostBound, Expr.cost, Expr.v0, Expr.v1] at hC ⊢; omega
-theorem a1gArm_roRootQuery_cost_le (F : AuthKindFuels) : (a1gArm_roRootQuery F).cost ≤ authKind1ArmCostBound F :=
+    (a1gArm_roRootQuery F).cost ≤ authKind1RoRootArmCostBound F :=
+  (a1gRoArmBnds F).2.1
+
+theorem a1gArm_roRootQuery_cost_le (F : AuthKindFuels) :
+    (a1gArm_roRootQuery F).cost ≤ authKind1ArmCostBound F :=
   Nat.le_trans (a1gArm_roRootQuery_cost_sharp_le F) (authKind1RoRootArmCostBound_le F)
+
 theorem a1gArm_roRootQuery_ddh_le (F : AuthKindFuels) :
     (a1gArm_roRootQuery F).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ F.K_on :=
-  (a1gWrapCoreArm_queries F .v1 _ _).trans_le (fgCoreArm_roRootQuery_ddh_le F _ _ _ _)
+  (a1gRoArmBnds F).2.2.1
+
 theorem a1gArm_roRootQuery_sig_eq (F : AuthKindFuels) :
     (a1gArm_roRootQuery F).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
-  (a1gWrapCoreArm_queries F .v1 _ _).trans (fgCoreArm_roRootQuery_sig_eq F _ _ _ _)
+  Nat.eq_zero_of_le_zero (a1gRoArmBnds F).2.2.2.1
+
 theorem a1gArm_roRootQuery_prim_le (F : AuthKindFuels) :
     (a1gArm_roRootQuery F).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 1 :=
-  (a1gWrapCoreArm_queries F .v1 _ _).trans_le (fgCoreArm_roRootQuery_prim_le F _ _ _ _)
-theorem a1gArm_roRootQuery_size_le (F : AuthKindFuels) : (a1gArm_roRootQuery F).size ≤ authKind1ArmSizeBound F := by
-  dsimp only [a1gArm_roRootQuery]
-  refine Nat.le_trans (a1gWrapCoreArm_size_le F (Γ := [.prod (PB 32) (PB 32), a1g2ShadowStTy,
-      authQueryAtomicTy]) .v1 _) ?_
-  have hC := fgCoreArm_roRootQuery_size_le F (Γ := [.prod (PB 32) (PB 32), a1g2ShadowStTy, authQueryAtomicTy])
-    (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0
-  dsimp only [authKind1ArmSizeBound, Expr.size, Expr.v0, Expr.v1] at hC ⊢; omega
+  (a1gRoArmBnds F).2.2.2.2.1
 
-theorem a1sArm_roQuery_cost_le (F : AuthKindFuels) : (a1sArm_roQuery F).cost ≤ authKind1ArmCostBound F := by
-  dsimp only [a1sArm_roQuery]
-  refine Nat.le_trans (a1sWrapNonSendArm_cost_le F (Γ := [PB 192, a1s2ShadowStTy, authQueryAtomicTy]) .v1 _) ?_
-  have hC := fgCoreArm_roQuery_cost_le F (Γ := [PB 192, a1s2ShadowStTy, authQueryAtomicTy])
-    (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0
-  dsimp only [a1sSimAtomicE, a1sSigBAtomicE, authKind1ArmCostBound, Expr.cost, Expr.v0, Expr.v1] at hC ⊢; omega
+theorem a1gArm_roRootQuery_size_le (F : AuthKindFuels) :
+    (a1gArm_roRootQuery F).size ≤ authKind1ArmSizeBound F :=
+  (a1gRoArmBnds F).2.2.2.2.2
+
+theorem a1sArm_roQuery_cost_le (F : AuthKindFuels) :
+    (a1sArm_roQuery F).cost ≤ authKind1ArmCostBound F :=
+  (a1sRoArmBnds F).1.1
+
 theorem a1sArm_roQuery_ddh_le (F : AuthKindFuels) :
     (a1sArm_roQuery F).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ 4 * F.K_on :=
-  (a1sWrapNonSendArm_queries F .v1 _ _).trans_le (fgCoreArm_roQuery_ddh_le F _ _ _ _)
+  (a1sRoArmBnds F).1.2.1
+
 theorem a1sArm_roQuery_sig_eq (F : AuthKindFuels) :
     (a1sArm_roQuery F).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
-  (a1sWrapNonSendArm_queries F .v1 _ _).trans (fgCoreArm_roQuery_sig_eq F _ _ _ _)
+  Nat.eq_zero_of_le_zero (a1sRoArmBnds F).1.2.2.1
+
 theorem a1sArm_roQuery_prim_le (F : AuthKindFuels) :
     (a1sArm_roQuery F).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 4 :=
-  (a1sWrapNonSendArm_queries F .v1 _ _).trans_le (fgCoreArm_roQuery_prim_le F _ _ _ _)
-theorem a1sArm_roQuery_size_le (F : AuthKindFuels) : (a1sArm_roQuery F).size ≤ authKind1ArmSizeBound F := by
-  dsimp only [a1sArm_roQuery]
-  refine Nat.le_trans (a1sWrapNonSendArm_size_le F (Γ := [PB 192, a1s2ShadowStTy, authQueryAtomicTy]) .v1 _) ?_
-  have hC := fgCoreArm_roQuery_size_le F (Γ := [PB 192, a1s2ShadowStTy, authQueryAtomicTy])
-    (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0
-  dsimp only [a1sSimAtomicE, a1sSigBAtomicE, authKind1ArmSizeBound, Expr.size, Expr.v0, Expr.v1] at hC ⊢; omega
+  (a1sRoArmBnds F).1.2.2.2.1
+
+theorem a1sArm_roQuery_size_le (F : AuthKindFuels) :
+    (a1sArm_roQuery F).size ≤ authKind1ArmSizeBound F :=
+  (a1sRoArmBnds F).1.2.2.2.2
 
 theorem a1sArm_roRootQuery_cost_sharp_le (F : AuthKindFuels) :
-    (a1sArm_roRootQuery F).cost ≤ authKind1RoRootArmCostBound F := by
-  dsimp only [a1sArm_roRootQuery]
-  refine Nat.le_trans (a1sWrapNonSendArm_cost_le F (Γ := [.prod (PB 32) (PB 32), a1s2ShadowStTy,
-      authQueryAtomicTy]) .v1 _) ?_
-  have hC := fgCoreArm_roRootQuery_cost_le F (Γ := [.prod (PB 32) (PB 32), a1s2ShadowStTy, authQueryAtomicTy])
-    (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0
-  dsimp only [a1sSimAtomicE, a1sSigBAtomicE, authKind1RoRootArmCostBound, Expr.cost, Expr.v0, Expr.v1] at hC ⊢; omega
-theorem a1sArm_roRootQuery_cost_le (F : AuthKindFuels) : (a1sArm_roRootQuery F).cost ≤ authKind1ArmCostBound F :=
+    (a1sArm_roRootQuery F).cost ≤ authKind1RoRootArmCostBound F :=
+  (a1sRoArmBnds F).2.1
+
+theorem a1sArm_roRootQuery_cost_le (F : AuthKindFuels) :
+    (a1sArm_roRootQuery F).cost ≤ authKind1ArmCostBound F :=
   Nat.le_trans (a1sArm_roRootQuery_cost_sharp_le F) (authKind1RoRootArmCostBound_le F)
+
 theorem a1sArm_roRootQuery_ddh_le (F : AuthKindFuels) :
     (a1sArm_roRootQuery F).queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ F.K_on :=
-  (a1sWrapNonSendArm_queries F .v1 _ _).trans_le (fgCoreArm_roRootQuery_ddh_le F _ _ _ _)
+  (a1sRoArmBnds F).2.2.1
+
 theorem a1sArm_roRootQuery_sig_eq (F : AuthKindFuels) :
     (a1sArm_roRootQuery F).queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 :=
-  (a1sWrapNonSendArm_queries F .v1 _ _).trans (fgCoreArm_roRootQuery_sig_eq F _ _ _ _)
+  Nat.eq_zero_of_le_zero (a1sRoArmBnds F).2.2.2.1
+
 theorem a1sArm_roRootQuery_prim_le (F : AuthKindFuels) :
     (a1sArm_roRootQuery F).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ 1 :=
-  (a1sWrapNonSendArm_queries F .v1 _ _).trans_le (fgCoreArm_roRootQuery_prim_le F _ _ _ _)
-theorem a1sArm_roRootQuery_size_le (F : AuthKindFuels) : (a1sArm_roRootQuery F).size ≤ authKind1ArmSizeBound F := by
-  dsimp only [a1sArm_roRootQuery]
-  refine Nat.le_trans (a1sWrapNonSendArm_size_le F (Γ := [.prod (PB 32) (PB 32), a1s2ShadowStTy,
-      authQueryAtomicTy]) .v1 _) ?_
-  have hC := fgCoreArm_roRootQuery_size_le F (Γ := [.prod (PB 32) (PB 32), a1s2ShadowStTy, authQueryAtomicTy])
-    (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0
-  dsimp only [a1sSimAtomicE, a1sSigBAtomicE, authKind1ArmSizeBound, Expr.size, Expr.v0, Expr.v1] at hC ⊢; omega
+  (a1sRoArmBnds F).2.2.2.2.1
+
+theorem a1sArm_roRootQuery_size_le (F : AuthKindFuels) :
+    (a1sArm_roRootQuery F).size ≤ authKind1ArmSizeBound F :=
+  (a1sRoArmBnds F).2.2.2.2.2
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCostRo

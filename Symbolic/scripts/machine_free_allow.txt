@@ -8,14 +8,14 @@
 #   Symbolic.Specifications.Refinement.{Statement,CliSetup,RefinementPreservation} and
 #   Symbolic.Specifications.Security.AsmSecure
 # (`Refinement.ElfBinding` is ELF-level by design and is not claimed machine-free).
-# Every constant below is defined in `arm64-semantics` (denied `Arm64.*` / `AsmCore.*`) and was signed off one by
-# one, against its definition read at engine submodule b8bb31b4645f1320142b520488e992beed901a43
-# (AsmCore/{Linux/State,Process/Types,Process/Elf64,Pure/Align,Pure/Bytes}.lean; re-exported under `Arm64`).
+# Every constant below is defined in `asm-verify` (denied `Arm64.*` / `AsmCore.*`) and was signed off one by
+# one, against its definition read at engine submodule 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+# (AsmCore/{Linux/Fs,Linux/Socket,Linux/State,Process/Types,Process/Elf64,Pure/Align,Pure/Bytes}.lean; re-exported under `Arm64`).
 #
 # Walk the sign-off assumed: types and def/opaque/theorem values; inductive -> constructors and its
 # mutual block; constructor -> inductive; recursor -> rules and block; a raw `Expr.proj` counts as a
 # use of that projection; the `match_` / `proof_` / `below` auxiliaries of the four modules are
-# roots too; the walk descends into allowed constants, and the 94 below are closed under it.
+# roots too; the walk descends into allowed constants, and the 163 below are closed under it.
 #
 # Verdicts:
 #   [SIGN]  pure file-system / process-input data and functions.
@@ -31,33 +31,100 @@
 # CPU constant of ISA.State; ElfImage.loadState / loadElf or any other ELF-loading constant of Process.Loader.
 # Re-check every entry on each engine submodule bump.
 
-AsmCore.FsEntry : [SIGN] inode payload (file bytes | dir); pure FS data
+AsmCore.InodeId : [SIGN] abbrev Nat (inode identifier), AsmCore/Linux/Fs.lean:91 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.rootInodeId : [SIGN] pure root inode constant 1, AsmCore/Linux/Fs.lean:94 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsEntry : [SIGN] inode payload (file | opaqueFile | dir | symlink | opaqueSymlink); pure FS data, AsmCore/Linux/Fs.lean:98 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
 AsmCore.FsEntry.file : [SIGN] ctor of FsEntry
+AsmCore.FsEntry.opaqueFile : [SIGN] ctor of FsEntry (reached via inductive's ctor list)
 AsmCore.FsEntry.dir : [SIGN] ctor of FsEntry
+AsmCore.FsEntry.symlink : [SIGN] ctor of FsEntry (reached via inductive's ctor list)
+AsmCore.FsEntry.opaqueSymlink : [SIGN] ctor of FsEntry (reached via inductive's ctor list)
 AsmCore.FsEntry.rec : [SIGN] kernel recursor of FsEntry (fsView match)
 AsmCore.FsEntry.casesOn : [SIGN] derived from FsEntry.rec
 AsmCore.FsEntry.ctorIdx : [SIGN] derived ctor index (fsView.match_1)
-AsmCore.FsPath : [SIGN] abbrev List String (canonical relative path)
+AsmCore.FsEntry.kind : [SIGN] pure FsEntry -> FsEntryKind tag, AsmCore/Linux/Fs.lean:127 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsEntry.kind.match_1 : [SIGN] match aux of FsEntry.kind
+AsmCore.instBEqFsEntry : [SIGN] derived BEq instance for pure FsEntry
+AsmCore.instBEqFsEntry.beq : [SIGN] derived BEq fn for pure FsEntry
+AsmCore.instBEqFsEntry.beq._sparseCasesOn_1 : [SIGN] derived BEq sparse cases aux for FsEntry
+AsmCore.instBEqFsEntry.beq._sparseCasesOn_2 : [SIGN] derived BEq sparse cases aux for FsEntry
+AsmCore.instBEqFsEntry.beq._sparseCasesOn_3 : [SIGN] derived BEq sparse cases aux for FsEntry
+AsmCore.instBEqFsEntry.beq._sparseCasesOn_4 : [SIGN] derived BEq sparse cases aux for FsEntry
+AsmCore.instBEqFsEntry.beq._sparseCasesOn_5 : [SIGN] derived BEq sparse cases aux for FsEntry
+AsmCore.instBEqFsEntry.beq.match_1 : [SIGN] derived BEq match aux for FsEntry
+AsmCore.FsEntryKind : [SIGN] pure inode kind enum (regFile | dir | symlink), AsmCore/Linux/Fs.lean:107 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsEntryKind.regFile : [SIGN] ctor of FsEntryKind
+AsmCore.FsEntryKind.dir : [SIGN] ctor of FsEntryKind
+AsmCore.FsEntryKind.symlink : [SIGN] ctor of FsEntryKind
+AsmCore.FsEntryKind.rec : [SIGN] kernel recursor of FsEntryKind
+AsmCore.FsEntryKind.casesOn : [SIGN] derived from FsEntryKind.rec
+AsmCore.FsEntryKind.ctorIdx : [SIGN] derived ctor index of FsEntryKind
+AsmCore.instBEqFsEntryKind : [SIGN] derived BEq instance for pure FsEntryKind
+AsmCore.instBEqFsEntryKind.beq : [SIGN] derived BEq fn for pure FsEntryKind
+AsmCore.FsInode : [SIGN] pure inode record (content, mode), AsmCore/Linux/Fs.lean:152 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsInode.mk : [SIGN] ctor of FsInode
+AsmCore.FsInode.content : [SIGN] projection of FsInode
+AsmCore.FsInode.mode : [SIGN] projection of FsInode
+AsmCore.FsInode.ofFsEntry : [SIGN] pure FsEntry -> FsInode default-mode wrapper, AsmCore/Linux/Fs.lean:161 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsInode.ofFsEntry.match_1 : [SIGN] match aux of FsInode.ofFsEntry
+AsmCore.LinuxDirent64 : [SIGN] pure directory entry record (ino, kind, name), AsmCore/Linux/Fs.lean:188 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.LinuxDirent64.mk : [SIGN] ctor of LinuxDirent64
+AsmCore.DirSnapshot : [SIGN] pure getdents64 directory snapshot enum (active | invalidated), AsmCore/Linux/Fs.lean:200 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.DirSnapshot.active : [SIGN] ctor of DirSnapshot
+AsmCore.DirSnapshot.invalidated : [SIGN] ctor of DirSnapshot
+AsmCore.FsTree : [SIGN] pure inode-backed filesystem tree (inodes, names, nextIno), AsmCore/Linux/Fs.lean:209 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsTree.mk : [SIGN] ctor of FsTree
+AsmCore.FsTree.inodes : [SIGN] projection of FsTree
+AsmCore.FsTree.names : [SIGN] projection of FsTree
+AsmCore.FsTree.nextIno : [SIGN] projection of FsTree
+AsmCore.FsTree.lookupName : [SIGN] pure FsTree name lookup, AsmCore/Linux/Fs.lean:219 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsTree.setInode : [SIGN] pure FsTree inode-table update, AsmCore/Linux/Fs.lean:227 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsTree.updateInode.match_1 : [SIGN] match aux of FsTree.updateInode
+AsmCore.FsTree.setName : [SIGN] pure FsTree name-table update, AsmCore/Linux/Fs.lean:238 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsTree.setName.match_1 : [SIGN] match aux of FsTree.setName
+AsmCore.FsTree.allocInode : [SIGN] pure FsTree fresh inode allocation, AsmCore/Linux/Fs.lean:245 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsTree.entries : [SIGN] pure FsTree path -> Option FsEntry view, AsmCore/Linux/Fs.lean:252 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsTree.getEntry : [SIGN] pure FsTree lookup (CWD always dir), AsmCore/Linux/Fs.lean:256 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsTree.setEntry : [SIGN] pure FsTree path update, AsmCore/Linux/Fs.lean:265 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsTree.setEntry.match_1 : [SIGN] match aux of FsTree.setEntry
+AsmCore.FsTree.setEntry.match_3 : [SIGN] match aux of FsTree.setEntry
+AsmCore.FsPath : [SIGN] abbrev List String (canonical relative path), AsmCore/Linux/Fs.lean:36 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
 AsmCore.FsPath.nonEmptyPrefixes : [SIGN] pure list prefixes; used by initFsState
 AsmCore.FsPath.nonEmptyPrefixes._f : [SIGN] structural-recursion aux of nonEmptyPrefixes
 AsmCore.FsPath.nonEmptyPrefixes.match_1 : [SIGN] match aux of nonEmptyPrefixes
-AsmCore.normalizePath : [SIGN] pure: drop empty and "." segments of splitSlash
-AsmCore.splitSlash : [SIGN] pure split on '/'
+AsmCore.normalizePath : [SIGN] pure: drop empty and "." segments of splitSlash, AsmCore/Linux/Fs.lean:68 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.splitSlash : [SIGN] pure split on '/', AsmCore/Linux/Fs.lean:46 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
 AsmCore.splitSlash.go : [SIGN] local recursive helper of splitSlash
 AsmCore.splitSlash.go._f : [SIGN] structural-recursion aux of splitSlash.go
-AsmCore.StdioKind : [SIGN] pure standard-stream backend kind enum (pipe | tty | regFile), AsmCore/Linux/State.lean:261 @engine b8bb31b4645f1320142b520488e992beed901a43
+AsmCore.SocketType : [SIGN] pure socket type enum (stream | dgram | seqpacket), AsmCore/Linux/Socket.lean:29 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.SocketType.stream : [SIGN] ctor of SocketType (reached via FdKind.socket)
+AsmCore.SocketType.dgram : [SIGN] ctor of SocketType (reached via FdKind.socket)
+AsmCore.SocketType.seqpacket : [SIGN] ctor of SocketType (reached via FdKind.socket)
+AsmCore.SockaddrIn : [SIGN] pure IPv4 sockaddr_in record (addr, port), AsmCore/Linux/Socket.lean:37 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.SockaddrIn.mk : [SIGN] ctor of SockaddrIn
+AsmCore.InetSocketState : [SIGN] pure INET socket state enum, AsmCore/Linux/Socket.lean:48 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.InetSocketState.unconnected : [SIGN] ctor of InetSocketState
+AsmCore.InetSocketState.connecting : [SIGN] ctor of InetSocketState
+AsmCore.InetSocketState.connected : [SIGN] ctor of InetSocketState
+AsmCore.InetSocketState.connectFailed : [SIGN] ctor of InetSocketState
+AsmCore.SocketDesc : [SIGN] pure socket descriptor enum (unix | inet), AsmCore/Linux/Socket.lean:56 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.SocketDesc.unix : [SIGN] ctor of SocketDesc
+AsmCore.SocketDesc.inet : [SIGN] ctor of SocketDesc
+AsmCore.StdioKind : [SIGN] pure standard-stream backend kind enum (pipe | tty | regFile), AsmCore/Linux/State.lean:228 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
 AsmCore.StdioKind.pipe : [SIGN] ctor of StdioKind (default stdio kind in ProcessInputs/FsState)
 AsmCore.StdioKind.tty : [SIGN] ctor of StdioKind (reached via inductive's ctor list)
 AsmCore.StdioKind.regFile : [SIGN] ctor of StdioKind (reached via inductive's ctor list)
-AsmCore.TtyWinsize : [SIGN] pure terminal window geometry record (row/col/xpixel/ypixel), AsmCore/Linux/State.lean:269 @engine b8bb31b4645f1320142b520488e992beed901a43
+AsmCore.TtyWinsize : [SIGN] pure terminal window geometry record (row/col/xpixel/ypixel), AsmCore/Linux/State.lean:236 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
 AsmCore.TtyWinsize.mk : [SIGN] ctor of TtyWinsize (default 24x80 in ProcessInputs/FsState)
-AsmCore.defaultTermiosCc : [SIGN] pure 19-byte default Linux INIT_C_CC vector, AsmCore/Linux/State.lean:288 @engine b8bb31b4645f1320142b520488e992beed901a43
+AsmCore.defaultTermiosCc : [SIGN] pure 19-byte default Linux INIT_C_CC vector, AsmCore/Linux/State.lean:255 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
 AsmCore.defaultTermiosCc._proof_1 : [SIGN] array-size proof term for defaultTermiosCc (#v[...] length = 19)
-AsmCore.TtyTermios : [SIGN] pure terminal termios settings record (iflag/oflag/cflag/lflag/line/cc), AsmCore/Linux/State.lean:297 @engine b8bb31b4645f1320142b520488e992beed901a43
+AsmCore.TtyTermios : [SIGN] pure terminal termios settings record (iflag/oflag/cflag/lflag/line/cc), AsmCore/Linux/State.lean:264 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
 AsmCore.TtyTermios.mk : [SIGN] ctor of TtyTermios (default tty_std_termios in ProcessInputs/FsState)
-AsmCore.FsState : [SIGN] structure entries/stdin/stdinQueue/stdinPos/stdinKind/stdoutKind/stderrKind/ttyWinsize/ttyTermios/stdinFlags/stdoutFlags/stderrFlags/stdioClosed/fds; pure FS data
+AsmCore.FsState : [SIGN] structure tree/cwd/umask/stdin/stdinQueue/stdinPos/stdinKind/stdoutKind/stderrKind/ttyWinsize/ttyTermios/stdinFlags/stdoutFlags/stderrFlags/stdioClosed/fds; pure FS data, AsmCore/Linux/State.lean:309 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
 AsmCore.FsState.mk : [SIGN] ctor of FsState
-AsmCore.FsState.entries : [SIGN] projection; read by getEntry, written by setEntry
+AsmCore.FsState.tree : [SIGN] projection; inode-backed FsTree read by getEntry, written by setEntry
+AsmCore.FsState.cwd : [SIGN] projection; current working directory path (default [])
+AsmCore.FsState.umask : [SIGN] projection; file creation mode mask (default 0o0022)
 AsmCore.FsState.stdin : [SIGN] projection; set by initFsState
 AsmCore.FsState.stdinQueue : [SIGN] projection; preserved by setEntry/setFd, set to [] by initFsState
 AsmCore.FsState.stdinPos : [SIGN] projection; preserved by setEntry/setFd, set to 0 by initFsState
@@ -71,19 +138,22 @@ AsmCore.FsState.stdoutFlags : [SIGN] projection; preserved by setEntry/setFd, se
 AsmCore.FsState.stderrFlags : [SIGN] projection; preserved by setEntry/setFd, set by initFsState
 AsmCore.FsState.stdioClosed : [SIGN] projection; preserved by setEntry/setFd, set to 0#3 by initFsState
 AsmCore.FsState.fds : [SIGN] projection; written by setFd in initFsState (fsView never reads fds)
-AsmCore.FsState.getEntry : [SIGN] pure lookup (CWD always dir)
-AsmCore.FsState.setEntry : [SIGN] pure functional update of entries
-AsmCore.FsState.files : [SIGN] lookup under normalizePath
-AsmCore.FsState.setFile : [SIGN] setEntry under normalizePath
-AsmCore.FsState.setFd : [SIGN] pure functional update of the fd table
-AsmCore.FdEntry : [SIGN] fd-table record (path, accMode, append, cloexec, offset, kind)
+AsmCore.FsState.getEntry : [SIGN] pure lookup (CWD always dir), AsmCore/Linux/State.lean:338 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsState.setEntry : [SIGN] pure functional update of tree, AsmCore/Linux/State.lean:342 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsState.files : [SIGN] lookup under normalizePath, AsmCore/Linux/State.lean:346 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FsState.setFd : [SIGN] pure functional update of the fd table, AsmCore/Linux/State.lean:384 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
+AsmCore.FdEntry : [SIGN] fd-table record (path, accMode, append, cloexec, offset, kind), AsmCore/Linux/State.lean:291 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
 AsmCore.FdEntry.mk : [SIGN] ctor; initFsState builds fds 0/1/2
-AsmCore.FdKind : [SIGN] fd backend tag
+AsmCore.FdKind : [SIGN] fd backend tag, AsmCore/Linux/State.lean:209 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
 AsmCore.FdKind.localFile : [SIGN] ctor of FdKind
 AsmCore.FdKind.localDir : [SIGN] ctor of FdKind (reached via the inductive's ctor list)
+AsmCore.FdKind.oPath : [SIGN] ctor of FdKind (reached via the inductive's ctor list)
 AsmCore.FdKind.stdio : [SIGN] ctor of FdKind (fds 0/1/2)
+AsmCore.FdKind.memfd : [SIGN] ctor of FdKind (reached via the inductive's ctor list)
+AsmCore.FdKind.socket : [SIGN] ctor of FdKind (reached via the inductive's ctor list)
+AsmCore.FdKind.devUrandom : [SIGN] ctor of FdKind (reached via the inductive's ctor list)
 AsmCore.FdKind.custom : [SIGN] ctor of FdKind; carries a Nat tag only
-AsmCore.FdAccessMode : [SIGN] open access mode
+AsmCore.FdAccessMode : [SIGN] open access mode, AsmCore/Linux/State.lean:178 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b
 AsmCore.FdAccessMode.rdonly : [SIGN] ctor (fd 0)
 AsmCore.FdAccessMode.wronly : [SIGN] ctor (fds 1/2)
 AsmCore.FdAccessMode.rdwr : [SIGN] ctor (reached via the inductive's ctor list)
@@ -107,12 +177,12 @@ AsmCore.Process.ProcessInit : [INERT] loader init record (auxv, stackTop, stackS
 AsmCore.Process.ProcessInit.mk : [INERT] ctor of the default init value {} = mk {} defaultStackTop defaultStackSize (.linux 0) (2 ^ 30) {} [] .vl128; its type mentions AuxvConfig, StackInfoLayout, ResourceLimits, and SveVl
 AsmCore.Process.AuxvConfig : [INERT] loader auxv config (hwcap, uid, AT_RANDOM bytes); only the type of a default field
 AsmCore.Process.AuxvConfig.mk : [INERT] ctor of the default auxv value
-AsmCore.ResourceLimits : [INERT] Linux RLIMIT_AS/DATA/FSIZE config (AsmCore/Linux/State.lean:464 @engine b8bb31b4645f1320142b520488e992beed901a43); only the type of default `init.rlimits`, never read
+AsmCore.ResourceLimits : [INERT] Linux RLIMIT_AS/DATA/FSIZE config (AsmCore/Linux/State.lean:480 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b); only the type of default `init.rlimits`, never read
 AsmCore.ResourceLimits.mk : [INERT] ctor of default `init.rlimits := {}` (`none, none, none`), never read
-AsmCore.Process.StackInfoLayout : [INERT] execve stack info layout enum (AsmCore/Process/Types.lean:154 @engine b8bb31b4645f1320142b520488e992beed901a43); only the type of default `init.stackLayout`, never read
+AsmCore.Process.StackInfoLayout : [INERT] execve stack info layout enum (AsmCore/Process/Types.lean:154 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b); only the type of default `init.stackLayout`, never read
 AsmCore.Process.StackInfoLayout.linux : [INERT] ctor of default `init.stackLayout := .linux 0`, never read
 AsmCore.Process.StackInfoLayout.qemu : [INERT] ctor of StackInfoLayout (reached via inductive's ctor list), never read
-AsmCore.Process.SveVl : [INERT] initial SVE vector length enum (AsmCore/Process/Types.lean:164 @engine b8bb31b4645f1320142b520488e992beed901a43); only the type of default `init.sveVl`, never read
+AsmCore.Process.SveVl : [INERT] initial SVE vector length enum (AsmCore/Process/Types.lean:164 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b); only the type of default `init.sveVl`, never read
 AsmCore.Process.SveVl.vl128 : [INERT] ctor of default `init.sveVl := .vl128`, never read
 AsmCore.Process.SveVl.vl256 : [INERT] ctor of SveVl (reached via inductive's ctor list), never read
 AsmCore.Process.SveVl.vl512 : [INERT] ctor of SveVl (reached via inductive's ctor list), never read
@@ -121,7 +191,7 @@ AsmCore.Process.SveVl.vl2048 : [INERT] ctor of SveVl (reached via inductive's ct
 AsmCore.Process.defaultStackTop : [INERT] stack-layout constant 0x0000_7fff_ffff_0000; default field, never read
 AsmCore.Process.defaultStackSize : [INERT] 2048 * pageSize; default field, never read
 AsmCore.Obj.pageSize : [INERT] 4096; reached only via defaultStackSize
-AsmCore.splitSlash.go.match_1 : [SIGN] match aux of splitSlash.go ([] | '/' :: cs | c :: cs), AsmCore/Linux/State.lean:220-223 @engine b8bb31b4645f1320142b520488e992beed901a43; reached via splitSlash.go._f
-AsmCore.MAX_LFS_FILESIZE : [SIGN] pure Nat bound 2 ^ 63 - 1, AsmCore/Linux/State.lean:211 @engine b8bb31b4645f1320142b520488e992beed901a43; used by FilesVisible
-AsmCore.hasLeadingSlash : [SIGN] pure path.toList.head? == some '/', AsmCore/Linux/State.lean:227-228 @engine b8bb31b4645f1320142b520488e992beed901a43; used by FilesVisible
-AsmCore.hasDotDot : [SIGN] pure (splitSlash path).contains "..", AsmCore/Linux/State.lean:231-232 @engine b8bb31b4645f1320142b520488e992beed901a43; used by FilesVisible
+AsmCore.splitSlash.go.match_1 : [SIGN] match aux of splitSlash.go ([] | '/' :: cs | c :: cs), AsmCore/Linux/Fs.lean:46-52 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b; reached via splitSlash.go._f
+AsmCore.MAX_LFS_FILESIZE : [SIGN] pure Nat bound 2 ^ 63 - 1, AsmCore/Linux/State.lean:222 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b; used by FilesVisible
+AsmCore.hasLeadingSlash : [SIGN] pure path.toList.head? == some '/', AsmCore/Linux/Fs.lean:54-55 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b; used by FilesVisible
+AsmCore.hasDotDot : [SIGN] pure (splitSlash path).contains "..", AsmCore/Linux/Fs.lean:62-63 @engine 7c0b519cc0a59f50c96630e097c5b13d0a1e374b; used by FilesVisible

@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonFuels  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSplitCosts  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Link.PqxdhLinksClosed  -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Canonical Macro-Free PQXDH Lemma 1 Word-RAM Headline Assembly (`PqCanonHeadline`, L5)

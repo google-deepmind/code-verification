@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 

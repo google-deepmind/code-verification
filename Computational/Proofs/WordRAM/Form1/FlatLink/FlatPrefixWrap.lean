@@ -204,7 +204,8 @@ private theorem querySites_eq_progQueryCount {r : ℕ} :
   | [] => rfl
   | i :: rest => by
       have ih := haltTramps_length checkPC rest
-      cases i <;> (simp [haltTramps, haltTramp, haltCountAux, ih]; try omega)
+      cases i <;> simp [haltTramps, haltTramp, haltCountAux, ih]
+      omega
 
 @[expose] def wrapBodyAux {r : ℕ} (shift pLen trampBase oobPC : ℕ) :
     ℕ → List (RAMInstr r) → RAMProgram (r + 4)
@@ -690,23 +691,23 @@ private theorem ramStep_liftInstr4_support {ι : Type} {spec : OracleSpec ι}
   | jump _ | branch _ _ | halt _ _ => exact False.elim hKind
   | const d v =>
       dsimp [liftInstr4] at hmem
-      split_ifs at hmem <;> simp only [Set.mem_singleton_iff] at hmem <;> subst hmem
+      split_ifs at hmem <;> simp only [support_pure, Set.mem_singleton_iff] at hmem <;> subst hmem
       · exact ⟨by dsimp; omega, by dsimp; omega, hTagPres _ (emb4 d) v (emb4_ne_rTag4 d) hTag⟩
       · trivial
   | copy d _ | load d _ =>
-      dsimp [liftInstr4] at hmem; rw [Set.mem_singleton_iff] at hmem; subst hmem
+      dsimp [liftInstr4] at hmem; simp only [support_pure, Set.mem_singleton_iff] at hmem; subst hmem
       exact ⟨by dsimp; omega, by dsimp; omega, hTagPres _ (emb4 d) _ (emb4_ne_rTag4 d) hTag⟩
   | bin _ d _ _ =>
       dsimp [liftInstr4] at hmem
-      split_ifs at hmem <;> simp only [Set.mem_singleton_iff] at hmem <;> subst hmem
+      split_ifs at hmem <;> simp only [support_pure, Set.mem_singleton_iff] at hmem <;> subst hmem
       · exact ⟨by dsimp; omega, by dsimp; omega, hTagPres _ (emb4 d) _ (emb4_ne_rTag4 d) hTag⟩
       · trivial
   | store _ _ =>
-      dsimp [liftInstr4] at hmem; rw [Set.mem_singleton_iff] at hmem; subst hmem
+      dsimp [liftInstr4] at hmem; simp only [support_pure, Set.mem_singleton_iff] at hmem; subst hmem
       exact ⟨by dsimp; omega, by dsimp; omega, hTagMem _ c_w.data.mem _ hTag⟩
   | «macro» _ _ _ _ _ =>
       dsimp [liftInstr4] at hmem
-      split_ifs at hmem <;> simp only [RAMMacros.none, support_pure, Set.mem_singleton_iff] at hmem <;> subst hmem <;> trivial
+      split_ifs at hmem <;> simp only [RAMMacros.none, simulateQ_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hmem <;> subst hmem <;> trivial
   | rand d _ =>
       dsimp [liftInstr4] at hmem; obtain ⟨v, _, hv⟩ := (mem_support_bind_iff _ _ _).1 hmem
       split_ifs at hv <;> simp only [support_pure, Set.mem_singleton_iff] at hv <;> subst hv

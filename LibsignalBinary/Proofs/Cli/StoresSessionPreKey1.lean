@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.RecordCodecs.Proto
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
@@ -19,6 +19,13 @@ public import LibsignalBinary.Proofs.Cli.StoresSpecs -- proof-setup: allow-publi
 import VerifiedLibraries.MuslRust
 import VerifiedLibraries.RustStd
 import LibsignalBinary.Proofs.Runtime.AllocShims
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.CliV5StoresLoadSessDecomp
+import GeneratedLean.VDec.CliV5StoresStoreSessDecomp
+import GeneratedLean.VDec.CliV5StoresGetSpkDecomp
+import GeneratedLean.VDec.CliV5StoresGetOpkDecomp
+import GeneratedLean.VDec.CliV5StoresRmOpkDecomp
+import GeneratedLean.VDec.CliV5DropGlueSpeDecomp
 
 /-! # `libsignal_cli::stores` `SessionFiles` & PreKey Trait / Relocation Infrastructure (`Cli.StoresSessionPreKey1`)
 Shared `dyn Future` vtable `.rodata` lemmas, stack-to-`sret` relocation combinators, `drop_glue<SPE>`
@@ -31,7 +38,7 @@ namespace LibsignalBinary.Proofs.Cli.StoresSessionPreKey1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp
+open AtomSep (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches regsOwn emp
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToU128_split64
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc
   sepConj_elim_right sepConj_mono sepConj_mono_left sepConj_mono_right pers_dup bupd_intro)
@@ -40,8 +47,7 @@ open AtomSep.ObjLink (LinkPlacement CodeAtom ObjDataAtom CodeAtomLoaded RODataAt
 open CryptoVerification.RecordCodecs (SignedPreKeyRecordStructure)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
-open VerifiedLibraries.RustStd (rustNoAllocShimSpec rustNoAllocShimSpec_frameX16
-  rustNoAllocShimSpec_frameX30 rdlAllocSpec rdlAllocSpec_frameX16 rdlAllocSpec_frameX30)
+open VerifiedLibraries.RustStd (rustNoAllocShimSym rustAllocSym rustNoAllocShimSpec rdlAllocSpec)
 open LibsignalBinary.Proofs.Runtime.AllocShims (rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord resultOkNeg2Word speTagBaseWord
   isSpeCopyTag isSpeStringTag SignalProtocolErrorValOwn SignalProtocolErrorAnyOwn
@@ -49,7 +55,7 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord resultOkNeg2Wo
 open LibsignalBinary.Proofs.Cli.IoDefs (FILE_CAP)
 open LibsignalBinary.Proofs.Cli.ParseDefs (SignedPreKeyRecordStructureOwn)
 open LibsignalBinary.Proofs.Cli.StoresDrop1 (cliDropGlueGetIdentityClosureAtom cliDropGlueSpeAtom
-  cliDropGlueSpeJtAtom reaches_bind_framed CsAboveX19)
+  cliDropGlueSpeJtAtom)
 open LibsignalBinary.Proofs.Cli.StoresDefs (DirValidRead dirGetOpt BoxedFuture16IdOwn BoxedFuture24AddrOwn BoxedFuture32Ptr3Own)
 open LibsignalBinary.Proofs.Cli.StoresSpecs (CliStoresPlacement CliStoresCodeCtxPart1
   CliStoresCodeCtxPart2 CliStoresDataCtxPart1 CliStoresDataCtxPart2 CliStoresLoadedCtx CliStoresExtDeps)
@@ -57,7 +63,6 @@ open LibsignalBinary.Generated.Cli (
   lanon_003f00a79e91920624d59726495b7b90_85Atom lanon_003f00a79e91920624d59726495b7b90_86Atom
   lanon_003f00a79e91920624d59726495b7b90_87Atom lanon_003f00a79e91920624d59726495b7b90_89Atom
   lanon_003f00a79e91920624d59726495b7b90_91Atom
-  libsignal_cli_rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorECs1I412x8Eqqt_13libsignal_cliAtomId
   rNvXs5_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_12SessionFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits12SessionStore12load_sessionAtom
   rNvXs5_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_12SessionFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits12SessionStore13store_sessionAtom
   rNvXs6_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_17SignedPreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits17SignedPreKeyStore18get_signed_pre_keyAtom
@@ -68,8 +73,6 @@ open LibsignalBinary.Generated.Cli (
   rNCNvXs6_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB7_17SignedPreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits17SignedPreKeyStore18get_signed_pre_key0B9Atom
   rNCNvXs7_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB7_18OneTimePreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits11PreKeyStore11get_pre_key0B9Atom
   rNCNvXs7_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB7_18OneTimePreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits11PreKeyStore14remove_pre_key0B9Atom)
-
-attribute [local simp] rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30 rdlAllocSpec_frameX16 rdlAllocSpec_frameX30
 
 abbrev loadSessionVtableAtom := lanon_003f00a79e91920624d59726495b7b90_85Atom
 abbrev storeSessionVtableAtom := lanon_003f00a79e91920624d59726495b7b90_86Atom
@@ -142,17 +145,17 @@ theorem remove_pre_key_vtable_loaded (pl : LinkPlacement) :
   Entails.trans (by unfold CliStoresLoadedCtx CliStoresDataCtxPart2; sep_cancel)
     (dyn_future_vtable_of_rodata pl removePreKeyVtableAtom removePreKeyPollAtom 16)
 
-theorem dirGetOpt_length_le_file_cap {entries : FsPath → Option FsEntry}
+theorem dirGetOpt_length_le_file_cap {tree : FsTree}
     {dirBytes : List (BitVec 8)} {changed : List (List (BitVec 8) × List (BitVec 8))}
     {nameBytes bs : List (BitVec 8)}
-    (hvalid : DirValidRead entries dirBytes changed nameBytes)
-    (hget : dirGetOpt entries dirBytes changed nameBytes = some bs) : bs.length ≤ FILE_CAP := by
+    (hvalid : DirValidRead tree dirBytes changed nameBytes)
+    (hget : dirGetOpt tree.entries dirBytes changed nameBytes = some bs) : bs.length ≤ FILE_CAP := by
   unfold DirValidRead at hvalid; unfold dirGetOpt at hget
   cases hlk : StoresDefs.dirLookup changed nameBytes <;> rw [hlk] at hvalid hget
-  · cases hent : entries (normalizePath (AtomSep.cStringOfBytes (StoresDefs.dirEffectivePath dirBytes nameBytes))) <;> rw [hent] at hget
+  · cases hent : tree.entries (normalizePath (AtomSep.cStringOfBytes (StoresDefs.dirEffectivePath dirBytes nameBytes))) <;> rw [hent] at hget
     · simp at hget; subst hget; decide
     · rename_i e; cases e with
-      | dir => simp at hget
+      | dir | opaqueFile _ | symlink _ | opaqueSymlink _ => simp at hget
       | file content => by_cases hle : content.length ≤ FILE_CAP <;> simp [hle] at hget; subst hget; exact hle
   · simp at hvalid hget; subst hget; exact hvalid
 
@@ -489,52 +492,262 @@ theorem headRelocatable_signedPreKeyRecordStructureOwn (block : BitVec 64 → Na
 
 #derive_abi_frames dropGlueSpeCopyWordSpec
 
-private theorem jt_pc_27 (jtStart : BitVec 64) :
-    jtStart + 64#64 + BitVec.zeroExtend 64 (BitVec.truncate 32 27#64) <<< 2 = jtStart + 0xac#64 := by bv_omega
-private theorem reaches_drop_3rd {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {A B C D : SepProp} {post : BitVec 64 → SepProp} (hk : Reaches onExit pc (A ∗ B ∗ D) post) :
-    Reaches onExit pc (A ∗ B ∗ C ∗ D) post :=
-  Reaches.mono_pre (sepConj_mono_right A (sepConj_mono_right B (sepConj_elim_right C D))) hk
+section DropGlueSpeCopyWordV5
 
-set_option hygiene false in
-local macro "prove_drop_copy_tag" idx:num "," offBv:term "," tagBv:term : tactic =>
-  `(tactic| (
-    have hslice : RODataAtomLoaded cliDropGlueSpeJtAtom pl ⊢
-        ptsTo (pl.atomAddr libsignal_cli_rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorECs1I412x8Eqqt_13libsignal_cliAtomId +
-          $offBv) .discarded [27#8] := by
-      change RODataAtomLoaded cliDropGlueSpeJtAtom pl ⊢ ptsTo (pl.atomAddr cliDropGlueSpeJtAtom.id + BitVec.ofNat 64 $idx) .discarded [27#8]
-      have htake : (cliDropGlueSpeJtAtom.bytes.drop $idx).take 1 = [27#8] := by decide
-      rw [← htake]; exact roDataAtomLoaded_extract_slice (by decide)
-    have hdup := pers_pair (Entails.rfl (P := ctx)) (Entails.trans hro hslice)
-    have hs_jt : ReachesAt onExit (pl.atomAddr cliDropGlueSpeAtom.id + 0x0c#64) (pl.atomAddr cliDropGlueSpeAtom.id + 0xac#64)
-        (ctx ∗ (regsOwn rbInit ∗ ptsToU64 rb0.x0 .full $tagBv))
-        (∃ₛ rb1, ⌜rb1.sp = rb0.sp - 32#64 ∧ CsAboveX19 rb0 rb1⌝ ∗ regsOwn rb1 ∗ ptsToU64 rb0.x0 .full $tagBv) := by
-      unfold ReachesAt
-      refine Reaches.mono_pre (Entails.trans (sepConj_mono_left _ hdup) (by rw [sepConj_assoc]; exact Entails.rfl)) ?_
-      sym_steps to 0x24; sym_branch _hbhi; sym_steps to 0x3c; sym_step; rw [jt_pc_27]
-      sym_bind_regs rb1; refine reaches_drop_3rd ?_; sym_pack_post [rb1]
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    refine reaches_bind_framed (by sep_frame; exact Entails.rfl) hs_jt ?_
-    sym_open_inv as ⟨rb1, hsp1, hcs1⟩
-    have hr1 : rb1 = { rb1 with sp := rb0.sp - 32#64 } := by cases rb1; subst hsp1; rfl
-    rw [hr1]; sym_steps; sym_stack_free; dsimp only [CsAboveX19] at hcs1
-    rcases hcs1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩; sym_ret))
+open ProofLib.V4 (SymId CallConvTable V4Fn)
+open ProofLib.Arm64.V4 (Arm64Loc Arm64EnvCtx Arm64AtomHints arm64V4Arch aapcs64CallConv
+  FrameChunksAbLayout AtomLiveVeneersLoaded atomLiveVeneersLoaded_of_relocs
+  checkArm64Atom fnUsesTlsBase isLiveAtomOffset arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers)
+open ProofLib.Core.V5 (MidProg)
+open ProofLib.Arm64.V5 (Arm64ExtSound Arm64ProgLinked arm64ProgLinked_empty arm64ProgLinked_add
+  abiCallOk_of_wpProgCall_gpr)
+open GeneratedLean.VDec.CliV5DropGlueSpeDecomp (cliDropGlueSpe_cc cliDropGlueSpe_ccTable
+  cliDropGlueSpe_hints cliDropGlueSpe_l1)
 
-theorem cli_drop_glue_spe_copy_word_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+private abbrev copyWordEntrySym : SymId := 3
+
+private def copyWordKeepOffs : List Nat := [0x0, 0x28, 0xac]
+
+private def copyWordHints : Arm64AtomHints :=
+  { cliDropGlueSpe_hints with
+    callees := []
+    blocks := cliDropGlueSpe_hints.blocks.map fun b =>
+      if copyWordKeepOffs.contains b.off then b else { b with insnsLen := 0, dead := true } }
+
+private def copyWordFn : V4Fn :=
+  { cliDropGlueSpe_l1 with
+    blocks := (cliDropGlueSpe_hints.blocks.zip cliDropGlueSpe_l1.blocks).map fun (h, b) =>
+      if copyWordKeepOffs.contains h.off then b else { params := b.params, ops := [], term := .unreachable } }
+
+private theorem copyWord_atom_ok :
+    checkArm64Atom cliDropGlueSpeAtom cliDropGlueSpe_ccTable copyWordHints copyWordFn = true := by
+  decide +kernel
+
+private theorem copyWord_no_tls : fnUsesTlsBase copyWordFn = false := by decide +kernel
+
+private theorem copyWord_no_live_call_reloc :
+    ∀ r ∈ cliDropGlueSpeAtom.relocs, (r.kind = .call26 ∨ r.kind = .jump26) →
+      ¬ isLiveAtomOffset copyWordHints r.offset := by
+  have hall : cliDropGlueSpeAtom.relocs.all (fun r =>
+      !(r.kind == .call26 || r.kind == .jump26) ||
+      copyWordHints.blocks.all (fun b => b.dead || !(b.off ≤ r.offset && r.offset < b.off + b.insnsLen * 4))) = true := by
+    decide +kernel
+  intro r hr hkind ⟨b, hb, hnd, hlo, hhi⟩
+  have h1 := List.all_eq_true.mp hall r hr
+  have hk : (r.kind == .call26 || r.kind == .jump26) = true := by
+    rcases hkind with h | h <;> simp [h]
+  rw [hk] at h1
+  simp only [Bool.not_true, Bool.false_or] at h1
+  have h2 := List.all_eq_true.mp h1 b hb
+  rw [hnd] at h2
+  have hlt : (decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4)) = true := by
+    simp [hlo, hhi]
+  simp [hlt] at h2
+
+private def copyWordProg : MidProg :=
+  MidProg.empty.add copyWordEntrySym
+    { fn := copyWordFn
+      cc := 0
+      abPred := FrameChunksAbLayout copyWordHints.frameSize copyWordHints.chunks }
+
+private def copyWordExt (pl : LinkPlacement) : Arm64EnvCtx where
+  symAddr
+    | 0 => pl.atomAddr cliDropGlueSpeJtAtom.id
+    | 1 => pl.atomAddr cliDropGlueSpeAtom.id
+    | _ => pl.atomAddr cliDropGlueSpeAtom.id
+  callConvs := cliDropGlueSpe_ccTable
+  calls := fun _ _ _ => False
+  callsInd := fun _ _ _ => False
+
+private theorem cli_spe_jt_byte_13 : (cliDropGlueSpeJtAtom.bytes.drop 13).take 1 = [27#8] := by decide
+private theorem cli_spe_jt_byte_14 : (cliDropGlueSpeJtAtom.bytes.drop 14).take 1 = [27#8] := by decide
+
+public theorem cli_drop_glue_spe_copy_word_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (hctx : ctx ⊢ CliStoresLoadedCtx pl) (selfPtr w0 : BitVec 64) :
     AbiCallOk onExit (pl.atomAddr cliDropGlueSpeAtom.id) ctx
       (dropGlueSpeCopyWordSpec selfPtr w0) := by
-  have hcode : ctx ⊢ CodeAtomLoaded cliDropGlueSpeAtom pl := Entails.trans hctx (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel)
-  have hro : ctx ⊢ RODataAtomLoaded cliDropGlueSpeJtAtom pl := Entails.trans hctx (by unfold CliStoresLoadedCtx CliStoresDataCtxPart1; sep_cancel)
-  apply AbiCallOk.of_exact_stack; intro rb0 _hsp0; dsimp only [dropGlueSpeCopyWordSpec]
-  sym_open_inv as ⟨hx0, hw0⟩; subst hx0; sym_stack_alloc 32; sym_steps to 0x0c; sym_bind_regs rbInit
+  have hcode : ctx ⊢ CodeAtomLoaded cliDropGlueSpeAtom pl :=
+    hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel)
+  have hro : ctx ⊢ RODataAtomLoaded cliDropGlueSpeJtAtom pl :=
+    hctx.trans (by unfold CliStoresLoadedCtx CliStoresDataCtxPart1; sep_cancel)
+  have hven : ctx ⊢ AtomLiveVeneersLoaded cliDropGlueSpeAtom copyWordHints pl :=
+    Entails.trans (by sep_cancel) (atomLiveVeneersLoaded_of_relocs fun r hr hk hlive =>
+      False.elim (copyWord_no_live_call_reloc r hr hk hlive))
+  let ext := copyWordExt pl
+  let stackOf : SymId → Nat := fun s => if s == copyWordEntrySym then 32 else 0
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv := fun _ _ _ _ _ h => h.elim
+  have hLinked : Arm64ProgLinked onExit ctx copyWordProg ext stackOf .sysv := by
+    refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) (cc := cliDropGlueSpe_cc)
+      (show cliDropGlueSpe_ccTable.lookup 0 = some cliDropGlueSpe_cc by decide) ?_
+    intro envCtx hSym hInd _ _
+    refine arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit cliDropGlueSpeAtom pl ctx
+      cliDropGlueSpe_ccTable cliDropGlueSpe_cc copyWordHints copyWordFn envCtx 0 (fun _ => 0)
+      (by decide) (fun _ h => h) copyWord_no_tls hcode hven copyWord_atom_ok
+      (fun _ _ => Nat.le_refl 0)
+      (fun _ _ _ _ hmem => by simp [copyWordHints] at hmem)
+      (hDataRefs := fun desc hmem => by
+        simp [copyWordHints, cliDropGlueSpe_hints] at hmem; rcases hmem with rfl
+        rw [hSym]; change pl.atomAddr cliDropGlueSpeAtom.id + 0#64 = pl.resolveTarget (.atom cliDropGlueSpeAtom.id 0) 0
+        simp [LinkPlacement.resolveTarget_zero, LinkPlacement.targetBase_atom_zero])
+      (hIndCalls := fun _ _ _ _ _ _ hcall => by rw [hInd] at hcall; exact hcall.elim)
+      (hSyms := fun desc hmem => by
+        simp [copyWordHints, cliDropGlueSpe_hints] at hmem; rcases hmem with rfl
+        rw [hSym]; change pl.atomAddr cliDropGlueSpeJtAtom.id = pl.resolveTarget (.atom cliDropGlueSpeJtAtom.id 0) 0
+        simp [LinkPlacement.resolveTarget_zero, LinkPlacement.targetBase_atom_zero])
+  refine abiCallOk_of_wpProgCall_gpr (P := copyWordProg) (ext := ext) (tp := 0#64)
+    (stackOf := stackOf) (flavor := .sysv) (sym := copyWordEntrySym) (ccId := 0)
+    (nArgs := 1) (nRets := 1) hLinked
+    (show cliDropGlueSpe_ccTable.lookup 0 = some (aapcs64CallConv 1 1 0 0 false) by decide)
+    (Nat.le_refl _)
+    (fun xs => match xs with
+      | [x0] => ⌜x0 = selfPtr ∧ (w0 = 0x800000000000000d#64 ∨ w0 = 0x800000000000000e#64)⌝ ∗
+          ptsToU64 selfPtr .full w0
+      | _ => ⌜False⌝)
+    (fun _ _ => ptsToU64 selfPtr .full w0)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro xs hLen
+  rcases xs with _ | ⟨x0, _ | _⟩ <;> simp at hLen
+  rw [AtomSep.sepConj_comm ctx, sepConj_assoc]
+  apply pure_sepConj_elim_left; rintro ⟨rfl, hw0⟩
   rcases hw0 with rfl | rfl
-  · prove_drop_copy_tag 13, 13#64, 0x800000000000000d#64
-  · prove_drop_copy_tag 14, 14#64, 0x800000000000000e#64
+  · have hjt : ctx ⊢ ptsTo (pl.atomAddr cliDropGlueSpeJtAtom.id + BitVec.ofNat 64 13) .discarded [27#8] := by
+      refine hro.trans ?_; rw [← cli_spe_jt_byte_13]; exact roDataAtomLoaded_extract_slice (by decide)
+    refine Entails.trans (sepConj_mono_right _ (pers_pair Entails.rfl hjt)) ?_
+    prog_inline; intro ab _; prog_steps
+    dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList]; sep_cancel
+  · have hjt : ctx ⊢ ptsTo (pl.atomAddr cliDropGlueSpeJtAtom.id + BitVec.ofNat 64 14) .discarded [27#8] := by
+      refine hro.trans ?_; rw [← cli_spe_jt_byte_14]; exact roDataAtomLoaded_extract_slice (by decide)
+    refine Entails.trans (sepConj_mono_right _ (pers_pair Entails.rfl hjt)) ?_
+    prog_inline; intro ab _; prog_steps
+    dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList]; sep_cancel
+
+end DropGlueSpeCopyWordV5
+
+/-! ### Shared ProofLib V5 Trait-Method Boxing Infrastructure -/
+
+section BoxedFutV5
+
+open ProofLib.V4 (SymId CallConvId CallConvTable Val V4CallSpec V4Fn)
+open ProofLib.Arm64.V4 (Arm64Loc Arm64EnvCtx Arm64AtomHints arm64V4Arch aapcs64CallConv FrameChunksAbLayout)
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec)
+open ProofLib.Core.V5 (MidProg)
+open ProofLib.Arm64.V5 (Arm64ExtSound Arm64ProgLinked arm64ProgLinked_empty arm64ProgLinked_add
+  abiCallOk_of_wpProgCall_gpr fnSpecAt_of_abiCallOk_gpr)
+
+private abbrev boxedFutEntrySym : SymId := 4
+
+private def boxedFutStackOf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (frameSize : Nat) : SymId → Nat
+  | 1 => m.mallocStackNeed
+  | 4 => frameSize + m.mallocStackNeed
+  | _ => 0
+
+private def noAllocShimV4Spec : V4CallSpec SepProp :=
+  mkV4GprSpec 1 0 0 (fun _ => emp) (fun _ _ => emp)
+
+private def rdlAllocV4Spec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (pa sa : Nat) : V4CallSpec SepProp :=
+  mkV4GprSpec 2 2 1
+    (fun xs => match xs with
+      | [x0, x1] =>
+        ⌜1 ≤ x0.toNat ∧ x0.toNat ≤ MAX_MALLOC_REQ ∧ x1.toNat ≤ 16 ∧ x1.toNat ≤ x0.toNat ∧
+          mallocPhysCost x0.toNat ≤ pa ∧ mallocSlotsCost x0.toNat ≤ sa⌝ ∗ m.Heap pa sa
+      | _ => ⌜False⌝)
+    (fun xs rs => match xs, rs with
+      | [x0, _], [r0] =>
+        ⌜r0 ≠ 0#64 ∧ r0.toNat % 16 = 0 ∧ r0.toNat + x0.toNat ≤ USER_VA_LIMIT ∧ r0.toNat + x0.toNat ≤ 2 ^ 64⌝ ∗
+        ptsToUninit r0 x0.toNat ∗ m.Block r0 x0.toNat ∗
+        m.Heap (pa - mallocPhysCost x0.toNat) (sa - mallocSlotsCost x0.toNat)
+      | _, _ => ⌜False⌝)
+
+private def symAddrOfHints (hints : Arm64AtomHints) (pl : LinkPlacement)
+    (entry : BitVec 64) (s : SymId) : BitVec 64 :=
+  match hints.callees.find? (·.sym == s) with
+  | some d => pl.resolveTarget d.target d.addend
+  | none =>
+    match hints.syms.find? (·.sym == s) with
+    | some d => pl.resolveTarget d.target d.addend
+    | none =>
+      match hints.dataRefs.find? (·.sym == s) with
+      | some d => pl.resolveTarget d.target d.addend
+      | none => entry
+
+private def boxedFutExt {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (hints : Arm64AtomHints) (fnAtom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) : Arm64EnvCtx where
+  symAddr := symAddrOfHints hints pl (pl.atomAddr fnAtom.id)
+  callConvs := ccTable
+  callsInd := fun _ _ _ => False
+  calls s cId sp :=
+    (s = 0 ∧ cId = 1 ∧ sp = noAllocShimV4Spec) ∨
+    (s = 1 ∧ cId = 2 ∧ ∃ pa sa, sp = rdlAllocV4Spec m pa sa)
+
+private theorem boxedFutExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (hints : Arm64AtomHints) (fnAtom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (frameSize : Nat)
+    (hpl : CliStoresPlacement pl) (hrt : ctx ⊢ LibsignalBinary.Proofs.Runtime.Spec.RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ m.Ctx)
+    (hcc1 : ccTable.lookup 1 = some (aapcs64CallConv 0 0 0 0 false))
+    (hcc2 : ccTable.lookup 2 = some (aapcs64CallConv 2 1 0 0 false))
+    (hsym0 : symAddrOfHints hints pl (pl.atomAddr fnAtom.id) 0 = pl.symAddr rustNoAllocShimSym)
+    (hsym1 : symAddrOfHints hints pl (pl.atomAddr fnAtom.id) 1 = pl.symAddr rustAllocSym) :
+    Arm64ExtSound onExit ctx (boxedFutExt m hints fnAtom ccTable) (boxedFutStackOf m frameSize) .sysv := by
+  intro s cId c sig sp hcall hcc hsig
+  rcases hcall with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, pa, sa, rfl⟩
+  · have hc : c = aapcs64CallConv 0 0 0 0 false := Option.some.inj (hcc.symm.trans hcc1)
+    subst hc
+    have hs : sig = AtomSep.ABI.V2.CallSig.c 0 0 0 .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hs
+    dsimp only [boxedFutExt]; rw [hsym0]
+    exact fnSpecAt_of_abiCallOk_gpr (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+      (rust_no_alloc_shim_in_runtime_ctx hpl.runtime hrt)
+  · have hc : c = aapcs64CallConv 2 1 0 0 false := Option.some.inj (hcc.symm.trans hcc2)
+    subst hc
+    have hs : sig = AtomSep.ABI.V2.CallSig.c 2 1 m.mallocStackNeed .sysv :=
+      Option.some.inj (hsig.symm.trans rfl)
+    subst hs
+    dsimp only [boxedFutExt]; rw [hsym1]
+    exact fnSpecAt_of_abiCallOk_gpr (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+      (rust_alloc_in_runtime_ctx m pa sa hpl.runtime hrt hm)
+
+private theorem ctx_entails_no_veneers {ctx : SepProp} [SepPersistent ctx]
+    {atom : CodeAtom} {pl : LinkPlacement}
+    (hno : ∀ off, pl.veneerAt atom.id off = none) : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded atom pl :=
+  Entails.trans (by sep_cancel) (AtomSep.ABI.V2.atomVeneersLoaded_of_noVeneers hno)
+
+private theorem ptsToUninit_24_split (p : BitVec 64) :
+    ptsToUninit p 24 = (ptsToUninit p 16 ∗ ptsToUninit (p + 16#64) 1 ∗ ptsToUninit (p + 17#64) 7) := by
+  have h1 := AtomSep.ptsToUninit_add (addr := p) (m := 16) (n := 8) (by decide)
+  have h2 := AtomSep.ptsToUninit_add (addr := p + 16#64) (m := 1) (n := 7) (by decide)
+  change ptsToUninit p (16 + 8) = _
+  rw [h1, show p + BitVec.ofNat 64 16 = p + 16#64 from rfl, show (8 : Nat) = 1 + 7 from rfl, h2,
+    show (p + 16#64) + BitVec.ofNat 64 1 = p + 17#64 by bv_omega]
+
+private theorem ptsToUninit_32_split (p : BitVec 64) :
+    ptsToUninit p 32 = (ptsToUninit p 16 ∗ ptsToUninit (p + 16#64) 8 ∗ ptsToUninit (p + 24#64) 1 ∗ ptsToUninit (p + 25#64) 7) := by
+  have h1 := AtomSep.ptsToUninit_add (addr := p) (m := 16) (n := 16) (by decide)
+  have h2 := AtomSep.ptsToUninit_add (addr := p + 16#64) (m := 8) (n := 8) (by decide)
+  have h3 := AtomSep.ptsToUninit_add (addr := p + 24#64) (m := 1) (n := 7) (by decide)
+  change ptsToUninit p (16 + 16) = _
+  rw [h1, show p + BitVec.ofNat 64 16 = p + 16#64 from rfl, show (16 : Nat) = 8 + 8 from rfl, h2,
+    show (p + 16#64) + BitVec.ofNat 64 8 = p + 24#64 by bv_omega, show (8 : Nat) = 1 + 7 from rfl, h3,
+    show (p + 24#64) + BitVec.ofNat 64 1 = p + 25#64 by bv_omega]
+
+private theorem ptsToUninit_16_split (p : BitVec 64) :
+    ptsToUninit p 16 = (ptsToUninit p 8 ∗ ptsToUninit (p + 8#64) 4 ∗ ptsToUninit (p + 12#64) 1 ∗ ptsToUninit (p + 13#64) 3) := by
+  have h1 := AtomSep.ptsToUninit_add (addr := p) (m := 8) (n := 8) (by decide)
+  have h2 := AtomSep.ptsToUninit_add (addr := p + 8#64) (m := 4) (n := 4) (by decide)
+  have h3 := AtomSep.ptsToUninit_add (addr := p + 12#64) (m := 1) (n := 3) (by decide)
+  change ptsToUninit p (8 + 8) = _
+  rw [h1, show p + BitVec.ofNat 64 8 = p + 8#64 from rfl, show (8 : Nat) = 4 + 4 from rfl, h2,
+    show (p + 8#64) + BitVec.ofNat 64 4 = p + 12#64 by bv_omega, show (4 : Nat) = 1 + 3 from rfl, h3,
+    show (p + 12#64) + BitVec.ofNat 64 1 = p + 13#64 by bv_omega]
 
 /-- `SessionFiles::load_session(selfPtr @ x0, addrPtr @ x1) -> Pin<Box<dyn Future>>` (`24` B). -/
-@[expose] def loadSessionSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+@[expose] public def loadSessionSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (selfPtr addrPtr : BitVec 64)
     (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := 32 + m.mallocStackNeed
@@ -547,7 +760,14 @@ theorem cli_drop_glue_spe_copy_word_ok {onExit : ProcessOutcome → Prop} {pl : 
     BoxedFuture24AddrOwn m.Block rb'.x0 selfPtr addrPtr 0#8 ∗
     m.Heap (physAvail - mallocPhysCost 24) (slotsAvail - mallocSlotsCost 24)
 
-theorem session_files_load_session_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+private def loadSessionProg : MidProg :=
+  MidProg.empty.add boxedFutEntrySym
+    { fn := GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_l2
+      cc := 0
+      abPred := FrameChunksAbLayout GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_hints.frameSize
+        GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_hints.chunks }
+
+public theorem session_files_load_session_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
@@ -559,24 +779,73 @@ theorem session_files_load_session_atom_ok {onExit : ProcessOutcome → Prop} {p
     (selfPtr addrPtr : BitVec 64) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.atomAddr loadSessionAtom.id) ctx
       (loadSessionSpec m selfPtr addrPtr physAvail slotsAvail) := by
-  have hcode : ctx ⊢ CodeAtomLoaded loadSessionAtom pl := hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart2; sep_cancel)
-  have hven14 := hpl.no_veneers loadSessionAtom.id 0x14; have hven20 := hpl.no_veneers loadSessionAtom.id 0x20
-  have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) (pl := pl) hpl.runtime hext.runtimeCtx
-  have halloc := rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hext.runtimeCtx hext.mallocCtx
-  apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [loadSessionSpec]
-  sym_open_inv as ⟨hx0, hx1, hphys, hslots⟩; subst hx0 hx1; sym_stack_alloc 32; sym_steps; sym_call hshim; sym_steps
-  have hpure_alloc : 1 ≤ (24#64 : BitVec 64).toNat ∧ (24#64 : BitVec 64).toNat ≤ MAX_MALLOC_REQ ∧
-      (8#64 : BitVec 64).toNat ≤ 16 ∧ (8#64 : BitVec 64).toNat ≤ (24#64 : BitVec 64).toNat ∧
-      mallocPhysCost (24#64 : BitVec 64).toNat ≤ physAvail ∧ mallocSlotsCost (24#64 : BitVec 64).toNat ≤ slotsAvail :=
-    ⟨by decide, by decide, by decide, by decide, hphys, hslots⟩
-  sym_call halloc; sym_open_inv as ⟨hnew_ne, hnew_al16, _, hnew_bnd⟩; sym_branch hbr_oom
-  · exfalso; simp at hbr_oom; exact hnew_ne hbr_oom
-  · sym_steps; sym_stack_free; sym_ret; unfold BoxedFuture24AddrOwn
-    simp only [show ∀ p : BitVec 64, (p + 16#64) + 1#64 = p + 17#64 from fun _ => by bv_omega, ← ptsToU64_pair_eq]
-    refine Entails.trans ?_ (bupd_intro _); sep_cancel; exact ⟨hnew_ne, by omega, hnew_bnd⟩
+  let ext := boxedFutExt m GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_hints loadSessionAtom
+    GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_ccTable
+  have hcode : ctx ⊢ CodeAtomLoaded loadSessionAtom pl :=
+    hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart2; sep_cancel)
+  have hven := ctx_entails_no_veneers (ctx := ctx) (atom := loadSessionAtom) (hpl.no_veneers loadSessionAtom.id)
+  have hExt := boxedFutExt_sound m GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_hints loadSessionAtom
+    GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_ccTable 32 hpl hext.runtimeCtx hext.mallocCtx
+    (by decide) (by decide) (by change pl.symAddr rustNoAllocShimSym + 0#64 = _; exact BitVec.add_zero _)
+    (by change pl.symAddr rustAllocSym + 0#64 = _; exact BitVec.add_zero _)
+  have hLinked : Arm64ProgLinked onExit ctx loadSessionProg ext (boxedFutStackOf m 32) .sysv := by
+    refine arm64ProgLinked_add (arm64ProgLinked_empty hExt)
+      (cc := GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_cc)
+      (show GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_ccTable.lookup 0 =
+        some GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_cc by decide) ?_
+    intro envCtx hSym _ _ hCalls
+    refine GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_lowerSoundWith
+      onExit pl ctx envCtx m.mallocStackNeed (fun d => boxedFutStackOf m 32 d.sym) hcode hven ?_ ?_ ?_
+    · intro d hd
+      simp [GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_hints] at hd
+      rcases hd with rfl | rfl | rfl <;> simp [boxedFutStackOf]
+    · intro desc calleeCc sig spec hmem hcc hsig hcall
+      simp [GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_hints] at hmem
+      rcases hmem with rfl | rfl | rfl <;> exact ⟨rfl, hCalls _ _ calleeCc sig spec hcc hsig hcall⟩
+    · intro desc hmem
+      simp [GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_hints] at hmem
+      rcases hmem with rfl; rw [hSym]; rfl
+  refine abiCallOk_of_wpProgCall_gpr (P := loadSessionProg) (ext := ext) (tp := 0#64)
+    (stackOf := boxedFutStackOf m 32) (flavor := .sysv) (sym := boxedFutEntrySym) (ccId := 0)
+    (nArgs := 2) (nRets := 2) hLinked
+    (show GeneratedLean.VDec.CliV5StoresLoadSessDecomp.cliStoresLoadSess_ccTable.lookup 0 =
+      some (aapcs64CallConv 2 2 0 0 false) by decide)
+    (Nat.le_refl _)
+    (fun xs => match xs with
+      | [x0, x1] => ⌜x0 = selfPtr ∧ x1 = addrPtr ∧ mallocPhysCost 24 ≤ physAvail ∧ mallocSlotsCost 24 ≤ slotsAvail⌝ ∗ m.Heap physAvail slotsAvail
+      | _ => ⌜False⌝)
+    (fun _ rs => match rs with
+      | [r0, r1] => ⌜r1 = pl.atomAddr loadSessionVtableAtom.id⌝ ∗
+          BoxedFuture24AddrOwn m.Block r0 selfPtr addrPtr 0#8 ∗
+          m.Heap (physAvail - mallocPhysCost 24) (slotsAvail - mallocSlotsCost 24)
+      | _ => ⌜False⌝)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro xs hLen
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | _⟩⟩ <;> simp at hLen
+  rw [AtomSep.sepConj_comm ctx, sepConj_assoc]
+  apply pure_sepConj_elim_left; rintro ⟨rfl, rfl, hphys, hslots⟩
+  prog_inline; intro ab _
+  wp_erased_enter_l2; prog_steps_block
+  prog_ext_call! (Or.inl ⟨rfl, rfl, rfl⟩ : ext.calls 0 1 noAllocShimV4Spec) => _
+  prog_steps_block
+  prog_ext_call! (Or.inr ⟨rfl, rfl, physAvail, slotsAvail, rfl⟩ : ext.calls 1 2 (rdlAllocV4Spec m physAvail slotsAvail)) => newPtr
+  refine Entails.trans (by sep_perm : _ ⊢ ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧ newPtr.toNat + 24 ≤ USER_VA_LIMIT ∧ newPtr.toNat + 24 ≤ 2 ^ 64⌝ ∗ _) ?_
+  apply pure_sepConj_elim_left; rintro ⟨hnew_ne, hnew_al16, _, hnew_bnd⟩
+  prog_steps_block
+  have hne0 : (newPtr == 0#64) = false := by rw [Bool.eq_false_iff]; intro h; exact hnew_ne (by simpa using h)
+  prog_branch_false
+  sep_rw [Entails.of_eq (ptsToUninit_24_split newPtr)]
+  wp_erased_enter_l2; prog_steps_block
+  dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList, BoxedFuture24AddrOwn]
+  have hvt : ext.symAddr 2 = pl.atomAddr loadSessionVtableAtom.id := by
+    change pl.resolveTarget (.atom loadSessionVtableAtom.id 0) 0 = _
+    simp only [LinkPlacement.resolveTarget_zero, LinkPlacement.targetBase_atom_zero]
+  refine pure_sepConj_intro_left hvt
+    (Entails.trans ?_ (sepConj_mono (pure_sepConj_intro_left ⟨hnew_ne, by omega, hnew_bnd⟩ Entails.rfl) Entails.rfl))
+  sep_cancel
 
 /-- `SessionFiles::store_session(selfPtr @ x0, addrPtr @ x1, recPtr @ x2) -> Pin<Box<dyn Future>>` (`32` B). -/
-@[expose] def storeSessionSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+@[expose] public def storeSessionSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (selfPtr addrPtr recPtr : BitVec 64)
     (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := 48 + m.mallocStackNeed
@@ -588,7 +857,14 @@ theorem session_files_load_session_atom_ok {onExit : ProcessOutcome → Prop} {p
     BoxedFuture32Ptr3Own m.Block rb'.x0 selfPtr addrPtr recPtr 0#8 ∗
     m.Heap (physAvail - mallocPhysCost 32) (slotsAvail - mallocSlotsCost 32)
 
-theorem session_files_store_session_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+private def storeSessionProg : MidProg :=
+  MidProg.empty.add boxedFutEntrySym
+    { fn := GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_l2
+      cc := 0
+      abPred := FrameChunksAbLayout GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_hints.frameSize
+        GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_hints.chunks }
+
+public theorem session_files_store_session_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
@@ -600,25 +876,73 @@ theorem session_files_store_session_atom_ok {onExit : ProcessOutcome → Prop} {
     (selfPtr addrPtr recPtr : BitVec 64) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.atomAddr storeSessionAtom.id) ctx
       (storeSessionSpec m selfPtr addrPtr recPtr physAvail slotsAvail) := by
-  have hcode : ctx ⊢ CodeAtomLoaded storeSessionAtom pl := hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart2; sep_cancel)
-  have hven1c := hpl.no_veneers storeSessionAtom.id 0x1c; have hven28 := hpl.no_veneers storeSessionAtom.id 0x28
-  have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) (pl := pl) hpl.runtime hext.runtimeCtx
-  have halloc := rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hext.runtimeCtx hext.mallocCtx
-  apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [storeSessionSpec]
-  sym_open_inv as ⟨hx0, hx1, hx2, hphys, hslots⟩; subst hx0 hx1 hx2; sym_stack_alloc 48; sym_steps; sym_call hshim; sym_steps
-  have hpure_alloc : 1 ≤ (32#64 : BitVec 64).toNat ∧ (32#64 : BitVec 64).toNat ≤ MAX_MALLOC_REQ ∧
-      (8#64 : BitVec 64).toNat ≤ 16 ∧ (8#64 : BitVec 64).toNat ≤ (32#64 : BitVec 64).toNat ∧
-      mallocPhysCost (32#64 : BitVec 64).toNat ≤ physAvail ∧ mallocSlotsCost (32#64 : BitVec 64).toNat ≤ slotsAvail :=
-    ⟨by decide, by decide, by decide, by decide, hphys, hslots⟩
-  sym_call halloc; sym_open_inv as ⟨hnew_ne, hnew_al16, _, hnew_bnd⟩; sym_branch hbr_oom
-  · exfalso; simp at hbr_oom; exact hnew_ne hbr_oom
-  · sym_steps; sym_stack_free; sym_ret; unfold BoxedFuture32Ptr3Own
-    simp only [show ∀ p : BitVec 64, (p + 16#64) + 8#64 = p + 24#64 from fun _ => by bv_omega,
-      show ∀ p : BitVec 64, (p + 24#64) + 1#64 = p + 25#64 from fun _ => by bv_omega, ← ptsToU64_pair_eq]
-    refine Entails.trans ?_ (bupd_intro _); sep_cancel; exact ⟨hnew_ne, by omega, hnew_bnd⟩
+  let ext := boxedFutExt m GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_hints storeSessionAtom
+    GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_ccTable
+  have hcode : ctx ⊢ CodeAtomLoaded storeSessionAtom pl :=
+    hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart2; sep_cancel)
+  have hven := ctx_entails_no_veneers (ctx := ctx) (atom := storeSessionAtom) (hpl.no_veneers storeSessionAtom.id)
+  have hExt := boxedFutExt_sound m GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_hints storeSessionAtom
+    GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_ccTable 48 hpl hext.runtimeCtx hext.mallocCtx
+    (by decide) (by decide) (by change pl.symAddr rustNoAllocShimSym + 0#64 = _; exact BitVec.add_zero _)
+    (by change pl.symAddr rustAllocSym + 0#64 = _; exact BitVec.add_zero _)
+  have hLinked : Arm64ProgLinked onExit ctx storeSessionProg ext (boxedFutStackOf m 48) .sysv := by
+    refine arm64ProgLinked_add (arm64ProgLinked_empty hExt)
+      (cc := GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_cc)
+      (show GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_ccTable.lookup 0 =
+        some GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_cc by decide) ?_
+    intro envCtx hSym _ _ hCalls
+    refine GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_lowerSoundWith
+      onExit pl ctx envCtx m.mallocStackNeed (fun d => boxedFutStackOf m 48 d.sym) hcode hven ?_ ?_ ?_
+    · intro d hd
+      simp [GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_hints] at hd
+      rcases hd with rfl | rfl | rfl <;> simp [boxedFutStackOf]
+    · intro desc calleeCc sig spec hmem hcc hsig hcall
+      simp [GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_hints] at hmem
+      rcases hmem with rfl | rfl | rfl <;> exact ⟨rfl, hCalls _ _ calleeCc sig spec hcc hsig hcall⟩
+    · intro desc hmem
+      simp [GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_hints] at hmem
+      rcases hmem with rfl; rw [hSym]; rfl
+  refine abiCallOk_of_wpProgCall_gpr (P := storeSessionProg) (ext := ext) (tp := 0#64)
+    (stackOf := boxedFutStackOf m 48) (flavor := .sysv) (sym := boxedFutEntrySym) (ccId := 0)
+    (nArgs := 3) (nRets := 2) hLinked
+    (show GeneratedLean.VDec.CliV5StoresStoreSessDecomp.cliStoresStoreSess_ccTable.lookup 0 =
+      some (aapcs64CallConv 3 2 0 0 false) by decide)
+    (Nat.le_refl _)
+    (fun xs => match xs with
+      | [x0, x1, x2] => ⌜x0 = selfPtr ∧ x1 = addrPtr ∧ x2 = recPtr ∧ mallocPhysCost 32 ≤ physAvail ∧ mallocSlotsCost 32 ≤ slotsAvail⌝ ∗ m.Heap physAvail slotsAvail
+      | _ => ⌜False⌝)
+    (fun _ rs => match rs with
+      | [r0, r1] => ⌜r1 = pl.atomAddr storeSessionVtableAtom.id⌝ ∗
+          BoxedFuture32Ptr3Own m.Block r0 selfPtr addrPtr recPtr 0#8 ∗
+          m.Heap (physAvail - mallocPhysCost 32) (slotsAvail - mallocSlotsCost 32)
+      | _ => ⌜False⌝)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro xs hLen
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | _⟩⟩⟩ <;> simp at hLen
+  rw [AtomSep.sepConj_comm ctx, sepConj_assoc]
+  apply pure_sepConj_elim_left; rintro ⟨rfl, rfl, rfl, hphys, hslots⟩
+  prog_inline; intro ab _
+  wp_erased_enter_l2; prog_steps_block
+  prog_ext_call! (Or.inl ⟨rfl, rfl, rfl⟩ : ext.calls 0 1 noAllocShimV4Spec) => _
+  prog_steps_block
+  prog_ext_call! (Or.inr ⟨rfl, rfl, physAvail, slotsAvail, rfl⟩ : ext.calls 1 2 (rdlAllocV4Spec m physAvail slotsAvail)) => newPtr
+  refine Entails.trans (by sep_perm : _ ⊢ ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧ newPtr.toNat + 32 ≤ USER_VA_LIMIT ∧ newPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗ _) ?_
+  apply pure_sepConj_elim_left; rintro ⟨hnew_ne, hnew_al16, _, hnew_bnd⟩
+  prog_steps_block
+  have hne0 : (newPtr == 0#64) = false := by rw [Bool.eq_false_iff]; intro h; exact hnew_ne (by simpa using h)
+  prog_branch_false
+  sep_rw [Entails.of_eq (ptsToUninit_32_split newPtr)]
+  wp_erased_enter_l2; prog_steps_block
+  dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList, BoxedFuture32Ptr3Own]
+  have hvt : ext.symAddr 2 = pl.atomAddr storeSessionVtableAtom.id := by
+    change pl.resolveTarget (.atom storeSessionVtableAtom.id 0) 0 = _
+    simp only [LinkPlacement.resolveTarget_zero, LinkPlacement.targetBase_atom_zero]
+  refine pure_sepConj_intro_left hvt
+    (Entails.trans ?_ (sepConj_mono (pure_sepConj_intro_left ⟨hnew_ne, by omega, hnew_bnd⟩ Entails.rfl) Entails.rfl))
+  sep_cancel
 
 /-- Shared `16`-byte `(self @ x0, id @ w1) -> Pin<Box<dyn Future>>` `AbiSpec` parameterized by vtable atom. -/
-@[expose] def boxedFuture16IdTraitSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+@[expose] public def boxedFuture16IdTraitSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (vtAtom : ObjDataAtom) (selfPtr : BitVec 64) (id : BitVec 32)
     (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := 32 + m.mallocStackNeed
@@ -631,34 +955,68 @@ theorem session_files_store_session_atom_ok {onExit : ProcessOutcome → Prop} {
     BoxedFuture16IdOwn m.Block rb'.x0 selfPtr id 0#8 ∗
     m.Heap (physAvail - mallocPhysCost 16) (slotsAvail - mallocSlotsCost 16)
 
-theorem mov_w_id (x : BitVec 64) :
+public theorem mov_w_id (x : BitVec 64) :
     BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) |||
       BitVec.zeroExtend 64 (BitVec.truncate 32 x)) = BitVec.truncate 32 x := by
   change BitVec.truncate 32 (0#64 ||| BitVec.zeroExtend 64 (BitVec.truncate 32 x)) = _; rw [BitVec.zero_or]; ext i _; simp
 
-set_option hygiene false in
-local macro "prove_boxed16_id_trait" fnAtom:ident "," specDef:ident : tactic =>
-  `(tactic| (
-    have hcode : ctx ⊢ CodeAtomLoaded $fnAtom pl := hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart2; sep_cancel)
-    have hven14 := hpl.no_veneers (CodeAtom.id $fnAtom) 0x14; have hven20 := hpl.no_veneers (CodeAtom.id $fnAtom) 0x20
-    have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) (pl := pl) hpl.runtime hext.runtimeCtx
-    have halloc := rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hext.runtimeCtx hext.mallocCtx
-    apply AbiCallOk.of_exact_stack; intro rb _hsp; dsimp only [$specDef:ident, boxedFuture16IdTraitSpec]
-    sym_open_inv as ⟨hx0, hx1, hphys, hslots⟩; subst hx0 hx1; sym_stack_alloc 32; sym_steps; sym_call hshim; sym_steps
-    have hpure_alloc : 1 ≤ (16#64 : BitVec 64).toNat ∧ (16#64 : BitVec 64).toNat ≤ MAX_MALLOC_REQ ∧
-        (8#64 : BitVec 64).toNat ≤ 16 ∧ (8#64 : BitVec 64).toNat ≤ (16#64 : BitVec 64).toNat ∧
-        mallocPhysCost (16#64 : BitVec 64).toNat ≤ physAvail ∧ mallocSlotsCost (16#64 : BitVec 64).toNat ≤ slotsAvail :=
-      ⟨by decide, by decide, by decide, by decide, hphys, hslots⟩
-    sym_call halloc; sym_open_inv as ⟨hnew_ne, hnew_al16, _, hnew_bnd⟩; sym_branch hbr_oom
-    · exfalso; simp at hbr_oom; exact hnew_ne hbr_oom
-    · sym_steps; sym_stack_free; sym_ret; unfold BoxedFuture16IdOwn
-      simp only [mov_w_id, show ∀ p : BitVec 64, (p + 8#64) + 4#64 = p + 12#64 from fun _ => by bv_omega,
-        show ∀ p : BitVec 64, (p + 12#64) + 1#64 = p + 13#64 from fun _ => by bv_omega]
-      refine Entails.trans ?_ (bupd_intro _); sep_cancel; exact ⟨hnew_ne, by omega, hnew_bnd⟩))
+private theorem boxed16_id_v5_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    (vtAtom : ObjDataAtom) (fnAtom : CodeAtom)
+    (fnL2 : V4Fn) (ccTable : CallConvTable Arm64Loc) (hints : Arm64AtomHints)
+    (selfPtr : BitVec 64) (id : BitVec 32) (physAvail slotsAvail : Nat)
+    (hLinked : Arm64ProgLinked onExit ctx
+      (MidProg.empty.add boxedFutEntrySym { fn := fnL2, cc := 0, abPred := FrameChunksAbLayout hints.frameSize hints.chunks })
+      (boxedFutExt m hints fnAtom ccTable) (boxedFutStackOf m 32) .sysv)
+    (hcc0 : ccTable.lookup 0 = some (aapcs64CallConv 2 2 0 0 false))
+    (hsym2 : symAddrOfHints hints pl (pl.atomAddr fnAtom.id) 2 = pl.atomAddr vtAtom.id)
+    (hsym4 : symAddrOfHints hints pl (pl.atomAddr fnAtom.id) boxedFutEntrySym = pl.atomAddr fnAtom.id)
+    (hfn_eq : fnL2 = GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_l2) :
+    AbiCallOk onExit (pl.atomAddr fnAtom.id) ctx
+      (boxedFuture16IdTraitSpec m vtAtom selfPtr id physAvail slotsAvail) := by
+  subst hfn_eq
+  let prog := MidProg.empty.add boxedFutEntrySym
+    { fn := GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_l2, cc := 0,
+      abPred := FrameChunksAbLayout hints.frameSize hints.chunks }
+  let ext := boxedFutExt m hints fnAtom ccTable
+  rw [← hsym4]
+  refine abiCallOk_of_wpProgCall_gpr (P := prog) (ext := ext) (tp := 0#64)
+    (stackOf := boxedFutStackOf m 32) (flavor := .sysv) (sym := boxedFutEntrySym) (ccId := 0)
+    (nArgs := 2) (nRets := 2) hLinked hcc0 (Nat.le_refl _)
+    (fun xs => match xs with
+      | [x0, x1] => ⌜x0 = selfPtr ∧ x1.truncate 32 = id ∧ mallocPhysCost 16 ≤ physAvail ∧ mallocSlotsCost 16 ≤ slotsAvail⌝ ∗ m.Heap physAvail slotsAvail
+      | _ => ⌜False⌝)
+    (fun _ rs => match rs with
+      | [r0, r1] => ⌜r1 = pl.atomAddr vtAtom.id⌝ ∗
+          BoxedFuture16IdOwn m.Block r0 selfPtr id 0#8 ∗
+          m.Heap (physAvail - mallocPhysCost 16) (slotsAvail - mallocSlotsCost 16)
+      | _ => ⌜False⌝)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro xs hLen
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | _⟩⟩ <;> simp at hLen
+  rw [AtomSep.sepConj_comm ctx, sepConj_assoc]
+  apply pure_sepConj_elim_left; rintro ⟨rfl, rfl, hphys, hslots⟩
+  prog_inline; intro ab _
+  wp_erased_enter_l2; prog_steps_block
+  prog_ext_call! (Or.inl ⟨rfl, rfl, rfl⟩ : ext.calls 0 1 noAllocShimV4Spec) => _
+  prog_steps_block
+  prog_ext_call! (Or.inr ⟨rfl, rfl, physAvail, slotsAvail, rfl⟩ : ext.calls 1 2 (rdlAllocV4Spec m physAvail slotsAvail)) => newPtr
+  refine Entails.trans (by sep_perm : _ ⊢ ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧ newPtr.toNat + 16 ≤ USER_VA_LIMIT ∧ newPtr.toNat + 16 ≤ 2 ^ 64⌝ ∗ _) ?_
+  apply pure_sepConj_elim_left; rintro ⟨hnew_ne, hnew_al16, _, hnew_bnd⟩
+  prog_steps_block
+  have hne0 : (newPtr == 0#64) = false := by rw [Bool.eq_false_iff]; intro h; exact hnew_ne (by simpa using h)
+  prog_branch_false
+  sep_rw [Entails.of_eq (ptsToUninit_16_split newPtr)]
+  wp_erased_enter_l2; prog_steps_block
+  dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList, BoxedFuture16IdOwn, ptsToU64, ptsToU32, ptsToU8, Val.encodeLE, Val.asInt]
+  refine pure_sepConj_intro_left hsym2
+    (Entails.trans ?_ (sepConj_mono (pure_sepConj_intro_left ⟨hnew_ne, by omega, hnew_bnd⟩ Entails.rfl) Entails.rfl))
+  sep_cancel
 
-abbrev getSignedPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+public abbrev getSignedPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) := boxedFuture16IdTraitSpec m getSignedPreKeyVtableAtom
-theorem signed_pre_key_files_get_signed_pre_key_atom_ok {onExit : ProcessOutcome → Prop}
+
+public theorem signed_pre_key_files_get_signed_pre_key_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
@@ -670,11 +1028,40 @@ theorem signed_pre_key_files_get_signed_pre_key_atom_ok {onExit : ProcessOutcome
     (selfPtr : BitVec 64) (id : BitVec 32) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.atomAddr getSignedPreKeyAtom.id) ctx
       (getSignedPreKeySpec m selfPtr id physAvail slotsAvail) := by
-  prove_boxed16_id_trait getSignedPreKeyAtom, getSignedPreKeySpec
+  refine boxed16_id_v5_ok getSignedPreKeyVtableAtom getSignedPreKeyAtom
+    GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_l2
+    GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_ccTable
+    GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_hints
+    selfPtr id physAvail slotsAvail ?_ (by decide)
+    (by change pl.resolveTarget (.atom getSignedPreKeyVtableAtom.id 0) 0 = _; simp only [LinkPlacement.resolveTarget_zero, LinkPlacement.targetBase_atom_zero]) rfl (by decide)
+  have hcode : ctx ⊢ CodeAtomLoaded getSignedPreKeyAtom pl :=
+    hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart2; sep_cancel)
+  have hven := ctx_entails_no_veneers (ctx := ctx) (atom := getSignedPreKeyAtom) (hpl.no_veneers getSignedPreKeyAtom.id)
+  have hExt := boxedFutExt_sound m GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_hints getSignedPreKeyAtom
+    GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_ccTable 32 hpl hext.runtimeCtx hext.mallocCtx
+    (by decide) (by decide) (by change pl.symAddr rustNoAllocShimSym + 0#64 = _; exact BitVec.add_zero _)
+    (by change pl.symAddr rustAllocSym + 0#64 = _; exact BitVec.add_zero _)
+  refine arm64ProgLinked_add (arm64ProgLinked_empty hExt)
+    (cc := GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_cc)
+    (show GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_ccTable.lookup 0 =
+      some GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_cc by decide) ?_
+  intro envCtx hSym _ _ hCalls
+  refine GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_lowerSoundWith
+    onExit pl ctx envCtx m.mallocStackNeed (fun d => boxedFutStackOf m 32 d.sym) hcode hven ?_ ?_ ?_
+  · intro d hd
+    simp [GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_hints] at hd
+    rcases hd with rfl | rfl | rfl <;> simp [boxedFutStackOf]
+  · intro desc calleeCc sig spec hmem hcc hsig hcall
+    simp [GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_hints] at hmem
+    rcases hmem with rfl | rfl | rfl <;> exact ⟨rfl, hCalls _ _ calleeCc sig spec hcc hsig hcall⟩
+  · intro desc hmem
+    simp [GeneratedLean.VDec.CliV5StoresGetSpkDecomp.cliStoresGetSpk_hints] at hmem
+    rcases hmem with rfl; rw [hSym]; rfl
 
-abbrev getPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+public abbrev getPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) := boxedFuture16IdTraitSpec m getPreKeyVtableAtom
-theorem one_time_pre_key_files_get_pre_key_atom_ok {onExit : ProcessOutcome → Prop}
+
+public theorem one_time_pre_key_files_get_pre_key_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
@@ -686,11 +1073,40 @@ theorem one_time_pre_key_files_get_pre_key_atom_ok {onExit : ProcessOutcome → 
     (selfPtr : BitVec 64) (id : BitVec 32) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.atomAddr getPreKeyAtom.id) ctx
       (getPreKeySpec m selfPtr id physAvail slotsAvail) := by
-  prove_boxed16_id_trait getPreKeyAtom, getPreKeySpec
+  refine boxed16_id_v5_ok getPreKeyVtableAtom getPreKeyAtom
+    GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_l2
+    GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_ccTable
+    GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_hints
+    selfPtr id physAvail slotsAvail ?_ (by decide)
+    (by change pl.resolveTarget (.atom getPreKeyVtableAtom.id 0) 0 = _; simp only [LinkPlacement.resolveTarget_zero, LinkPlacement.targetBase_atom_zero]) rfl (by decide)
+  have hcode : ctx ⊢ CodeAtomLoaded getPreKeyAtom pl :=
+    hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart2; sep_cancel)
+  have hven := ctx_entails_no_veneers (ctx := ctx) (atom := getPreKeyAtom) (hpl.no_veneers getPreKeyAtom.id)
+  have hExt := boxedFutExt_sound m GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_hints getPreKeyAtom
+    GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_ccTable 32 hpl hext.runtimeCtx hext.mallocCtx
+    (by decide) (by decide) (by change pl.symAddr rustNoAllocShimSym + 0#64 = _; exact BitVec.add_zero _)
+    (by change pl.symAddr rustAllocSym + 0#64 = _; exact BitVec.add_zero _)
+  refine arm64ProgLinked_add (arm64ProgLinked_empty hExt)
+    (cc := GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_cc)
+    (show GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_ccTable.lookup 0 =
+      some GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_cc by decide) ?_
+  intro envCtx hSym _ _ hCalls
+  refine GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_lowerSoundWith
+    onExit pl ctx envCtx m.mallocStackNeed (fun d => boxedFutStackOf m 32 d.sym) hcode hven ?_ ?_ ?_
+  · intro d hd
+    simp [GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_hints] at hd
+    rcases hd with rfl | rfl | rfl <;> simp [boxedFutStackOf]
+  · intro desc calleeCc sig spec hmem hcc hsig hcall
+    simp [GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_hints] at hmem
+    rcases hmem with rfl | rfl | rfl <;> exact ⟨rfl, hCalls _ _ calleeCc sig spec hcc hsig hcall⟩
+  · intro desc hmem
+    simp [GeneratedLean.VDec.CliV5StoresGetOpkDecomp.cliStoresGetOpk_hints] at hmem
+    rcases hmem with rfl; rw [hSym]; rfl
 
-abbrev removePreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+public abbrev removePreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) := boxedFuture16IdTraitSpec m removePreKeyVtableAtom
-theorem one_time_pre_key_files_remove_pre_key_atom_ok {onExit : ProcessOutcome → Prop}
+
+public theorem one_time_pre_key_files_remove_pre_key_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
@@ -702,6 +1118,36 @@ theorem one_time_pre_key_files_remove_pre_key_atom_ok {onExit : ProcessOutcome �
     (selfPtr : BitVec 64) (id : BitVec 32) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.atomAddr removePreKeyAtom.id) ctx
       (removePreKeySpec m selfPtr id physAvail slotsAvail) := by
-  prove_boxed16_id_trait removePreKeyAtom, removePreKeySpec
+  refine boxed16_id_v5_ok removePreKeyVtableAtom removePreKeyAtom
+    GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_l2
+    GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_ccTable
+    GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_hints
+    selfPtr id physAvail slotsAvail ?_ (by decide)
+    (by change pl.resolveTarget (.atom removePreKeyVtableAtom.id 0) 0 = _; simp only [LinkPlacement.resolveTarget_zero, LinkPlacement.targetBase_atom_zero]) rfl rfl
+  have hcode : ctx ⊢ CodeAtomLoaded removePreKeyAtom pl :=
+    hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart2; sep_cancel)
+  have hven := ctx_entails_no_veneers (ctx := ctx) (atom := removePreKeyAtom) (hpl.no_veneers removePreKeyAtom.id)
+  have hExt := boxedFutExt_sound m GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_hints removePreKeyAtom
+    GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_ccTable 32 hpl hext.runtimeCtx hext.mallocCtx
+    (by decide) (by decide) (by change pl.symAddr rustNoAllocShimSym + 0#64 = _; exact BitVec.add_zero _)
+    (by change pl.symAddr rustAllocSym + 0#64 = _; exact BitVec.add_zero _)
+  refine arm64ProgLinked_add (arm64ProgLinked_empty hExt)
+    (cc := GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_cc)
+    (show GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_ccTable.lookup 0 =
+      some GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_cc by decide) ?_
+  intro envCtx hSym _ _ hCalls
+  refine GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_lowerSoundWith
+    onExit pl ctx envCtx m.mallocStackNeed (fun d => boxedFutStackOf m 32 d.sym) hcode hven ?_ ?_ ?_
+  · intro d hd
+    simp [GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_hints] at hd
+    rcases hd with rfl | rfl | rfl <;> simp [boxedFutStackOf]
+  · intro desc calleeCc sig spec hmem hcc hsig hcall
+    simp [GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_hints] at hmem
+    rcases hmem with rfl | rfl | rfl <;> exact ⟨rfl, hCalls _ _ calleeCc sig spec hcc hsig hcall⟩
+  · intro desc hmem
+    simp [GeneratedLean.VDec.CliV5StoresRmOpkDecomp.cliStoresRmOpk_hints] at hmem
+    rcases hmem with rfl; rw [hSym]; rfl
+
+end BoxedFutV5
 
 end LibsignalBinary.Proofs.Cli.StoresSessionPreKey1

@@ -130,7 +130,7 @@ theorem evalTwoStage1_reSampR2 (hf : ∀ s x, f s x =ᵈ I.smp.samp s x)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut .unit .unit out)
     (fuel : ℕ) (dflt : aOut.denote)
     (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
-    DEqS (fun n => I.fwdU n)
+    DEqS (QueryImpl.mk fun n => I.fwdU n)
       (evalTwoStage1 (reSampR2 f R) fuel dflt A x)
       (evalTwoStage1 R fuel dflt A x) :=
   (eval1_reSampR2 f hf R A x fuel dflt).bind fun o =>

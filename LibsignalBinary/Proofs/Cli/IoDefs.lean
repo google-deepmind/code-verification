@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Cli.IoBase
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Shared Models, Specifications, and Helpers for `libsignal_cli_io` (`LibsignalBinary.Proofs.Cli.IoDefs`)
@@ -29,13 +29,15 @@ namespace LibsignalBinary.Proofs.Cli.IoDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open AsmCore (S_IRUSR S_IWUSR S_IALLUGO)
 open AtomSep (SepProp Dfrac Entails AbiSpec MachineRegs CalleeSavedPreserved
-  regsOwn ptsTo ptsToU64 ptsToUninit emp fdCredit fsEntries stdinStream
-  ValidRelFilePath cStringOfBytes updateFsEntries spliceFileWrite Reaches)
+  regsOwn ptsTo ptsToU64 ptsToUninit emp fdCredit fsTreeOwn stdinStream stdoutStream stderrStream
+  ValidRelFilePath cStringOfBytes parentDir fsResolveTargetIno? fsResolveParentTarget?
+  fsTreePathHasMode spliceFileWrite Reaches)
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (ErrnoOwn)
 open VerifiedLibraries.Mallocng (MallocngIface)
-open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap stdioOpenTok)
 
 /-! ## 1. Pure Capacity & Geometric-Growth Budget Helpers -/
 
@@ -252,9 +254,19 @@ theorem spliceFileWrite_take_step (bytes : List (BitVec 8)) {written want : Nat}
 
 /-! ## 2. `AbiSpec` Contracts & `FrameX16` / `FrameX30` -/
 
+/-- Resulting `FsTree` after `libsignal_cli_io::write_file` creates or truncates `normPath` with
+mode `0o666` (masked by default umask `0o022`) and writes `bytes`. -/
+@[expose] def writeFileTree (tree : FsTree) (normPath : FsPath) (bytes : List (BitVec 8)) :
+    FsTree :=
+  match tree.lookupName normPath with
+  | some i => tree.updateInode i (fun inode => { inode with content := .file bytes })
+  | none =>
+    (tree.allocInode { mode := (0o666#16 &&& S_IALLUGO) &&& ~~~0o022#16,
+                       content := .file bytes }).1.setName normPath (some tree.nextIno)
+
 /-- Valid-path contract for `libsignal_cli_io::write_file(pathPtr, pathLen, bytesPtr, bytesLen)`. -/
 @[expose] def writeFileOkSpec (pathPtr bytesPtr : BitVec 64) (dqPath dqBytes : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes bytes : List (BitVec 8)) : AbiSpec where
+    (tree : FsTree) (pathBytes bytes outBs errBs : List (BitVec 8)) : AbiSpec where
   stackNeed := 4304
   pre := fun rb =>
     ⌜rb.x0 = pathPtr ∧
@@ -267,17 +279,34 @@ theorem spliceFileWrite_take_step (bytes : List (BitVec 8)) {written want : Nat}
       bytesPtr.toNat + bytes.length ≤ 2 ^ 64 ∧
       bytes.length ≤ FS_SAFE_MAX_FILESIZE ∧
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
-      entries (normalizePath (cStringOfBytes pathBytes)) ≠ some .dir ∧
-      ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
-    openatCap ∗
-    fsEntries .full entries ∗
+      (∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e →
+        e.kind = .regFile) ∧
+      fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes pathBytes) (followLast := true)) =
+        some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
+              some (normalizePath (cStringOfBytes pathBytes)),
+              tree.lookupName (normalizePath (cStringOfBytes pathBytes))) ∧
+      (if (tree.lookupName (normalizePath (cStringOfBytes pathBytes))).isSome then
+          fsTreePathHasMode tree (normalizePath (cStringOfBytes pathBytes)) S_IWUSR
+        else fsTreePathHasMode tree (parentDir (normalizePath (cStringOfBytes pathBytes)))
+          S_IWUSR) = true ∧
+      (∀ i, tree.lookupName (normalizePath (cStringOfBytes pathBytes)) = some i →
+        (tree.inodes i).isSome = true ∧
+        (∀ p, tree.pathOf i = some p → p.isEmpty = false ∧ tree.lookupName p = some i))⌝ ∗
+    stdioOpenTok ∗
+    fdCredit (FsState.maxOpenFds - 3) ∗
+    stdoutStream outBs ∗
+    stderrStream errBs ∗
+    fsTreeOwn .full tree ∗
     ptsTo pathPtr dqPath pathBytes ∗
     ptsTo bytesPtr dqBytes bytes
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝ ∗
-    openatCap ∗
-    fsEntries .full
-      (updateFsEntries entries (normalizePath (cStringOfBytes pathBytes)) (some (.file bytes))) ∗
+    stdioOpenTok ∗
+    fdCredit (FsState.maxOpenFds - 3) ∗
+    stdoutStream outBs ∗
+    stderrStream errBs ∗
+    fsTreeOwn .full (writeFileTree tree (normalizePath (cStringOfBytes pathBytes)) bytes) ∗
     ptsTo pathPtr dqPath pathBytes ∗
     ptsTo bytesPtr dqBytes bytes
 
@@ -351,7 +380,7 @@ theorem spliceFileWrite_take_step (bytes : List (BitVec 8)) {written want : Nat}
 /-- Missing-file (`ENOENT`) contract for `libsignal_cli_io::read_file(pathPtr, pathLen) -> sretPtr`:
 writes `Ok(Vec::new())` (`[0#64, 1#64, 0#64]`) with zero heap allocation. -/
 @[expose] def readFileMissingSpec (sretPtr pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) : AbiSpec where
+    (tree : FsTree) (pathBytes : List (BitVec 8)) : AbiSpec where
   stackNeed := 8432
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧
@@ -364,11 +393,12 @@ writes `Ok(Vec::new())` (`[0#64, 1#64, 0#64]`) with zero heap allocation. -/
       0#8 ∉ pathBytes ∧
       pathPtr.toNat + pathBytes.length ≤ 2 ^ 64 ∧
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
-      entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
-      ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
+      tree.entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
+      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes pathBytes) (followLast := true)) = some none⌝ ∗
     ptsToUninit sretPtr 24 ∗
     openatCap ∗
-    fsEntries dqFs entries ∗
+    fsTreeOwn dqFs tree ∗
     ptsTo pathPtr dqPath pathBytes ∗
     ErrnoOwn
   post := fun _ _ =>
@@ -376,7 +406,7 @@ writes `Ok(Vec::new())` (`[0#64, 1#64, 0#64]`) with zero heap allocation. -/
     ptsToU64 (sretPtr + 8#64) .full 1#64 ∗
     ptsToU64 (sretPtr + 16#64) .full 0#64 ∗
     openatCap ∗
-    fsEntries dqFs entries ∗
+    fsTreeOwn dqFs tree ∗
     ptsTo pathPtr dqPath pathBytes ∗
     ErrnoOwn
 
@@ -386,7 +416,7 @@ writes `Ok(Vec::new())` (`[0#64, 1#64, 0#64]`) with zero heap allocation. -/
 both `content.length ≤ FILE_CAP` (`Ok(vec)`) and `FILE_CAP < content.length` (`Err` `-1#64`). -/
 @[expose] def readFileExistingSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (sretPtr pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes content : List (BitVec 8))
+    (tree : FsTree) (pathBytes content : List (BitVec 8))
     (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := 8432 + max m.mallocStackNeed (max m.reallocStackNeed m.freeStackNeed)
   pre := fun rb =>
@@ -400,18 +430,21 @@ both `content.length ≤ FILE_CAP` (`Ok(vec)`) and `FILE_CAP < content.length` (
       0#8 ∉ pathBytes ∧
       pathPtr.toNat + pathBytes.length ≤ 2 ^ 64 ∧
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
-      entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content) ∧
-      ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none ∧
+      tree.entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content) ∧
+      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes pathBytes) (followLast := true)) =
+        some (tree.lookupName (normalizePath (cStringOfBytes pathBytes))) ∧
+      fsTreePathHasMode tree (normalizePath (cStringOfBytes pathBytes)) S_IRUSR = true ∧
       IO_CALL_PHYS ≤ physAvail ∧
       IO_CALL_SLOTS ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 24 ∗
     openatCap ∗
-    fsEntries dqFs entries ∗
+    fsTreeOwn dqFs tree ∗
     ptsTo pathPtr dqPath pathBytes ∗
     m.Heap physAvail slotsAvail
   post := fun _ _ =>
     openatCap ∗
-    fsEntries dqFs entries ∗
+    fsTreeOwn dqFs tree ∗
     ptsTo pathPtr dqPath pathBytes ∗
     if content.length ≤ FILE_CAP then
       ∃ₛ (cap : Nat) (ptr : BitVec 64) (physAfter slotsAfter : Nat),

@@ -9,8 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import VerifiedLibraries.Musl
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
@@ -163,9 +162,8 @@ open AtomSep (
 )
 open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement RODataAtomLoaded)
 open AtomSep.Process (execveAuxvPtr)
-open VerifiedLibraries.Musl (builtin_tlsAtom)
 open VerifiedLibraries.MuslRust (
-  MuslRustTlsPhdrLayout memcpyUninitSpec memcpy_uninit_sym_ok memset_uninit_sym_ok
+  MuslRustTlsPhdrLayout builtin_tlsAtom memcpyUninitSpec memcpy_uninit_sym_ok memset_uninit_sym_ok
 )
 open VerifiedLibraries.MuslRust.Pure (copyTlsTp8)
 open VerifiedLibraries.Mallocng (MallocngBlock MallocngCodeRodataCtx MallocngIface mkMallocngIfaceGib2)
@@ -1701,7 +1699,7 @@ theorem cli_ratchet_consume_mk_of_core_noMlKem
         cliProtocolOps.consumeMkPhys cliProtocolOps.consumeMkSlots PANIC_HOOK_STACK
         cliProtocolOps.callStack hmj (Nat.le_refl _) (Nat.le_refl _)
         (by dsimp only [cliProtocolOps, ratchetConsumeMkStackNeed, PANIC_HOOK_STACK, mkMallocngIfaceGib2]
-            (try rw [hm1]); (try rw [hm2]); (try rw [hm3]); decide)
+            decide)
         (Nat.le_refl _) (protocolRatchetPanicPlacement_of_full hpl.full)
         (noMlKem_to_protocolRatchetPanicCoreRo hstatic) (fun _ => hp0)
         (fun hp => hloc288 hcmkDom hp) (fun hp => hloc294 hcmkDom hp))
@@ -2093,7 +2091,7 @@ theorem cliExtProtocol_of_ratchetCoreNoMlKem {allowExcuse allowVerifyMac : Prop}
               cliProtocolOps.callPhys cliProtocolOps.callSlots cliProtocolOps.callStack hnz hal hbnd hp hs
               (by dsimp only [cliProtocolOps, promoteMatchStackNeed, promoteMatchSubStack, prevNextStackNeed,
                     prevNextSubStack, chainMergeSubStack, mergeAllocStack, prostBytesMergeSubStack, archiveStackNeed]
-                  (try rw [hm1]); (try rw [hm2]); (try rw [hm3]); decide)
+                  rw [hm1, hm2, hm3]; decide)
               hpl.full.protocolFull.ro169_nz hpl.full.protocolFull.core hadrop_ctx hsess_ctx hmerged_ro hfmt_err hrt_ctx hm_ctx)
             (Nat.le_refl _)
             (fun _ => sepConj_mono_left _ (pure_elim fun ⟨h1, h2, h3, h4, h5, h6, h7, _, _, _, h11, h12, h13, h14, h15⟩ =>

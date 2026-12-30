@@ -152,7 +152,8 @@ abbrev RAMPhaseHaltsContAt {ι : Type} (spec : OracleSpec ι)
 /-- Reroute `unifSpec + spec` into `unifSpec + specHonest spec honestW`. -/
 @[expose] def restrictHonest {ι : Type} {spec : OracleSpec ι}
     (honestW : (q : spec.Domain) → spec.Range q → Prop) :
-    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + specHonest spec honestW))
+    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + specHonest spec honestW)) where
+  toFun
   | .inl u => (query (spec := unifSpec + specHonest spec honestW) (.inl u) :
       OracleComp (unifSpec + specHonest spec honestW) (unifSpec.Range u))
   | .inr q => Subtype.val <$> (query (spec := unifSpec + specHonest spec honestW) (.inr q) :

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
 public import VerifiedLibraries.RustStd -- proof-setup: allow-public-import
@@ -22,7 +22,7 @@ public import LibsignalBinary.Proofs.Cli.RatchetDefs -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.Cli.RatchetDrop3 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SmallClonePool1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SmallClonePool3 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 -- proof-setup: allow-public-import
+public import BugInjection.Proofs.Computational.Tier1a.MdpCommon -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Cli.RatchetClone0
@@ -60,6 +60,7 @@ open AtomSep (
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit
   emp_sepConj sepConj_emp sepConj_assoc sepConj_comm sepConj_mono sepConj_mono_left sepConj_mono_right
   sepConj_elim_left sepConj_elim_right pure_sepConj_intro_left sepExists_intro sepImp_mp
+  sepImp_mp_symm
 )
 open AtomSep.ObjLink (AtomId CodeAtom LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (
@@ -99,7 +100,7 @@ open LibsignalBinary.Proofs.Cli.SmallClonePool (
 open LibsignalBinary.Proofs.Cli.HandshakeClone0 (
   pure_eq_emp ClonedVecParts pack_clonedVecParts
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (HasCtx StripMdpSub sepImp_mp_swap)
+open BugInjection.Proofs.Computational.Tier1a.MdpCommon (HasCtx StripMdpSub)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
   regIdWord ptsToU32_regIds_eq Words96At ClonedOptPpkParts pack_clonedOptPpkParts
   ClonedOptPkpParts pack_clonedOptPkpParts
@@ -378,9 +379,9 @@ private theorem pack_cloned_ss_aux {block : BitVec 64 → Nat → SepProp}
     (wBuf := pkpWBuf) (wId := pkpWId) (opt := sd.pendingKyberPreKey) (by bv_omega) hpPkpDst
   simp only [BitVec.add_assoc, BitVec.reduceAdd] at hv1 hv2 hv3 hv4 hv5 hppk hpkp
   sep_rw [hv1, hv2, hv3, hv4, hv5,
-    sepImp_mp_swap (ptsToU64 (base + 0x90#64) .full scW0 ∗ Words96At (base + 0x98#64) scTail96)
+    sepImp_mp_symm (ptsToU64 (base + 0x90#64) .full scW0 ∗ Words96At (base + 0x98#64) scTail96)
       (OptProtoChainOwn block (base + 0x90#64) .full sd.senderChain),
-    sepImp_mp_swap (ptsToU64 (base + 0x48#64) .full (BitVec.ofNat 64 sd.receiverChains.length) ∗
+    sepImp_mp_symm (ptsToU64 (base + 0x48#64) .full (BitVec.ofNat 64 sd.receiverChains.length) ∗
       ptsToU64 (base + 0x50#64) .full rcOut ∗
       ptsToU64 (base + 0x58#64) .full (BitVec.ofNat 64 sd.receiverChains.length))
       (VecProtoChainOwn block (base + 0x48#64) .full sd.receiverChains),

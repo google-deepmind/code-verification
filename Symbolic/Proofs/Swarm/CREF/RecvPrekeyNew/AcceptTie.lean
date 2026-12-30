@@ -138,8 +138,9 @@ theorem rpkT_receiveMessage_fst (idx : Nat) (tr : ExecTrace) :
     ((DY.Network.receiveMessage idx).run tr).1 = tr.getMessageSentAt idx := by
   simp only [DY.Network.receiveMessage_eq_1, DY.getEntry_eq_1, DY.Trace.getMessageSentAt_eq_1]
   rw [run_bind_fst, Traceful.run_mk]
-  rcases (tr.at? idx : Option DY.Network.ExecEntryT) with _ | ⟨t⟩ <;>
-    (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
+  rcases (tr.at? idx : Option DY.Network.ExecEntryT) with _ | ⟨t⟩
+  · rfl
+  · simp only [DY.Traceful.run_eq_1]; rfl
 
 theorem rpkT_receiveSignalMsg_some {msgIdx : Nat} {tr : ExecTrace} {msg : TRSignalMsg}
     (h : ((DY.Libsignal.TripleRatchet.receiveSignalMsg msgIdx).run tr).1 = some msg) :
@@ -370,7 +371,7 @@ theorem rpkT_bobDoneBaseKeys_append {E : Type} [DY.ExecTraceTypes.Has E] (tr : E
   rw [rpkT_bobDoneBaseKeys_eq, rpkT_bobDoneBaseKeys_eq, length_append', List.range_succ,
     List.filterMap_append]
   congr 1
-  exact List.filterMap_congr fun i hi => by
+  exact List.filterMap_congr rfl fun i hi => by
     unfold rpkT_bdKey; rw [getEventAt_append_lt _ tr x (List.mem_range.mp hi)]
 
 theorem rpkT_bdKey_append_other {E : Type} [DY.ExecTraceTypes.Has E] (tr : ExecTrace) (x : E)

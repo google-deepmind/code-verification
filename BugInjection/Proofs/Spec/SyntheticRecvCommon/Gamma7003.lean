@@ -187,7 +187,7 @@ theorem runSteps_invisible_bobDoneBaseKeys {pre : List Step}
       simp [DY.Trace.at?, hnlt]
     rw [hnone]
   rw [htail, List.append_nil]
-  refine List.filterMap_congr fun i _ => ?_
+  refine List.filterMap_congr rfl fun i _ => ?_
   dsimp only [f]
   rw [runSteps_invisible_getEventAt_pqxdh hinv]
   rfl

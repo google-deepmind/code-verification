@@ -104,7 +104,7 @@ def transmitRHalted {Key St Msg Coins RCoins C : Type} [SampleableType Coins]
     (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (List Coins) ProbComp)) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -124,7 +124,7 @@ def challRHalted {Key St Msg Coins RCoins C : Type} [SampleableType Coins]
     (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (List Coins) ProbComp)) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -150,7 +150,7 @@ def oracleImplRHalted {Key St Msg Coins RCoins C : Type}
       (StateT (GameState St Msg C) (StateT (List Coins) ProbComp)) :=
   transmitRHalted badLog sm Δ qep cfg + challRHalted badLog sm Δ qep cfg +
     deliverRM (smSchemeCoinState sm) cfg + injectRM (smSchemeCoinState sm) Δ qep cfg +
-    ((fun P => liftStateT (corrR cfg P)) :
+    (QueryImpl.mk (fun P => liftStateT (corrR cfg P)) :
       QueryImpl (Party →ₒ Option St)
         (StateT (GameState St Msg C) (StateT (List Coins) ProbComp)))
 
@@ -258,7 +258,7 @@ abbrev bhE2EStepLocalSmHalted {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp))
     (C : Crypto) (K : MlKem) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvStateTracked τ S ℓ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvStateTracked τ S ℓ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -291,7 +291,7 @@ def bhE2EDrvImplWithHalted {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvStateHalted S ℓ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvStateHalted S ℓ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -645,7 +645,7 @@ private theorem simulateQ_keyIndFullImplWith_bhLiftP_run {S : SignalPqxdh.Setup}
     simp only [bhLiftP, simulateQ_bind, StateT.run_bind]
     show ((query (spec := unifSpec) t >>= fun u => pure (u, st)) >>= fun y =>
         (simulateQ (keyIndFullImplWith S ki)
-          (simulateQ (bhFwdU (G := SignalPqxdh.keyIndSpec S)) (m y.1))).run y.2) =
+          (simulateQ (QueryImpl.mk (bhFwdU (G := SignalPqxdh.keyIndSpec S))) (m y.1))).run y.2) =
       ((query (spec := unifSpec) t >>= m) >>= fun a => pure (a, st))
     simp only [bind_assoc, pure_bind]
     refine bind_congr fun u => ih u st

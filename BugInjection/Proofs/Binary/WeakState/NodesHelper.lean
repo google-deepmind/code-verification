@@ -836,7 +836,7 @@ theorem honestSaltsOf_ss6WsClean {r : ProtocolSetup} (hp : FitsPins r) :
       (Step.messageEncrypt "alice" stIdx 64 pqIdx).next tr = localEncTr tr "alice" stIdx 64 st salt →
       (Step.messageEncrypt "alice" stIdx 64 pqIdx).publishedSpqrKey? tr = some salt := by
     intro tr stIdx pqIdx st salt hpq hsalt hnext
-    unfold Step.publishedSpqrKey?; dsimp only
+    unfold Step.publishedSpqrKey?
     have hne : pqIdx ≠ DY.Libsignal.Composed.Refinement.encryptAbortAfterSpqrIdx tr := by
       unfold DY.Libsignal.Composed.Refinement.encryptAbortAfterSpqrIdx; omega
     have hidx : DY.Libsignal.Composed.Refinement.encryptOwnSpqrKeyIdx tr = pqIdx := by
@@ -1065,9 +1065,9 @@ private theorem pendingPreKey_tr5WsClean :
         o2WsClean.pqpk o2WsClean.opk o2WsClean.ek o2WsClean.ct o2WsClean.keys] := by
     unfold sessionHandshakeEvents; rw [tr5WsClean_len]
     refine (List.filterMap_congr (g := fun i => if i = 62 then
-        some (.AliceDone "alice" "bob" o2WsClean.ikA o2WsClean.ikB o2WsClean.spk
+        some (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone "alice" "bob" o2WsClean.ikA o2WsClean.ikB o2WsClean.spk
           o2WsClean.pqpk o2WsClean.opk o2WsClean.ek o2WsClean.ct o2WsClean.keys)
-      else none) fun i hi => ?_).trans rfl
+      else none) rfl fun i hi => ?_).trans rfl
     have h := hce_at i (List.mem_range.mp hi)
     cases hce : tr5WsClean.getEventAt DY.Libsignal.Composed.ComposedEvent i with
     | none => rwa [hce] at h

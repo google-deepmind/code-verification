@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhC -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.CollisionsC -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure
 

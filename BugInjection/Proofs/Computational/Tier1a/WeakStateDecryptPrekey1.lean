@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd
@@ -22,6 +22,7 @@ public import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpecs
 public import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1
+public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a
 public import LibsignalBinary.Proofs.Cli.RatchetClone0
@@ -79,11 +80,14 @@ open LibsignalBinary.Proofs.Cli.HandshakeBase (
   messageDecryptPrekeyClosureAtom
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (neg3_add3_ne_zero_iff)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (MdpArgsBlock)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpArgsBlock MdpFrontArgs MdpFrontArgsValid MdpPpiEnv neg1_add1_ne_zero
-  neg2_add2_ne_zero neg3_add3_ne_zero peerTrustedBool reaches_bupd_sub
+  MdpPpiEnv peerTrustedBool split_tail40_for_exit
+)
+open BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey1 (
+  MdpFrontArgsValid neg1_add1_ne_zero neg2_add2_ne_zero reaches_bupd_sub
   reaches_forget_argsBlock reaches_pers_extract reaches_with_fut_vt
-  simdV10To15Eq_upd split_tail40_for_exit
 )
 open LibsignalBinary.Proofs.Cli.RatchetClone0 (
   RelocAt pure_eq_emp reloc_pair
@@ -233,7 +237,7 @@ theorem ws_step1_load_some {onExit : ProcessOutcome → Prop}
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps}
     {sops : CliStoresSpqrOps} {abortPre Keep : SepProp}
     {rb0 : MachineRegs} {rem pa0 sa0 : Nat}
-    {dqR dqFs : Dfrac} {entries : FsPath → Option FsEntry}
+    {dqR dqFs : Dfrac} {tree : FsTree}
     {rName : List (BitVec 8)} {rDev : BitVec 8} {chSess : DirChanges}
     {curr : Option ProtoSessionData}
     {post : BitVec 64 → SepProp}
@@ -248,12 +252,12 @@ theorem ws_step1_load_some {onExit : ProcessOutcome → Prop}
     (hx2 : rb0.x2 = a.cxPtr)
     (hrem : 48 + m.mallocStackNeed + m.freeStackNeed + sops.pollStack ≤ rem)
     (hrn_len : rName.length ≤ 8180)
-    (hv_sess : DirValidRead entries sessionsDirBytes chSess
+    (hv_sess : DirValidRead tree sessionsDirBytes chSess
       (addressTextBytes rName rDev))
-    (hbs_deser : ∀ bs, dirGetOpt entries sessionsDirBytes chSess
+    (hbs_deser : ∀ bs, dirGetOpt tree.entries sessionsDirBytes chSess
       (addressTextBytes rName rDev) = some bs → bs ≠ [] →
       sops.sessDeserBounded bs)
-    (hload_some : evalLoadSession sops.sessDec entries chSess rName rDev =
+    (hload_some : evalLoadSession sops.sessDec tree.entries chSess rName rDev =
       some (some ([], curr)))
     (hpa0 : 200000 + sops.sessPollPhys ≤ pa0)
     (hsa0 : 64 + sops.sessPollSlots ≤ sa0)
@@ -288,7 +292,7 @@ theorem ws_step1_load_some {onExit : ProcessOutcome → Prop}
          CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
          DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8
            .full chSess ∗
-         openatCap ∗ fsEntries dqFs entries ∗ m.Heap paL saL ∗ Keep) post) :
+         openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap paL saL ∗ Keep) post) :
     Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id)
       (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (rem + 3296) ∗
        ptsToUninit a.pollSretPtr 48 ∗ MdpArgsBlock pl a.futPtr a ∗
@@ -298,7 +302,7 @@ theorem ws_step1_load_some {onExit : ProcessOutcome → Prop}
        CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
        DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8
          .full chSess ∗
-       openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa0 sa0 ∗ Keep) post := by
+       openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa0 sa0 ∗ Keep) post := by
   apply Reaches.assert_pure (φ := 3296 ≤ rb0.sp.toNat)
     (by dsimp only [StackBelow]; sep_frame)
   intro hf_le
@@ -393,7 +397,7 @@ theorem ws_step1_load_some {onExit : ProcessOutcome → Prop}
     (by sep_frame; exact Entails.rfl) ?_
   refine reaches_mdp_blr rPollL rem
     (hs.poll_load_session_ok (spF + 0x3e0#64) rL1.x0 a.sessionStorePtr
-        a.remoteAddrPtr .full dqR dqFs entries chSess rName rDev
+        a.remoteAddrPtr .full dqR dqFs tree chSess rName rDev
         (pa0 - mallocPhysCost 24) (sa0 - mallocSlotsCost 24))
     hspF_al (by dsimp [loadSessionPollSpec]; omega)
     (by dsimp only [loadSessionPollSpec]
@@ -404,7 +408,7 @@ theorem ws_step1_load_some {onExit : ProcessOutcome → Prop}
   dsimp only [loadSessionPollSpec, CliAddressRef]
   sym_open_inv as ⟨paL, saL, hpaL, hsaL, _⟩
   have hsimdL2 : SimdV10To15Eq rb0 rL2 := simdV10To15Eq_step hsimdL1 hcsL2
-  refine reaches_apply_sub hrepack_addr (by sep_frame; try exact Entails.rfl) ?_
+  refine reaches_apply_sub hrepack_addr (by sep_frame; exact Entails.rfl) ?_
   rw [hload_some]
   dsimp only [LoadSessionPollResultOwn]
   refine reaches_apply_sub
@@ -416,7 +420,7 @@ theorem ws_step1_load_some {onExit : ProcessOutcome → Prop}
   sep_rw [Entails.of_eq h360_sp]
   sym_regs
   dsimp only [spF]; sym_steps; sym_branch hbr3; swap
-  · exact False.elim (neg3_add3_ne_zero hwHead.2.2 (by simpa using hbr3))
+  · exact False.elim (neg3_add3_ne_zero_iff hwHead.2.2 (by simpa using hbr3))
   · sym_bind_regs rP0
     have hsimdP0 : SimdV10To15Eq rb0 rP0 := simdV10To15Eq_upd hsimdL2
     exit_mdp_to ctx 0x01ec#64
@@ -530,7 +534,7 @@ theorem ws_step2_is_trusted {onExit : ProcessOutcome → Prop}
     {rb0 r1 : MachineRegs} {rem pa1 sa1 : Nat}
     {wHead w1 : BitVec 64} {tail352 : List (BitVec 8)}
     {curr : Option ProtoSessionData}
-    {dqCt dqR dqIdPeers dqFs : Dfrac} {entries : FsPath → Option FsEntry}
+    {dqCt dqR dqIdPeers dqFs : Dfrac} {tree : FsTree}
     {ik : IdentityKey} {rName : List (BitVec 8)} {rDev : BitVec 8}
     {chIdPeers : DirChanges} {peerOpt : Option IdentityKey}
     {post : BitVec 64 → SepProp}
@@ -544,8 +548,8 @@ theorem ws_step2_is_trusted {onExit : ProcessOutcome → Prop}
     (hrem : 48 + m.mallocStackNeed + m.freeStackNeed + sops.pollStack ≤ rem)
     (htl352 : tail352.length = 352)
     (hrn_len : rName.length ≤ 8180)
-    (hv_peers : DirValidRead entries identitiesDirBytes chIdPeers rName)
-    (hpeer : evalPeerIdentity entries chIdPeers rName = some peerOpt)
+    (hv_peers : DirValidRead tree identitiesDirBytes chIdPeers rName)
+    (hpeer : evalPeerIdentity tree.entries chIdPeers rName = some peerOpt)
     (htrusted : peerTrustedBool peerOpt ik = true)
     (hpa1 : 200000 + sops.pollPhys ≤ pa1) (hsa1 : 64 + sops.pollSlots ≤ sa1)
     (hsp1 : r1.sp = rb0.sp - 0xce0#64) (hx19 : r1.x19 = a.futPtr)
@@ -585,7 +589,7 @@ theorem ws_step2_is_trusted {onExit : ProcessOutcome → Prop}
          DirOwn m.Block (a.identityStorePtr + 40#64)
            (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10
            dqIdPeers chIdPeers ∗
-         openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Keep) post) :
+         openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa2 sa2 ∗ Keep) post) :
     let spF := rb0.sp - 0xce0#64
     Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x0588#64)
       (ctx ∗ regsOwn r1 ∗ StackBelow spF rem ∗ ptsToUninit a.pollSretPtr 48 ∗
@@ -607,7 +611,7 @@ theorem ws_step2_is_trusted {onExit : ProcessOutcome → Prop}
        DirOwn m.Block (a.identityStorePtr + 40#64)
          (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10
          dqIdPeers chIdPeers ∗
-       openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗ Keep) post := by
+       openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa1 sa1 ∗ Keep) post := by
   dsimp only
   set spF := rb0.sp - 0xce0#64
   have hfut_lt : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
@@ -718,7 +722,7 @@ theorem ws_step2_is_trusted {onExit : ProcessOutcome → Prop}
   refine reaches_mdp_blr rPollT rem
     (hs.poll_is_trusted_id_ok (spF + 0x3e0#64) rT1.x0 a.identityStorePtr
         a.remoteAddrPtr (a.ctPtr + 0xc8#64) 1#8 dqIdPeers dqR dqCt dqFs
-        entries chIdPeers rName rDev ik
+        tree chIdPeers rName rDev ik
         (pa1 - mallocPhysCost 32) (sa1 - mallocSlotsCost 32))
     hspF_al (by dsimp [isTrustedIdentityPollSpec]; omega)
     (by dsimp only [isTrustedIdentityPollSpec]

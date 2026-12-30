@@ -425,7 +425,7 @@ private def authM5RkStep (S : Setup) (P : Primitives)
 private def authM5RkImpl (S : Setup) (P : Primitives)
     (sampRkAt : Nat → ProbComp Bytes) (cut : Nat) :
     QueryImpl (authSpec S) (StateT (AuthM5SendRkState S) ProbComp) :=
-  fun q => StateT.mk (authM5RkStep S P sampRkAt cut q)
+  QueryImpl.mk fun q => StateT.mk (authM5RkStep S P sampRkAt cut q)
 
 private def authM5RkCutExp (cut : Nat) (S : Setup) (P : Primitives)
     (A : AuthAdversary S) : ProbComp Bool := do
@@ -485,10 +485,10 @@ private theorem map_mst_authM5RkSendStep_aux (S : Setup) (P : Primitives) (cut :
       rename_i pe; rcases pe with ⟨_, pE⟩; dsimp only
       rcases Bool.eq_false_or_eq_true pE.corrupted with hC | hC <;> simp only [hC]
     all_goals (
-      cases m0 != m1 <;> (
+      cases m0 != m1 <;>
         simp only [Bool.not_false, Bool.not_true, Bool.true_and, Bool.false_and,
-          Bool.false_eq_true, ↓reduceIte, pure_bind, map_pure, Prod.map, id_eq]
-        all_goals (
+          Bool.false_eq_true, ↓reduceIte, pure_bind, map_pure, Prod.map, id_eq])
+    all_goals (
           cases koskBundleOk P rst.mst.hyb.base.principals rst.mst.hyb.base.spkBundles
               rst.mst.hyb.base.opkEntries rst.mst.hyb.base.advKeys bundle
           · simp only [Bool.not_false, ↓reduceIte, pure_bind, map_pure, Prod.map, id_eq]
@@ -503,17 +503,17 @@ private theorem map_mst_authM5RkSendStep_aux (S : Setup) (P : Primitives) (cut :
                 rcases km with ⟨_, _⟩
                 simp only [Option.isSome_none, Option.isSome_some, Bool.false_and, Bool.true_and,
                   Bool.false_or, Bool.true_or, Bool.false_eq_true, ↓reduceIte, pure_bind]
-                try cases (checkBundleSpkHonIdeal P rst.mst.hyb.base.principals rst.mst.hyb.base.spkBundles bundle &&
+                cases (checkBundleSpkHonIdeal P rst.mst.hyb.base.principals rst.mst.hyb.base.spkBundles bundle &&
                   (checkBundleProvenanceExact P rst.mst.hyb.base.principals rst.mst.hyb.base.spkBundles
                     rst.mst.hyb.base.opkEntries bundle).2.2)
                 all_goals (
                   simp only [Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte,
                     sampleDRKey96, bind_assoc, pure_bind, map_bind]
-                  try cases stage.idealRkSend
+                  cases stage.idealRkSend
                   all_goals (
                     try simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
                     repeat' (refine bind_congr fun _ => ?_)
-                    cases P.spqrInitSend _ spqrCoins <;> simp [Prod.map])))))
+                    cases P.spqrInitSend _ spqrCoins <;> simp [Prod.map])))
 
 private theorem authM5Step_recv_eq_prepRkRecv {S : Setup} (stage : AuthM5Stage) (P : Primitives)
     (q : AuthQuery S) (mst : AuthM5State S) (hWon : mst.hyb.base.hasWonAuth = false)
@@ -908,8 +908,7 @@ private theorem prepRkRecv_spec {S : Setup} (P : Primitives) (q : AuthQuery S)
     try (split at hpr; · cases hpr)
     refine prepRkRecvCore_spec P st k j msg _ _ _ _ _ hpr fun _ _ _ =>
       ⟨fun hstDec ⟨res?, _, _, _, _⟩ => ?_, fun hst6 c5 is5 ⟨res5?, rc5, c5', irc5', mkc5'⟩ ⟨res6?, rc6, c6', irc6', mkc6'⟩ hRes hRc hMk => ?_⟩
-    · try dsimp only [finishAuthM5RecvOPK]
-      try dsimp only [finishAuthM5RecvNoOPK]
+    · dsimp only [finishAuthM5RecvOPK, finishAuthM5RecvNoOPK]
       cases res? with
       | none => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
       | some _ =>
@@ -918,8 +917,7 @@ private theorem prepRkRecv_spec {S : Setup} (P : Primitives) (q : AuthQuery S)
         | some p => dsimp only; cases p.2.corrupted <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     · dsimp only at hRes hRc hMk; subst hRc hMk
       have ⟨hNone, hSome⟩ := recvRes_cases _ res5? res6? hRes
-      try dsimp only [finishAuthM5RecvOPK]
-      try dsimp only [finishAuthM5RecvNoOPK]
+      dsimp only [finishAuthM5RecvOPK, finishAuthM5RecvNoOPK]
       cases hFP : findHonestPrincipal P hst6.base.principals msg.hdr.ikAPk with
       | none => rw [hNone hFP]; cases res6? with | none => exact ⟨rfl, rfl⟩ | some _ => simp
       | some ps =>

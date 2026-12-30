@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.SignalPqxdh.XeddsaRom.Statements -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.XeddsaRom.HvzkSim
 import VCVio.OracleComp.Constructions.SampleableType.Measure
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Reductions from `GapDhWithSignRo` to standalone `GapDH`
@@ -53,7 +53,7 @@ private abbrev GDhSpec := PrimBaseSpec + gapDhOracleSpec
 private abbrev GDhComp := StateT sha512RoSpec.QueryCache (OracleComp GDhSpec)
 
 private def liftProbToGapDh {α : Type} (mx : ProbComp α) : OracleComp GDhSpec α :=
-  simulateQ (fun k => liftM (GDhSpec.query (.inl (.inl k)))) mx
+  simulateQ (QueryImpl.mk fun k => liftM (GDhSpec.query (.inl (.inl k)))) mx
 
 private theorem simulateQ_liftProbToGapDh {α : Type} (P : Primitives)
     (ddhImpl : QueryImpl gapDhOracleSpec ProbComp) (mx : ProbComp α) :
@@ -62,7 +62,8 @@ private theorem simulateQ_liftProbToGapDh {α : Type} (P : Primitives)
   | pure _ => simp [liftProbToGapDh, simulateQ_pure]
   | query_bind k _ ih =>
     simp only [liftProbToGapDh, simulateQ_bind, simulateQ_query, OracleQuery.input_query,
-      OracleQuery.cont_query, id_map, QueryImpl.add_apply_inl, primBaseImpl, QueryImpl.ofLift_apply]
+      OracleQuery.cont_query, id_map, QueryImpl.add_apply_inl, primBaseImpl,
+      QueryImpl.ofLift_apply]
     exact congrArg _ (funext ih)
 
 private theorem isQueryBoundP_liftProbToGapDh {α : Type} (mx : ProbComp α)
@@ -76,14 +77,16 @@ private theorem isQueryBoundP_liftProbToGapDh {α : Type} (mx : ProbComp α)
       rw [isQueryBoundP_query_iff]
       exact fun hp => absurd hp (h0 k)
     simpa only [liftProbToGapDh, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map,
-      Nat.zero_add] using isQueryBoundP_bind hq (fun u _ => ih u)
+      QueryImpl.mk_apply, Nat.zero_add] using isQueryBoundP_bind hq (fun u _ => ih u)
 
-private def primStepInGapDh (P : Primitives) : QueryImpl primSpec GDhComp
+private def primStepInGapDh (P : Primitives) : QueryImpl primSpec GDhComp where
+  toFun
   | .sigSign sk m r => StateT.mk fun c => liftProbToGapDh ((simulateQ sha512RoImpl (xeddsaSignRo P sk m r)).run c)
   | .sigVerify pk m sg => StateT.mk fun c => liftProbToGapDh ((simulateQ sha512RoImpl (xeddsaVerifyRo P pk m sg)).run c)
   | pq => StateT.mk fun c => (·, c) <$> (liftM (GDhSpec.query (.inl (.inr pq))) : OracleComp GDhSpec (primSpec.Range pq))
 
-private def simStep (P : Primitives) (U : Bytes) (bSim : UInt8) : QueryImpl XeddsaRomOracleSpec GDhComp
+private def simStep (P : Primitives) (U : Bytes) (bSim : UInt8) : QueryImpl XeddsaRomOracleSpec GDhComp where
+  toFun
   | .inl (.inl (.inl k)) => StateT.mk fun c => (·, c) <$> (liftM (GDhSpec.query (.inl (.inl k))) : OracleComp GDhSpec _)
   | .inl (.inl (.inr pq)) => primStepInGapDh P pq
   | .inl (.inr bs) => StateT.mk fun c => liftProbToGapDh ((sha512RoImpl bs).run c)
@@ -96,12 +99,12 @@ private def simRunInGapDh (P : Primitives) (A : GapDhWithSignRoAdv) (bSim : UInt
 
 private theorem simulateQ_simRunInGapDh (P : Primitives)
     (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (A : GapDhWithSignRoAdv) (bSim : UInt8) (U V : Bytes) :
-    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
     simulateQ (primBaseImpl P + ddhImpl) (simRunInGapDh P A bSim U V) =
       gapDhWithSignSimRun P isValidDhTriple U V bSim A := by
   intro ddhImpl
-  let sigRo : QueryImpl sigOracleSpec Sha512RoComp := fun (.sign m) => xeddsaSimSign P U bSim m
-  let ddhRo : QueryImpl gapDhOracleSpec Sha512RoComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+  let sigRo : QueryImpl sigOracleSpec Sha512RoComp := QueryImpl.mk fun (.sign m) => xeddsaSimSign P U bSim m
+  let ddhRo : QueryImpl gapDhOracleSpec Sha512RoComp := QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
   have hstep (q : XeddsaRomOracleSpec.Domain) (c : sha512RoSpec.QueryCache) :
       simulateQ (primBaseImpl P + ddhImpl) ((simStep P U bSim q).run c) =
         ((primBaseRoImpl P + (sigRo + ddhRo)) q).run c := by
@@ -165,7 +168,7 @@ private theorem isQueryBoundP_prim_simRun (P : Primitives) {A : GapDhWithSignRoA
 
 private def gapDhExpAt (P : Primitives) (isValidDhTriple : Bytes → Bytes → Bytes → Bool)
     (pow8 : Bytes → Bytes) (u v : Bytes) (B : GapDhAdv) : ProbComp Bool := do
-  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
   let Z ← simulateQ (primBaseImpl P + ddhImpl) (B.run (P.x25519Base u) (P.x25519Base v))
   return (pow8 Z == pow8 (P.x25519 u (P.x25519Base v)))
 

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ProtoVarintBase
 
 /-!

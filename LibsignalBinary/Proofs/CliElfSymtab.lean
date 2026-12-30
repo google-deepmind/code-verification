@@ -12,8 +12,8 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliElf
 public import LibsignalBinary.Proofs.Crypto.Spec
 public import GeneratedLean.LibsignalCliBinPlacement -- proof-setup: allow-public-import
-import ProofLib.Process.FastElfCore
-import ProofLib.Process.FastPlacementCore
+import ProofLib.Core.Process.FastElfCore
+import ProofLib.Core.Process.FastPlacementCore
 meta import Lean
 
 /-!

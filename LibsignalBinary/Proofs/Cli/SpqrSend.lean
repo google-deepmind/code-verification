@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64 -- proof-setup: allow-public-import
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
@@ -32,6 +32,9 @@ public import LibsignalBinary.Proofs.Cli.SpqrSendPanic -- proof-setup: allow-pub
 public import LibsignalBinary.Proofs.Cli.SpqrSend1a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.SignalSession.SessionCap.TopStateTight -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Defs -- proof-setup: allow-public-import
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.V4.Arm64WpSteps
+import GeneratedLean.VDec.CliV5OtrEncryptCoinsDecomp
 import LibsignalBinary.Proofs.Cli.SpqrSendEncrypt
 import LibsignalBinary.Proofs.Cli.SpqrSendVDecTop
 
@@ -49,8 +52,12 @@ public section
 namespace LibsignalBinary.Proofs.Cli.SpqrSend
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs StackBelow CodeAtomLoaded emp regsOwn ptsTo ptsToUninit Reaches sepConj_emp pure_sepConj_elim_left)
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs StackBelow emp regsOwn ptsTo ptsToUninit Reaches sepConj_emp pure_sepConj_elim_left pure_sepConj_intro_left)
 open AtomSep.ObjLink (LinkPlacement)
+open ProofLib.V4 (Val wpFnTerm V4CallSpec)
+open ProofLib.Arm64.V4 (Arm64EnvCtx arm64V4Arch allocaRes)
+open ProofLib.Arm64.V4.Bridges (abiCallOk_of_abiLowerSoundTermNoTpidrWith_conseq)
+open GeneratedLean.VDec.CliV5OtrEncryptCoinsDecomp (cliOtrEncryptCoins_l2 cliOtrEncryptCoins_ccTable cliOtrEncryptCoins_hints cliOtrEncryptCoins_lowerSoundWith)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress OutgoingTripleRatchet)
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrDeps spqrHkdfWith spqrV1 sendPanicsB sendPanicsPureB)
@@ -65,7 +72,7 @@ open LibsignalBinary.Proofs.Cli.Coins (CoinsState)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (SampleNttStuckPost sampleNttStuckPost_absorb)
 open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (spqrSendCoinsAtom otrEncryptCoinsAtom CliSpqrSendPlacement CliSpqrSendLoadedCtx)
 open LibsignalBinary.Proofs.Cli.SpqrSendOwn (SpqrSendSampleNttTerminates)
-open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (coinsTapePad step_atom_call26_enter)
+open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (coinsTapePad)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (SpqrSendMlKemOk spqrSendCoinsSpec otrEncryptCoinsSpec OtrValidAddrs CliSpqrSendBudgets CliSpqrSendExtDeps SignalMessageBuilder MkgGenerator)
 open LibsignalBinary.Proofs.Cli.SpqrSendArmKeysUnsampled1 (keysUnsampledArmPhys keysUnsampledArmSlots keysUnsampledArmStack)
 open LibsignalBinary.Proofs.Cli.SpqrSendArmHeaderReceived1 (headerReceivedStuckPhys headerReceivedStuckSlots headerReceivedArmPhys headerReceivedArmSlots headerReceivedArmStack)
@@ -176,11 +183,6 @@ theorem spqr_send_coins_panic {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     hsp hcap hx0 hx1 hsret_al hsret_bnd hhdr_al hhdr_bnd hlen htight hterm hpan hpa hsa hmlkem
 
 /-! ## 3. Top-Level `<OutgoingTripleRatchet>::encrypt::<Coins>` Contracts -/
-private theorem ctx_otr_encrypt_code {pl : LinkPlacement} {ctx : SepProp} (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) : ctx ⊢ CodeAtomLoaded otrEncryptCoinsAtom pl :=
-  Entails.trans hctx (by unfold CliSpqrSendLoadedCtx; sep_cancel)
-private theorem reaches_frame_absorb {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P Keep Frame : SepProp} {post : BitVec 64 → SepProp}
-    (habsorb : ∀ (F : SepProp) (pc' : BitVec 64), (post pc' ∗ F) ⊢ post pc') (hcall : Reaches onExit pc Keep post) (hsplit : P ⊢ Keep ∗ Frame) : Reaches onExit pc P post :=
-  Reaches.mono_post (habsorb Frame) (Reaches.mono_pre hsplit (Reaches.frame Frame hcall))
 private theorem otr_encrypt_enter_spqr_send
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {post : BitVec 64 → SepProp} (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) (rb : MachineRegs)
@@ -188,38 +190,158 @@ private theorem otr_encrypt_enter_spqr_send
     (addrOwn R_extra : SepProp) (tape : List (BitVec 8)) (physAvail slotsAvail sendStack cap : Nat)
     (hsp : rb.sp.toNat % 16 = 0) (hcap : 640 + sendStack ≤ cap)
     (hx1 : rb.x1 = selfPtr) (_hself_al : selfPtr.toNat % 8 = 0) (_hself_bnd : selfPtr.toNat + 200 ≤ 2 ^ 64)
-    (habsorb : ∀ (Frame : SepProp) (pc' : BitVec 64), (post pc' ∗ Frame) ⊢ post pc') (hsend : ∀ (rbS : MachineRegs) (sretS : BitVec 64),
+    (_habsorb : ∀ (Frame : SepProp) (pc' : BitVec 64), (post pc' ∗ Frame) ⊢ post pc') (hsend : ∀ (rbS : MachineRegs) (sretS : BitVec 64),
       rbS.sp.toNat % 16 = 0 → rbS.x0 = sretS → rbS.x1 = selfPtr → sretS.toNat % 8 = 0 → sretS.toNat + 0x48 ≤ 2 ^ 64 →
       Reaches onExit (pl.atomAddr spqrSendCoinsAtom.id) (ctx ∗ regsOwn rbS ∗ StackBelow rbS.sp sendStack ∗ ptsToUninit sretS 0x48 ∗
           RustVecU8Own m.Block selfPtr .full otr.pqrState ∗ CoinsState pl dqTape nextPtr tape ∗ m.Heap physAvail slotsAvail ∗ R_extra) post) :
     Reaches onExit (pl.atomAddr otrEncryptCoinsAtom.id) (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ ptsToUninit sretPtr 120 ∗
         OutgoingTripleRatchetOwn m.Block selfPtr .full otr ∗ ptsTo ptPtr dqPt ptext ∗
         addrOwn ∗ CoinsState pl dqTape nextPtr tape ∗ AesHwStorageInv pl ∗ m.Heap physAvail slotsAvail ∗ R_extra) post := by
-  have hcode := ctx_otr_encrypt_code hctx; sym_open_inv [OutgoingTripleRatchetOwn]; sym_stack_alloc 640; sym_steps to 0x044; sym_bind_regs rbCall
-  let sp := rb.sp - 640#64; let sretS := sp + 0xe8#64
-  have hsp_sub : sp.toNat = rb.sp.toNat - 640 := by
-    dsimp only [sp]; rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 640 ≤ rb.sp.toNat; omega)]
-    rfl
-  have hspS_al : rbCall.sp.toNat % 16 = 0 := by
-    have hspEq : rbCall.sp = sp := by dsimp [rbCall, sp]; bv_omega
-    rw [hspEq, hsp_sub]; omega
-  refine step_atom_call26_enter (atom := otrEncryptCoinsAtom) (off := 0x44)
-    (r := { offset := 0x44, kind := .call26, target := .atom spqrSendCoinsAtom.id 0, addend := 0 })
-    hcode (by decide) rfl rfl rfl (hpl.no_veneers otrEncryptCoinsAtom.id 0x44) (by decide) (by decide) ?_
-  have htb : pl.targetBase (.atom spqrSendCoinsAtom.id 0) = pl.atomAddr spqrSendCoinsAtom.id := by
-    simp [AtomSep.ObjLink.LinkPlacement.targetBase]
-  dsimp only; rw [htb]; let rbS : MachineRegs := { rbCall with x30 := (pl.atomAddr otrEncryptCoinsAtom.id + BitVec.ofNat 64 0x44) + 4#64 }
-  have hcall := hsend rbS sretS hspS_al (by dsimp [rbS, rbCall, sretS, sp]; bv_omega)
-    (by dsimp [rbS, rbCall]; exact hx1) (by dsimp [sretS, sp]; bv_omega) (by dsimp [sretS, sp]; bv_omega)
-  have hspCall : rbCall.sp = sp := by dsimp [rbCall, sp]; bv_omega
-  have hsret_carve : ptsToUninit (rb.sp - 640#64 + 88#64) 456 ⊢ ptsToUninit sretS 72 ∗ emp := by
-    have h1 := AtomSep.ptsToUninit_add (addr := rb.sp - 640#64 + 88#64) (m := 144) (n := 312) (by decide)
-    have h2 := AtomSep.ptsToUninit_add (addr := sretS) (m := 72) (n := 240) (by decide)
-    have ha : (rb.sp - 640#64 + 88#64) + 144#64 = sretS := by dsimp [sretS, sp]; bv_omega
-    rw [show (456 : Nat) = 144 + 312 from rfl, h1, ha, show (312 : Nat) = 72 + 240 from rfl, h2, sepConj_emp]
-    sep_cancel
-  exact reaches_frame_absorb habsorb hcall (by
-    dsimp only [rbS]; rw [hspCall]; sep_rw [Entails.trans hsret_carve (by rw [sepConj_emp]; exact Entails.rfl), AtomSep.stackBelow_shrink (sp := sp) (need := sendStack) (cap := cap - 640) (by omega)]; sep_cancel; exact Entails.rfl)
+  let K : SepProp := ∀ₛ pc', post pc' -∗ AtomSep.ExecAt onExit pc'
+  let sendV4Spec : V4CallSpec SepProp :=
+    { cc := 1
+      pre := fun args => match args with
+        | [.int .w64 sretS, .int .w64 selfPtr'] =>
+          ⌜selfPtr' = selfPtr ∧ sretS.toNat % 8 = 0 ∧ sretS.toNat + 0x48 ≤ 2 ^ 64⌝ ∗
+            ptsToUninit sretS 0x48 ∗ RustVecU8Own m.Block selfPtr .full otr.pqrState ∗
+            CoinsState pl dqTape nextPtr tape ∗ m.Heap physAvail slotsAvail ∗ R_extra ∗ K
+        | _ => ⌜False⌝
+      post := fun _ _ => ⌜False⌝ }
+  let envCtx : Arm64EnvCtx :=
+    { symAddr := fun s =>
+        match cliOtrEncryptCoins_hints.syms.find? (fun d => d.sym == s) with
+        | some d => pl.resolveTarget d.target d.addend
+        | none =>
+          match cliOtrEncryptCoins_hints.dataRefs.find? (fun d => d.sym == s) with
+          | some d => pl.resolveTarget d.target d.addend - BitVec.ofInt 64 d.symAddend
+          | none => 0#64
+      calls := fun s cc spec => s = 0 ∧ cc = 1 ∧ spec = sendV4Spec
+      callsInd := fun _ _ _ => False
+      callConvs := cliOtrEncryptCoins_ccTable }
+  have hLower := cliOtrEncryptCoins_lowerSoundWith onExit pl ctx envCtx sendStack (fun _ => sendStack)
+    (Entails.trans hctx (by unfold CliSpqrSendLoadedCtx; sep_cancel))
+    (Entails.trans (Entails.of_eq (sepConj_emp ctx).symm) (Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.ABI.V2.atomVeneersLoaded_of_noVeneers (hpl.no_veneers otrEncryptCoinsAtom.id))))
+    (fun _ _ => Nat.le_refl _) ?_ ?_ ?_
+  · let outerSpec : AbiSpec :=
+      { stackNeed := 640 + sendStack
+        pre := fun r => ⌜r.x1 = selfPtr⌝ ∗ ptsToUninit sretPtr 120 ∗
+          OutgoingTripleRatchetOwn m.Block selfPtr .full otr ∗ ptsTo ptPtr dqPt ptext ∗
+          addrOwn ∗ CoinsState pl dqTape nextPtr tape ∗ AesHwStorageInv pl ∗
+          m.Heap physAvail slotsAvail ∗ R_extra ∗ K
+        post := fun _ _ => ⌜False⌝ }
+    let v4Spec : V4CallSpec SepProp :=
+      { cc := 0
+        pre := fun args =>
+          ⌜∃ v0 v2 v3 v4 v5 : BitVec 64,
+            args = [.int .w64 v0, .int .w64 selfPtr, .int .w64 v2, .int .w64 v3, .int .w64 v4, .int .w64 v5]⌝ ∗
+            ptsToUninit sretPtr 120 ∗
+            OutgoingTripleRatchetOwn m.Block selfPtr .full otr ∗ ptsTo ptPtr dqPt ptext ∗
+            addrOwn ∗ CoinsState pl dqTape nextPtr tape ∗ AesHwStorageInv pl ∗
+            m.Heap physAvail slotsAvail ∗ R_extra ∗ K
+        post := fun _ _ => ⌜False⌝ }
+    have habi : AbiCallOk onExit (pl.atomAddr otrEncryptCoinsAtom.id) ctx outerSpec := by
+      refine abiCallOk_of_abiLowerSoundTermNoTpidrWith_conseq (v4Spec := v4Spec) ?_ ?_ ?_ hLower ?_
+      · exact Nat.le_refl _
+      · intro r
+        dsimp only [outerSpec, v4Spec]
+        exact pure_sepConj_elim_left fun h1 =>
+          pure_sepConj_intro_left ⟨r.x0, r.x2, r.x3, r.x4, r.x5, by rw [← h1]; rfl⟩ Entails.rfl
+      · intro r r'; dsimp only [outerSpec, v4Spec]; exact Entails.rfl
+      · intro args ab hLay
+        dsimp only [v4Spec, wpFnTerm]
+        conv_lhs => repeat rw [AtomSep.sepConj_assoc]
+        refine pure_sepConj_elim_left ?_
+        rintro ⟨v0, v2, v3, v4, v5, rfl⟩
+        have hab_al : (ab 0).toNat % 16 = 0 := by
+          rcases hLay with ⟨sp0, hsp0_al, rfl⟩
+          change (sp0 + BitVec.ofInt 64 (-640)).toNat % 16 = 0
+          bv_omega
+        have halloca : allocaRes cliOtrEncryptCoins_l2.allocas ab =
+            (⌜(ab 0).toNat + 544 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 544) := by
+          change (⌜(ab 0).toNat + 544 ≤ 2 ^ 64⌝ ∗ (ptsToUninit (ab 0) 544 ∗ emp)) = _
+          rw [sepConj_emp]
+        conv_lhs => rw [halloca]
+        refine Entails.trans (by sep_perm : _ ⊢ ⌜(ab 0).toNat + 544 ≤ 2 ^ 64⌝ ∗ _) ?_
+        refine pure_sepConj_elim_left fun hab_bnd => ?_
+        have hs1 := AtomSep.ptsToUninit_add (addr := ab 0) (m := 80) (n := 464) (by decide)
+        have hs2 := AtomSep.ptsToUninit_add (addr := ab 0 + 80#64) (m := 8) (n := 456) (by decide)
+        have hs3 := AtomSep.ptsToUninit_add (addr := ab 0 + 88#64) (m := 144) (n := 312) (by decide)
+        have hs4 := AtomSep.ptsToUninit_add (addr := ab 0 + 232#64) (m := 72) (n := 240) (by decide)
+        rw [show (ab 0 + 80#64) + 8#64 = ab 0 + 88#64 by bv_omega] at hs2
+        rw [show (ab 0 + 88#64) + 144#64 = ab 0 + 232#64 by bv_omega] at hs3
+        conv_lhs =>
+          rw [show (544 : Nat) = 80 + 464 from rfl, hs1, show (464 : Nat) = 8 + 456 from rfl, hs2,
+            show (456 : Nat) = 144 + 312 from rfl, hs3, show (312 : Nat) = 72 + 240 from rfl, hs4]
+        prog_steps 4
+        refine Entails.trans (by sep_perm : _ ⊢ OutgoingTripleRatchetOwn m.Block selfPtr .full otr ∗ _) ?_
+        unfold OutgoingTripleRatchetOwn
+        rw [AtomSep.sepExists_sepConj_left]
+        refine AtomSep.sepExists_elim fun _ => ?_
+        conv_lhs => repeat rw [AtomSep.sepConj_assoc]
+        refine pure_sepConj_elim_left fun _ => ?_
+        refine Entails.trans ?_
+          (ProofLib.Arm64.V4.wpOps_cons_call_erased (spec := sendV4Spec) (P := emp) ⟨rfl, rfl, rfl⟩ ?_)
+        · dsimp only [sendV4Spec, ProofLib.V4.envGetList, ProofLib.V4.envGet, List.map, List.getD,
+            List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+          rw [sepConj_emp]
+          refine Entails.trans ?_ (pure_sepConj_intro_left ⟨rfl,
+            by change (ab 0 + 232#64).toNat % 8 = 0; bv_omega,
+            by change (ab 0 + 232#64).toNat + 72 ≤ 2 ^ 64; bv_omega⟩ Entails.rfl)
+          sep_cancel
+        · intro _
+          dsimp only [sendV4Spec]
+          exact Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.pure_elim False.elim)
+    have hcall := habi rb cap hsp hcap
+    refine AtomSep.Reaches.iff_execAt.mpr ?_
+    have hfalse := AtomSep.Reaches.to_execAt hcall (fun pc' =>
+      pure_sepConj_elim_left (fun _ => AtomSep.sepExists_elim fun _ =>
+        pure_sepConj_elim_left (fun _ => Entails.trans (AtomSep.sepConj_elim_right _ _)
+          (Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.pure_elim False.elim)))))
+    refine Entails.trans ?_ hfalse
+    dsimp only [outerSpec]
+    exact Entails.trans (by sep_perm) (AtomSep.sepConj_mono_right _
+      (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (pure_sepConj_intro_left hx1 Entails.rfl))))
+  · intro desc calleeCc sig spec hmem hcc hsig hcall
+    rcases hcall with ⟨hsym, hccId, rfl⟩
+    simp only [cliOtrEncryptCoins_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | hmem
+    · refine ⟨rfl, ?_⟩
+      simp only [cliOtrEncryptCoins_ccTable] at hcc
+      injection hcc with hcc; subst hcc
+      refine AtomSep.ABI.V2.fnSpecAt_of_abiCallOk ?_
+      have hflv : sig.flavor = .sysv := by
+        simp only [ProofLib.Arm64.V4.callConvToCallSig?] at hsig
+        injection hsig with hsig; subst hsig; rfl
+      rw [ProofLib.Arm64.V4.V4CallSpec.toCallSpec_toAbiSpec_eq hsig]
+      dsimp only [ProofLib.Arm64.V4.V4CallSpec.toCallSpec]
+      rw [hflv]
+      simp only [AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase, BitVec.add_zero]
+      intro rbS capS hspS hcapS
+      dsimp only [ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, sendV4Spec, ProofLib.Arm64.V4.readCallConvArgs,
+        List.map, ProofLib.Arm64.V4.Arm64Loc.readMachineRegs] at hcapS ⊢
+      refine AtomSep.Reaches.iff_execAt.mpr ?_
+      refine Entails.trans (by sep_perm : _ ⊢
+        ⌜rbS.x1 = selfPtr ∧ rbS.x0.toNat % 8 = 0 ∧ rbS.x0.toNat + 0x48 ≤ 2 ^ 64⌝ ∗ _) ?_
+      refine pure_sepConj_elim_left fun ⟨hx1S, hsret_alS, hsret_bndS⟩ => ?_
+      have hs := AtomSep.Reaches.iff_execAt.mp (hsend rbS rbS.x0 hspS rfl hx1S hsret_alS hsret_bndS)
+      rw [show (BitVec.ofInt 64 0 : BitVec 64) = 0#64 from rfl, BitVec.add_zero]
+      refine Entails.trans ?_ hs
+      refine Entails.trans (by sep_perm : _ ⊢
+        (ctx ∗ regsOwn rbS ∗ StackBelow rbS.sp capS ∗ ptsToUninit rbS.x0 0x48 ∗
+          RustVecU8Own m.Block selfPtr .full otr.pqrState ∗ CoinsState pl dqTape nextPtr tape ∗
+          m.Heap physAvail slotsAvail ∗ R_extra ∗ K) ∗ _) (Entails.trans (AtomSep.sepConj_elim_left _ _) ?_)
+      sep_rw [AtomSep.stackBelow_shrink (sp := rbS.sp) (need := sendStack) (cap := capS) hcapS]
+      sep_perm
+    · exfalso
+      rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        exact absurd hsym (by decide)
+  · intro desc hmem
+    simp only [cliOtrEncryptCoins_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl | rfl <;> rfl
+  · intro desc hmem
+    simp only [cliOtrEncryptCoins_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl <;>
+      (change pl.resolveTarget _ _ - 0#64 + 0#64 = _; bv_omega)
 
 /-- Headline terminating `AbiCallOk` contract for `<OutgoingTripleRatchet>::encrypt::<Coins>` (`otrEncryptCoinsAtom`). -/
 theorem otr_encrypt_coins_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

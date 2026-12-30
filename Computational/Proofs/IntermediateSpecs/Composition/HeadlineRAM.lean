@@ -125,9 +125,9 @@ bits is not forwarded: it is answered by the statement-fixed default `dflt q`. -
 def fitBridgeR {ι₁ ι₂ : Type} (W₁ : OracleSpec ι₁) (W₂ : OracleSpec ι₂) [BitCodec W₂.Domain]
     (n : ℕ) (dflt : (q : W₂.Domain) → W₂.Range q) :
     TargetWireBridge (W₁ + W₂) (unifSpec + (W₁ + W₂)) where
-  fwdUnif u := (query (spec := unifSpec + (W₁ + W₂)) (.inl u) :
+  fwdUnif := QueryImpl.mk fun u => (query (spec := unifSpec + (W₁ + W₂)) (.inl u) :
     OracleComp (unifSpec + (W₁ + W₂)) (unifSpec.Range u))
-  fwdChal
+  fwdChal := QueryImpl.mk fun
     | .inl q => (query (spec := unifSpec + (W₁ + W₂)) (.inr (.inl q)) :
         OracleComp (unifSpec + (W₁ + W₂)) (W₁.Range q))
     | .inr q =>
@@ -197,7 +197,8 @@ variable {ιW : Type}
 /-- Answer handshake-primitive queries by `primImpl P` and session-primitive queries by
 `sp.impl`; forward coins and `W` queries unchanged. -/
 def ModelPrimArgs.sim (MP : ModelPrimArgs ℓ Pt) (W : OracleSpec ιW) :
-    QueryImpl (unifSpec + (MPrimG ℓ Pt + W)) (OracleComp (unifSpec + W))
+    QueryImpl (unifSpec + (MPrimG ℓ Pt + W)) (OracleComp (unifSpec + W)) where
+  toFun
   | .inl u => (query (spec := unifSpec + W) (.inl u) : OracleComp (unifSpec + W) (unifSpec u))
   | .inr (.inl (.inl p)) => liftM (primImpl MP.P p)
   | .inr (.inl (.inr p)) => liftM (MP.sp.impl p)

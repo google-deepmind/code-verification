@@ -94,8 +94,9 @@ theorem spkLeakRedUSamp_sizeHonest :
 
 theorem spkLeakRedUProg_impl :
     (spkLeakRedUProg (Pt := Pt)).impl =
-      fun t => StateT.lift (liftM ((unifSpec + MACScheme.prfSpec Pt (BitVec 256)).query t)) := by
-  funext t
+      QueryImpl.mk fun t => StateT.lift (liftM ((unifSpec + MACScheme.prfSpec Pt (BitVec 256)).query t)) := by
+  apply QueryImpl.ext
+  intro t
   rcases t with n | q
   all_goals (apply StateT.ext; intro (s : Unit))
   · simp [CostedReduction.impl, handlerImpl, spkLeakRedUProg, prfIface, Iface.withSamp,
@@ -129,7 +130,7 @@ private theorem simulateQ_run_StateT_of_step {κ : Type} {spec : OracleSpec κ} 
 
 @[simp] private theorem simulateQ_query_id {κ : Type} {spec : OracleSpec κ} {α : Type}
     (oa : OracleComp spec α) :
-    simulateQ (fun t => (liftM (spec.query t) : OracleComp spec (spec.Range t))) oa = oa := by
+    simulateQ (QueryImpl.mk fun t => (liftM (spec.query t) : OracleComp spec (spec.Range t))) oa = oa := by
   induction oa using OracleComp.inductionOn with
   | pure x => simp [simulateQ_pure]
   | query_bind t mx ih =>
@@ -144,7 +145,9 @@ theorem spkLeakRedUProg_eval {ℓ : ℕ} {PQC : Type} (D : SpkLeakRed Pt ℓ PQC
     (spkLeakRedUProg (Pt := Pt)).eval (fun x => D P Dh encPt encT decT qep x A) () =
       spkLeakRedU D P Dh encPt encT decT qep A := by
   simp only [CostedReduction.eval, spkLeakRedU,
-    simulateQ_run_StateT_of_step (spkLeakRedUProg_impl_run (Pt := Pt))]
+    simulateQ_run_StateT_of_step
+      (qi := QueryImpl.mk fun t => liftM ((unifSpec + MACScheme.prfSpec Pt (BitVec 256)).query t))
+      (spkLeakRedUProg_impl_run (Pt := Pt))]
   simp [spkLeakRedUProg, Iface.withSamp, Samplers.sum, unifSamplers,
     Comp.eval, Expr.eval, Expr.v0, Expr.v1, bind_map_left]
   rfl

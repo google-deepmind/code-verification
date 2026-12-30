@@ -37,23 +37,28 @@ open DY.Libsignal (HwBytes)
 open DY.Libsignal.Composed.Refinement
 open DY.Libsignal.Composed.Refinement.Cli
 open CryptoVerification.SignalSession (filesOf fsView stdioPaths oneTimePreKeyFile
-  lastResortKyberPreKeyFile baseKeysFile filesFold)
+  lastResortKyberPreKeyFile baseKeysFile filesFold FsTreeWf)
 open DY.Libsignal.Composed.Refinement.Cli.SDet (
   norm_baseKeysFile norm_lastResortKyberPreKeyFile norm_oneTimePreKeyFile
 )
 open LibsignalBinary.UntrustedSpecs.SignalSession (initFsState_entries)
 open CryptoVerification.RecordCodecs (SignedPreKeyRecordStructure)
 
-private theorem step_entries_two {d0 s0 : String} (fs : FsState) (p : String) (bs : HwBytes)
-    (d s : String) (hn : normalizePath p = [d, s]) :
-    ((((FsPath.nonEmptyPrefixes (normalizePath p)).dropLast).foldl
-      (fun acc pref => acc.setEntry pref (some .dir)) fs).setFile p (some (.file bs))).entries [d0, s0] =
+private theorem step_entries_two {d0 s0 : String} (fs : FsState) (hfs : FsTreeWf fs.tree)
+    (p : String) (bs : HwBytes) (d s : String) (hn : normalizePath p = [d, s]) :
+    (filesFold [(p, bs)] fs).entries [d0, s0] =
       if [d0, s0] == [d, s] then some (.file bs) else fs.entries [d0, s0] := by
-  simp only [FsState.setFile, hn, FsPath.nonEmptyPrefixes, List.map_cons, List.map_nil,
-    List.dropLast, List.foldl_cons, List.foldl_nil, FsState.setEntry]
-  cases ([d0, s0] == [d, s]) with
-  | true => rfl
-  | false => rw [beq_false_of_ne (by simp)]; rfl
+  simp only [filesFold, List.foldl_cons, List.foldl_nil, hn, List.isEmpty_cons,
+    Bool.false_eq_true, ↓reduceIte, FsPath.nonEmptyPrefixes, List.map_cons, List.map_nil,
+    List.dropLast]
+  have h1 : FsTreeWf (fs.setEntry [d] (some .dir)).tree :=
+    LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hfs [d] (some .dir)
+  rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry h1 [d, s] [d0, s0] (some (.file bs)),
+    LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hfs [d] [d0, s0] (some .dir)]
+  by_cases heq : [d0, s0] = [d, s]
+  · simp [heq]
+  · rw [beq_false_of_ne heq]
+    simp [heq]
 
 /-- Bob's initial `last-resort-kyber-pre-keys/<kpkId>` file in `initDirs` decodes under
 `SignedPreKeyRecordStructure.decode` to the exact `SignedPreKeyRecordStructure` written by
@@ -84,32 +89,43 @@ theorem initDirs_bob_lastResortKyber_decode
   let opkList : List (String × HwBytes) := if r.withOpk then
     [(oneTimePreKeyFile r.opkId, CryptoVerification.RecordCodecs.PreKeyRecordStructure.encode
         ⟨r.opkId, ecKey (pubBytes interp (secretBytes r 6)), secretBytes r 6⟩)] else []
+  let preList : List (String × HwBytes) := commonFiles interp r r.bob ++
+    [(CryptoVerification.SignalSession.signedPreKeyFile r.spkId, SignedPreKeyRecordStructure.encode
+        ⟨r.spkId, ecKey (pubBytes interp (secretBytes r 2)), secretBytes r 2,
+          r.opaqueBytes (setupPublic r 5), 0⟩)]
   let L := commonFiles interp r r.bob ++ bobPreKeyFiles interp r
-  have hL : L = (commonFiles interp r r.bob ++
-      [(CryptoVerification.SignalSession.signedPreKeyFile r.spkId, SignedPreKeyRecordStructure.encode
-          ⟨r.spkId, ecKey (pubBytes interp (secretBytes r 2)), secretBytes r 2,
-            r.opaqueBytes (setupPublic r 5), 0⟩)]) ++ [kpkPair] ++ ([bkPair] ++ opkList) := by
-    simp [L, bobPreKeyFiles, kpkPair, bkPair, opkList, m, List.append_assoc,
+  have hL : L = preList ++ [kpkPair] ++ ([bkPair] ++ opkList) := by
+    simp [L, preList, bobPreKeyFiles, kpkPair, bkPair, opkList, m, List.append_assoc,
       ProtocolSetup.spkSecBytes, ProtocolSetup.spkSigTerm, ProtocolSetup.pqpkPubTerm,
       ProtocolSetup.pqpkSigTerm, ProtocolSetup.opkSecBytes]
-  have hfold_opk : ∀ fs : FsState, (filesFold opkList fs).entries [d0, s0] = fs.entries [d0, s0] := fun fs => by
+  have hfold_opk : ∀ fs : FsState, FsTreeWf fs.tree → (filesFold opkList fs).entries [d0, s0] = fs.entries [d0, s0] := fun fs hfs => by
     dsimp only [opkList]; cases r.withOpk with
     | false => rfl
     | true =>
-      simp only [↓reduceIte, filesFold, List.foldl_cons, List.foldl_nil]
-      rw [step_entries_two fs _ _ _ _ (norm_oneTimePreKeyFile r.opkId),
+      simp only [↓reduceIte]
+      rw [step_entries_two fs hfs _ _ _ _ (norm_oneTimePreKeyFile r.opkId),
         beq_false_of_ne (fun h => by injection h with hd _; exact absurd hd (by decide))]
       rfl
+  have hfold_app : ∀ (a b : List (String × HwBytes)) (s : FsState),
+      filesFold (a ++ b) s = filesFold b (filesFold a s) := fun _ _ _ => List.foldl_append
   have hentries : (filesFold L {}).entries [d0, s0] = some (.file m.encode) := by
-    rw [hL]; simp only [filesFold, List.foldl_append]
-    change (filesFold opkList (filesFold [bkPair] (filesFold [kpkPair] _))).entries [d0, s0] = _
-    rw [hfold_opk]; simp only [filesFold, List.foldl_cons, List.foldl_nil]
-    rw [step_entries_two _ _ _ _ _ hnbk, hbk_ne, step_entries_two _ _ _ _ _ hnk, beq_self_eq_true]; rfl
+    rw [hL, hfold_app, hfold_app, hfold_app]
+    have hwf0 : FsTreeWf (filesFold preList {}).tree :=
+      LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.filesFold
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.base preList
+    have hwf1 : FsTreeWf (filesFold [kpkPair] (filesFold preList {})).tree :=
+      LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.filesFold hwf0 [kpkPair]
+    have hwf2 : FsTreeWf (filesFold [bkPair] (filesFold [kpkPair] (filesFold preList {}))).tree :=
+      LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.filesFold hwf1 [bkPair]
+    rw [hfold_opk _ hwf2, step_entries_two _ hwf1 _ _ _ _ hnbk, hbk_ne]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [step_entries_two _ hwf0 _ _ _ _ hnk, beq_self_eq_true]; rfl
   have hlookup : initDirs interp r r.bob (lastResortKyberPreKeyFile r.kpkId) = some m.encode := by
     simp only [initDirs, hne.symm, ↓reduceIte, filesOf, fsView,
       ite_eq_right_iff.mpr (fun hm => absurd (hnk ▸ hm) hstd)]
     have hget : (Process.initFsState { files := L }).files (lastResortKyberPreKeyFile r.kpkId) = some (.file m.encode) := by
-      simp only [FsState.files, FsState.getEntry, hnk, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+      simp only [FsState.files, FsState.getEntry, FsTree.getEntry, hnk, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+      change (Process.initFsState { files := L }).entries [d0, s0] = some (.file m.encode)
       rw [initFsState_entries { files := L } [d0, s0] hstd]; exact hentries
     rw [hget]
   exact ⟨m.encode, hlookup, LibsignalBinary.UntrustedSpecs.Wire.RecordCodecs.SignedPreKeyRecordStructure.decode_encode m

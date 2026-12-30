@@ -354,7 +354,8 @@ theorem toWireAtomicE_eval {Γ : List (Ty ASig)}
   unfold toWireAtomicE CryptoGames.Ratchet.LibsignalSim.toWire
   rw [eval_eLet, show (Expr.fst (.snd (.snd cE))).eval ρ = c.2.2.1 by
     simp [Expr.eval, hc, fig8CtV, ReductionDsl.lctV, wireSaltCtV]]
-  simp only [Expr.eval, eval_sOpPure, AtomicPureOp.eval, Expr.v0, Env.get_cons_zero]
+  simp only [Expr.eval, eval_sOpPure, Expr.v0, Env.get_cons_zero]
+  dsimp only [AtomicPureOp.eval]
   rw [List.take_of_length_le (Nat.le_of_eq (Computational.Proofs.ReductionDsl.Fig8Atomic.toLEBytes8_length _)),
     toLEBytes8_eq_tagBytes]
 

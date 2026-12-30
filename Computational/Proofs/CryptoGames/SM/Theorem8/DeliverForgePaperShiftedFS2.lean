@@ -80,13 +80,13 @@ theorem implEDFShiftedB1_eq_gen {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RS
       implDFGen (fun s Q => s.corrAllowedPaper Q) (fun s Q => afterCorrShifted l s Q)
         (trivB1 tStar) hk Δ 2 qep maxSkip cfg π := by
   have hinj : injectEB1 hk qep tStar cfg = injectGen hk (trivB1 tStar) 2 qep cfg := by
-    funext ⟨P, c⟩; apply StateT.ext; intro es; unfold injectEB1 injectGen
+    apply QueryImpl.ext; rintro ⟨P, c⟩; apply StateT.ext; intro es; unfold injectEB1 injectGen
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     split_ifs
     · rfl
     · simp only [StateT.run_bind, run_liftH, bind_assoc]; rfl
   have hdf : deliverForgeEB1 hk qep tStar cfg = deliverForgeGen hk (trivB1 tStar) qep cfg := by
-    funext ⟨P, c, c'⟩; apply StateT.ext; intro es; unfold deliverForgeEB1 deliverForgeGen
+    apply QueryImpl.ext; rintro ⟨P, c, c'⟩; apply StateT.ext; intro es; unfold deliverForgeEB1 deliverForgeGen
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     split_ifs
     · rfl

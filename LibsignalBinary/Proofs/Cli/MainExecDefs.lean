@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Runtime.Spec
@@ -38,9 +38,10 @@ namespace LibsignalBinary.Proofs.Cli.MainExecDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open AsmCore (S_IWUSR)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved
-  ValidRelFilePath cStringOfBytes updateFsEntries
+  ValidRelFilePath cStringOfBytes updateFsEntries fsResolveParentTarget? fsTreePathHasMode parentDir
   emp ptsTo ptsToU64 ptsToUninit ptsTo_append
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono sepConj_mono_left sepConj_mono_right
@@ -50,7 +51,7 @@ open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeSatisfiesModule RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Cli.IoDefs (
-  STDIN_CAP IO_STEP_PHYS IO_STEP_SLOTS IO_CALL_PHYS IO_CALL_SLOTS
+  STDIN_CAP IO_STEP_PHYS IO_STEP_SLOTS IO_CALL_PHYS IO_CALL_SLOTS writeFileTree
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
   parseCliAddress CliOptAddressOwn DirEntrySliceOwn DirOwn StoresState StoresOwn CliCallVal
@@ -133,9 +134,10 @@ abbrev addressAtom := rNvCs1I412x8Eqqt_13libsignal_cli7addressAtom
 /-! ## 2. Pure `Stores::commit` Model & Heap/Stack Budgets -/
 
 /-- Precondition ensuring a single `(k, v)` entry in `Dir::commit` succeeds through `write_file`. -/
-@[expose] def CommitEntryValid (entries : FsPath → Option FsEntry)
+@[expose] def CommitEntryValid (tree : FsTree)
     (dirBytes k v : List (BitVec 8)) : Prop :=
   let eff := dirEffectivePath dirBytes k
+  let norm := normalizePath (cStringOfBytes eff)
   1 ≤ k.length ∧
   k.length ≤ 4096 ∧
   dirBytes.length + 1 + k.length ≤ 8192 ∧
@@ -143,8 +145,15 @@ abbrev addressAtom := rNvCs1I412x8Eqqt_13libsignal_cli7addressAtom
   0#8 ∉ eff ∧
   v.length ≤ FS_SAFE_MAX_FILESIZE ∧
   ValidRelFilePath (cStringOfBytes eff) ∧
-  entries (normalizePath (cStringOfBytes eff)) ≠ some .dir ∧
-  ancestorWalkErrno? { entries := entries } (cStringOfBytes eff) = none
+  (∀ e, tree.entries norm = some e → e.kind = .regFile) ∧
+  fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (cStringOfBytes eff) (followLast := true)) =
+    some (some (parentDir norm), some norm, tree.lookupName norm) ∧
+  (if (tree.lookupName norm).isSome then fsTreePathHasMode tree norm S_IWUSR
+   else fsTreePathHasMode tree (parentDir norm) S_IWUSR) = true ∧
+  (∀ i, tree.lookupName norm = some i →
+    (tree.inodes i).isSome = true ∧
+    (∀ p, tree.pathOf i = some p → p.isEmpty = false ∧ tree.lookupName p = some i))
 
 /-- Sequential `fsEntries` update performed by `Dir::commit` over `changed`. -/
 @[expose] def commitDirChanges (dirBytes : List (BitVec 8))
@@ -156,15 +165,23 @@ abbrev addressAtom := rNvCs1I412x8Eqqt_13libsignal_cli7addressAtom
         (some (.file v)))
       rest
 
+/-- Sequential `FsTree` update performed by `Dir::commit` over `changed`. -/
+@[expose] def commitDirTree (dirBytes : List (BitVec 8))
+    (tree : FsTree) : DirChanges → FsTree
+  | [] => tree
+  | (k, v) :: rest =>
+    commitDirTree dirBytes
+      (writeFileTree tree (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) v)
+      rest
+
 /-- Sequential `write_file` validity across all `(k, v)` pairs in one `Dir`. -/
 @[expose] def CommitDirValid (dirBytes : List (BitVec 8)) :
-    (FsPath → Option FsEntry) → DirChanges → Prop
+    FsTree → DirChanges → Prop
   | _, [] => True
-  | entries, (k, v) :: rest =>
-    CommitEntryValid entries dirBytes k v ∧
+  | tree, (k, v) :: rest =>
+    CommitEntryValid tree dirBytes k v ∧
     CommitDirValid dirBytes
-      (updateFsEntries entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k)))
-        (some (.file v)))
+      (writeFileTree tree (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) v)
       rest
 
 /-- Total number of queued `(name, bytes)` changes across all 8 `Dir`s of `st`. -/
@@ -185,46 +202,57 @@ abbrev addressAtom := rNvCs1I412x8Eqqt_13libsignal_cli7addressAtom
   let e6 := commitDirChanges sessionsDirBytes e5 st.sessions
   commitDirChanges pubDirBytes e6 st.pubDir
 
+/-- Sequential `FsTree` update performed by `Stores::commit` across all 8 `Dir`s (`0..7`). -/
+@[expose] def commitStoresTree (tree : FsTree) (st : StoresState) : FsTree :=
+  let t0 := commitDirTree [] tree st.identityOwn
+  let t1 := commitDirTree identitiesDirBytes t0 st.identityPeers
+  let t2 := commitDirTree signedPreKeysDirBytes t1 st.signed
+  let t3 := commitDirTree oneTimeKyberDirBytes t2 st.kyberOneTime
+  let t4 := commitDirTree lastResortKyberDirBytes t3 st.kyberLastResort
+  let t5 := commitDirTree oneTimePreKeysDirBytes t4 st.oneTime
+  let t6 := commitDirTree sessionsDirBytes t5 st.sessions
+  commitDirTree pubDirBytes t6 st.pubDir
+
 /-- Validity of `Stores::commit` across all 8 `Dir`s, bounded to `≤ 6` total file writes. -/
-@[expose] def CommitStoresValid (entries : FsPath → Option FsEntry)
+@[expose] def CommitStoresValid (tree : FsTree)
     (st : StoresState) : Prop :=
   totalStoresEntries st ≤ 6 ∧
-  let e0 := commitDirChanges [] entries st.identityOwn
-  let e1 := commitDirChanges identitiesDirBytes e0 st.identityPeers
-  let e2 := commitDirChanges signedPreKeysDirBytes e1 st.signed
-  let e3 := commitDirChanges oneTimeKyberDirBytes e2 st.kyberOneTime
-  let e4 := commitDirChanges lastResortKyberDirBytes e3 st.kyberLastResort
-  let e5 := commitDirChanges oneTimePreKeysDirBytes e4 st.oneTime
-  let e6 := commitDirChanges sessionsDirBytes e5 st.sessions
-  CommitDirValid [] entries st.identityOwn ∧
-  CommitDirValid identitiesDirBytes e0 st.identityPeers ∧
-  CommitDirValid signedPreKeysDirBytes e1 st.signed ∧
-  CommitDirValid oneTimeKyberDirBytes e2 st.kyberOneTime ∧
-  CommitDirValid lastResortKyberDirBytes e3 st.kyberLastResort ∧
-  CommitDirValid oneTimePreKeysDirBytes e4 st.oneTime ∧
-  CommitDirValid sessionsDirBytes e5 st.sessions ∧
-  CommitDirValid pubDirBytes e6 st.pubDir
+  let t0 := commitDirTree [] tree st.identityOwn
+  let t1 := commitDirTree identitiesDirBytes t0 st.identityPeers
+  let t2 := commitDirTree signedPreKeysDirBytes t1 st.signed
+  let t3 := commitDirTree oneTimeKyberDirBytes t2 st.kyberOneTime
+  let t4 := commitDirTree lastResortKyberDirBytes t3 st.kyberLastResort
+  let t5 := commitDirTree oneTimePreKeysDirBytes t4 st.oneTime
+  let t6 := commitDirTree sessionsDirBytes t5 st.sessions
+  CommitDirValid [] tree st.identityOwn ∧
+  CommitDirValid identitiesDirBytes t0 st.identityPeers ∧
+  CommitDirValid signedPreKeysDirBytes t1 st.signed ∧
+  CommitDirValid oneTimeKyberDirBytes t2 st.kyberOneTime ∧
+  CommitDirValid lastResortKyberDirBytes t3 st.kyberLastResort ∧
+  CommitDirValid oneTimePreKeysDirBytes t4 st.oneTime ∧
+  CommitDirValid sessionsDirBytes t5 st.sessions ∧
+  CommitDirValid pubDirBytes t6 st.pubDir
 
 /-- Generalized `Stores::commit` validity across all 8 `Dir`s, bounded by `maxEntries` total
 file writes (`409` for `keygen(n ≤ 100)`, `6` for `init`/`send`/`recv`). -/
-@[expose] def CommitStoresValidBounded (maxEntries : Nat) (entries : FsPath → Option FsEntry)
+@[expose] def CommitStoresValidBounded (maxEntries : Nat) (tree : FsTree)
     (st : StoresState) : Prop :=
   totalStoresEntries st ≤ maxEntries ∧
-  let e0 := commitDirChanges [] entries st.identityOwn
-  let e1 := commitDirChanges identitiesDirBytes e0 st.identityPeers
-  let e2 := commitDirChanges signedPreKeysDirBytes e1 st.signed
-  let e3 := commitDirChanges oneTimeKyberDirBytes e2 st.kyberOneTime
-  let e4 := commitDirChanges lastResortKyberDirBytes e3 st.kyberLastResort
-  let e5 := commitDirChanges oneTimePreKeysDirBytes e4 st.oneTime
-  let e6 := commitDirChanges sessionsDirBytes e5 st.sessions
-  CommitDirValid [] entries st.identityOwn ∧
-  CommitDirValid identitiesDirBytes e0 st.identityPeers ∧
-  CommitDirValid signedPreKeysDirBytes e1 st.signed ∧
-  CommitDirValid oneTimeKyberDirBytes e2 st.kyberOneTime ∧
-  CommitDirValid lastResortKyberDirBytes e3 st.kyberLastResort ∧
-  CommitDirValid oneTimePreKeysDirBytes e4 st.oneTime ∧
-  CommitDirValid sessionsDirBytes e5 st.sessions ∧
-  CommitDirValid pubDirBytes e6 st.pubDir
+  let t0 := commitDirTree [] tree st.identityOwn
+  let t1 := commitDirTree identitiesDirBytes t0 st.identityPeers
+  let t2 := commitDirTree signedPreKeysDirBytes t1 st.signed
+  let t3 := commitDirTree oneTimeKyberDirBytes t2 st.kyberOneTime
+  let t4 := commitDirTree lastResortKyberDirBytes t3 st.kyberLastResort
+  let t5 := commitDirTree oneTimePreKeysDirBytes t4 st.oneTime
+  let t6 := commitDirTree sessionsDirBytes t5 st.sessions
+  CommitDirValid [] tree st.identityOwn ∧
+  CommitDirValid identitiesDirBytes t0 st.identityPeers ∧
+  CommitDirValid signedPreKeysDirBytes t1 st.signed ∧
+  CommitDirValid oneTimeKyberDirBytes t2 st.kyberOneTime ∧
+  CommitDirValid lastResortKyberDirBytes t3 st.kyberLastResort ∧
+  CommitDirValid oneTimePreKeysDirBytes t4 st.oneTime ∧
+  CommitDirValid sessionsDirBytes t5 st.sessions ∧
+  CommitDirValid pubDirBytes t6 st.pubDir
 
 /-- Per-entry heap budget for `Stores::commit` (`alloc(dir.len)` + up to 2 `do_reserve` grows). -/
 @[expose] def COMMIT_ENTRY_PHYS : Nat := 3 * IO_STEP_PHYS
@@ -259,7 +287,7 @@ file writes (`409` for `keygen(n ≤ 100)`, `6` for `init`/`send`/`recv`). -/
 /-- Callee contracts required by `MainExec` (`addressAtom` + `cliRunAtom` + warm `Runtime`/`CliAll`). -/
 structure MainCalleeDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit pl)
-    (runDom : (FsPath → Option FsEntry) → CliCallVal → StoresState →
+    (runDom : FsTree → CliCallVal → StoresState →
       List (BitVec 8) → List (BitVec 8) → Prop)
     (runEval : (FsPath → Option FsEntry) → CliCallVal → StoresState →
       List (BitVec 8) → List (BitVec 8) → HrmEval (StoresState × List (BitVec 8)))
@@ -478,7 +506,5 @@ theorem empty_storesOwn_of_hdrs (pl : LinkPlacement) (block : BitVec 64 → Nat 
           (sepConj_mono (hd _ _ _ (by bv_omega))
             (sepConj_mono (hd _ _ _ (by bv_omega))
               (sepConj_mono (hd _ _ _ (by bv_omega)) (hd _ _ _ (by bv_omega))))))))
-
-#derive_code_word_tree mainAtom
 
 end LibsignalBinary.Proofs.Cli.MainExecDefs

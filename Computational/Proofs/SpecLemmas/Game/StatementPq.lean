@@ -422,7 +422,7 @@ end Dir
     (run : CliRun) (W : PEParams) (qep : Nat)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (ext : QueryImpl (cliGameSmSpec l (BitVec 512)) (BHDrvM S l)) :
-    QueryImpl (cliGameDrSpec l (BitVec 512)) (BHDrvM S l) := fun ⟨i, q⟩ => do
+    QueryImpl (cliGameDrSpec l (BitVec 512)) (BHDrvM S l) := QueryImpl.mk fun ⟨i, q⟩ => do
   let ds ← get
   if !bhDrvInstClean ds i then return bhSmDefaultWithSpqr q
   else
@@ -440,8 +440,9 @@ end Dir
     | _, _ => return bhSmDefaultWithSpqr q
 
 @[expose] def cliDrvCtl (S : SignalPqxdh.Setup) (l : Nat) (P : SignalPqxdh.Primitives)
-    (run : CliRun) (W : PEParams) (mode : BHDrvMode S) : QueryImpl (bhDrCtlSpec S) (BHDrvM S l)
-  | .startDR sid => cliDrvStart S l P run W mode sid
+    (run : CliRun) (W : PEParams) (mode : BHDrvMode S) : QueryImpl (bhDrCtlSpec S) (BHDrvM S l) where
+  toFun
+    | .startDR sid => cliDrvStart S l P run W mode sid
 
 /-- Full projected CLI oracle implementation over `BHDrvM S l`. -/
 @[expose] def cliDrvImpl (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}

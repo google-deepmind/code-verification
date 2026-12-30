@@ -30,6 +30,7 @@ public import Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat -- proof-
 public import Computational.Proofs.WordRAM.Form1.Cli.CliHop1Linker -- proof-setup: allow-public-import bhGoodAns appears in kiKindEval_adv_eq
 public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatKeyIndCore -- proof-setup: allow-public-import KiSavedAbove, KiPrimEnv appear in public signatures
 public import Computational.Proofs.WordRAM.Link.RelocCallUnit2 -- proof-setup: allow-public-import relocCallUnit2, relocCallDispPC2, callOff2 appear in KiKindPhaseEnv
+import Computational.Proofs.WordRAM.Compile.PmOmega
 import Computational.Proofs.WordRAM.Compile.ReSampDist
 import Computational.Proofs.WordRAM.Form1.NativeCodecsLawful
 import Computational.Proofs.WordRAM.Form1.SessionCodecsLawful
@@ -37,8 +38,7 @@ import Computational.Proofs.WordRAM.Form1.Composition.PrefixSessLinker
 import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkQuery
 import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkStep
 import Computational.Proofs.WordRAM.Form1.FlatLink.FlatPrefixBCap
-import ProofLib.Solvers
-meta import Lean
+import ProofLib.Arm64.Solvers
 
 /-!
 # Flat-Link Stage-2 Core: 5-Cap `KeyIndQuery` Guard, `kiFilterTree`, & Semantic Bridge
@@ -53,130 +53,6 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.FlatLink.FlatCliModelInstKindCore
-
-private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
-  let h := ty.cleanupAnnotations.getAppFn
-  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
-
-private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
-  let ty := ty.cleanupAnnotations
-  let h := ty.getAppFn
-  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
-     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
-    let args := ty.getAppArgs
-    args.size >= 1 && isNatLikeType args[0]!
-  else if h.isConstOf ``Not then
-    let args := ty.getAppArgs
-    args.size == 1 && isArithProp args[0]!
-  else if h.isConstOf ``And || h.isConstOf ``Or then
-    let args := ty.getAppArgs
-    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
-  else false
-
-private meta def hasRamAccess (e : Lean.Expr) : Bool :=
-  (e.find? fun t => match t with
-    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
-    | _ => false).isSome
-
-private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
-  a.any fun fv => b.contains fv
-
-private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
-  if (← Lean.Meta.withReducibleAndInstances do
-      let saved ← Lean.saveState
-      try g.assumption; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  if (← Lean.Meta.withReducible do
-      let saved ← Lean.saveState
-      try g.refl; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
-  let g ← if isFalseGoal then pure g else do
-    let some g' ← g.falseOrByContra | return
-    pure g'
-  g.withContext do
-    let type ← g.getType
-    let lctx ← Lean.getLCtx
-    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
-      let saved ← Lean.saveState
-      try
-        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
-        let prf ← Lean.instantiateMVars g'
-        g.assign prf
-        return true
-      catch _ =>
-        Lean.restoreState saved
-        return false
-    let mut negFVar? : Option Lean.FVarId := none
-    if !isFalseGoal then
-      for decl in lctx do
-        if decl.isImplementationDetail then continue
-        negFVar? := some decl.fvarId
-    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      if some decl.fvarId == negFVar? then continue
-      let ty ← Lean.instantiateMVars decl.type
-      if !(← Lean.Meta.isProp ty) then continue
-      if !isArithProp ty then continue
-      let fvs := (Lean.collectFVars {} ty).fvarSet
-      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
-      let isRam := hasRamAccess ty
-      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
-    if let some negFVar := negFVar? then
-      let negExpr := Lean.mkFVar negFVar
-      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
-      if (← tryFacts [negExpr]) then return
-      let goalRam := hasRamAccess negTy
-      let seed0 := (Lean.collectFVars {} negTy).fvarSet
-      let mut t1a : Array Lean.Expr := #[negExpr]
-      let mut t1b : Array Lean.Expr := #[negExpr]
-      let mut fvs1 := seed0
-      for (e, fvs, nonAnd, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
-          t1b := t1b.push e
-          if nonAnd then t1a := t1a.push e
-          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
-      if t1a.size > 1 && (← tryFacts t1a.toList) then return
-      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
-      let mut t2 : Array Lean.Expr := #[negExpr]
-      for (e, fvs, _, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
-          t2 := t2.push e
-      if t2.size > t1b.size && (← tryFacts t2.toList) then return
-      let mut t3 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > t2.size && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if (← tryFacts t4.toList) then return
-    else
-      let mut t3 : Array Lean.Expr := #[]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > 0 && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if t4.size > 0 && (← tryFacts t4.toList) then return
-    let allHyps := (← Lean.getLocalHyps).toList
-    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
-    let prf ← Lean.instantiateMVars g'
-    g.assign prf
-
-local syntax (name := pmOmegaTac) "pm_omega" : tactic
-
-@[local tactic pmOmegaTac]
-private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
-  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
-  | _ => Lean.Elab.throwUnsupportedSyntax
-
 
 open scoped BigOperators
 open OracleComp OracleSpec
@@ -1220,18 +1096,26 @@ private theorem simulateQ_restrictAnsAt_inr_ki (ansB : spec.Domain → ℕ) (q :
       (query (spec := unifSpec + spec) (.inr q) : OracleComp _ _) =
       Subtype.val <$> (query (spec := unifSpec + specAnsAt spec ansB) (.inr q) : OracleComp _ _) := rfl
 
+private theorem restrictAnsAt_inl_ki (ansB : spec.Domain → ℕ) (u : ℕ) :
+    restrictAnsAt (spec := spec) ansB (.inl u) =
+      (query (spec := unifSpec + specAnsAt spec ansB) (.inl u) : OracleComp _ _) := rfl
+
+private theorem restrictAnsAt_inr_ki (ansB : spec.Domain → ℕ) (q : spec.Domain) :
+    restrictAnsAt (spec := spec) ansB (.inr q) =
+      Subtype.val <$> (query (spec := unifSpec + specAnsAt spec ansB) (.inr q) : OracleComp _ _) := rfl
+
 private theorem supportAnsAt_mono_ans_ki {ans₁ ans₂ : spec.Domain → ℕ} (hLe : ∀ q, ans₁ q ≤ ans₂ q)
     {α : Type} (oa : OracleComp (unifSpec + spec) α) {x : α}
     (hx : x ∈ supportAnsAt (spec := spec) ans₁ oa) :
     x ∈ supportAnsAt (spec := spec) ans₂ oa := by
   induction oa using OracleComp.inductionOn with
-  | pure a => exact hx
+  | pure a => simpa [supportAnsAt] using hx
   | query_bind q mx ih =>
       unfold supportAnsAt at hx ⊢
       rw [simulateQ_bind, mem_support_bind_iff] at hx ⊢
       obtain ⟨v, hv, h2⟩ := hx
       rcases q with u | s
-      · exact ⟨v, hv, ih v h2⟩
+      · exact ⟨v, by simp [simulateQ_query, restrictAnsAt_inl_ki], ih v h2⟩
       · change v ∈ support (simulateQ (restrictAnsAt (spec := spec) ans₁)
             (query (spec := unifSpec + spec) (.inr s) : OracleComp _ _)) at hv
         rw [simulateQ_restrictAnsAt_inr_ki, support_map, Set.mem_image] at hv
@@ -1431,14 +1315,14 @@ private theorem kiFilterTree_mprim_bound {α β : Type} {ansG : KeyIndQuery S �
         fun v hv a ha => hK a (by rw [simulateQ_bind]; supp_solve)
       rcases q with u | (mp | kq)
       · simp only [kiFilterTree, OracleComp.construct_query_bind, simulateQ_bind, simulateQ_query,
-          OracleQuery.input_query, OracleQuery.cont_query, id_map, restrictAnsAt] at ht ⊢
+          OracleQuery.input_query, OracleQuery.cont_query, id_map, restrictAnsAt_inl_ki] at ht ⊢
         change IsQueryBoundP (liftM ((unifSpec + specAnsAt _ ansB).query (.inl u)) >>= _) P c₁ at ht
         change IsQueryBoundP (liftM ((unifSpec + specAnsAt _ ansB).query (.inl u)) >>= _) P (c₁ + c₂)
         rw [isQueryBoundP_query_bind_iff] at ht ⊢
         simp only [hPUnif u, not_false_eq_true, true_or, ↓reduceIte, true_and] at ht ⊢
         exact fun v => ih v caps (ht v) (hKLift v (by simp [restrictAnsAt]))
       · simp only [kiFilterTree, OracleComp.construct_query_bind, simulateQ_bind, simulateQ_query,
-          OracleQuery.input_query, OracleQuery.cont_query, restrictAnsAt, map_eq_bind_pure_comp,
+          OracleQuery.input_query, OracleQuery.cont_query, restrictAnsAt_inr_ki, map_eq_bind_pure_comp,
           bind_assoc, Function.comp_apply, pure_bind] at ht ⊢
         change IsQueryBoundP (liftM ((unifSpec + specAnsAt _ ansB).query (.inr (.inl mp))) >>= _) P c₁ at ht
         change IsQueryBoundP (liftM ((unifSpec + specAnsAt _ ansB).query (.inr (.inl mp))) >>= _) P (c₁ + c₂)
@@ -1453,7 +1337,7 @@ private theorem kiFilterTree_mprim_bound {α β : Type} {ansG : KeyIndQuery S �
         | none => simp only [simulateQ_pure]; exact isQueryBoundP_pure _ _ _
         | some caps' =>
             simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-              restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind] at ht ⊢
+              restrictAnsAt_inr_ki, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind] at ht ⊢
             change IsQueryBoundP (liftM ((unifSpec + specAnsAt _ ansB).query (.inr (.inr kq))) >>= _) P c₁ at ht
             change IsQueryBoundP (liftM ((unifSpec + specAnsAt _ ansB).query (.inr (.inr kq))) >>= _) P (c₁ + c₂)
             rw [isQueryBoundP_query_bind_iff] at ht ⊢
@@ -1499,15 +1383,15 @@ private theorem zeroMPrim_query_bind_step {q : (unifSpec + BhW).Domain} {mx : (u
         IsQueryBoundP (simulateQ (restrictAnsAt (spec := BhW) BhAns) (mx a.1)) IsMP 0 := by
   let specBh := unifSpec + specAnsAt BhW BhAns
   rcases q with u | (mp | gq)
-  · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map, restrictAnsAt] at hZ
+  · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map, restrictAnsAt_inl_ki] at hZ
     change IsQueryBoundP ((liftM (specBh.query (.inl u)) : OracleComp _ _) >>= _) _ 0 at hZ
     rw [isQueryBoundP_query_bind_iff] at hZ; simpa using hZ
   · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-      restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind] at hZ
+      restrictAnsAt_inr_ki, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind] at hZ
     change IsQueryBoundP ((liftM (specBh.query (.inr (.inl mp))) : OracleComp _ _) >>= _) _ 0 at hZ
     rw [isQueryBoundP_query_bind_iff] at hZ; simp only [↓reduceIte, not_true_eq_false, false_or] at hZ; pm_omega
   · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-      restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind] at hZ
+      restrictAnsAt_inr_ki, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind] at hZ
     change IsQueryBoundP ((liftM (specBh.query (.inr (.inr gq))) : OracleComp _ _) >>= _) _ 0 at hZ
     rw [isQueryBoundP_query_bind_iff] at hZ; simpa using hZ
 
@@ -1674,7 +1558,7 @@ private def kiObsInit (S : Setup) (MP : ModelPrimBundle ℓ Pt) (w nMax qTot cnt
 
 private def kiObsHandle (S : Setup) (MP : ModelPrimBundle ℓ Pt) (w nIO nMax : ℕ)
     (R : OracleRAMTransducer) : QueryImpl (BhG S ℓ) (StateT (KiObsState R) (KIComp S)) :=
-  fun gq => StateT.mk fun st => match st with
+  QueryImpl.mk fun gq => StateT.mk fun st => match st with
     | none => pure (bhDfltWF S ℓ gq, none)
     | some (snap, caps, fuel, c0, c1) => match fuel with
       | 0 => pure (bhDfltWF S ℓ gq, none)
@@ -1760,7 +1644,7 @@ private theorem simulateQ_restrictAnsAt_kiFilterKI_bind_deq {S : Setup} {α β �
         | none => simp only [pure_bind, simulateQ_pure]; exact hDflt
         | some caps' =>
             simp only [bind_assoc, simulateQ_bind, simulateQ_query, OracleQuery.input_query,
-              OracleQuery.cont_query, restrictAnsAt, map_eq_bind_pure_comp,
+              OracleQuery.cont_query, restrictAnsAt_inr_ki, map_eq_bind_pure_comp,
               Function.comp_apply, pure_bind, id_eq]
             refine DEqS.bind (DEqS.refl _) fun a => ?_
             rw [← simulateQ_bind]
@@ -1776,7 +1660,7 @@ private theorem kiObs_none_absorbing (S : Setup) (MP : ModelPrimBundle ℓ Pt)
   let ansK := keyIndAnsBudget S
   let W' := specAnsAt (keyIndSpec S) ansK
   let H_k : QueryImpl (BhG S ℓ) (StateT (KiObsState R) (OracleComp (unifSpec + W'))) :=
-    fun gq => StateT.mk fun st =>
+    QueryImpl.mk fun gq => StateT.mk fun st =>
       simulateQ (restrictAnsAt (spec := keyIndSpec S) ansK) ((kiObsHandle S MP w nIO nMax R gq).run st)
   have hPush : ∀ (Y : BhComp S ℓ Bool) (st : KiObsState R),
       simulateQ (restrictAnsAt (spec := keyIndSpec S) ansK)
@@ -1932,9 +1816,20 @@ private theorem kiKindEval_deq_kiObs {S : Setup} (MP : ModelPrimBundle ℓ Pt)
   simp only [pure_bind]; exact hLoopDeq oa hZeroOA (hObs p₀ hp₀)
 
 private def liftBhToMPrim {S : Setup} :
-    QueryImpl (unifSpec + BhGA S ℓ) (MpBhComp ℓ Pt S)
+    QueryImpl (unifSpec + BhGA S ℓ) (MpBhComp ℓ Pt S) where
+  toFun
   | .inl u => (query (spec := unifSpec + (MPrimGA ℓ Pt + BhGA S ℓ)) (.inl u) : MpBhComp ℓ Pt S _)
   | .inr gq => (query (spec := unifSpec + (MPrimGA ℓ Pt + BhGA S ℓ)) (.inr (.inr gq)) : MpBhComp ℓ Pt S _)
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] in
+private theorem liftBhToMPrim_inl {S : Setup} (u : ℕ) :
+    liftBhToMPrim (ℓ := ℓ) (Pt := Pt) (S := S) (.inl u) =
+      (query (spec := unifSpec + (MPrimGA ℓ Pt + BhGA S ℓ)) (.inl u) : MpBhComp ℓ Pt S _) := rfl
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] in
+private theorem liftBhToMPrim_inr {S : Setup} (gq : (BhGA S ℓ).Domain) :
+    liftBhToMPrim (ℓ := ℓ) (Pt := Pt) (S := S) (.inr gq) =
+      (query (spec := unifSpec + (MPrimGA ℓ Pt + BhGA S ℓ)) (.inr (.inr gq)) : MpBhComp ℓ Pt S _) := rfl
 
 private theorem kiObs_B_A_eq_evalKernel {S : Setup} (MP : ModelPrimBundle ℓ Pt)
     {w nIO nMax qTot cnt0 cnt1 : ℕ} {R : OracleRAMTransducer} (b_ki : QueryBudget)
@@ -1960,9 +1855,11 @@ private theorem kiObs_B_A_eq_evalKernel {S : Setup} (MP : ModelPrimBundle ℓ Pt
     intro X; induction X using OracleComp.inductionOn with
     | pure _ => simp
     | query_bind q mx ih =>
-        rcases q with u | gq <;>
-          (simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map, liftBhToMPrim]
-           exact bind_congr fun v => ih v)
+        rcases q with u | gq
+        · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map, liftBhToMPrim_inl]
+          exact bind_congr fun v => ih v
+        · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map, liftBhToMPrim_inr]
+          exact bind_congr fun v => ih v
   have hZeroLift : IsQueryBoundP (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + BhGA S ℓ)
         (ansBudgetSum (mprimAnsBudget ℓ) (bhAnsBudgetTight S ℓ))) liftB)
       (fun q => q matches .inr (.inl _)) 0 := by
@@ -1975,11 +1872,11 @@ private theorem kiObs_B_A_eq_evalKernel {S : Setup} (MP : ModelPrimBundle ℓ Pt
     | pure _ => simp only [simulateQ_pure]; exact isQueryBoundP_pure _ _ _
     | query_bind q mx ih =>
         rcases q with u | gq
-        · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map, liftBhToMPrim, simulateQ_restrictAnsAt_inl_ki]
+        · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map, liftBhToMPrim_inl, simulateQ_restrictAnsAt_inl_ki]
           change IsQueryBoundP ((liftM (specBh.query (.inl u)) : OracleComp _ _) >>= _) _ 0
           rw [isQueryBoundP_query_bind_iff]; simpa using ih
         · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-            liftBhToMPrim, simulateQ_restrictAnsAt_inr_ki, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
+            liftBhToMPrim_inr, simulateQ_restrictAnsAt_inr_ki, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
           change IsQueryBoundP ((liftM (specBh.query (.inr (.inr gq))) : OracleComp _ _) >>= _) _ 0
           rw [isQueryBoundP_query_bind_iff]
           simp only [Bool.false_eq_true, not_false_eq_true, true_or, ↓reduceIte, true_and]
@@ -2103,11 +2000,11 @@ private theorem kiObs_B_A_eq_evalKernel {S : Setup} (MP : ModelPrimBundle ℓ Pt
       | query_bind q mx ih =>
           intro caps; rcases q with u | kq
           · rw [kiFilterKI_query_bind_inl]
-            simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, restrictAnsAt]
+            simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, restrictAnsAt_inl_ki]
             exact bind_congr fun v => ih v caps
           · rw [kiFilterKI_query_bind_inr]
             simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-              restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind, id_eq]
+              restrictAnsAt_inr_ki, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind, id_eq]
             cases hSt : kiCapStep nMax caps kq with
             | none =>
                 simp only [simulateQ_pure]
@@ -2115,7 +2012,7 @@ private theorem kiObs_B_A_eq_evalKernel {S : Setup} (MP : ModelPrimBundle ℓ Pt
                 rw [hSt]
             | some caps' =>
                 simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-                  restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind, id_eq]
+                  restrictAnsAt_inr_ki, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind, id_eq]
                 change ((liftM ((unifSpec + specAnsAt (keyIndSpec S) ansK).query (.inr kq)) : OracleComp _ _) >>= _) =
                   match kiCapStep nMax caps kq with
                   | none => pure false

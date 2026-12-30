@@ -27,7 +27,7 @@ import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 import Computational.Proofs.Tactics.RdslBoundTactic
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Promoted `CostedReduction` Witness Definitions and Bounds for `spkLeakRed`
@@ -223,11 +223,11 @@ theorem eval_spkInitAliceE2EE {Γ : List (Ty ESig)}
   rcases hids : idsE.eval ρ with ⟨idA, idB⟩
   rcases hkeys : keysE.eval ρ with ⟨s, ⟨⟨rk1, ck1⟩, ⟨ck0, ⟨alice, pqr⟩⟩⟩⟩
   simp only [spkInitAliceE2EE, Expr.eval, Expr.v0, Env.get, hids, hkeys,
-    eval_e2eCryptoOp, eval_e2ePureOp, E2EPureOp.eval]
+    eval_e2eCryptoOp, eval_e2ePureOp]
   have hspqr : E2ECryptoOp.eval ℓ zeroPqxdhPrims C K .spqrV1InitOp (true, pqr) =
       spqrV1Init C.F K .a2b pqr := spqrV1InitOp_eval_lossless ℓ zeroPqxdhPrims C K true pqr
   rw [hspqr]
-  dsimp only [E2ECryptoOp.eval, CryptoVerification.E2E.Costed.ghostJoinEval,
+  dsimp only [E2EPureOp.eval, E2ECryptoOp.eval, CryptoVerification.E2E.Costed.ghostJoinEval,
     CryptoVerification.E2E.Costed.boolToParty, Option.map, List.take, List.map,
     SessionState.new, SessionState.addReceiverChain, SessionState.setSenderChain,
     SessionState.setUnacknowledgedPreKeyMessage]
@@ -295,8 +295,8 @@ theorem eval_spkInitGsE2EE (idA idB : IdentityKey)
     (.pair (.fst (.snd .v0))
       (.pair (.pair (e2ePureOp (.bv256Lit 0) .unit) (.fst (.snd (.snd (.snd .v0)))))
         (.snd (.snd (.snd (.snd (.snd .v0))))))) ρ alice
-  simp only [ρ, Expr.eval, Expr.v0, Env.get, eval_idKeyPairLitE, eval_e2ePureOp,
-    E2EPureOp.eval] at ha hb
+  simp only [ρ, Expr.eval, Expr.v0, Env.get, eval_idKeyPairLitE, eval_e2ePureOp] at ha hb
+  dsimp only [E2EPureOp.eval] at hb
   dsimp only [spkInitGsE2EE]; simp only [Expr.eval, Expr.v0, Env.get, ha, hb]; rfl
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in

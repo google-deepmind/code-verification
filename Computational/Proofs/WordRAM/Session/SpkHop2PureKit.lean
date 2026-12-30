@@ -173,18 +173,20 @@ private theorem fixedIoPureOp_bounds {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
             rw [show (CryptoGames.HMAC.toBEBytes 4 x).length = 4 from rfl]; decide)
         (by dsimp [AtomicPureOp.cost]; decide)
     case u64LeBytes =>
-      exact hBytes 1 8 (by decide) (by simp [AtomicPureOp.eval, ReductionDsl.toLEBytes])
+      exact hBytes 1 8 (by decide)
+        (by dsimp [atomicPureOps, AtomicPureOp.eval]; simp [ReductionDsl.toLEBytes])
         (by dsimp [AtomicPureOp.cost]; decide)
     case bv128ToBytes16 =>
-      exact hBytes 1 16 (by decide) (by simp [AtomicPureOp.eval, ReductionDsl.toLEBytes])
+      exact hBytes 1 16 (by decide)
+        (by dsimp [atomicPureOps, AtomicPureOp.eval]; simp [ReductionDsl.toLEBytes])
         (by dsimp [AtomicPureOp.cost]; decide)
     case bv256ToPbytes32 =>
       exact hPbytes 1 32 (by decide)
-        (by simp [AtomicPureOp.eval, SignalPqxdh.word256ToBytes])
+        (by dsimp [atomicPureOps, AtomicPureOp.eval]; simp [SignalPqxdh.word256ToBytes])
         (by dsimp [AtomicPureOp.cost]; decide)
     case bv256ToBytes32 =>
       exact hBytes 1 32 (by decide)
-        (by simp [AtomicPureOp.eval, CryptoGames.HMAC.keyToBytes32])
+        (by dsimp [atomicPureOps, AtomicPureOp.eval]; simp [CryptoGames.HMAC.keyToBytes32])
         (by dsimp [AtomicPureOp.cost]; decide)
     case bv512ToBytes64 =>
       exact hBytes 2 64 (by decide)
@@ -193,7 +195,8 @@ private theorem fixedIoPureOp_bounds {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
         (by dsimp [AtomicPureOp.cost]; decide)
     case bv512ToPbytes64 =>
       exact hPbytes 2 64 (by decide)
-        (by simp [AtomicPureOp.eval, CryptoVerification.E2E.toU8,
+        (by dsimp [atomicPureOps, AtomicPureOp.eval]
+            simp [CryptoVerification.E2E.toU8,
               CryptoVerification.LibsignalSpqrV1.coinBytes_length])
         (by dsimp [AtomicPureOp.cost]; decide)
     all_goals

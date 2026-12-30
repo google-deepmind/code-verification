@@ -34,7 +34,7 @@ import Computational.Proofs.WordRAM.Session.OuterDFSimHonestSerF8Pres
 import Computational.Proofs.WordRAM.Session.OuterDFSimSuppC
 import Computational.Proofs.WordRAM.Session.OuterDFSimSuppCA
 import Computational.Proofs.WordRAM.Session.OuterDFSimSuppCARename
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Unified `#51` / `#52` Challenger-Nat Invariant Engine (`SessRestRegimeChalNatInv`, `#22`)

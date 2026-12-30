@@ -16,7 +16,7 @@ public import BugInjection.Proofs.Spec.CliExec.FastCrypto.FastPolyOps -- proof-s
 public import BugInjection.Proofs.Spec.CliExec.FastCrypto.FastNtt -- proof-setup: allow-public-import
 import BugInjection.Proofs.Spec.CliExec.FastCrypto.FastKeccakProof
 import BugInjection.Proofs.Spec.CliExec.FastCrypto.FastShakeTerm
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Closure-Free Full Kernel Evaluators for Round-3 Kyber-1024 and Incremental ML-KEM-768 (`FastMlKem`)

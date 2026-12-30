@@ -104,14 +104,15 @@ theorem DEqS.foldML {α β : Type} {f g : α → β → OracleComp T' β}
   | b, x :: xs => (h x b).bind fun b' => DEqS.foldML h b' xs
 
 @[expose] def liftImpl (impl : QueryImpl T' ProbComp) : QueryImpl T' (StateT Unit ProbComp) :=
-  fun q => (StateT.lift (impl q) : StateT Unit ProbComp _)
+  QueryImpl.mk fun q => (StateT.lift (impl q) : StateT Unit ProbComp _)
 
 theorem run_liftImpl (impl : QueryImpl T' ProbComp) {α : Type} (a : OracleComp T' α) (s : Unit) :
     (simulateQ (liftImpl impl) a).run s = (fun x => (x, s)) <$> simulateQ impl a := by
   induction a using OracleComp.inductionOn generalizing s with
   | pure _ => simp
-  | query_bind _ _ ih =>
-    simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query, liftImpl, StateT.run_lift,
+  | query_bind q _ ih =>
+    have hLift : liftImpl impl q = (StateT.lift (impl q) : StateT Unit ProbComp _) := rfl
+    simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query, hLift, StateT.run_lift,
       bind_assoc, pure_bind, ih, map_bind]
 
 theorem DEqS.probComp {α : Type} {a b : OracleComp T' α} (h : DEqS coin a b)
@@ -138,7 +139,7 @@ variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T} (
 /-- DSL-level distribution transfer. -/
 theorem eval_reSampC (hf : ∀ s x, f s x =ᵈ I.smp.samp s x) {Γ : List (Ty S)} {t : Ty S}
     (c : Comp O I Γ t) (ρ : Env Γ) :
-    DEqS (fun n => I.fwdU n) ((reSampC f c).eval ρ) (c.eval ρ) := by
+    DEqS (QueryImpl.mk fun n => I.fwdU n) ((reSampC f c).eval ρ) (c.eval ρ) := by
   induction c with
   | ret _ | query _ _ => exact DEqS.refl _
   | sample s e => exact DEqS.simCoin (hf s (e.eval ρ))
@@ -159,7 +160,7 @@ variable {κ : Type} {G : OracleSpec κ} {C : GameCodec S G} {rIn aIn aOut out c
 theorem eval_reSampR (hf : ∀ s x, f s x =ᵈ I.smp.samp s x)
     (R : CostedReduction O I G C rIn aIn aOut out)
     (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
-    DEqS (fun n => I.fwdU n) ((reSampR f R).eval A x) (R.eval A x) :=
+    DEqS (QueryImpl.mk fun n => I.fwdU n) ((reSampR f R).eval A x) (R.eval A x) :=
   (eval_reSampC f hf R.init _).bind fun ⟨a, s⟩ =>
     (DEqS.simulateQ_run (fun | .inl _, _ => DEqS.refl _ | .inr _, _ => (eval_reSampC f hf R.handle _).bind fun _ => DEqS.refl _)
       (A a) s).bind fun ⟨_, _⟩ => eval_reSampC f hf R.finish _
@@ -167,7 +168,7 @@ theorem eval_reSampR (hf : ∀ s x, f s x =ᵈ I.smp.samp s x)
 private theorem runFuel_reSampC (hf : ∀ s x, f s x =ᵈ I.smp.samp s x) {σ : Ty S}
     (h : Comp O I [σ, C.Q] (.prod C.R σ)) {α : Type} (dflt : α)
     (oa : OracleComp (unifSpec + G) α) (fuel : ℕ) (s : σ.denote) :
-    DEqS (fun n => I.fwdU n) (runFuel (C := C) (reSampC f h) dflt oa fuel s)
+    DEqS (QueryImpl.mk fun n => I.fwdU n) (runFuel (C := C) (reSampC f h) dflt oa fuel s)
       (runFuel (C := C) h dflt oa fuel s) := by
   induction oa using OracleComp.inductionOn generalizing fuel s with
   | pure _ => exact DEqS.refl _
@@ -183,9 +184,9 @@ theorem eval1_reSampR2 (hf : ∀ s x, f s x =ᵈ I.smp.samp s x)
     (R : TwoStageCostedReduction O I G C rIn aIn aOut ch rIn2 out)
     (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) (fuel : ℕ)
     (dflt : aOut.denote) :
-    DEqS (fun n => I.fwdU n) ((reSampR2 f R).eval1 A x fuel dflt) (R.eval1 A x fuel dflt) := by
+    DEqS (QueryImpl.mk fun n => I.fwdU n) ((reSampR2 f R).eval1 A x fuel dflt) (R.eval1 A x fuel dflt) := by
   have hrun1 : ∀ {α : Type} (dflt : α) (oa : OracleComp (unifSpec + G) α) (fuel : ℕ) (s : R.σ.denote),
-      DEqS (fun n => I.fwdU n) ((reSampR2 f R).run1 dflt oa fuel s) (R.run1 dflt oa fuel s) := by
+      DEqS (QueryImpl.mk fun n => I.fwdU n) ((reSampR2 f R).run1 dflt oa fuel s) (R.run1 dflt oa fuel s) := by
     intro α dflt oa; induction oa using OracleComp.inductionOn with
     | pure _ => intro _ _; exact DEqS.refl _
     | query_bind t _ ih =>
@@ -205,7 +206,7 @@ theorem eval2_reSampR2 (hf : ∀ s x, f s x =ᵈ I.smp.samp s x)
     (R : TwoStageCostedReduction O I G C rIn aIn aOut ch rIn2 out)
     (m : Mid G aOut.denote R.π.denote R.σ.denote ch.denote) (y : rIn2.denote) (fuel : ℕ)
     (dflt : aOut.denote) :
-    DEqS (fun n => I.fwdU n) ((reSampR2 f R).eval2 m y fuel dflt) (R.eval2 m y fuel dflt) := by
+    DEqS (QueryImpl.mk fun n => I.fwdU n) ((reSampR2 f R).eval2 m y fuel dflt) (R.eval2 m y fuel dflt) := by
   rcases m with ⟨_, _⟩ | ⟨_, _, _, _, _⟩
   · exact eval_reSampC f hf R.finish _
   · exact (eval_reSampC f hf R.resume _).bind fun ⟨_, s'⟩ =>

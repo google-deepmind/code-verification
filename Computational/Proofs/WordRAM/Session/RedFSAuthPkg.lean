@@ -379,17 +379,19 @@ theorem exprFitsW_idKeyLitExpr (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
   · change Fits w (aEnc ℓ Pt (.pbytes 32) (CryptoVerification.E2E.vecU8 ik.publicKey.bytes)).length
     unfold Fits; rw [hEncPb]; omega
   · unfold Fits opFitsK ReductionDsl.Ops.ioW
-    simp only [atomicFig8Ops, ReductionDsl.atomicFsOps, ReductionDsl.Ops.sum,
+    dsimp only [atomicFig8Ops, ReductionDsl.atomicFsOps, ReductionDsl.Ops.sum,
       ReductionDsl.atomicPureOps, ReductionDsl.AtomicPureOp.dom, ReductionDsl.AtomicPureOp.cod,
       ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, atomicSig, ReductionDsl.AtomicSort.io,
-      Expr.eval, Sum.elim, hpbLen]; omega
+      Expr.eval, Sum.elim]
+    simp only [hpbLen]; omega
   · change Fits w (aEnc ℓ Pt .idKey ((idKeyLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) ik).eval ρ)).length
     rw [idKeyLitExpr_eval]; unfold Fits; rw [hEncIk]; omega
   · unfold Fits opFitsK ReductionDsl.Ops.ioW
-    simp only [atomicFig8Ops, ReductionDsl.atomicFsOps, ReductionDsl.Ops.sum,
+    dsimp only [atomicFig8Ops, ReductionDsl.atomicFsOps, ReductionDsl.Ops.sum,
       ReductionDsl.atomicPureOps, ReductionDsl.AtomicPureOp.dom, ReductionDsl.AtomicPureOp.cod,
       ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, atomicSig, ReductionDsl.AtomicSort.io,
-      Expr.eval, Sum.elim, hpbLen]; omega
+      Expr.eval, Sum.elim]
+    simp only [hpbLen]; omega
 
 omit [BitCodec Pt] [SampleableType Pt] in
 theorem exprWork_fig8SplitIn

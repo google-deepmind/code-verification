@@ -60,7 +60,7 @@ theorem primImpl_eq_pure (P : Primitives) (op : PrimQuery) :
 
 /-- Answer primitive queries by `P`; re-issue uniform and AEAD-game queries. -/
 @[expose] def primDetImpl (P : Primitives) : QueryImpl AeadMuIntSimSpec (OracleComp AeadMuIntSimSpec) :=
-  fun t => match t with
+  QueryImpl.mk fun t => match t with
   | .inl (.inl n) => liftM (OracleSpec.query (spec := AeadMuIntSimSpec) (.inl (.inl n)))
   | .inl (.inr op) => pure (primAns P op)
   | .inr q => liftM (OracleSpec.query (spec := AeadMuIntSimSpec) (.inr q))

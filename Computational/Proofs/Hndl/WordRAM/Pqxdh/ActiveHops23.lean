@@ -958,7 +958,7 @@ private def activeDispatchImpl {S : Setup} {σ : Type} (P : Primitives) (roMode 
     (gen : GenPlug S σ) (init : InitPlug S σ) (dec : DecPlug S σ) :
     QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × σ) ProbComp) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × σ) ProbComp) +
-    (fun q => StateT.mk fun (st, s) => do
+    (QueryImpl.mk fun q => StateT.mk fun (st, s) => do
       let ((r, st'), s') ← (activeDispatch P roMode allowRevealDh gen init dec q st).run s
       pure (r, (st', s')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × σ) ProbComp))
 
@@ -1215,7 +1215,9 @@ private theorem activeDispatch_coreRel_eq {S : Setup} {P : Primitives}
       cases allowRevealDh <;> (simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]; exact hCont _ _ s₁ _ s₂ hRel)
   | registerKey sk =>
       simp only [activeDispatch, stateT_run_ite]
-      split_ifs <;> (simp only [StateT.run_pure, pure_bind]; exact hCont _ _ s₁ _ s₂ (by core_rel hRel; try rw [hRel.advKeysP8]))
+      split_ifs
+      · simp only [StateT.run_pure, pure_bind]; exact hCont _ _ s₁ _ s₂ (by core_rel hRel; rw [hRel.advKeysP8])
+      · simp only [StateT.run_pure, pure_bind]; exact hCont _ _ s₁ _ s₂ hRel
   | revealSpkSk u j =>
       simp only [activeDispatch]
       have hBF := hFind (fun p _ => p == (u.val, j.val)) fun _ _ _ _ => rfl
@@ -1279,7 +1281,7 @@ private theorem simulateQ_coreRel_eq {S : Setup} {P : Primitives}
           simp only [bind_assoc, pure_bind]
           exact EvalDistEq.bind_right _ fun v => ih v st₁ st₂ s₁ s₂ hRel
       | inr kq =>
-          dsimp only [activeDispatchImpl, QueryImpl.add_apply_inr, StateT.run_mk]
+          dsimp only [activeDispatchImpl, QueryImpl.add_apply_inr, QueryImpl.mk_apply, StateT.run_mk]
           simp only [bind_assoc, pure_bind]
           exact activeDispatch_coreRel_eq hP hMeta hRev _ _ kq st₁ st₂ s₁ s₂ hRel
             (fun _ _ _ _ _ => hGenStep st₁ s₁ st₂ s₂ hRel)
@@ -1346,7 +1348,7 @@ private theorem activeDispatch_support_fields {S : Setup} {P : Primitives} {σ :
       repeat (
         split at h
         all_goals try (simp only [StateT.run_pure, mem_support_pure_iff] at h; rw [h]; exact ⟨rfl, rfl, rfl⟩))
-      all_goals try (
+      all_goals (
         simp only [StateT.run_bind, mem_support_bind_iff] at h
         rcases h with ⟨⟨⟨dk?, _⟩, _⟩, _, h⟩
         cases dk? with
@@ -1383,7 +1385,7 @@ private theorem activeDispatch_support_fields {S : Setup} {P : Primitives} {σ :
   | acceptNoOPK k j l hdr => obtain ⟨h1, h2, h3⟩ := hAcc false (.recvNoOPK k j l) k j l.val hdr hp; exact hUnch h1 h2 h3
   | testSession sid | revealSessionKey sid =>
       simp only [activeDispatch] at hp
-      all_goals (split at hp; swap; split at hp)
+      split at hp; swap; split at hp
       all_goals try (simp only [stateT_run_ite] at hp; split at hp)
       all_goals (simp only [StateT.run_pure, mem_support_pure_iff] at hp; rw [hp]; exact hUnch rfl rfl rfl)
   | roQuery _ =>
@@ -1454,7 +1456,7 @@ private theorem simulateQ_genAt_eq_of_gt {S : Setup} {P : Primitives} {σ α : T
                 (fun stx => StateT.lift (if stx.spkCnt == bStar then g2 else genOther))
                 initPlug decPlug kq st).run s := by
             cases kq <;> simp [activeDispatch, hNe]
-          dsimp only [activeDispatchAtGen, activeDispatchImpl, QueryImpl.add_apply_inr, StateT.run_mk]
+          dsimp only [activeDispatchAtGen, activeDispatchImpl, QueryImpl.add_apply_inr, QueryImpl.mk_apply, StateT.run_mk]
           simp only [bind_assoc, pure_bind]
           rw [hStepEq]
           refine evalDistEq_bind_right_of_mem_support _ fun p hp => ?_
@@ -1499,7 +1501,7 @@ private theorem evalDist_pull_at_bStar {S : Setup} {D σ α β : Type}
             (fun d v => (simulateQ (mkImpl (genAt d)) (k v)).run (st₀, s₀) >>= fin)
           refine hSwap.trans (EvalDistEq.bind_right _ fun v => ih v st₀ s₀ hLe)
       | inr kq =>
-          dsimp only [mkImpl, activeDispatchAtGen, activeDispatchImpl, QueryImpl.add_apply_inr, StateT.run_mk]
+          dsimp only [mkImpl, activeDispatchAtGen, activeDispatchImpl, QueryImpl.add_apply_inr, QueryImpl.mk_apply, StateT.run_mk]
           simp only [bind_assoc, pure_bind]
           have hNoHit :
               ((st₀.spkCnt < bStar) ∨
@@ -2466,10 +2468,16 @@ theorem evalDist_activeKemHybridM_eq_activePrfHybrid0 {S : Setup} {P : Primitive
     simp only [mem_support_bind_iff, mem_support_pure_iff] at hp
     rcases hp with ⟨⟨⟨_, _⟩, _⟩, hx, hEq⟩; injection hEq with _ hSt; subst hSt
     exact (activeDispatch_support_fields hx).1
-  exact (hSecPres _ (fun q st r st' hp => hStepPres _ _ _ q st r st' hp) A.1.run (ActiveCoreState.empty S secb)).trans
+  exact (hSecPres
+      (QueryImpl.mk fun q => StateT.mk fun st => activeKemHybridStep P (activeMSend S b) roMode allowRevealDh M q st)
+      (fun q st r st' hp => hStepPres _ _ _ q st r st' (by simpa only [QueryImpl.mk_apply, StateT.run_mk, activeKemHybridStep] using hp))
+      A.1.run (ActiveCoreState.empty S secb)).trans
     ((hMain A.1.run b.q_on b.q_total A.2.2.2.2.2 A.2.2.2.2.1 (ActiveCoreState.empty S secb)
       (spkCapInv_empty S secb) (by simp [ActiveCoreState.empty, activeMOn]) (fun _ h => absurd h List.not_mem_nil)).trans
-      (hSecPres _ (fun q st r st' hp => hStepPres _ _ _ q st r st' hp) A.1.run (ActiveCoreState.empty S secb)).symm)
+      (hSecPres
+        (QueryImpl.mk fun q => StateT.mk fun st => activePrfHybridStep P (activeMSend S b) roMode allowRevealDh 0 q st)
+        (fun q st r st' hp => hStepPres _ _ _ q st r st' (by simpa only [QueryImpl.mk_apply, StateT.run_mk, activePrfHybridStep] using hp))
+        A.1.run (ActiveCoreState.empty S secb)).symm)
 
 private theorem activeFirstSlot_patchRandSs (sStar : Nat) (ssChal : Bytes)
     (slots : List ActiveKemSlot) (ct : Bytes) :

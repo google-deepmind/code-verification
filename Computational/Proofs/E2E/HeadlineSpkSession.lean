@@ -117,7 +117,7 @@ private theorem spkSimulateQ_run_StateT_of_step {κ : Type} {spec : OracleSpec �
 
 @[simp] private theorem spkSimulateQ_query_id {κ : Type} {spec : OracleSpec κ} {α : Type}
     (oa : OracleComp spec α) :
-    simulateQ (fun t => (liftM (spec.query t) : OracleComp spec (spec.Range t))) oa = oa := by
+    simulateQ (QueryImpl.mk fun t => (liftM (spec.query t) : OracleComp spec (spec.Range t))) oa = oa := by
   induction oa using OracleComp.inductionOn with
   | pure x => simp [simulateQ_pure]
   | query_bind t mx ih => rw [simulateQ_query_bind]; exact bind_congr ih
@@ -125,16 +125,17 @@ private theorem spkSimulateQ_run_StateT_of_step {κ : Type} {spec : OracleSpec �
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem spkLeakRedUAtomicProg_impl (ℓ : ℕ) :
     (spkLeakRedUAtomicProg (Pt := Pt) ℓ).impl =
-      fun t => StateT.lift (liftM ((unifSpec + MACScheme.prfSpec Pt (BitVec 256)).query t)) := by
-  funext t; rcases t with n | q
+      QueryImpl.mk fun t => StateT.lift (liftM ((unifSpec + MACScheme.prfSpec Pt (BitVec 256)).query t)) := by
+  apply QueryImpl.ext; intro t; rcases t with n | q
   all_goals (apply StateT.ext; intro s; change Unit at s; cases s)
   · simp only [ReductionDsl.CostedReduction.impl, ReductionDsl.handlerImpl, spkLeakRedUAtomicProg,
-      ReductionDsl.extractPtPrfBaseIface, ReductionDsl.atomicPrfIface, OracleSpec.query]; rfl
+      ReductionDsl.extractPtPrfBaseIface, ReductionDsl.atomicPrfIface, QueryImpl.mk_apply,
+      OracleSpec.query]; rfl
   · simp only [ReductionDsl.CostedReduction.impl, ReductionDsl.handlerImpl, spkLeakRedUAtomicProg,
       ReductionDsl.extractPtPrfCodec, ReductionDsl.atomicPrfCodec,
       ReductionDsl.extractPtPrfBaseIface, ReductionDsl.atomicPrfIface,
       ReductionDsl.Comp.eval, ReductionDsl.Expr.eval, spkEnv_get_zero, spkEnv_get_succ,
-      StateT.run_lift, map_eq_bind_pure_comp, OracleSpec.query]; rfl
+      QueryImpl.mk_apply, StateT.run_lift, map_eq_bind_pure_comp, OracleSpec.query]; rfl
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem spkLeakRedUAtomicProg_impl_run (ℓ : ℕ)
@@ -153,7 +154,9 @@ theorem spkLeakRedUAtomicProg_eval (ℓ : ℕ) (D : SpkLeakRed Pt ℓ PQC) (P : 
         (fun x => D P Dh encPt encT decT qep x A) =
       spkLeakRedU D P Dh encPt encT decT qep A := by
   simp only [evalSpkLeakRedU, ReductionDsl.CostedReduction.eval, spkLeakRedU,
-    spkSimulateQ_run_StateT_of_step (spkLeakRedUAtomicProg_impl_run (Pt := Pt) ℓ)]
+    spkSimulateQ_run_StateT_of_step
+      (qi := QueryImpl.mk fun t => liftM ((unifSpec + MACScheme.prfSpec Pt (BitVec 256)).query t))
+      (spkLeakRedUAtomicProg_impl_run (Pt := Pt) ℓ)]
   simp [spkLeakRedUAtomicProg, ReductionDsl.extractPtPrfBaseIface, ReductionDsl.atomicPrfIface,
     ReductionDsl.atomicBaseSamplers, ReductionDsl.unifSamplers, ReductionDsl.AtomicBaseUnif.sort,
     ReductionDsl.Comp.eval, ReductionDsl.Expr.eval, bind_map_left]; rfl

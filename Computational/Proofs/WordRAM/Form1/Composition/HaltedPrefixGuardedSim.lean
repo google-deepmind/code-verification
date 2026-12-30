@@ -126,9 +126,9 @@ section GuardedQueryBoundsAndSim
 
 private theorem run'_lift_stateless {ι ιx : Type} {spec₀ : OracleSpec ι} {specX : OracleSpec ιx}
     (implX : QueryImpl spec₀ (OracleComp specX)) {α : Type} (X : OracleComp spec₀ α) :
-    (simulateQ (fun q => StateT.lift (implX q) :
+    (simulateQ (QueryImpl.mk fun q => StateT.lift (implX q) :
       QueryImpl spec₀ (StateT Unit (OracleComp specX))) X).run' () = simulateQ implX X := by
-  have hrun : (simulateQ (fun q => StateT.lift (implX q) :
+  have hrun : (simulateQ (QueryImpl.mk fun q => StateT.lift (implX q) :
       QueryImpl spec₀ (StateT Unit (OracleComp specX))) X).run () =
       (fun a => (a, ())) <$> simulateQ implX X := by
     induction X using OracleComp.inductionOn with
@@ -142,11 +142,11 @@ private theorem answersInSInv_stateless {S₀ : Sig} {ι ιx : Type} {T : Oracle
     {J : Iface S₀ T} {A : AnsPred J} {specX : OracleSpec ιx}
     (implX : QueryImpl T (OracleComp specX))
     (himplX : ∀ g z u, u ∈ support (implX (J.enc g z)) → A g z (J.dec g z u)) :
-    AnswersInSInv ((fun q => StateT.lift (implX q) :
+    AnswersInSInv ((QueryImpl.mk fun q => StateT.lift (implX q) :
         QueryImpl T (StateT Unit (OracleComp specX))) ∘ₛ wireBridge J)
       A (fun _ => True) := by
   refine ⟨fun _ _ _ _ _ => trivial, fun g z _ _ p hp => ⟨?_, trivial⟩⟩
-  change p ∈ support ((simulateQ (fun q => StateT.lift (implX q) :
+  change p ∈ support ((simulateQ (QueryImpl.mk fun q => StateT.lift (implX q) :
       QueryImpl T (StateT Unit (OracleComp specX)))
     (J.dec g z <$> (liftM (T.query (J.enc g z)) : OracleComp T _))).run ()) at hp
   rw [simulateQ_map, simulateQ_spec_query, StateT.run_map, support_map] at hp
@@ -371,7 +371,7 @@ theorem haltedPrefixGuardedKernel_qb_and_joint {Pt : Type} [DecidableEq Pt] [Zer
       | pure _ => trivial
       | query_bind q _ ih => rcases q with _ | _ <;> [exact fun v => ih v (hfit0 v); exact ⟨hfit0.1, fun v => ih v (hfit0.2 v)⟩]
     let implH := restrictAnsPred (spec := MPrimG ℓ Pt + SessG ℓ) (MPrimSessHonest ℓ)
-    let chalH : QueryImpl _ (StateT Unit _) := fun q => StateT.lift (implH q)
+    let chalH : QueryImpl _ (StateT Unit _) := QueryImpl.mk fun q => StateT.lift (implH q)
     obtain ⟨Jp, hJp1, hJp2, hJpRel⟩ := exists_joint_run'_of_coup_implA A
       (chalH ∘ₛ wireBridge J) (fun _ => True) (answersInSInv_stateless implH hHonest)
       dfltA dfltB (hK1 oa hBh hFitOa) () trivial

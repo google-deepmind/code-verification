@@ -9,25 +9,20 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.SpecLemmas.SignalSession.RunProofDefs
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.IoDefs
-public import LibsignalBinary.Proofs.Cli.ParseDefs
-public import LibsignalBinary.Proofs.Cli.ParseAlloc -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainExecDefs
 public import LibsignalBinary.Proofs.Cli.MainExecParse1 -- proof-setup: allow-public-import
-import GeneratedLean.CliAtoms
+import LibsignalBinary.Proofs.Cli.ParseAlloc
 
 /-!
-# `libsignal-cli` `main` Parse Helpers, `VecHeapOwn`, & `ParsedCallAt550` (`Cli.MainExecParse5`)
+# `libsignal-cli` `main` `VecHeapOwn`, `CliAddressOwn` Words, & ASCII Injectivity (`Cli.MainExecParse5`)
 
-Proves:
-1. `cli_try_allocate_in_zero_ok`: zero-capacity contract for `cliTryAllocateInAtom` (`0x248684`),
-2. `VecHeapOwn`, `cliAddressOwn_to_words`, `cliAddressOwn_of_words`, and `ParsedCallAt550` at
-   `mainAtom + 0x550`,
-3. `strVec_head_eq`, `printableAscii_eq_of_bytesOfString_eq`, and `step_main_ccmp_1e8` in
-   [LibsignalBinary](../../../README.md).
+Defines `VecHeapOwn`, `vecHeapOwn_dealloc`, `rustVecU8Own_{to,of}_vecHeapOwn`,
+`cliAddressOwn_{to,of}_words`, `strVec_head_eq`, `printableAscii_eq_of_bytesOfString_eq`,
+`four_bytes_eq_of_word32`, and `six_bytes_eq_of_words` for [LibsignalBinary](../../../README.md).
 -/
 
 set_option autoImplicit false
@@ -37,68 +32,21 @@ public section
 namespace LibsignalBinary.Proofs.Cli.MainExecParse5
 
 open Arm64 ProofLib
-open Arm64.Process (ProcessOutcome bytesOfString)
+open Arm64.Process (bytesOfString)
 open AtomSep (
-  SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoaded MachineRegs StackBelow
-  Reaches emp ptsTo ptsToU8 ptsToU64 ptsToUninit ptsTo_append regsOwn
+  SepProp Entails emp ptsTo ptsToU8 ptsToU64 ptsToUninit ptsTo_append
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
-  sepConj_mono_left sepConj_mono_right bupd_intro bupd_mono
+  sepConj_mono_left sepConj_mono_right bupd_mono
 )
-open AtomSep.ObjLink (LinkPlacement)
 open CryptoVerification.SignalSession (PrintableAsciiArg)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
-open LibsignalBinary.Proofs.Cli.ExtDepsTypes (CliAddressOwn CliCallVal)
-open LibsignalBinary.Proofs.Cli.IoDefs (
-  readSlice_zero_leBytes64_pair readSlice_zero_leBytes64_pair_append
-)
-open LibsignalBinary.Proofs.Cli.ParseDefs (CliParseLoadedCtx)
-open LibsignalBinary.Proofs.Cli.ParseAlloc (
-  cliTryAllocateInAtom reaches_pure_4th ptsToU64_pair_eq
-)
+open LibsignalBinary.Proofs.Cli.ExtDepsTypes (CliAddressOwn)
+open LibsignalBinary.Proofs.Cli.ParseAlloc (ptsToU64_pair_eq)
 open LibsignalBinary.Proofs.Cli.MainExecParse1 (
   sliceDescsBytes sliceDescsBytes_length MainStrVecOwn
 )
-open LibsignalBinary.Generated.Cli (mainAtom)
 
-attribute [local simp]
-  readSlice_zero_leBytes64_pair readSlice_zero_leBytes64_pair_append
-
-/-! ## 1. Zero-Capacity `<RawVecInner>::try_allocate_in` (`cliTryAllocateInAtom`) -/
-
-/-- Zero-capacity contract for `<RawVecInner>::try_allocate_in(sret: x0, 0, 1, 1)`. -/
-@[expose] def cliTryAllocateInZeroSpec (sretPtr : BitVec 64) : AbiSpec where
-  stackNeed := 48
-  pre := fun rb =>
-    ⌜rb.x0 = sretPtr ∧ rb.x1 = 0#64 ∧ rb.x2 = 1#64 ∧ rb.x3 = 1#64 ∧
-      sretPtr.toNat + 24 ≤ 2 ^ 64⌝ ∗
-    ptsToUninit sretPtr 24
-  post := fun _ _ =>
-    ptsToU64 sretPtr .full 0#64 ∗
-    ptsToU64 (sretPtr + 8#64) .full 0#64 ∗
-    ptsToU64 (sretPtr + 16#64) .full 1#64
-
-#derive_abi_frames cliTryAllocateInZeroSpec
-
-theorem cli_try_allocate_in_zero_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (sretPtr : BitVec 64)
-    (hctx : ctx ⊢ CliParseLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr cliTryAllocateInAtom.id) ctx
-      (cliTryAllocateInZeroSpec sretPtr) := by
-  have hcode : ctx ⊢ CodeAtomLoaded cliTryAllocateInAtom pl :=
-    Entails.trans hctx (by unfold CliParseLoadedCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack; intro rb _hsp
-  dsimp only [cliTryAllocateInZeroSpec]
-  refine reaches_pure_4th fun ⟨hx0, hx1, hx2, hx3, hsret24⟩ => ?_
-  subst hx0
-  sym_stack_alloc 48
-  sym_steps
-  rw [hx1, hx2, hx3]
-  sym_branch hbr_hi
-  sym_steps
-  sym_stack_free
-  sym_ret
-
-/-! ## 2. `VecHeapOwn`, `CliAddressOwn` Word Decomposition, & `ParsedCallAt550` -/
+/-! ## 1. `VecHeapOwn` & `CliAddressOwn` Word Decomposition -/
 
 /-- Heap payload of a `Vec<u8>` / `String` detached from its 24-byte stack header. -/
 @[expose] def VecHeapOwn (block : BitVec 64 → Nat → SepProp)
@@ -269,42 +217,7 @@ theorem cliAddressOwn_of_words (block : BitVec 64 → Nat → SepProp)
       ptsToU8 (ptr + 24#64) .full devId ∗ ptsTo (ptr + 25#64) .full pad7) (by sep_perm) ?_
   exact sepConj_mono_left _ (rustVecU8Own_of_vecHeapOwn block (by omega))
 
-/-- Register, stack-slot (`+0x40`, `+0x48`, `+0x58`), and heap ownership state at `mainAtom + 0x550`
-after parsing a valid `init` / `send` / `recv` command. -/
-@[expose] def ParsedCallAt550 (block : BitVec 64 → Nat → SepProp)
-    (spF : BitVec 64) (rb : MachineRegs) (call : CliCallVal) : SepProp :=
-  match call with
-  | .init peerName peerDev bundleBs =>
-    ∃ₛ (nameCap bundleCap : Nat) (namePtr bundlePtr devWord : BitVec 64),
-      ⌜devWord.truncate 8 = peerDev ∧ nameCap < 2 ^ 63 ∧ bundleCap < 2 ^ 63 ∧
-        (bundleCap = 0 ↔ bundleBs.length = 0) ∧ (bundleCap ≠ 0 → bundleCap = bundleBs.length) ∧
-        rb.x21 = bundlePtr ∧ rb.x22 = BitVec.ofNat 64 peerName.length ∧
-        rb.x25 = BitVec.ofNat 64 nameCap ∧ rb.x26 = BitVec.ofNat 64 bundleBs.length ∧
-        rb.x28 = (bundlePtr &&& 0xffffffff00000000#64)⌝ ∗
-      ptsToU64 (spF + 0x40#64) .full devWord ∗
-      ptsToU64 (spF + 0x48#64) .full (BitVec.ofNat 64 bundleCap) ∗
-      ptsToU64 (spF + 0x58#64) .full namePtr ∗
-      VecHeapOwn block nameCap namePtr peerName ∗
-      VecHeapOwn block bundleCap bundlePtr bundleBs
-  | .send peerName peerDev =>
-    ∃ₛ (nameCap : Nat) (namePtr devWord : BitVec 64),
-      ⌜devWord.truncate 8 = peerDev ∧ nameCap < 2 ^ 63 ∧
-        rb.x22 = namePtr ∧ rb.x25 = 0x8000000000000002#64 ∧ rb.x28 = 0#64⌝ ∗
-      ptsToU64 (spF + 0x40#64) .full (BitVec.ofNat 64 peerName.length) ∗
-      ptsToU64 (spF + 0x48#64) .full devWord ∗
-      ptsToU64 (spF + 0x58#64) .full (BitVec.ofNat 64 nameCap) ∗
-      VecHeapOwn block nameCap namePtr peerName
-  | .recv peerName peerDev =>
-    ∃ₛ (nameCap : Nat) (namePtr devWord : BitVec 64),
-      ⌜devWord.truncate 8 = peerDev ∧ nameCap < 2 ^ 63 ∧
-        rb.x22 = namePtr ∧ rb.x25 = 0x8000000000000003#64 ∧ rb.x28 = 0#64⌝ ∗
-      ptsToU64 (spF + 0x40#64) .full (BitVec.ofNat 64 peerName.length) ∗
-      ptsToU64 (spF + 0x48#64) .full devWord ∗
-      ptsToU64 (spF + 0x58#64) .full (BitVec.ofNat 64 nameCap) ∗
-      VecHeapOwn block nameCap namePtr peerName
-  | .keygen _ _ _ => ⌜False⌝
-
-/-! ## 3. `MainStrVecOwn` Head Accessors, ASCII Injectivity, & `ccmp` Helper -/
+/-! ## 2. `MainStrVecOwn` Head Accessors & ASCII Injectivity -/
 
 theorem strVec_head_eq (block : BitVec 64 → Nat → SepProp)
     {strCap : Nat} {strBufPtr p0 : BitVec 64} {bs0 : List (BitVec 8)}
@@ -387,45 +300,5 @@ theorem six_bytes_eq_of_words {b0 b1 b2 b3 b4 b5 : BitVec 8}
   have e2 : [b4, b5] = leBytes16 w2 := by simpa using h2.symm
   change [b0, b1, b2, b3] ++ [b4, b5] = _
   rw [e1, e2]
-
-/-- Steps `0x1e8: 7a490100 ccmp w8, w9, #0x0, eq` inside `mainAtom`. -/
-theorem step_main_ccmp_1e8 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx R : SepProp} [SepPersistent ctx] {rb : MachineRegs} {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded mainAtom pl)
-    (hcont : Reaches onExit (pl.atomAddr mainAtom.id + 0x1ec#64)
-      (ctx ∗ regsOwn { rb with pstate :=
-        (AtomSep.evalCondComparePure (pl.atomAddr mainAtom.id + 0x1e8#64)
-          .W32 true false (.gpr 8#5) 0#64 (.gpr 9#5) 0#4 .EQ rb).2.pstate } ∗ R) post) :
-    Reaches onExit (pl.atomAddr mainAtom.id + 0x1e8#64) (ctx ∗ regsOwn rb ∗ R) post := by
-  let pc := pl.atomAddr mainAtom.id + 0x1e8#64
-  have hw := Entails.trans hcode
-    (AtomSep.ObjLink.codeAtomLoaded_word_noReloc (off := 0x1e8)
-      (by atom_decide) (by atom_decide) (by atom_decide) (by atom_decide))
-  have hpure : (ctx ∗ regsOwn rb ∗ R) ⊢ ⌜pc.toNat % 4 = 0⌝ :=
-    Entails.trans (AtomSep.sepConj_elim_left ctx _)
-      (Entails.trans hw (AtomSep.sepConj_elim_left _ _))
-  have hcode_at : ctx ⊢ AtomSep.codeAt pc (Arm64.leBytes32 0x7a490100#32) := by
-    have h := Entails.trans hw (AtomSep.sepConj_elim_right _ _)
-    rwa [show Arm64.word32OfBytesLE mainAtom.bytes 0x1e8 = 0x7a490100#32 by atom_decide] at h
-  refine Reaches.assert_pure hpure fun halign => ?_
-  have hrb_eq :
-      (AtomSep.evalCondComparePure pc .W32 true false (.gpr 8#5) 0#64 (.gpr 9#5) 0#4 .EQ rb).2 =
-      { rb with pstate :=
-        (AtomSep.evalCondComparePure pc .W32 true false (.gpr 8#5) 0#64 (.gpr 9#5) 0#4 .EQ rb).2.pstate } := by
-    dsimp only [AtomSep.evalCondComparePure, AtomSep.evalAddSubNoCarry,
-      AtomSep.applyOptPState, MachineRegs.setPState]
-    split <;> cases rb <;> rfl
-  have hdec : Arm64.decode 0x7a490100#32 =
-      some (.condCompareReg .W32 true (.gpr 8#5) (.gpr 9#5) 0#4 .EQ) := by decide
-  have hpc_eq :
-      (AtomSep.evalCondComparePure (pl.atomAddr mainAtom.id + 0x1e8#64)
-        .W32 true false (.gpr 8#5) 0#64 (.gpr 9#5) 0#4 .EQ rb).1 =
-      pl.atomAddr mainAtom.id + 0x1ec#64 := by
-    dsimp only [AtomSep.evalCondComparePure]; split <;> (rw [BitVec.add_assoc]; rfl)
-  refine Reaches.step_pure_in_ctx hcode_at halign hdec
-    (by dsimp only [AtomSep.evalPureInstr?]) ?_
-  dsimp only [pc] at hrb_eq
-  rw [hpc_eq, hrb_eq]
-  exact hcont
 
 end LibsignalBinary.Proofs.Cli.MainExecParse5

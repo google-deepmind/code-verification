@@ -17,7 +17,7 @@ import VCVio.EvalDist.MeasureTVDist.Bind
 import VCVio.EvalDist.MeasureTVDist.Event
 import VCVio.ProgramLogic.Relational.SimulateQ.UntilBad
 import VCVio.ProgramLogic.Relational.SimulateQ.StateDependent
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # HVZK simulation and SHA-512 random-oracle programming for XEdDSA
@@ -100,8 +100,8 @@ attribute [local supp_simp]
 @[expose] def gapDhWithSignSimRun (P : Primitives)
     (isValidDhTriple : Bytes → Bytes → Bytes → Bool)
     (U V : Bytes) (bSim : UInt8) (A : GapDhWithSignRoAdv) : ProbComp Bytes :=
-  let sigImpl : QueryImpl sigOracleSpec Sha512RoComp := fun (.sign m) => xeddsaSimSign P U bSim m
-  let ddhImpl : QueryImpl gapDhOracleSpec Sha512RoComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+  let sigImpl : QueryImpl sigOracleSpec Sha512RoComp := QueryImpl.mk fun (.sign m) => xeddsaSimSign P U bSim m
+  let ddhImpl : QueryImpl gapDhOracleSpec Sha512RoComp := QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
   (simulateQ (primBaseRoImpl P + (sigImpl + ddhImpl)) (A.run U V)).run' ∅
 
 @[expose] def gapDhWithSignSimExpAt (P : Primitives)
@@ -123,12 +123,12 @@ attribute [local supp_simp]
 @[expose] def gapSigEufCmaSimExpOnPk (P : Primitives)
     (isValidDhTriple : Bytes → Bytes → Bytes → Bool)
     (pk : Bytes) (bSim : UInt8) (A : GapSigEufCmaRoAdv) : ProbComp Bool := do
-  let sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) := fun (.sign m) => do
+  let sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) := QueryImpl.mk fun (.sign m) => do
     let sig ← liftM (m := Sha512RoComp) (xeddsaSimSign P pk bSim m)
     modify (m :: ·)
     return sig
   let ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) Sha512RoComp) :=
-    fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+    QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
   let fullImpl := (primBaseRoImpl P).liftTarget (StateT (List Bytes) Sha512RoComp) + (sigImpl + ddhImpl)
   let checkInRo : Sha512RoComp Bool := do
     let ((mStar, sigStar), signedMsgs) ← (simulateQ fullImpl (A.run pk)).run []
@@ -493,7 +493,8 @@ private theorem projNonH1_cacheQuery (c : sha512RoSpec.QueryCache) (t u : Bytes)
   · cases ht : isH1 t <;> simp [projNonH1_apply, QueryCache.cacheQuery_of_ne _ _ hst]
 
 private def logSigQuery :
-    QueryImpl XeddsaRomOracleSpec (StateT (List Bytes) (OracleComp XeddsaRomOracleSpec))
+    QueryImpl XeddsaRomOracleSpec (StateT (List Bytes) (OracleComp XeddsaRomOracleSpec)) :=
+  QueryImpl.mk fun
   | .inr (.inl (.sign m)) => StateT.mk fun s =>
       (·, m :: s) <$> (liftM (XeddsaRomOracleSpec.query (.inr (.inl (.sign m)))) : OracleComp XeddsaRomOracleSpec Bytes)
   | q => StateT.mk fun s =>
@@ -504,16 +505,16 @@ private theorem isQueryBoundP_logSigQuery {α : Type} {p : XeddsaRomOracleSpec.D
     ((simulateQ logSigQuery oa).run msgs).IsQueryBoundP p n :=
   h.simulateQ_run_StateT_of_step (fun q s => by
     rcases q with (((_ | _) | _) | (⟨_⟩ | _)) <;>
-      (dsimp only [logSigQuery]; rw [StateT.run_mk, isQueryBoundP_map_iff, isQueryBoundP_query_iff]; intro hp; simp [hp])) msgs
+      (simp only [logSigQuery, QueryImpl.mk_apply]; rw [StateT.run_mk, isQueryBoundP_map_iff, isQueryBoundP_query_iff]; intro hp; simp [hp])) msgs
 
 private theorem simulateQ_stateSig_eq_logSigQuery {α : Type}
     (P : Primitives) (isValidDhTriple : Bytes → Bytes → Bytes → Bool)
     (sigHandler : QueryImpl sigOracleSpec Sha512RoComp) (oa : OracleComp XeddsaRomOracleSpec α) (msgs : List Bytes) :
     let sigImplState : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) :=
-      fun (.sign m) => do let sig ← liftM (m := Sha512RoComp) (sigHandler (.sign m)); modify (m :: ·); return sig
+      QueryImpl.mk fun (.sign m) => do let sig ← liftM (m := Sha512RoComp) (sigHandler (.sign m)); modify (m :: ·); return sig
     let ddhImplState : QueryImpl gapDhOracleSpec (StateT (List Bytes) Sha512RoComp) :=
-      fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
-    let ddhImplBase : QueryImpl gapDhOracleSpec Sha512RoComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+      QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+    let ddhImplBase : QueryImpl gapDhOracleSpec Sha512RoComp := QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
     (simulateQ ((primBaseRoImpl P).liftTarget (StateT (List Bytes) Sha512RoComp) +
         (sigImplState + ddhImplState)) oa).run msgs =
       simulateQ (primBaseRoImpl P + (sigHandler + ddhImplBase)) ((simulateQ logSigQuery oa).run msgs) := by
@@ -523,7 +524,7 @@ private theorem simulateQ_stateSig_eq_logSigQuery {α : Type}
   | query_bind q _ ih =>
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map, StateT.run_bind]
     rcases q with (((_ | _) | _) | (sq | ⟨X, Y, Z⟩)) <;>
-      simp only [logSigQuery, StateT.run_mk, QueryImpl.add_apply_inl, QueryImpl.add_apply_inr, QueryImpl.liftTarget_apply,
+      simp only [logSigQuery, QueryImpl.mk_apply, StateT.run_mk, QueryImpl.add_apply_inl, QueryImpl.add_apply_inr, QueryImpl.liftTarget_apply,
         StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_modify, StateT.run_pure, bind_assoc, pure_bind,
         simulateQ_map, bind_map_left, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map]
     · exact congrArg _ (funext fun u => ih u msgs)
@@ -545,12 +546,12 @@ private theorem h1Input_inj_on_64 (sk m : Bytes) :
   rwa [fitBytesRef_of_length_eq h1, fitBytesRef_of_length_eq h2] at this
 
 private def ddhStateImpl (σ : Type) (isValidDhTriple : Bytes → Bytes → Bytes → Bool) :
-    QueryImpl gapDhOracleSpec (StateT σ ProbComp) := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+    QueryImpl gapDhOracleSpec (StateT σ ProbComp) := QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
 
 private def mkRomImpl {σ : Type} (P : Primitives) (isValidDhTriple : Bytes → Bytes → Bytes → Bool)
     (ro : QueryImpl sha512RoSpec (StateT σ ProbComp)) (sig : QueryImpl sigOracleSpec (StateT σ ProbComp)) :
     QueryImpl XeddsaRomOracleSpec (StateT σ ProbComp) :=
-  ((QueryImpl.ofLift unifSpec (StateT σ ProbComp) + (fun q => simulateQ ro (primRoStep P q))) + ro) +
+  ((QueryImpl.ofLift unifSpec (StateT σ ProbComp) + QueryImpl.mk fun q => simulateQ ro (primRoStep P q)) + ro) +
     (sig + ddhStateImpl σ isValidDhTriple)
 
 @[simp] private theorem mkRomImpl_unif {σ : Type} (P ddh ro sig) (n : ℕ) :
@@ -586,10 +587,10 @@ private theorem sha512RoImpl_run_none {t : Bytes} {c : sha512RoSpec.QueryCache} 
   QueryImpl.withCaching_run_none sha512RoBaseImpl h
 
 private def sigRoImpl₀ (P : Primitives) (sk : Bytes) : QueryImpl sigOracleSpec Sha512RoComp :=
-  fun (.sign m) => do let r ← liftM (m := ProbComp) sampleRandom64; simulateQ sha512RoImpl (xeddsaSignRo P sk m r)
+  QueryImpl.mk fun (.sign m) => do let r ← liftM (m := ProbComp) sampleRandom64; simulateQ sha512RoImpl (xeddsaSignRo P sk m r)
 
 private def sigRoImpl₁ (P : Primitives) (sk : Bytes) : QueryImpl sigOracleSpec Sha512RoComp :=
-  fun (.sign m) => StateT.mk fun advC =>
+  QueryImpl.mk fun (.sign m) => StateT.mk fun advC =>
     sampleRandom64 >>= fun h1Digest =>
       let capA := P.compress (edBaseMul P (P.scalarFromBytesModOrder (clampScalar25519 sk)))
       let capR := P.compress (edBaseMul P (P.scalarFromWide h1Digest))
@@ -597,7 +598,7 @@ private def sigRoImpl₁ (P : Primitives) (sk : Bytes) : QueryImpl sigOracleSpec
         pure (xeddsaSignFromDigests P sk h1Digest p2.1, p2.2)
 
 private def sigRoImpl₃ (P : Primitives) (pk : Bytes) (bSim : UInt8) : QueryImpl sigOracleSpec Sha512RoComp :=
-  fun (.sign m) => xeddsaSimSign P pk bSim m
+  QueryImpl.mk fun (.sign m) => xeddsaSimSign P pk bSim m
 
 private abbrev impl₀ (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool) (sk : Bytes) :=
   mkRomImpl P ddh sha512RoImpl (sigRoImpl₀ P sk)
@@ -632,7 +633,7 @@ private theorem projNonH1_unionCache {advC sigC : sha512RoSpec.QueryCache}
     cases hs : sigC k with | none => rfl | some _ => exact absurd (hinv k (by simp [hs])) hk
 
 private def roStep₀ : QueryImpl sha512RoSpec (StateT Hop1State ProbComp) :=
-  fun t => StateT.mk fun ((advC, sigC), bad) =>
+  QueryImpl.mk fun t => StateT.mk fun ((advC, sigC), bad) =>
     match sigC t with
     | some v => pure (v, ((advC, sigC), true))
     | none => match advC t with
@@ -640,9 +641,14 @@ private def roStep₀ : QueryImpl sha512RoSpec (StateT Hop1State ProbComp) :=
       | none => (fun v => (v, ((advC.cacheQuery t v, sigC), bad))) <$> sampleRandom64
 
 private def roStep₁ : QueryImpl sha512RoSpec (StateT Hop1State ProbComp) :=
-  fun t => StateT.mk fun ((advC, sigC), bad) =>
+  QueryImpl.mk fun t => StateT.mk fun ((advC, sigC), bad) =>
     (fun p : Bytes × sha512RoSpec.QueryCache =>
       (p.1, ((p.2, sigC), bad || (sigC t).isSome))) <$> (sha512RoImpl t).run advC
+
+private theorem roStep₁_apply (t : Bytes) :
+    roStep₁ t = StateT.mk fun ((advC, sigC), bad) =>
+      (fun p : Bytes × sha512RoSpec.QueryCache =>
+        (p.1, ((p.2, sigC), bad || (sigC t).isSome))) <$> (sha512RoImpl t).run advC := rfl
 
 private def sigH1Step₀ (t₁ : Bytes) : StateT Hop1State ProbComp Bytes :=
   StateT.mk fun ((advC, sigC), bad) =>
@@ -651,14 +657,14 @@ private def sigH1Step₀ (t₁ : Bytes) : StateT Hop1State ProbComp Bytes :=
     | none => (fun v => (v, ((advC, sigC.cacheQuery t₁ v), bad))) <$> sampleRandom64
 
 private def sigTrk₀ (P : Primitives) (sk : Bytes) : QueryImpl sigOracleSpec (StateT Hop1State ProbComp) :=
-  fun (.sign m) => StateT.mk fun s =>
+  QueryImpl.mk fun (.sign m) => StateT.mk fun s =>
     sampleRandom64 >>= fun r => (sigH1Step₀ (h1Input sk m r)).run s >>= fun p1 =>
       let capA := P.compress (edBaseMul P (P.scalarFromBytesModOrder (clampScalar25519 sk)))
       let capR := P.compress (edBaseMul P (P.scalarFromWide p1.1))
       (roStep₀ (capR ++ capA ++ m)).run p1.2 >>= fun p2 => pure (xeddsaSignFromDigests P sk p1.1 p2.1, p2.2)
 
 private def sigTrk₁ (P : Primitives) (sk : Bytes) : QueryImpl sigOracleSpec (StateT Hop1State ProbComp) :=
-  fun (.sign m) => StateT.mk fun ((advC, sigC), bad) =>
+  QueryImpl.mk fun (.sign m) => StateT.mk fun ((advC, sigC), bad) =>
     sampleRandom64 >>= fun r => sampleRandom64 >>= fun h1Digest =>
       let s₁ : Hop1State := match unionCache advC sigC (h1Input sk m r) with
         | some _ => ((advC, sigC), true)
@@ -686,7 +692,7 @@ private theorem roStep₀_proj_union (t : Bytes) (s : Hop1State) :
     Prod.map id (fun s' : Hop1State => unionCache s'.1.1 s'.1.2) <$> (roStep₀ t).run s =
       (sha512RoImpl t).run (unionCache s.1.1 s.1.2) := by
   rcases s with ⟨⟨advC, sigC⟩, bad⟩
-  dsimp only [roStep₀, StateT.run_mk]
+  simp only [roStep₀, QueryImpl.mk_apply, StateT.run_mk]
   cases hs : sigC t with
   | some v => rw [sha512RoImpl_run_some (v := v) (by simp [unionCache, hs])]; rfl
   | none => cases ha : advC t with
@@ -719,7 +725,7 @@ private theorem evalDistEq_proj_impl₀_trk {α : Type} (P : Primitives) (ddh : 
     · exact OracleComp.map_run_simulateQ_eq_of_query_map_eq roStep₀ sha512RoImpl _ roStep₀_proj_union (primRoStep P pq) s'
     · exact roStep₀_proj_union bs s'
     · let .sign m := sq
-      simp only [mkRomImpl_sig, sigTrk₀, sigRoImpl₀, StateT.run_mk, StateT.run_bind, StateT.run_monadLift,
+      simp only [mkRomImpl_sig, sigTrk₀, sigRoImpl₀, QueryImpl.mk_apply, StateT.run_mk, StateT.run_bind, StateT.run_monadLift,
         monadLift_self, bind_assoc, pure_bind]
       rw [map_bind]
       refine congrArg _ (funext fun r => ?_)
@@ -730,7 +736,7 @@ private theorem evalDistEq_proj_impl₀_trk {α : Type} (P : Primitives) (ddh : 
   have hro1 : ∀ t (st : Hop1State), (∀ k, (st.1.2 k).isSome = true → isH1 k = true) →
       ∀ z ∈ support ((roStep₀ t).run st), ∀ k, (z.2.1.2 k).isSome = true → isH1 k = true := by
     intro t ⟨⟨advC, sigC⟩, bad⟩ hst z hz
-    dsimp only [roStep₀, StateT.run_mk] at hz
+    simp only [roStep₀, QueryImpl.mk_apply, StateT.run_mk] at hz
     cases h1 : sigC t <;> rw [h1] at hz
     · cases h2 : advC t <;> rw [h2] at hz <;> supp_solve
     · supp_solve
@@ -739,7 +745,7 @@ private theorem evalDistEq_proj_impl₀_trk {α : Type} (P : Primitives) (ddh : 
     OracleComp.ProgramLogic.Relational.forall_mem_support_simulateQ_run_of_bad (impl₀_trk P ddh sk)
       (fun st => ∀ k, (st.1.2 k).isSome = true → isH1 k = true)
       (mkRomImpl_step_preserves P ddh roStep₀ (sigTrk₀ P sk) _ hro1 fun m ⟨⟨advC, sigC⟩, bad⟩ hst z hz => by
-        dsimp only [sigTrk₀, StateT.run_mk] at hz
+        simp only [sigTrk₀, QueryImpl.mk_apply, StateT.run_mk] at hz
         rw [mem_support_bind_iff] at hz; obtain ⟨r, _, hz⟩ := hz
         rw [mem_support_bind_iff] at hz; obtain ⟨p1, hp1, hz⟩ := hz
         rw [mem_support_bind_iff] at hz; obtain ⟨p2, hp2, hz⟩ := hz
@@ -761,7 +767,7 @@ private theorem evalDistEq_proj_impl₀_trk {α : Type} (P : Primitives) (ddh : 
 
 private theorem roStep₁_proj_adv (t : Bytes) (s : Hop1State) :
     Prod.map id (fun s' : Hop1State => s'.1.1) <$> (roStep₁ t).run s = (sha512RoImpl t).run s.1.1 := by
-  rcases s with ⟨⟨advC, sigC⟩, bad⟩; dsimp only [roStep₁, StateT.run_mk]; rw [Functor.map_map]; exact id_map _
+  rcases s with ⟨⟨advC, sigC⟩, bad⟩; simp only [roStep₁, QueryImpl.mk_apply, StateT.run_mk]; rw [Functor.map_map]; exact id_map _
 
 private theorem evalDistEq_proj_impl₁_trk {α : Type} (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool) (sk : Bytes)
     (oa : OracleComp XeddsaRomOracleSpec α) (s : Hop1State) :
@@ -776,7 +782,7 @@ private theorem evalDistEq_proj_impl₁_trk {α : Type} (P : Primitives) (ddh : 
     · simp only [mkRomImpl_ro]; rw [roStep₁_proj_adv]
     · let .sign m := sq
       rcases st with ⟨⟨advC, sigC⟩, bad⟩
-      simp only [mkRomImpl_sig, sigTrk₁, sigRoImpl₁, StateT.run_mk]
+      simp only [mkRomImpl_sig, sigTrk₁, sigRoImpl₁, QueryImpl.mk_apply, StateT.run_mk]
       rw [map_bind]
       have hconst (r : Bytes) :
           Prod.map id (fun s' : Hop1State => s'.1.1) <$> (sampleRandom64 >>= fun h1Digest =>
@@ -814,7 +820,7 @@ private theorem evalDistEq_proj_impl₁_trk {α : Type} (P : Primitives) (ddh : 
 
 private theorem roStep₀_mono : ∀ t (s : Hop1State), s.2 = true → ∀ z ∈ support ((roStep₀ t).run s), z.2.2 = true := by
   rintro t ⟨⟨advC, sigC⟩, _⟩ rfl z hz
-  dsimp only [roStep₀, StateT.run_mk] at hz
+  simp only [roStep₀, QueryImpl.mk_apply, StateT.run_mk] at hz
   cases h1 : sigC t <;> rw [h1] at hz
   · cases h2 : advC t <;> rw [h2] at hz <;> supp_solve
   · supp_solve
@@ -826,7 +832,7 @@ private theorem roStep_agree : ∀ t (s : Hop1State), ¬ s.2 = true → ∀ q : 
     Pr{let z ← (roStep₀ t).run s}[q z ∧ ¬ z.2.2 = true] = Pr{let z ← (roStep₁ t).run s}[q z ∧ ¬ z.2.2 = true] := by
   intro t ⟨⟨advC, sigC⟩, bad⟩ hb q
   have hb0 := Bool.eq_false_iff.mpr hb; subst hb0
-  dsimp only [roStep₀, roStep₁, StateT.run_mk]
+  simp only [roStep₀, roStep₁, QueryImpl.mk_apply, StateT.run_mk]
   cases hs : sigC t with
   | some _ =>
     rw [prEvent_eq_zero_of_forall_mem_support _ _ (fun _ hz h => by supp_solve),
@@ -841,7 +847,7 @@ private theorem impl₀_trk_mono (P : Primitives) (ddh : Bytes → Bytes → Byt
     ∀ q (s : Hop1State), s.2 = true → ∀ z ∈ support ((impl₀_trk P ddh sk q).run s), z.2.2 = true :=
   mkRomImpl_step_preserves P ddh roStep₀ (sigTrk₀ P sk) (·.2 = true) roStep₀_mono fun m ⟨⟨advC, sigC⟩, _⟩ hb z hz => by
     dsimp only at hb; subst hb
-    dsimp only [sigTrk₀, StateT.run_mk] at hz
+    simp only [sigTrk₀, QueryImpl.mk_apply, StateT.run_mk] at hz
     rw [mem_support_bind_iff] at hz; obtain ⟨r, _, hz⟩ := hz
     rw [mem_support_bind_iff] at hz; obtain ⟨p1, hp1, hz⟩ := hz
     rw [mem_support_bind_iff] at hz; obtain ⟨p2, hp2, hz⟩ := hz
@@ -854,7 +860,7 @@ private theorem impl₁_trk_mono (P : Primitives) (ddh : Bytes → Bytes → Byt
     ∀ q (s : Hop1State), s.2 = true → ∀ z ∈ support ((impl₁_trk P ddh sk q).run s), z.2.2 = true :=
   mkRomImpl_step_preserves P ddh roStep₁ (sigTrk₁ P sk) (·.2 = true) roStep₁_mono fun m ⟨⟨advC, sigC⟩, _⟩ hb z hz => by
     dsimp only at hb; subst hb
-    dsimp only [sigTrk₁, StateT.run_mk] at hz
+    simp only [sigTrk₁, QueryImpl.mk_apply, StateT.run_mk] at hz
     rw [mem_support_bind_iff] at hz; obtain ⟨r, _, hz⟩ := hz
     rw [mem_support_bind_iff] at hz; obtain ⟨h1, _, hz⟩ := hz
     rw [mem_support_bind_iff] at hz; obtain ⟨p2, hp2, hz⟩ := hz
@@ -874,7 +880,7 @@ private theorem impl_trk_agree (P : Primitives) (ddh : Bytes → Bytes → Bytes
   · let .sign m := sq
     rcases s with ⟨⟨advC, sigC⟩, bad⟩
     have hb0 := Bool.eq_false_iff.mpr hbad; subst hb0
-    simp only [mkRomImpl_sig, sigTrk₀, sigTrk₁, StateT.run_mk]
+    simp only [mkRomImpl_sig, sigTrk₀, sigTrk₁, QueryImpl.mk_apply, StateT.run_mk]
     rw [map_bind, map_bind]
     refine OracleComp.prEvent_bind_congr_of_support sampleRandom64 _ _ fun r _ => ?_
     dsimp only [sigH1Step₀, StateT.run_mk]
@@ -894,11 +900,15 @@ private theorem impl_trk_agree (P : Primitives) (ddh : Bytes → Bytes → Bytes
 private abbrev LogState : Type := sha512RoSpec.QueryCache × Finset Bytes × List Bytes
 
 private def roLog : QueryImpl sha512RoSpec (StateT LogState ProbComp) :=
-  fun t => StateT.mk fun (advC, dom, msgs) =>
+  QueryImpl.mk fun t => StateT.mk fun (advC, dom, msgs) =>
     (fun p : Bytes × sha512RoSpec.QueryCache => (p.1, (p.2, Insert.insert t dom, msgs))) <$> (sha512RoImpl t).run advC
 
+private theorem roLog_apply (t : Bytes) :
+    roLog t = StateT.mk fun (advC, dom, msgs) =>
+      (fun p : Bytes × sha512RoSpec.QueryCache => (p.1, (p.2, Insert.insert t dom, msgs))) <$> (sha512RoImpl t).run advC := rfl
+
 private def sigLog (P : Primitives) (sk : Bytes) : QueryImpl sigOracleSpec (StateT LogState ProbComp) :=
-  fun (.sign m) => StateT.mk fun (advC, dom, msgs) =>
+  QueryImpl.mk fun (.sign m) => StateT.mk fun (advC, dom, msgs) =>
     sampleRandom64 >>= fun h1Digest =>
       let t₂ := P.compress (edBaseMul P (P.scalarFromWide h1Digest)) ++
         P.compress (edBaseMul P (P.scalarFromBytesModOrder (clampScalar25519 sk))) ++ m
@@ -929,7 +939,7 @@ private theorem roLog_msgs {β : Type} (sub : OracleComp sha512RoSpec β) (advC 
   | pure _ => simp [simulateQ_pure]
   | query_bind t _ ih =>
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map,
-      StateT.run_bind, map_bind, roLog, StateT.run_mk, bind_map_left]
+      StateT.run_bind, map_bind, roLog_apply, StateT.run_mk, bind_map_left]
     exact congrArg _ (funext fun p => ih p.1 p.2 (Insert.insert t dom))
 
 private theorem run_impl₁_log_msgs {α : Type} (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool) (sk : Bytes)
@@ -949,14 +959,14 @@ private theorem run_impl₁_log_msgs {α : Type} (P : Primitives) (ddh : Bytes �
       refine congrArg _ (funext fun ⟨u, advC', dom', msgs'⟩ => ?_)
       dsimp only; rw [ih u advC' dom' (msgs₀ ++ msgs'), ih u advC' dom' msgs', Functor.map_map]
       exact congrArg (· <$> _) (funext fun _ => by simp [List.append_assoc])
-    · simp only [mkRomImpl_ro, roLog, StateT.run_mk, bind_map_left]
+    · simp only [mkRomImpl_ro, roLog, QueryImpl.mk_apply, StateT.run_mk, bind_map_left]
       exact congrArg _ (funext fun p => ih p.1 p.2 (Insert.insert bs dom) msgs₀)
     · let .sign m := sq
-      simp only [mkRomImpl_sig, sigLog, StateT.run_mk, bind_assoc, pure_bind, List.nil_append]
+      simp only [mkRomImpl_sig, sigLog, QueryImpl.mk_apply, StateT.run_mk, bind_assoc, pure_bind, List.nil_append]
       refine congrArg _ (funext fun _ => congrArg _ (funext fun p => ?_))
       rw [ih _ p.2 _ (msgs₀ ++ [m]), ih _ p.2 _ [m], Functor.map_map]
       exact congrArg (· <$> _) (funext fun _ => by simp [List.append_assoc])
-    · simp only [mkRomImpl_ddh, ddhStateImpl, StateT.run_pure, pure_bind]
+    · simp only [mkRomImpl_ddh, ddhStateImpl, QueryImpl.mk_apply, StateT.run_pure, pure_bind]
       exact ih (ddh X Y Z) advC dom msgs₀
 
 private theorem impl₁_log_dom_subset {α : Type} (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool) (sk : Bytes)
@@ -1122,7 +1132,7 @@ private theorem roLog_dom {β : Type} (sub : OracleComp sha512RoSpec β) (advC :
   | pure _ => simp [simulateQ_pure]
   | query_bind t _ ih =>
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map,
-      StateT.run_bind, map_bind, roLog, StateT.run_mk, bind_map_left]
+      StateT.run_bind, map_bind, roLog_apply, StateT.run_mk, bind_map_left]
     refine congrArg _ (funext fun p => ?_)
     rw [ih p.1 p.2 (Insert.insert t dom₀), ih p.1 p.2 (Insert.insert t ∅), Functor.map_map]
     refine congrArg (· <$> _) (funext fun _ => Prod.ext rfl (Prod.ext rfl (Prod.ext ?_ rfl)))
@@ -1137,7 +1147,7 @@ private theorem roStep₁_eq_map_roLog {β : Type} (sub : OracleComp sha512RoSpe
   | pure _ => simp [simulateQ_pure]
   | query_bind t _ ih =>
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map,
-      StateT.run_bind, map_bind, roStep₁, roLog, StateT.run_mk, bind_map_left]
+      StateT.run_bind, map_bind, roStep₁_apply, roLog_apply, StateT.run_mk, bind_map_left]
     refine congrArg _ (funext fun p => ?_)
     rw [ih p.1 p.2 (bad || (sigC t).isSome), roLog_dom _ p.2 (Insert.insert t ∅), Functor.map_map]
     refine congrArg (· <$> _) (funext fun z => Prod.ext rfl (Prod.ext rfl ?_))
@@ -1185,7 +1195,7 @@ private theorem prEvent_bad_le_evalNonces {α : Type} (P : Primitives) (ddh : By
           exact Or.inr (Or.inl ⟨k, hseen k hks, hp_sub (Finset.mem_union_right _ hkm)⟩)
       · exact Or.inr (Or.inl hhit)
       · exact Or.inr (Or.inr he_true)
-    · simp only [mkRomImpl_ro, roStep₁, roLog, StateT.run_mk, prEvent_norm, bind_assoc, bind_map_left]
+    · simp only [mkRomImpl_ro, roStep₁, roLog, QueryImpl.mk_apply, StateT.run_mk, prEvent_norm, bind_assoc, bind_map_left]
       refine OracleComp.prEvent_bind_mono_of_support ((sha512RoImpl bs).run advC) _ _ fun w hw => ?_
       have hw_dom := sha512RoImpl_dom_step hdom hw
       refine (ih w.1 w.2 sigC (bad || (sigC bs).isSome) (Insert.insert bs dom) seen hw_dom hseen).trans
@@ -1198,7 +1208,7 @@ private theorem prEvent_bad_le_evalNonces {α : Type} (P : Primitives) (ddh : By
       · exact Or.inr (Or.inl hhit)
       · exact Or.inr (Or.inr he_true)
     · let .sign m := sq
-      simp only [mkRomImpl_sig, sigTrk₁, sigLog, StateT.run_mk, prEvent_norm, List.nil_append]
+      simp only [mkRomImpl_sig, sigTrk₁, sigLog, QueryImpl.mk_apply, StateT.run_mk, prEvent_norm, List.nil_append]
       rw [OracleComp.prEvent_bind_bind_swap_of_uniform sampleRandom64 sampleRandom64]
       refine OracleComp.prEvent_bind_mono_of_support sampleRandom64 _ _ fun h1Digest _ => ?_
       set t₂ := P.compress (edBaseMul P (P.scalarFromWide h1Digest)) ++
@@ -1214,7 +1224,7 @@ private theorem prEvent_bad_le_evalNonces {α : Type} (P : Primitives) (ddh : By
             let bad₁ := match unionCache advC sigC (h1Input sk m r) with | some _ => true | none => bad
             (fun z : α × Hop1State => z.2.2 = true) <$>
               (simulateQ (impl₁_trk P ddh sk) (cont (xeddsaSignFromDigests P sk h1Digest p2.1))).run ((p2.2, sigC₁), bad₁ || (sigC₁ t₂).isSome)) := by
-        dsimp only; cases unionCache advC sigC (h1Input sk m r) <;> (dsimp only [roStep₁, StateT.run_mk]; rw [bind_map_left])
+        dsimp only; cases unionCache advC sigC (h1Input sk m r) <;> (simp only [roStep₁, QueryImpl.mk_apply, StateT.run_mk]; rw [bind_map_left])
       simp_rw [hro1_unfold]
       rw [OracleComp.prEvent_bind_bind_swap_of_uniform sampleRandom64 ((sha512RoImpl t₂).run advC)]
       refine OracleComp.prEvent_bind_mono_of_support ((sha512RoImpl t₂).run advC) _ _ fun p2 hp2 => ?_
@@ -1264,7 +1274,7 @@ private theorem prEvent_bad_le_evalNonces {α : Type} (P : Primitives) (ddh : By
             rw [OracleComp.prEvent_bind_bind_swap_of_uniform sampleRandom64 _]
             exact OracleComp.prEvent_bind_congr_of_support _ _ _ fun _ _ => by
               simp only [List.singleton_append, evalNoncesDom, prEvent_norm]
-    · simp only [mkRomImpl_ddh, ddhStateImpl, StateT.run_pure, pure_bind]
+    · simp only [mkRomImpl_ddh, ddhStateImpl, QueryImpl.mk_apply, StateT.run_pure, pure_bind]
       exact ih (ddh X Y Z) advC sigC bad dom seen hdom hseen
 
 private theorem measureETVDist_hop1_le {α : Type} (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool) (sk : Bytes)
@@ -1354,7 +1364,7 @@ private theorem measureETVDist_sig_hop23_step (P : Primitives) (C : XeddsaCurveW
       let s := P.scalarAdd (P.scalarMul (P.scalarFromWide hDigest) (encodeScalarBytes aScalar)) (encodeScalarBytes rVal)
       pure (C.compressEd rVal ++ s.take 31 ++ [(s.getD 31 0 &&& 0x7F) ||| signBitByte], c')
   have hL_eq : (sigRoImpl₁ P sk (.sign m)).run c =ᵈ ((decodeScalarBytes <$> sampleRandom64) >>= rStep) := by
-    dsimp only [sigRoImpl₁, StateT.run_mk]; rw [bind_map_left]
+    simp only [sigRoImpl₁, QueryImpl.mk_apply, StateT.run_mk]; rw [bind_map_left]
     refine EvalDistEq.of_forall_prEvent_eq fun _ => ?_
     rw [map_bind, map_bind]
     refine OracleComp.prEvent_bind_congr_of_support sampleRandom64 _ _ fun h1Digest hh1 => ?_
@@ -1434,7 +1444,7 @@ private theorem measureETVDist_sig_hop23_step (P : Primitives) (C : XeddsaCurveW
 
 private def liftNoBad (impl : QueryImpl XeddsaRomOracleSpec Sha512RoComp) :
     QueryImpl XeddsaRomOracleSpec (StateT (sha512RoSpec.QueryCache × Bool) ProbComp) :=
-  fun q => StateT.mk fun (c, b) =>
+  QueryImpl.mk fun q => StateT.mk fun (c, b) =>
     (fun z : XeddsaRomOracleSpec.Range q × sha512RoSpec.QueryCache => (z.1, (z.2, b))) <$> (impl q).run c
 
 private theorem sha512RoImpl_projNonH1_enncard_le (t : Bytes) (c : sha512RoSpec.QueryCache)
@@ -1473,7 +1483,7 @@ private theorem hop23_projNonH1_growth (P : Primitives) (ddh : Bytes → Bytes �
       (isRomSigChalQuery t = true ∨ isRomGrowthQuery t = true) →
       ∀ z ∈ support ((liftNoBad (impl₁ P ddh sk) t).run p), (projNonH1 z.2.1).enncard ≤ (projNonH1 p.1).enncard + 1 := by
   rintro t ⟨c, _⟩ rfl hpred z hz
-  dsimp only [liftNoBad, StateT.run_mk] at hz
+  simp only [liftNoBad, QueryImpl.mk_apply, StateT.run_mk] at hz
   rcases t with (((_ | pq) | bs) | (sq | ⟨_, _, _⟩))
   · simp [isRomSigChalQuery, isRomGrowthQuery, isRomDirectRoQuery, isRomPrimVerifyQuery, isRomPrimSigSignQuery] at hpred
   · rcases isRomGrowthQuery_prim_cases pq (hpred.resolve_left (by simp [isRomSigChalQuery])) with
@@ -1509,7 +1519,7 @@ private theorem hop23_projNonH1_free (P : Primitives) (ddh : Bytes → Bytes →
       ¬ isRomSigChalQuery t = true → ¬ isRomGrowthQuery t = true →
       ∀ z ∈ support ((liftNoBad (impl₁ P ddh sk) t).run p), (projNonH1 z.2.1).enncard ≤ (projNonH1 p.1).enncard := by
   rintro t ⟨c, _⟩ rfl hnotS hnotG z hz
-  dsimp only [liftNoBad, StateT.run_mk] at hz
+  simp only [liftNoBad, QueryImpl.mk_apply, StateT.run_mk] at hz
   rcases t with (((_ | pq) | _) | (_ | ⟨_, _, _⟩))
   · supp_solve [impl₁, mkRomImpl_unif]
   · obtain ⟨v, hv⟩ := primRoStep_eq_pure_of_not_growth P pq hnotG
@@ -1531,7 +1541,7 @@ private theorem measureETVDist_hop23_le {α : Type} (P : Primitives) (C : Xeddsa
   have hproj (impl : QueryImpl XeddsaRomOracleSpec Sha512RoComp) :
       Prod.map id Prod.fst <$> (simulateQ (liftNoBad impl) oa).run (∅, false) = (simulateQ impl oa).run ∅ :=
     OracleComp.map_run_simulateQ_eq_of_query_map_eq _ _ Prod.fst (fun _ ⟨_, _⟩ => by
-      dsimp only [liftNoBad, StateT.run_mk]; rw [Functor.map_map]; exact id_map _) oa (∅, false)
+      simp only [liftNoBad, QueryImpl.mk_apply, StateT.run_mk]; rw [Functor.map_map]; exact id_map _) oa (∅, false)
   have hflag (impl : QueryImpl XeddsaRomOracleSpec Sha512RoComp) (b0 : Bool) :
       ∀ t (p : sha512RoSpec.QueryCache × Bool), p.2 = b0 → ∀ z ∈ support ((liftNoBad impl t).run p), z.2.2 = b0 := by
     rintro t ⟨_, _⟩ rfl z hz; supp_solve [liftNoBad]
@@ -1543,7 +1553,7 @@ private theorem measureETVDist_hop23_le {α : Type} (P : Primitives) (C : Xeddsa
     (liftNoBad (impl₁ P ddh sk)) (liftNoBad (impl₃ P ddh (P.x25519Base sk) (C.edSign (clampedScalarZMod sk))))
     (fun q => isRomSigChalQuery q = true) (fun s => ENNReal.ofReal deltaWide + (projNonH1 s).enncard * (l25519 : ℝ≥0∞)⁻¹)
     (fun t ht s => by
-      rcases t with (((_ | _) | _) | (sq | _)) <;> try (simp [isRomSigChalQuery] at ht)
+      rcases t with (((_ | _) | _) | (sq | _)) <;> (simp [isRomSigChalQuery] at ht)
       let .sign m := sq
       let : MeasurableSpace (XeddsaRomOracleSpec.Range (.inr (.inl (.sign m))) × sha512RoSpec.QueryCache) := ⊤
       let : MeasurableSpace (XeddsaRomOracleSpec.Range (.inr (.inl (.sign m))) × sha512RoSpec.QueryCache × Bool) := ⊤
@@ -1680,9 +1690,9 @@ theorem gapDhWithSignRo_le_sim (P : Primitives) (hWF : WellFormedPrimitivesδ P)
       measureETVDist_bind_probComp_le sampleScalar32 _ _ fun v => ?_)
   set U := P.x25519Base u; set V := P.x25519Base v
   let winFn : Bytes × sha512RoSpec.QueryCache → Bool := fun z => P.pow8 z.1 == P.pow8 (P.x25519 u V)
-  have hL : (let sigImpl : QueryImpl sigOracleSpec Sha512RoComp := fun (.sign m) => do
+  have hL : (let sigImpl : QueryImpl sigOracleSpec Sha512RoComp := QueryImpl.mk fun (.sign m) => do
         let r ← liftM (m := ProbComp) sampleRandom64; simulateQ sha512RoImpl (xeddsaSignRo P u m r)
-      let ddhImpl : QueryImpl gapDhOracleSpec Sha512RoComp := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+      let ddhImpl : QueryImpl gapDhOracleSpec Sha512RoComp := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
       do let Z ← (simulateQ (primBaseRoImpl P + (sigImpl + ddhImpl)) (A.run U V)).run' ∅
          return (P.pow8 Z == P.pow8 (P.x25519 u V))) =
       winFn <$> (Prod.map id projNonH1 <$> (simulateQ (impl₀ P P.isValidDhTriple u) (A.run U V)).run ∅) := by
@@ -1714,9 +1724,9 @@ theorem gapSigEufCmaRo_le_sim (P : Primitives) (hWF : WellFormedPrimitivesδ P)
       (simulateQ sha512RoImpl (xeddsaVerifyRo P pk z.1.1.1 z.1.1.2)).run' z.2
   have hRewrite (sigH : QueryImpl sigOracleSpec Sha512RoComp) :
       (let sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) :=
-         fun (.sign m) => do let sig ← liftM (m := Sha512RoComp) (sigH (.sign m)); modify (m :: ·); return sig
+         QueryImpl.mk fun (.sign m) => do let sig ← liftM (m := Sha512RoComp) (sigH (.sign m)); modify (m :: ·); return sig
        let ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) Sha512RoComp) :=
-         fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+         QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
        let fullImpl := (primBaseRoImpl P).liftTarget (StateT (List Bytes) Sha512RoComp) + (sigImpl + ddhImpl)
        (do let ((mStar, sigStar), signedMsgs) ← (simulateQ fullImpl (A.run pk)).run []
            let ok ← simulateQ sha512RoImpl (xeddsaVerifyRo P pk mStar sigStar)
@@ -1729,36 +1739,36 @@ theorem gapSigEufCmaRo_le_sim (P : Primitives) (hWF : WellFormedPrimitivesδ P)
           pure (ok && decide (out.1.1 ∉ out.2))).run' ∅) =
         ((simulateQ (mkRomImpl P P.isValidDhTriple sha512RoImpl sigH) oa).run ∅ >>= post) := by
       simp [StateT.run'_eq, StateT.run_bind, map_bind, Functor.map_map, bind_pure_comp, post]
-    let ddhB : QueryImpl gapDhOracleSpec Sha512RoComp := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+    let ddhB : QueryImpl gapDhOracleSpec Sha512RoComp := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
     have hEqImpl : primBaseRoImpl P + (sigH + ddhB) = mkRomImpl P P.isValidDhTriple sha512RoImpl sigH := rfl
-    rw [show (fun x : DdhQuery => match x with | (X, Y, Z) => (pure (P.isValidDhTriple X Y Z) : Sha512RoComp Bool)) =
+    rw [show (QueryImpl.mk fun x : DdhQuery => match x with | (X, Y, Z) => (pure (P.isValidDhTriple X Y Z) : Sha512RoComp Bool)) =
       ddhB from rfl, hEqImpl]
     change _ =ᵈ _
     rw [hunf, bind_map_left]
     exact EvalDistEq.bind EvalDistEq.rfl fun z => (evalDistEq_xeddsaVerifyRo_projNonH1 P C sk z.1.1.1 z.1.1.2 z.2).map _
   have hL : (let pk' := P.sigPkGen sk
-      let sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) := fun (.sign m) => do
+      let sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) := QueryImpl.mk fun (.sign m) => do
         let r ← liftM (m := ProbComp) sampleRandom64
         let sig ← liftM (m := Sha512RoComp) (simulateQ sha512RoImpl (xeddsaSignRo P sk m r))
         modify (m :: ·); return sig
       let ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) Sha512RoComp) :=
-        fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+        QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
       let fullImpl := (primBaseRoImpl P).liftTarget (StateT (List Bytes) Sha512RoComp) + (sigImpl + ddhImpl)
       (do let ((mStar, sigStar), signedMsgs) ← (simulateQ fullImpl (A.run pk')).run []
           let ok ← simulateQ sha512RoImpl (xeddsaVerifyRo P pk' mStar sigStar)
           return (ok && decide (mStar ∉ signedMsgs))).run' ∅) =ᵈ
       ((Prod.map id projNonH1 <$> (simulateQ (impl₀ P P.isValidDhTriple sk) oa).run ∅) >>= post) := by
     dsimp only; rw [hWF.sigPkGen_eq_x25519Base]
-    let sigA : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) := fun (.sign m) => do
+    let sigA : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) := QueryImpl.mk fun (.sign m) => do
       let r ← liftM (m := ProbComp) sampleRandom64
       let sig ← liftM (m := Sha512RoComp) (simulateQ sha512RoImpl (xeddsaSignRo P sk m r))
       modify (m :: ·); return sig
-    let sigB : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) := fun (.sign m) => do
+    let sigB : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) := QueryImpl.mk fun (.sign m) => do
       let sig ← liftM (m := Sha512RoComp) (sigRoImpl₀ P sk (.sign m))
       modify (m :: ·); return sig
     let ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) Sha512RoComp) :=
-      fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
-    have hsig : sigA = sigB := by funext ⟨m⟩; simp only [sigA, sigB, sigRoImpl₀, monadLift_bind, bind_assoc]; rfl
+      QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+    have hsig : sigA = sigB := by apply QueryImpl.ext; intro ⟨m⟩; simp only [sigA, sigB, sigRoImpl₀, QueryImpl.mk_apply, monadLift_bind, bind_assoc]; rfl
     change (let fullImpl := (primBaseRoImpl P).liftTarget (StateT (List Bytes) Sha512RoComp) + (sigA + ddhImpl); _) =ᵈ _
     rw [hsig]; exact hRewrite (sigRoImpl₀ P sk)
   have hR : gapSigEufCmaSimExpAt P P.isValidDhTriple sk (C.edSign (clampedScalarZMod sk)) A =ᵈ

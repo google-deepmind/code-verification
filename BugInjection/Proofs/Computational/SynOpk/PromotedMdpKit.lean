@@ -20,7 +20,6 @@ import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
-import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
 
 /-!
 # Shared Promoted-Session `message_decrypt_prekey` Proof Kit (`SynOpk.PromotedMdpKit`)
@@ -94,13 +93,12 @@ open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (
   tryDecryptPhysCost_le_linear tryDecryptSlotsCost_le_const
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (
-  MdpArgs split_ptsTo_word32 split_tail40_for_exit
+  MdpArgs split_ptsTo_word32 split_tail40_for_exit sepImp_mp_swap
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
   MdpArgsBlock regIdWord Words96At Words104At ptsTo_eq_words96 ptsTo_eq_words104
   ppkIdBytes ppkIdField_eq_u32_pair ClonedOptPpkParts ClonedOptPkpParts
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (sepImp_mp_swap)
 open BugInjection.Proofs.Computational.SynOpk.Ops (synOpkProtocolOps)
 open BugInjection.Proofs.Computational.SynOpk.MdpCommon (liftSubSymOk pack_cloned_ss)
 open BugInjection.Proofs.Computational.PrekeyReject.MdpKit (

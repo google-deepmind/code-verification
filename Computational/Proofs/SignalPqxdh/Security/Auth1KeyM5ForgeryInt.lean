@@ -877,9 +877,11 @@ private theorem prfHmacBArm_sim_rel_gen {S : Setup} {X : Type}
         ValidAuthM5 S P (p.tag.finishPure false P res).2 → p.tag.hstDec.base = w.mst.hyb.base →
         ∀ (cont : AuthResponse → OracleComp (unifSpec + authSpec S) α),
         let fullB := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5PrfBState S × List (Bytes × Bytes)) ProbComp) +
-          fun gq => StateT.mk fun s => (simulateQ (prfFullImpl P bit k) (prfHmacBStep S j_mk gq s.1)).run s.2 >>= fun z => pure (z.1.1, (z.1.2, z.2))
+          (QueryImpl.mk fun gq => StateT.mk fun s => (simulateQ (prfFullImpl P bit k) (prfHmacBStep S j_mk gq s.1)).run s.2 >>= fun z => pure (z.1.1, (z.1.2, z.2)) :
+            QueryImpl (authSpec S) (StateT (AuthM5PrfBState S × List (Bytes × Bytes)) ProbComp))
         let fullW := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (BWrap S X) ProbComp) +
-          fun gq => StateT.mk (bWrapStep P onSameEphDiff onMk gq)
+          (QueryImpl.mk fun gq => StateT.mk (bWrapStep P onSameEphDiff onMk gq) :
+            QueryImpl (authSpec S) (StateT (BWrap S X) ProbComp))
         (∀ r bSt' cache' w', Inv bSt' w' →
           Rel ((simulateQ fullB (cont r)).run (bSt', cache') >>= fun x => pure x.2.1.forgedMk)
               ((simulateQ fullW (cont r)).run w' >>= fun y => obs bSt' cache' y.2)) →
@@ -899,7 +901,8 @@ private theorem prfHmacBArm_sim_rel_gen {S : Setup} {X : Type}
     Rel ((simulateQ (prfFullImpl P bit k) (prfHmacBArm S j_mk A)).run [] >>= fun z => pure z.1)
         (($ᵗ Bool) >>= fun secb =>
           (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (BWrap S X) ProbComp) +
-            fun gq => StateT.mk (bWrapStep P onSameEphDiff onMk gq)) A.run).run
+            (QueryImpl.mk fun gq => StateT.mk (bWrapStep P onSameEphDiff onMk gq) :
+              QueryImpl (authSpec S) (StateT (BWrap S X) ProbComp))) A.run).run
             { mst := AuthM5State.empty S secb, extra := x0 } >>= fun y =>
               obs (AuthM5PrfBState.empty S secb) [] y.2) := by
   unfold prfHmacBArm; rw [simulateQ_bind, StateT.run_bind, sim_prfFull_unif, bind_map_left, bind_assoc]
@@ -908,10 +911,10 @@ private theorem prfHmacBArm_sim_rel_gen {S : Setup} {X : Type}
     simulateQ_runWithChalStepM5 P (prfEvalImpl P bit k) (prfHmacBStep S j_mk) A.run (AuthM5PrfBState.empty S secb) []]
   simp only [bind_assoc, pure_bind, simulateQ_pure, StateT.run_pure]
   let bImpl : QueryImpl (authSpec S) (StateT (AuthM5PrfBState S × List (Bytes × Bytes)) ProbComp) :=
-    fun gq => StateT.mk fun s =>
+    QueryImpl.mk fun gq => StateT.mk fun s =>
       (simulateQ (prfFullImpl P bit k) (prfHmacBStep S j_mk gq s.1)).run s.2 >>= fun z => pure (z.1.1, (z.1.2, z.2))
   let wImpl : QueryImpl (authSpec S) (StateT (BWrap S X) ProbComp) :=
-    fun gq => StateT.mk (bWrapStep P onSameEphDiff onMk gq)
+    QueryImpl.mk fun gq => StateT.mk (bWrapStep P onSameEphDiff onMk gq)
   let fullB := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5PrfBState S × List (Bytes × Bytes)) ProbComp) + bImpl
   let fullW := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (BWrap S X) ProbComp) + wImpl
   have hMain : ∀ {α : Type} (oa : OracleComp (unifSpec + authSpec S) α)
@@ -972,7 +975,7 @@ private def mkBirthToWrap {S : Setup} (m : AuthM5MkBirthState S) : BWrap S (MkBi
 
 private def mkBirthWrapImpl (S : Setup) (P : Primitives) (j_mk : Nat)
     (mk0? : Option MessageKeys) : QueryImpl (authSpec S) (StateT (BWrap S (MkBirthX S)) ProbComp) :=
-  fun q => StateT.mk (bWrapStep P id (mkBirthOnMk P j_mk mk0?) q)
+  QueryImpl.mk fun q => StateT.mk (bWrapStep P id (mkBirthOnMk P j_mk mk0?) q)
 
 private theorem runAuthM5MkBirth_eq_bWrap (S : Setup) (P : Primitives) (A : AuthAdversary S) (j_mk : Nat) :
     runAuthM5MkBirth S P A j_mk =
@@ -1063,7 +1066,7 @@ private theorem runAuthM5MkBirth_eq_bWrap (S : Setup) (P : Primitives) (A : Auth
     | roRootQuery _ _ | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | registerKey _
     | roQuery _ | revealDhSecrets => dsimp only [mkBirthToWrap]; simp [mkBirthToWrap]
   exact (simulateQ_proj_inv_obs_m5 (proj := mkBirthToWrap) (Inv := fun _ => True)
-    (impl1 := fun q => StateT.mk (authM5MkBirthStep S P j_mk q))
+    (impl1 := QueryImpl.mk fun q => StateT.mk (authM5MkBirthStep S P j_mk q))
     (impl2 := mkBirthWrapImpl S P j_mk none)
     (fun gq st _ => ⟨by simp only [mkBirthWrapImpl, StateT.run_mk]; exact hStep gq st, fun _ _ => trivial⟩)
     A.run (AuthM5MkBirthState.empty S secb) trivial
@@ -1196,10 +1199,12 @@ private theorem prob_mkBirth_le_prfHmacBExp_real (S : Setup) (P : Primitives)
       let finP := p.tag.finishPure false P res
       let fullB : QueryImpl (unifSpec + authSpec S) (StateT (AuthM5PrfBState S × List (Bytes × Bytes)) ProbComp) :=
         (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5PrfBState S × List (Bytes × Bytes)) ProbComp) +
-        fun gq => StateT.mk fun s => (simulateQ (prfFullImpl P true mk0.macKey) (prfHmacBStep S j_mk gq s.1)).run s.2 >>= fun z => pure (z.1.1, (z.1.2, z.2))
+        (QueryImpl.mk fun gq => StateT.mk fun s => (simulateQ (prfFullImpl P true mk0.macKey) (prfHmacBStep S j_mk gq s.1)).run s.2 >>= fun z => pure (z.1.1, (z.1.2, z.2)) :
+          QueryImpl (authSpec S) (StateT (AuthM5PrfBState S × List (Bytes × Bytes)) ProbComp))
       let fullW : QueryImpl (unifSpec + authSpec S) (StateT (BWrap S (MkBirthX S)) ProbComp) :=
         (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (BWrap S (MkBirthX S)) ProbComp) +
-        (fun gq : AuthQuery S => StateT.mk (bWrapStep P id (mkBirthOnMk P j_mk (some mk0)) gq))
+        (QueryImpl.mk fun gq => StateT.mk (bWrapStep P id (mkBirthOnMk P j_mk (some mk0)) gq) :
+          QueryImpl (authSpec S) (StateT (BWrap S (MkBirthX S)) ProbComp))
       let lhsW (bm' tk' mk' f1) := 𝒟[(simulateQ fullW (mx finP.1)).run
         { mst := finP.2, nonB2RootKeys := w.nonB2RootKeys,
           extra := { bornMkKeys := bm', targetMkKey? := tk', targetMk? := mk', forgedMk := w.extra.forgedMk || f1 } } >>=
@@ -1277,7 +1282,8 @@ private def runAuthM5JointCounts (S : Setup) (P : Primitives) (A : AuthAdversary
   let secb ← $ᵗ Bool
   let impl :=
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5JointState S) ProbComp) +
-    (fun q => StateT.mk (authM5JointStep S P q))
+    (QueryImpl.mk fun q => StateT.mk (authM5JointStep S P q) :
+      QueryImpl (authSpec S) (StateT (AuthM5JointState S) ProbComp))
   let (_, finalSt) ← (simulateQ impl A.run).run { mst := AuthM5State.empty S secb, extra := {} }
   return finalSt
 
@@ -1329,7 +1335,7 @@ private theorem support_runAuthM5JointCounts_budget (S : Setup) (P : Primitives)
       x hx
     split_ifs at hSup ⊢ <;> exact hSup
   let jImpl : QueryImpl (authSpec S) (StateT (AuthM5JointState S) ProbComp) :=
-    fun q => StateT.mk (authM5JointStep S P q)
+    QueryImpl.mk fun q => StateT.mk (authM5JointStep S P q)
   have hRun : ∀ (oa : OracleComp (unifSpec + authSpec S) Bool) (D : Nat),
       OracleComp.IsQueryBoundP oa isAuthRecvQuery D → ∀ jSt, Inv D jSt.extra →
         ∀ z ∈ support ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5JointState S) ProbComp) +
@@ -1483,13 +1489,14 @@ private theorem simulateQ_joint_pendB_append {S : Setup} (P : Primitives) {α : 
     (oa : OracleComp (unifSpec + authSpec S) α) (jSt : AuthM5JointState S)
     (l : List (Nat × Bytes × Bytes)) :
     let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5JointState S) ProbComp) +
-      (fun q => StateT.mk (authM5JointStep S P q))
+      (QueryImpl.mk fun q => StateT.mk (authM5JointStep S P q) :
+        QueryImpl (authSpec S) (StateT (AuthM5JointState S) ProbComp))
     (simulateQ impl oa).run { jSt with extra := { jSt.extra with pendB := l } } =
       (fun y => (y.1, { y.2 with extra := { y.2.extra with pendB := y.2.extra.pendB ++ l } })) <$>
         (simulateQ impl oa).run { jSt with extra := { jSt.extra with pendB := [] } } := by
   intro impl
   let jImpl : QueryImpl (authSpec S) (StateT (AuthM5JointState S) ProbComp) :=
-    fun q => StateT.mk (authM5JointStep S P q)
+    QueryImpl.mk fun q => StateT.mk (authM5JointStep S P q)
   have hAppStep : ∀ q (st : AuthM5JointState S) (l' : List (Nat × Bytes × Bytes)),
       authM5JointStep S P q { st with extra := { st.extra with pendB := l' } } =
         (fun y => (y.1, { y.2 with extra := { y.2.extra with pendB := y.2.extra.pendB ++ l' } })) <$>
@@ -1535,7 +1542,8 @@ private theorem evalDist_prfHmacBExp_false_eq_joint (S : Setup) (P : Primitives)
       𝒟[(simulateQ (prfFullImpl P false k) (prfHmacBArm S j_mk A)).run [] >>= fun z => pure z.1] =
       𝒟[($ᵗ Bool) >>= fun secb =>
         (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5JointState S) ProbComp) +
-            (fun q => StateT.mk (authM5JointStep S P q))) A.run).run { mst := AuthM5State.empty S secb, extra := {} } >>= fun y =>
+            (QueryImpl.mk fun q => StateT.mk (authM5JointStep S P q) :
+              QueryImpl (authSpec S) (StateT (AuthM5JointState S) ProbComp))) A.run).run { mst := AuthM5State.empty S secb, extra := {} } >>= fun y =>
           evalOnlineRf ((y.2.extra.pendB.filter (fun e => e.1 == j_mk)).reverse.map Prod.snd) []] := fun k => by
     have hRes := prfHmacBArm_sim_rel_gen (fun p q => 𝒟[p] = 𝒟[q])
       (fun mx f g h => OracleComp.evalDist_bind_congr_of_support mx f g h)
@@ -1594,7 +1602,8 @@ private theorem evalDist_prfHmacBExp_false_eq_joint (S : Setup) (P : Primitives)
             [(rMk.1, aeadMacInput p.ad (etmBody p.msg.aeadCt), etmTag p.msg.aeadCt)]
           let fullJ : QueryImpl (unifSpec + authSpec S) (StateT (AuthM5JointState S) ProbComp) :=
             (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5JointState S) ProbComp) +
-            (fun gq : AuthQuery S => StateT.mk (bWrapStep P jointOnSameEphDiff jointOnMk gq))
+            (QueryImpl.mk fun gq => StateT.mk (bWrapStep P jointOnSameEphDiff jointOnMk gq) :
+              QueryImpl (authSpec S) (StateT (AuthM5JointState S) ProbComp))
           change _ = 𝒟[(simulateQ fullJ (mx (p.tag.finishPure false P res).1)).run
               { jSt0 with extra := { jSt0.extra with pendB := [(rMk.1, aeadMacInput p.ad (etmBody p.msg.aeadCt), etmTag p.msg.aeadCt)] } } >>= _]
           rw [hApp, bind_map_left]
@@ -1987,9 +1996,9 @@ private theorem gProb_last_monA_le_expect_cntA (S : Setup) (P : Primitives) (b :
       unfold authM5JointStep bWrapStep; simp only [isAuthSendQuery, isAuthRecvQuery, ↓reduceIte]
       exact hOtherCase _ jSt.nonB2RootKeys ⟨by simp [isAuthSendQuery], by simp [isAuthRecvQuery]⟩
   have hCpl := CplExp_simulateQ_sendRecv
-    (fun q => StateT.mk fun s : AuthM5MuAState S × PrfHmacMuState =>
+    (QueryImpl.mk fun q => StateT.mk fun s : AuthM5MuAState S × PrfHmacMuState =>
       (simulateQ pOut (stepAuthM5MuAPrim S q s.1)).run s.2 >>= fun z => pure (z.1.1, (z.1.2, z.2)))
-    (fun q => StateT.mk (authM5JointStep S P q))
+    (QueryImpl.mk fun q => StateT.mk (authM5JointStep S P q))
     (fun E D s1 jSt => JointARel P E D s1.1 s1.2 jSt)
     hStep A.1.run S.N_send_tot S.N_recv_tot A.2.2.1 A.2.2.2.1
     (AuthM5MuAState.empty S secb, {}) { mst := AuthM5State.empty S secb, extra := {} }

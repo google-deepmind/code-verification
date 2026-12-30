@@ -13,8 +13,8 @@ public import Computational.Proofs.WordRAM.Compile.CodeSizeCompile  -- proof-set
 public import Computational.Proofs.WordRAM.Compile.MacroExtDet  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.MacroWord.LoopV  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Touched.Basic  -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-!
 # Unified 4-in-1 Deterministic Word-RAM Block Judgment (`DetBT4`)

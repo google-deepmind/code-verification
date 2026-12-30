@@ -47,6 +47,24 @@ open Computational.Proofs.WordRAM.Link.TransducerLink1 (restrictHonest specHones
 
 section PureExecSec
 
+private theorem restrictAnsAt_inr {ι : Type} {W : OracleSpec ι}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    (ansW : W.Domain → ℕ) (q : W.Domain) :
+    _root_.MainSecurity.restrictAnsAt (spec := W) ansW (.inr q) =
+      Subtype.val <$> (query (spec := unifSpec + _root_.MainSecurity.specAnsAt W ansW) (.inr q) :
+        OracleComp (unifSpec + _root_.MainSecurity.specAnsAt W ansW)
+          { a : W.Range q // ShortAnsAt W ansW q a }) := rfl
+
+private theorem restrictHonest_inl {ι : Type} {W : OracleSpec ι}
+    (P : (q : W.Domain) → W.Range q → Prop) (u : unifSpec.Domain) :
+    restrictHonest (spec := W) P (.inl u) =
+      liftM ((unifSpec + specHonest (spec := W) P).query (.inl u)) := rfl
+
+private theorem restrictHonest_inr {ι : Type} {W : OracleSpec ι}
+    (P : (q : W.Domain) → W.Range q → Prop) (q : W.Domain) :
+    restrictHonest (spec := W) P (.inr q) =
+      Subtype.val <$> liftM ((unifSpec + specHonest (spec := W) P).query (.inr q)) := rfl
+
 private theorem mem_supportAnsAt_pure {ι : Type} {W : OracleSpec ι}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     {ansW : W.Domain → ℕ} {α : Type} (a x : α) :
@@ -923,6 +941,68 @@ theorem shiftPrefixCode_exec {r w k basePC T S : ℕ} {memOK : Finset ℕ → Pr
     hq'.trans (runPureSeq_queries blk0 c), htch',
     unpackWords_shifted hk hkw c.data.mem c'.data.mem outPtr bs hkl hMem hDone, hRest⟩
 
+/-- Companion to `shiftPrefixCode_exec` also exposing `Fits w (c'.data.mem (outPtr + j))` for every
+shifted output word `j < wordsFor w bs.length` (via `shiftedWord_lt_two_pow`). -/
+theorem shiftPrefixCode_exec_fits {r w k basePC T S : ℕ} {memOK : Finset ℕ → Prop}
+    (hMemMono : ∀ s₁ s₂ : Finset ℕ, s₁ ⊆ s₂ → memOK s₂ → memOK s₁)
+    (p : RAMProgram (r + 8))
+    (hSlice : ∀ j < 28, p[basePC + j]? = (shiftPrefixCode (r := r) w k basePC)[j]?)
+    (hk : 0 < k) (hkw : k < w)
+    (outPtr : ℕ) (bs : List Bool) (hkl : k ≤ bs.length)
+    (c : RAMCfg (r + 8)) (touchedBase : Finset ℕ)
+    (hBaseCard : touchedBase.card ≤ S) (hBaseMem : memOK touchedBase)
+    (hIcoSub : Finset.Ico outPtr (outPtr + wordsFor w bs.length) ⊆ touchedBase)
+    (htch : c.touched ⊆ touchedBase)
+    (hpc : c.pc = basePC) (hs0 : c.data.regs s0 = outPtr) (hs1 : c.data.regs s1 = bs.length)
+    (hMem : ∀ i < wordsFor w bs.length, c.data.mem (outPtr + i) = (packBits w bs).getD i 0)
+    (hFitK : Fits w (2 ^ k - 1)) (hFitW : Fits w w)
+    (hFitLen : Fits w (bs.length + w - 1)) (hFitOutM : Fits w (outPtr + wordsFor w bs.length))
+    (hTime : c.time + 20 * wordsFor w bs.length + 9 ≤ T) :
+    ∃ (steps : ℕ) (c' : RAMCfg (r + 8)),
+      steps ≤ 20 * wordsFor w bs.length + 9 ∧ PureExec w T S memOK p steps c c' ∧
+      c'.pc = basePC + 28 ∧ c'.data.regs s0 = outPtr ∧ c'.data.regs s1 = bs.length - k ∧
+      (∀ j : Fin r, c'.data.regs (emb8 j) = c.data.regs (emb8 j)) ∧
+      c'.time = c.time + steps ∧ c'.queries = c.queries ∧ c'.touched ⊆ touchedBase ∧
+      unpackWords w c'.data.mem outPtr (bs.length - k) = bs.drop k ∧
+      (∀ i < wordsFor w bs.length, Fits w (c'.data.mem (outPtr + i))) ∧
+      (∀ a, a < outPtr ∨ outPtr + wordsFor w bs.length ≤ a → c'.data.mem a = c.data.mem a) := by
+  have hw0 : 0 < w := by omega
+  have hDivEq : (bs.length + (w - 1)) / w = wordsFor w bs.length := by
+    unfold wordsFor; simp only [Nat.ne_of_gt hw0, ↓reduceIte]; congr 1; omega
+  let blk0 := ((shiftPrefixCode (r := r) w k basePC).drop 0).take 7
+  have hBlk0 : blk0.length = 7 := rfl
+  have hOK0 : pureSeqOK w touchedBase blk0 c := by
+    simp [blk0, shiftPrefixCode, List.drop, List.take, pureSeqOK, pureSeqStepOK, pureSeqStep, RAMData.set, RAMBinOp.eval, hs1, hDivEq]
+    exact ⟨lt_of_le_of_lt (by omega) hFitW, by simpa [Nat.add_sub_assoc hw0] using hFitLen,
+      hFitW, lt_of_le_of_lt (by omega) hFitOutM, lt_trans hkw hFitW,
+      lt_of_le_of_lt (by omega) hFitLen, Nat.two_pow_pos w⟩
+  have ePre := pureExec_runPureSeq (T := T) hMemMono hBaseCard hBaseMem blk0 c
+    (fetch_of_slice hSlice (by decide) (by simp) (by simpa using hpc)) htch
+    (by rw [hBlk0]; omega) hOK0
+  rw [hBlk0] at ePre
+  set c7 := runPureSeq blk0 c
+  have hMemFits : ∀ j < wordsFor w bs.length, c.data.mem (outPtr + j) < 2 ^ w := fun j hj => by
+    rw [hMem j hj]; exact packBits_getD_lt_two_pow hw0 bs j
+  obtain ⟨stepsL, c', hStepsL, eLoop, hpc', hs0', hs1', hemb', htime', hq', htch', hDone, hRest⟩ :=
+    shiftPrefixLoop_exec (T := T) hMemMono p hSlice hk hkw outPtr bs.length (wordsFor w bs.length)
+      c.data.mem touchedBase hBaseCard hBaseMem hIcoSub hFitK hFitW hFitOutM
+      hMemFits (wordsFor w bs.length) 0 c7 (Nat.zero_add _)
+      (by rw [runPureSeq_pc blk0 c hOK0, hpc]; rfl)
+      (by simpa [hs0] using runPureSeq_regs_eq blk0 c s0 (by simp [blk0, shiftPrefixCode]))
+      (by simp [c7, blk0, shiftPrefixCode, runPureSeq, pureSeqStep, RAMData.set, RAMBinOp.eval, hs1])
+      (by simp [c7, blk0, shiftPrefixCode, runPureSeq, pureSeqStep, RAMData.set, RAMBinOp.eval, hs1, hDivEq])
+      (by simp [c7, blk0, shiftPrefixCode, runPureSeq, pureSeqStep, RAMData.set])
+      (runPureSeq_touched_subset blk0 c hOK0 htch)
+      (by rw [runPureSeq_time blk0 c hOK0, hBlk0]; omega)
+      (fun _ h => by omega) (fun a _ => congrFun (runPureSeq_mem_eq blk0 c (by simp [blk0, shiftPrefixCode])) a)
+  refine ⟨7 + stepsL, c', by omega, ePre.trans eLoop, hpc', hs0', hs1',
+    fun j => (hemb' j).trans (runPureSeq_regs_eq blk0 c (emb8 j) (by simp [blk0, shiftPrefixCode])),
+    by rw [runPureSeq_time blk0 c hOK0, hBlk0] at htime'; omega,
+    hq'.trans (runPureSeq_queries blk0 c), htch',
+    unpackWords_shifted hk hkw c.data.mem c'.data.mem outPtr bs hkl hMem hDone,
+    fun i hi => by rw [hDone i hi]; exact shiftedWord_lt_two_pow hk hkw c.data.mem outPtr i (hMemFits i hi),
+    hRest⟩
+
 end ShiftPrefixExec
 
 /-! ## §4. `scanSmCorrCode`, `corrHandlerCode`, & `revDhHandlerCode` Execution Proofs -/
@@ -1336,7 +1416,7 @@ theorem revDhHandlerCode_exec {ι : Type} {W : OracleSpec ι}
         (query (spec := unifSpec + W) (.inr q0)) =
         _root_.MainSecurity.restrictAnsAt (spec := W) ansW (.inr q0) := by simp [OracleSpec.query]
     simp only [bind_assoc, map_eq_bind_pure_comp, Function.comp, simulateQ_bind, hQ,
-      _root_.MainSecurity.restrictAnsAt, pure_bind]
+      restrictAnsAt_inr, pure_bind]
     congr 1; funext ⟨ans, hSh⟩
     obtain ⟨hSh', -, hF1, hF2, hTLe⟩ := hAnsBounds ans hSh
     simp only [hF1, hF2, and_self, ↓reduceIte, hTLe, simulateQ_pure, pure_bind]
@@ -1472,7 +1552,7 @@ theorem eqOnAnsAt_to_restrictHonest {ι : Type} {W : OracleSpec ι}
     (hEq : _root_.MainSecurity.eqOnAnsAt (spec := W) ansW x y) :
     simulateQ (restrictHonest (spec := W) P) x = simulateQ (restrictHonest (spec := W) P) y := by
   let dropImpl : QueryImpl (unifSpec + _root_.MainSecurity.specAnsAt (spec := W) ansW)
-      (OracleComp (unifSpec + specHonest (spec := W) P)) := fun q =>
+      (OracleComp (unifSpec + specHonest (spec := W) P)) := QueryImpl.mk fun q =>
     match q with
     | .inl u => liftM ((unifSpec + specHonest (spec := W) P).query (.inl u))
     | .inr q' => (fun ⟨a, ha⟩ => ⟨a, hP q' a ha⟩) <$>
@@ -1509,7 +1589,7 @@ private theorem ramStepWithin_noQuery_congr {ι : Type} {W : OracleSpec ι}
   unfold ramStepWithin
   cases hp : p[c.pc]? with
   | none =>
-      refine ⟨rfl, fun c' h => by simp [mem_supportAnsAt_pure] at h,
+      refine ⟨by simp [supportAnsAt], fun c' h => by simp [mem_supportAnsAt_pure] at h,
         fun _ hNF => absurd (by simp [supportAnsAt]) hNF⟩
   | some ins =>
       dsimp only; split_ifs with hPreT
@@ -1519,13 +1599,15 @@ private theorem ramStepWithin_noQuery_congr {ι : Type} {W : OracleSpec ι}
             refine ⟨?_, ?_, fun hNR _ => absurd rfl (hNR d hi)⟩
             · ext st; simp only [ramStep, hp, bind_assoc, pure_bind, mem_supportAnsAt_query_inl_bind]
               constructor <;> (rintro ⟨v, hv⟩; refine ⟨v, ?_⟩; split_ifs at hv ⊢ <;>
-                (try simp only [mem_supportAnsAt_pure] at hv ⊢) <;>
+                (simp only [mem_supportAnsAt_pure] at hv ⊢) <;>
                 (try split_ifs at hv ⊢ <;> simp only [mem_supportAnsAt_pure] at hv ⊢) <;> exact hv)
             · intro c' hmem
               simp only [ramStep, hp, bind_assoc, pure_bind, mem_supportAnsAt_query_inl_bind] at hmem
               obtain ⟨_, hv⟩ := hmem
               split_ifs at hv <;> simp only [mem_supportAnsAt_pure] at hv
-              · split_ifs at hv <;> simp only [mem_supportAnsAt_pure] at hv <;> (cases hv; try rfl)
+              · split_ifs at hv <;> simp only [mem_supportAnsAt_pure] at hv
+                · cases hv; rfl
+                · cases hv
               · cases hv
         | «macro» _ _ _ _ _ =>
             refine ⟨by ext st; simp [ramStep, hp, RAMMacros.none, mem_supportAnsAt_pure],
@@ -1535,11 +1617,11 @@ private theorem ramStepWithin_noQuery_congr {ι : Type} {W : OracleSpec ι}
             refine ⟨?_, ?_, fun _ hNF => Or.inl ?_⟩
             · ext st; simp only [ramStep, hp]; (try split_ifs) <;>
                 simp only [pure_bind, mem_supportAnsAt_pure] <;>
-                (try split_ifs <;> simp only [mem_supportAnsAt_pure])
+                (split_ifs <;> simp only [mem_supportAnsAt_pure])
             · intro c' hmem; simp only [ramStep, hp] at hmem
               (try split_ifs at hmem) <;> simp only [pure_bind, mem_supportAnsAt_pure] at hmem <;>
                 (try split_ifs at hmem <;> simp only [mem_supportAnsAt_pure] at hmem) <;>
-                (try cases hmem) <;> rfl
+                (cases hmem) <;> rfl
             · simp only [ramStep, hp] at hNF ⊢
               (try split_ifs at hNF ⊢) <;> simp only [pure_bind] at hNF ⊢ <;>
                 (try split_ifs at hNF ⊢) <;>
@@ -1559,7 +1641,7 @@ private theorem ramStepWithin_noQuery_congr {ι : Type} {W : OracleSpec ι}
               split_ifs at hNF ⊢ <;> simp only [pure_bind] at hNF ⊢ <;>
                 (try split_ifs at hNF ⊢) <;>
                 first | exact ⟨_, _, rfl⟩ | exact absurd (by simp [mem_supportAnsAt_pure]) hNF
-      · refine ⟨rfl, fun _ h => by simp [mem_supportAnsAt_pure] at h,
+      · refine ⟨by simp [supportAnsAt], fun _ h => by simp [mem_supportAnsAt_pure] at h,
           fun _ hNF => absurd (by simp [supportAnsAt]) hNF⟩
 
 /-- Auxiliary lemma: once `c.queries = Q`, `ramRunHaltsAt` forbids any further `.query`
@@ -1660,7 +1742,7 @@ theorem ramRunHaltsAt_congr_ansBudget_oneQuery {ι : Type} {W : OracleSpec ι}
           have hQ : simulateQ (restrictHonest (spec := W) P) (query (spec := unifSpec + W) (.inr q0)) =
               restrictHonest (spec := W) P (.inr q0) := by simp [OracleSpec.query]
           simp only [ramStepWithin, hp, hPreT, ↓reduceIte, ramStep, hfA, hDec, bind_assoc,
-            simulateQ_bind, hQ, restrictHonest, map_eq_bind_pure_comp, Function.comp, pure_bind] at hNoBad
+            simulateQ_bind, hQ, restrictHonest_inr, map_eq_bind_pure_comp, Function.comp, pure_bind] at hNoBad
           rw [OracleComp.isQueryBoundP_query_bind_iff] at hNoBad
           exact hNoBad.1.resolve_right (by omega)
         have hAEq := hAnsEq q0 hNotBad0
@@ -1677,7 +1759,9 @@ theorem ramRunHaltsAt_congr_ansBudget_oneQuery {ι : Type} {W : OracleSpec ι}
           simp only [ramStepWithin, hp, hPreT, ↓reduceIte, ramStep, hfA, hDec, bind_assoc, mem_supportAnsAt_query_inr_bind] at hmem
           obtain ⟨_, _, hmem⟩ := hmem
           split_ifs at hmem <;> simp only [pure_bind, mem_supportAnsAt_pure] at hmem
-          · split_ifs at hmem <;> simp only [mem_supportAnsAt_pure] at hmem <;> (cases hmem; try (dsimp; omega))
+          · split_ifs at hmem <;> simp only [mem_supportAnsAt_pure] at hmem
+            · cases hmem; dsimp; omega
+            · cases hmem
           · cases hmem
         have hRec : ∀ c', RAMStep.next c' ∈ supportAnsAt (spec := W) ans₂
             (ramStepWithin (spec := W) w RAMMacros.none T p c) →
@@ -1712,7 +1796,7 @@ theorem ramRunHaltsAt_congr_ansBudget_oneQuery {ι : Type} {W : OracleSpec ι}
           have hQ : simulateQ (restrictHonest (spec := W) P) (query (spec := unifSpec + W) (.inl (c.data.regs hi))) =
               restrictHonest (spec := W) P (.inl (c.data.regs hi)) := by simp [OracleSpec.query]
           simp only [ramStepWithin, hp, hPreT, ↓reduceIte, ramStep, bind_assoc, pure_bind,
-            simulateQ_bind, hQ, restrictHonest] at hNoBad
+            simulateQ_bind, hQ, restrictHonest_inl] at hNoBad
           rw [OracleComp.isQueryBoundP_query_bind_iff] at hNoBad
           have hRandStep : ∀ st, st ∈ supportAnsAt (spec := W) ans₂
               (ramStepWithin (spec := W) w RAMMacros.none T p c) →
@@ -3071,7 +3155,7 @@ private theorem ramRun_shiftLift8_gen {ι : Type} {W : OracleSpec ι}
                         hfA, hUnpQ, hDec, bind_assoc, simulateQ_bind]
                       have hQEq : simulateQ (restrictHonest (spec := W) P) (query (spec := unifSpec + W) (.inr q0)) =
                           restrictHonest (spec := W) P (.inr q0) := by simp [OracleSpec.query]
-                      rw [hQEq]; simp only [restrictHonest, bind_map_left, map_bind]
+                      rw [hQEq, restrictHonest_inr]; simp only [bind_map_left, map_bind]
                       congr 1; funext ⟨ans, hPans⟩
                       have hSh := hP q0 ans hPans
                       obtain ⟨hf1, hf2, htB, _⟩ := hAnsOK ans hSh

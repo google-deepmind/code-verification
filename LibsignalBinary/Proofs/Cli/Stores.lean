@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Specifications.RecordCodecs.Proto
@@ -680,7 +680,7 @@ theorem cliStoresContracts_of_intra {onExit : ProcessOutcome → Prop} {pl : Lin
             refine pure_sepConj_intro_left ⟨by omega, by omega⟩ ?_
             rw [ext_decimalBytes_eq, ext_dirGetOpt_eq, ext_dirUpsert_eq, ext_oneTimePreKeysDirBytes_eq,
               ext_unitRes_eq, ext_fut16Id_eq, ext_dirOwn_eq, show oneTimePreKeysDirBytes.length = 17 from rfl]
-            cases dirGetOpt e oneTimePreKeysDirBytes ch (ParseDefs.decimalBytes id.toNat) with
+            cases dirGetOpt e.entries oneTimePreKeysDirBytes ch (ParseDefs.decimalBytes id.toNat) with
             | none => dsimp only; sep_cancel
             | some bs => cases bs <;> (dsimp only; sep_cancel)
         · exact abiCallOk_of_pre_false fun _ => by
@@ -738,11 +738,11 @@ theorem cliStoresContracts_of_intra {onExit : ProcessOutcome → Prop} {pl : Lin
                 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id)
                 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id)
                 bp .discarded .discarded d1 d2 e oneTimeKyberDirBytes lastResortKyberDirBytes c1 c2 id sid bk pa sa) := by
-            match hget0 : dirGetOpt e oneTimeKyberDirBytes c1 (ParseDefs.decimalBytes id.toNat) with
+            match hget0 : dirGetOpt e.entries oneTimeKyberDirBytes c1 (ParseDefs.decimalBytes id.toNat) with
             | none => exact mark_poll_ot_none_ok hpl hctx hext hintraT sr fp sp _ _ bp .discarded .discarded d1 d2 e _ _ c1 c2 id sid bk pa sa hget0
             | some (b0 :: bs0) => exact mark_poll_ot_some_ok hpl hctx hext hintraT sr fp sp _ _ bp .discarded .discarded d1 d2 e _ _ c1 c2 id sid bk b0 bs0 pa sa hget0
             | some [] =>
-              match hget1 : dirGetOpt e lastResortKyberDirBytes c2 (ParseDefs.decimalBytes id.toNat ++ baseKeysSuffixBytes) with
+              match hget1 : dirGetOpt e.entries lastResortKyberDirBytes c2 (ParseDefs.decimalBytes id.toNat ++ baseKeysSuffixBytes) with
               | none => exact mark_poll_lr_none_ok hpl hctx hext hintraT sr fp sp _ _ bp .discarded .discarded d1 d2 e _ _ c1 c2 id sid bk pa sa hget0 hget1
               | some seen =>
                 cases hmod : (seen.length % 37 != 0) with
@@ -761,7 +761,7 @@ theorem cliStoresContracts_of_intra {onExit : ProcessOutcome → Prop} {pl : Lin
             exact pure_sepConj_intro_left ⟨hx8, hx0, hsret, hself, hpb0, hpb1, grow48_le_max hc1, grow48_le_max hc2, hvr0, hvr1, by omega, by omega⟩ (by sep_cancel)
           · intro _ _; dsimp only [markKyberPreKeyUsedPollSpec, StoresKyber3a.markKyberPreKeyUsedPollSpec]
             rw [markKyberUsedRes_eq]
-            rcases evalMarkKyberUsed e c1 c2 id sid bk with ⟨ok, chOt', chLr'⟩; dsimp only
+            rcases evalMarkKyberUsed e.entries c1 c2 id sid bk with ⟨ok, chOt', chLr'⟩; dsimp only
             rw [ext_unitRes_eq, ext_fut32MarkKyber_eq, ext_dirOwn_eq, show oneTimeKyberDirBytes.length = 23 from rfl, show lastResortKyberDirBytes.length = 26 from rfl]
             refine Entails.trans ?_ (sepExists_intro _ (pa - (MARK_KYBER_AUX_PHYS + Nat.max (mallocPhysCost 192)
                 (Nat.max (reallocPhysCost (48 * rawVecGrowOneCap c1.length))

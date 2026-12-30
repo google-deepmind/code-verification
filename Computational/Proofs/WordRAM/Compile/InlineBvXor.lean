@@ -158,7 +158,8 @@ private theorem bv128Xor_both (w B : Nat) (hw : 64 ≤ w) :
         bvx_ev [Compose.FinPost, box3Code, hf3, hh3, hm3, h63, h73, hr23, hr33, ← hfp, ← hhp, ← hm]
         refine ⟨by omega, by omega, fun x hx hne => by
           simp only [hne, show x ≠ hp + 2 by omega, show x ≠ hp + 1 by omega, show x ≠ hp by omega, ↓reduceIte], ?_⟩
-        simp only [Interface.Repr, BlobAt, sEnc, AtomicPureOp.eval, encode_bitVec_length (a ^^^ b), wordsFor_two_128 hw hlt]
+        dsimp only [Interface.Repr, BlobAt, sEnc, AtomicPureOp.eval]
+        simp only [encode_bitVec_length (a ^^^ b), wordsFor_two_128 hw hlt]
         rw [unpackWords_two_128 m0 _ hw hlt] at hunpa hunpb
         refine ⟨by omega, hf128, by simp [show hp ≠ fp + dst by omega, show hp ≠ hp + 1 + 1 by omega], hbh, le_rfl, ?_⟩
         have hW : ∀ u v, wordBits w (u % 2 ^ w ^^^ v % 2 ^ w) = List.zipWith bne (wordBits w u) (wordBits w v) :=
@@ -200,7 +201,8 @@ private theorem bv128Xor_both (w B : Nat) (hw : 64 ≤ w) :
         bvx_ev [Compose.FinPost, hf2, hh2, hm2, h72, hr22, ← hfp, ← hhp, ← hm]
         refine ⟨by omega, by omega, fun x hx hne => by
           simp only [hne, show x ≠ hp + 1 by omega, show x ≠ hp by omega, ↓reduceIte], ?_⟩
-        simp only [Interface.Repr, BlobAt, sEnc, AtomicPureOp.eval, encode_bitVec_length (a ^^^ b), wordsFor_one (by norm_num) hw128]
+        dsimp only [Interface.Repr, BlobAt, sEnc, AtomicPureOp.eval]
+        simp only [encode_bitVec_length (a ^^^ b), wordsFor_one (by norm_num) hw128]
         rw [unpackWords_one m0 _ (by norm_num) hw128] at hunpa hunpb
         refine ⟨by omega, hf128, by simp [show hp ≠ fp + dst by omega], hbh, le_rfl, ?_⟩
         rw [unpackWords_one _ (hp + 1) (by norm_num) hw128]

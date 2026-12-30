@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiCompInst  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonFuels  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Form1.Pqxdh.KernelSimCompile
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Scoped Truncating `Auth.{sig, gdh}` Reductions & Static Fuels (`CanonAuFuelsT`)
@@ -585,7 +585,7 @@ theorem runEqD_wire_trunc1 {ιG ιW : Type} {G : OracleSpec.{0, 0} ιG}
     (hQW : CanonDom1 f Ans Q (canonAuTruncR tightWidths Rd0) oa x) :
     RunEqD
       (fun σ chal s =>
-        (CoinUnif (fun m => (reSampI pqAuthSigAndDdhIface f).fwdU m) chal ∧
+        (CoinUnif (QueryImpl.mk fun m => (reSampI pqAuthSigAndDdhIface f).fwdU m) chal ∧
           ∃ Inv, AnswersInSInv (chal ∘ₛ wireBridge (reSampI pqAuthSigAndDdhIface f))
             (fun g x' y => Q g x' → Ans g x' y) Inv ∧ Inv s) ∧
         AuDeclGood σ chal s)

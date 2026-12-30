@@ -626,11 +626,20 @@ theorem exprOps_liftE2EExpr_pure {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : C
     ExprOps (Sum.elim (Sum.elim Q (fun _ => False)) (fun _ => False))
       (liftE2EExpr (Pt := Pt) e) := by
   induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => trivial
   | op o _ ih =>
     rcases o with p | _
     · exact (exprOps_castExprTy _ _).2 ⟨h.1, (exprOps_castExprTy _ _).2 (ih h.2)⟩
     · exact h.1.elim
-  | _ => simp only [liftE2EExpr, ExprOps] at h ⊢; first | done | tauto
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih h
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
+  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
+  | letE _ _ iha ihb => exact ⟨iha h.1, ihb h.2⟩
+  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
+  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
+    exact ⟨iha h.1, ihb h.2.1, ihc h.2.2⟩
 
 theorem exprOps_pureifyExpr_of {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -1143,6 +1152,16 @@ private theorem sat_LE_caseOpt_ite_cons {a b : KETy ℓ} {Γ : KECtx ℓ} {k : �
       exact sat_ite (sat_cons_list (hf z he) (sat_list_mono le_rfl hsm hxs))
         (sat_list_mono (Nat.le_succ _) hsm hxs)
 
+private theorem sat_LE_letE {a b : KETy ℓ} {Γ : KECtx ℓ} {e : Expr EO Γ a}
+    {body : Expr EO (a :: Γ) b} {ρ : Env (lΓ Γ)} {s : Shp (LT b)}
+    (h : SA (LT b) s ((LE body).eval (.cons ((LE e).eval ρ) ρ))) :
+    SA (LT b) s ((LE (.letE e body)).eval ρ) := h
+
+private theorem sat_LE_pair {a b : KETy ℓ} {Γ : KECtx ℓ} {e₁ : Expr EO Γ a} {e₂ : Expr EO Γ b}
+    {ρ : Env (lΓ Γ)} {s₁ : Shp (LT a)} {s₂ : Shp (LT b)}
+    (h1 : SA (LT a) s₁ ((LE e₁).eval ρ)) (h2 : SA (LT b) s₂ ((LE e₂).eval ρ)) :
+    SA (.prod (LT a) (LT b)) (s₁, s₂) ((LE (.pair e₁ e₂)).eval ρ) := ⟨h1, h2⟩
+
 private theorem bhBaseMirrorE_sat {S : Setup} {nIO nInst k : ℕ} {Γ : KECtx ℓ}
     {dsE : Expr EO Γ (e2eMirrorBaseTy S ℓ)}
     {kqE : Expr EO Γ (cKeyIndQT S)} {krE : Expr EO Γ cKeyIndRT} {ρ : Env (lΓ Γ)}
@@ -1175,8 +1194,7 @@ private theorem bhBaseMirrorE_sat {S : Setup} {nIO nInst k : ℕ} {Γ : KECtx �
       (kqE := .fst (.snd (.var .zero))) (ρ := ρb) hqS')
     (sat_optSumLeft? (sat_optSumRight? hrR4))
   dsimp only [bhBaseMirrorE, eLet, eCaseOpt, pV, Ext.wk, Ext.refl, Ext.step]
-  rw [eval_LE_letE]
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine sat_LE_letE (sat_LE_pair ?_ (sat_LE_pair ?_ (sat_LE_pair ?_ ?_)))
   · exact sat_LE_caseOpt_cons hmbPrinsZ h1.1 (fun _ => rfl) (hsm _)
       (fun _ hz => ⟨hz.1, sat_mono (aEnc ℓ Pt) _ _ _ _ (hle17 _ trivial) hz.2.1⟩)
   · exact sat_LE_caseOpt_cons hmbBndZ h1.2.1 (fun _ => rfl) (hsm _)
@@ -1190,11 +1208,6 @@ private theorem bhBaseMirrorE_sat {S : Setup} {nIO nInst k : ℕ} {Γ : KECtx �
       (fun _ hz => ⟨hz.1.1, hz.1.2, sat_mono (aEnc ℓ Pt) (LT cHdrT) (codecShp (2 ^ 17) _)
         (kindUniformShp 500 (2 ^ 17) (k + 1) (2 ^ 32) _) _
         (hle17 (LT cHdrT) (by repeat constructor)) hz.2⟩)
-
-private theorem sat_LE_letE {a b : KETy ℓ} {Γ : KECtx ℓ} {e : Expr EO Γ a}
-    {body : Expr EO (a :: Γ) b} {ρ : Env (lΓ Γ)} {s : Shp (LT b)}
-    (h : SA (LT b) s ((LE body).eval (.cons ((LE e).eval ρ) ρ))) :
-    SA (LT b) s ((LE (.letE e body)).eval ρ) := h
 
 private theorem bhE2EMirrorE_sat {S : Setup} {nIO nInst k : ℕ}
     {Γ : KECtx ℓ} {σE : Expr EO Γ (e2eDrvStateTy S ℓ)}
@@ -1234,10 +1247,10 @@ private theorem bhE2EMirrorE_sat {S : Setup} {nIO nInst k : ℕ}
       kindUniformShp_le_k (ℓ := ℓ) (Pt := Pt) 500 (2 ^ 17) 0 0 0 0 le_rfl le_rfl _,
       trivial, trivial⟩
   dsimp only [bhE2EMirrorE, eLet, eCaseOpt, pV, Ext.wk, Ext.refl, Ext.step]
-  refine sat_LE_letE ?_
-  refine ⟨bhBaseMirrorE_sat (S := S) (nIO := nIO) (nInst := nInst) (k := k) (Γ := Γe)
+  refine sat_LE_letE (sat_LE_pair (bhBaseMirrorE_sat (S := S) (nIO := nIO) (nInst := nInst) (k := k) (Γ := Γe)
       (ρ := ρe) (dsE := .fst (.fst (.var .zero))) (kqE := .fst (.snd (.var .zero)))
-      (krE := .snd (.snd (.var .zero))) h1.1 hqS' hrS', ?_, ⟨?_, ?_⟩, htail⟩
+      (krE := .snd (.snd (.var .zero))) h1.1 hqS' hrS')
+    (sat_LE_pair ?_ (sat_LE_pair (sat_LE_pair ?_ ?_) htail)))
   · exact sat_LE_caseOpt_cons hcorrZ h1.2.1 (fun _ => rfl) (hsm _) (fun _ hz => hz.1)
   · exact sat_LE_caseOpt_cons hrevZ h1.2.2.1.1 (fun _ => rfl) (hsm _) (fun _ hz => hz.1)
   · exact sat_LE_caseOpt_ite_cons (sat_optSumLeft? hqR6) h1.2.2.1.2 (fun _ => rfl) (hsm _)
@@ -1722,11 +1735,13 @@ theorem isZeroWork_noOps {S₀ : Sig} {O : Ops S₀} :
   | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih
   | len _ ih | tconst _ ih => exact ih
   | and _ _ ih1 ih2 | eqN _ _ ih1 ih2 | pair _ _ ih1 ih2 | letE _ _ ih1 ih2 =>
-      intro h; simp only [isZeroWork, Bool.and_eq_true] at h; exact ⟨ih1 h.1, ih2 h.2⟩
+      intro h; obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h; exact ⟨ih1 h1, ih2 h2⟩
   | ite _ _ _ ih1 ih2 ih3 | caseOpt _ _ _ ih1 ih2 ih3 | caseSum _ _ _ ih1 ih2 ih3 =>
-      intro h; simp only [isZeroWork, Bool.and_eq_true] at h
-      exact ⟨ih1 h.1.1, ih2 h.1.2, ih3 h.2⟩
-  | _ => intro h; simp [isZeroWork] at h
+      intro h; obtain ⟨h12, h3⟩ := Bool.and_eq_true_iff.1 h
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h12; exact ⟨ih1 h1, ih2 h2, ih3 h3⟩
+  | add _ _ | sub _ _ | mulK _ _ | divK _ _ | modK _ _ | lt _ _ | cons _ _
+  | take _ _ | appendL _ _ _ | findB _ _ _ | anyB _ _ _ | mapB _ _ _ | foldrB _ _ _ _
+  | tget _ _ | tset _ _ _ | op _ _ => intro h; exact Bool.noConfusion h
 
 theorem isZeroWork_fits {S₀ : Sig} {O : Ops S₀} (w : ℕ) (h0 : Fits w 0)
     (enc : (b : S₀.Base) → S₀.den b → List Bool) :
@@ -1739,16 +1754,20 @@ theorem isZeroWork_fits {S₀ : Sig} {O : Ops S₀} (w : ℕ) (h0 : Fits w 0)
   | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih
   | len _ ih | tconst _ ih => exact ih
   | and _ _ ih1 ih2 | eqN _ _ ih1 ih2 | pair _ _ ih1 ih2 =>
-      intro ρ h; simp only [isZeroWork, Bool.and_eq_true] at h; exact ⟨ih1 ρ h.1, ih2 ρ h.2⟩
+      intro ρ h; obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h; exact ⟨ih1 ρ h1, ih2 ρ h2⟩
   | letE _ _ ih1 ih2 =>
-      intro ρ h; simp only [isZeroWork, Bool.and_eq_true] at h; exact ⟨ih1 ρ h.1, ih2 _ h.2⟩
+      intro ρ h; obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h; exact ⟨ih1 ρ h1, ih2 _ h2⟩
   | ite _ _ _ ih1 ih2 ih3 =>
-      intro ρ h; simp only [isZeroWork, Bool.and_eq_true] at h
-      refine ⟨ih1 ρ h.1.1, ?_⟩; split; exact ih2 ρ h.1.2; exact ih3 ρ h.2
+      intro ρ h; obtain ⟨h12, h3⟩ := Bool.and_eq_true_iff.1 h
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h12
+      refine ⟨ih1 ρ h1, ?_⟩; split; exact ih2 ρ h2; exact ih3 ρ h3
   | caseOpt _ _ _ ih1 ih2 ih3 | caseSum _ _ _ ih1 ih2 ih3 =>
-      intro ρ h; simp only [isZeroWork, Bool.and_eq_true] at h
-      refine ⟨ih1 ρ h.1.1, ?_⟩; split; exact ih2 _ h.1.2; exact ih3 _ h.2
-  | _ => intro _ h; simp [isZeroWork] at h
+      intro ρ h; obtain ⟨h12, h3⟩ := Bool.and_eq_true_iff.1 h
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h12
+      refine ⟨ih1 ρ h1, ?_⟩; split; exact ih2 _ h2; exact ih3 _ h3
+  | add _ _ | sub _ _ | mulK _ _ | divK _ _ | modK _ _ | lt _ _ | cons _ _
+  | take _ _ | appendL _ _ _ | findB _ _ _ | anyB _ _ _ | mapB _ _ _ | foldrB _ _ _ _
+  | tget _ _ | tset _ _ _ | op _ _ => intro _ h; exact Bool.noConfusion h
 
 variable {S : Setup} {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt]
   {MP : ModelPrimArgs ℓ Pt} {hWin : RAMWordWindow w} {qc : KindQC S ℓ w Pt MP hWin}

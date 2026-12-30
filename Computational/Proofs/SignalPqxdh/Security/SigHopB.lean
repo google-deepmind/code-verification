@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.SignalPqxdh.Security.SigHopA -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.CollisionsC -- proof-setup: allow-public-import
 import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 
 public section

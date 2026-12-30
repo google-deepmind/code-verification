@@ -25,7 +25,7 @@ import Computational.Proofs.WordRAM.Compile.PqQueriesInLift
 import Computational.Proofs.WordRAM.Compile.PqQueriesInLiftAuth
 import Computational.Proofs.WordRAM.Compile.PqQueriesInAuthPrf
 import Computational.Proofs.WordRAM.Compile.PqQueriesInAuthPrfH
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Concrete `CanonComp` instantiations, `reSamp`/`RunEqD2` bridges, cost bounds, & `modelPrims` SPQR bound

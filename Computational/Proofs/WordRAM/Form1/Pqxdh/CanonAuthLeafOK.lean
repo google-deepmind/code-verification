@@ -19,7 +19,7 @@ import Computational.Proofs.WordRAM.Native.DesComb
 import Computational.Proofs.WordRAM.Native.Layout
 import Computational.Proofs.WordRAM.Native.PqAnsBridge
 import Computational.Proofs.WordRAM.Native.PqLay
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Canonicalizer + `reSampC` `compFitsW` Transfer for `pqAuthPrimIface` (`CanonAuthLeafOK`)

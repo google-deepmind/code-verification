@@ -58,7 +58,7 @@ import Computational.Proofs.WordRAM.Native.SessQuerySer
 import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
 import Computational.Proofs.WordRAM.Session.SessLiftSOK
 import Computational.Proofs.WordRAM.Session.SpkSessOKLib
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Unified Halted-Kind Send, Receive, & SPQR Arm KCOK/KEOK Closures (`CompRegimeKindArms`)

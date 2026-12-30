@@ -15,7 +15,7 @@ public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhModelLink
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 public section
 

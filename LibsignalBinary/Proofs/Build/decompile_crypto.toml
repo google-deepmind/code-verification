@@ -1,0 +1,431 @@
+# ProofLib V5 decompilation targets for Crypto (non-MlKem: Curve25519, Sha2, Hmac, Aes).
+
+base_dir = "../../../.GeneratedLean"
+out_dir = "GeneratedLean/VDec"
+max_block_insns = 128
+no_dwarf = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5ScalarFromBytesWideDecomp"
+atom = "rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wide"
+fn_name = "c25519ScalarFromBytesWide"
+out = "C25519V5ScalarFromBytesWideDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5Field51SqrtRatioIDecomp"
+atom = "rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement5112sqrt_ratio_i"
+fn_name = "c25519Field51SqrtRatioI"
+out = "C25519V5Field51SqrtRatioIDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5EdDecompressDecomp"
+atom = "rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_18CompressedEdwardsY10decompress"
+fn_name = "c25519EdDecompress"
+out = "C25519V5EdDecompressDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5AffineNielsSelectDecomp"
+atom = "rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models16AffineNielsPointE6selectB7"
+fn_name = "c25519AffineNielsSelect"
+out = "C25519V5AffineNielsSelectDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5ProjNielsSelectDecomp"
+atom = "rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointE6selectB7"
+fn_name = "c25519ProjNielsSelect"
+out = "C25519V5ProjNielsSelectDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5ScalarReduceDecomp"
+atom = "rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar6reduce"
+fn_name = "c25519ScalarReduce"
+out = "C25519V5ScalarReduceDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5ScalarRefMulDecomp"
+atom = "rNvXs5_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarRNtB5_6ScalarNtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mul"
+fn_name = "c25519ScalarRefMul"
+out = "C25519V5ScalarRefMulDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5ScalarRefAddDecomp"
+atom = "rNvXs7_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarRNtB5_6ScalarNtNtNtCs2kXltWtc1W_4core3ops5arith3Add3add"
+fn_name = "c25519ScalarRefAdd"
+out = "C25519V5ScalarRefAddDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5ScalarBitsLeNthDecomp"
+atom = "rNvXs_NtNtNtCs2kXltWtc1W_4core4iter8adapters3revINtB4_3RevINtNtB6_3map3MapINtNtNtBa_3ops5range5RangejENCNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB1K_6Scalar7bits_le0EENtNtNtB8_6traits8iterator8Iterator3nthB1M"
+fn_name = "c25519ScalarBitsLeNth"
+out = "C25519V5ScalarBitsLeNthDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5MontRefMulDecomp"
+atom = "rNvXsa_NtCsk1SDsd9Puwl_16curve25519_dalek10montgomeryRNtB5_15MontgomeryPointINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtNtB7_6scalar6ScalarE3mul"
+fn_name = "c25519MontRefMul"
+out = "C25519V5MontRefMulDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5EdNegDecomp"
+atom = "rNvXso_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPointNtNtNtCs2kXltWtc1W_4core3ops5arith3Neg3neg"
+fn_name = "c25519EdNeg"
+out = "C25519V5EdNegDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5ScalarValMulDecomp"
+atom = "rNvXsv_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6ScalarNtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mul"
+fn_name = "c25519ScalarValMul"
+out = "C25519V5ScalarValMulDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.C25519V5ScalarValAddDecomp"
+atom = "rNvXsz_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6ScalarNtNtNtCs2kXltWtc1W_4core3ops5arith3Add3add"
+fn_name = "c25519ScalarValAdd"
+out = "C25519V5ScalarValAddDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5Compress256Decomp"
+atom = "rNvNtCsdxtPBhYKizk_4sha26sha25611compress256"
+fn_name = "sha2Compress256"
+out = "Sha2V5Compress256Decomp.lean"
+shards = 8
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5Compress512Decomp"
+atom = "rNvNtCsdxtPBhYKizk_4sha26sha51211compress512"
+fn_name = "sha2Compress512"
+out = "Sha2V5Compress512Decomp.lean"
+shards = 4
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5Compress256HwDecomp"
+atom = "rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compress"
+fn_name = "sha2Compress256Hw"
+out = "Sha2V5Compress256HwDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5HaclSha512InitDecomp"
+atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl11sha512_init"
+fn_name = "sha2HaclSha512Init"
+out = "Sha2V5HaclSha512InitDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5HaclSha512FinishDecomp"
+atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha512_finish"
+fn_name = "sha2HaclSha512Finish"
+out = "Sha2V5HaclSha512FinishDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5HaclSha256UpdateLastDecomp"
+atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_last"
+fn_name = "sha2HaclSha256UpdateLast"
+out = "Sha2V5HaclSha256UpdateLastDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5HaclSha512UpdateLastDecomp"
+atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha512_update_last"
+fn_name = "sha2HaclSha512UpdateLast"
+out = "Sha2V5HaclSha512UpdateLastDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5HaclSha512UpdateNblocksDecomp"
+atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl21sha512_update_nblocks"
+fn_name = "sha2HaclSha512UpdateNblocks"
+out = "Sha2V5HaclSha512UpdateNblocksDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5HaclHash256Decomp"
+atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl8hash_256"
+fn_name = "sha2HaclHash256"
+out = "Sha2V5HaclHash256Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5HaclHash384Decomp"
+atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl8hash_384"
+fn_name = "sha2HaclHash384"
+out = "Sha2V5HaclHash384Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5HaclHash512Decomp"
+atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl8hash_512"
+fn_name = "sha2HaclHash512"
+out = "Sha2V5HaclHash512Decomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.HmacV5LibcruxHmacDecomp"
+atom = "rNvCshkD2QSGMpml_12libcrux_hmac4hmac"
+fn_name = "hmacLibcruxHmac"
+out = "HmacV5LibcruxHmacDecomp.lean"
+shards = 4
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.AesV5Armv8ExpandKeyDecomp"
+atom = "rINvNtNtCsb7bNH8B6C8Z_3aes5armv86expand10expand_keyKj20_Kjf_ECs9gJywVhUl3q_13signal_crypto"
+fn_name = "aesArmv8ExpandKey"
+out = "AesV5Armv8ExpandKeyDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.AesV5Armv8InvExpandDecomp"
+atom = "rINvNtNtCsb7bNH8B6C8Z_3aes5armv86expand17inv_expanded_keysKjf_ECs9gJywVhUl3q_13signal_crypto"
+fn_name = "aesArmv8InvExpand"
+out = "AesV5Armv8InvExpandDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.AesV5DropDecryptorDecomp"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtCsjxYjlTL81BW_3cbc7decrypt9DecryptorNtNtCsb7bNH8B6C8Z_3aes10autodetect6Aes256EECs9gJywVhUl3q_13signal_crypto"
+fn_name = "aesDropDecryptor"
+out = "AesV5DropDecryptorDecomp.lean"
+args = ["x0"]
+ret = []
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.AesV5Armv8EncryptDecomp"
+atom = "rINvNtNtCsb7bNH8B6C8Z_3aes5armv86encdec7encryptKjf_ECs9gJywVhUl3q_13signal_crypto"
+fn_name = "aesArmv8Encrypt"
+out = "AesV5Armv8EncryptDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.AesV5Armv8DecryptDecomp"
+atom = "rINvNtNtCsb7bNH8B6C8Z_3aes5armv86encdec7decryptKjf_ECs9gJywVhUl3q_13signal_crypto"
+fn_name = "aesArmv8Decrypt"
+out = "AesV5Armv8DecryptDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.AesV5Armv8DecryptParDecomp"
+atom = "rINvNtNtCsb7bNH8B6C8Z_3aes5armv86encdec11decrypt_parKjf_INtNtCsiLq4j3OfiVB_7typenum4uint4UIntIBT_IBT_IBT_IBT_NtBV_5UTermNtNtBX_3bit2B1ENtB1W_2B0EB29_EB29_EB1U_EECs9gJywVhUl3q_13signal_crypto"
+fn_name = "aesArmv8DecryptPar"
+out = "AesV5Armv8DecryptParDecomp.lean"
+args = ["x0", "x1", "x2"]
+ret = []
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.AesV5CbcDecryptDecomp"
+atom = "rNvNtCs9gJywVhUl3q_13signal_crypto7aes_cbc19aes_256_cbc_decrypt"
+fn_name = "aesCbcDecrypt"
+out = "AesV5CbcDecryptDecomp.lean"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Sha2V5HaclSha256UpdateDecomp"
+atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_update"
+fn_name = "sha2HaclSha256Update"
+out = "Sha2V5HaclSha256UpdateDecomp.lean"
+shards = 8
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+v4_dead_offsets = [0x1ecc, 0x1ee8, 0x1f00, 0x1f18, 0x1f30, 0x1f48, 0x1f60, 0x1f78, 0x1f90, 0x1fa8, 0x1fc0, 0x1fd8, 0x1ff0, 0x2008, 0x2020, 0x2038, 0x2050]
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.AesV5CbcEncryptDecomp"
+atom = "rNvNtCs9gJywVhUl3q_13signal_crypto7aes_cbc19aes_256_cbc_encrypt"
+fn_name = "aesCbcEncrypt"
+out = "AesV5CbcEncryptDecomp.lean"
+shards = 4
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+v4_dead_offsets = [0x458, 0x45c, 0x468]

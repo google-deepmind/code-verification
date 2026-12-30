@@ -76,7 +76,7 @@ open Computational.Proofs.Hndl.Spqr.SingleUseBase
 /-- Lift a `ProbComp` into `OracleComp (unifSpec + S)` by forwarding uniform coins to `.inl`. -/
 @[expose] def liftProbTo {ι : Type} {S : OracleSpec.{0, 0} ι} {α : Type} (p : ProbComp α) :
     OracleComp (unifSpec + S) α :=
-  simulateQ (fun u => query (spec := unifSpec + S) (.inl u)) p
+  simulateQ (QueryImpl.mk fun u => query (spec := unifSpec + S) (.inl u)) p
 
 private theorem simulateQ_ofLift_id {α : Type} (p : ProbComp α) :
     simulateQ (QueryImpl.ofLift unifSpec ProbComp) p = p := by
@@ -91,9 +91,12 @@ private theorem simulateQ_liftProbTo {ι : Type} {S : OracleSpec.{0, 0} ι} {α 
     simulateQ (QueryImpl.ofLift unifSpec ProbComp + dec) (liftProbTo p) = p := by
   unfold liftProbTo
   rw [simulateQ_simulateQ]
-  have hfun : (fun q => simulateQ (QueryImpl.ofLift unifSpec ProbComp + dec)
-      (query (spec := unifSpec + S) (.inl q))) = QueryImpl.ofLift unifSpec ProbComp := by
-    funext q
+  have hfun : (QueryImpl.mk fun q => simulateQ (QueryImpl.ofLift unifSpec ProbComp + dec)
+      ((QueryImpl.mk fun u => query (spec := unifSpec + S) (.inl u)) q)) =
+      QueryImpl.ofLift unifSpec ProbComp := by
+    apply QueryImpl.ext
+    intro q
+    change simulateQ (QueryImpl.ofLift unifSpec ProbComp + dec) (query (spec := unifSpec + S) (.inl q)) = _
     rw [simulateQ_query_apply]
     rfl
   rw [hfun, simulateQ_ofLift_id]
@@ -104,11 +107,14 @@ theorem simulateQ_stateT_liftProbTo {ι σ : Type} {S : OracleSpec.{0, 0} ι} {�
       (liftProbTo p)).run s = (·, s) <$> p := by
   unfold liftProbTo
   rw [simulateQ_simulateQ]
-  have hfun : (fun q => simulateQ
+  have hfun : (QueryImpl.mk fun q => simulateQ
       ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) + dec)
-      (query (spec := unifSpec + S) (.inl q))) =
+      ((QueryImpl.mk fun u => query (spec := unifSpec + S) (.inl u)) q)) =
       (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) := by
-    funext q
+    apply QueryImpl.ext
+    intro q
+    change simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) + dec)
+      (query (spec := unifSpec + S) (.inl q)) = _
     rw [simulateQ_query_apply]
     rfl
   rw [hfun]
@@ -134,7 +140,7 @@ theorem isQueryBoundP_liftProbTo_pred {ι : Type} {S : OracleSpec.{0, 0} ι} {α
     simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query, id_eq]
     change OracleComp.IsQueryBoundP ((query (spec := unifSpec + S) (.inl u) :
       OracleComp (unifSpec + S) _) >>= fun r =>
-      simulateQ (fun u => query (spec := unifSpec + S) (.inl u)) (k r)) p n
+      simulateQ (QueryImpl.mk fun u => query (spec := unifSpec + S) (.inl u)) (k r)) p n
     rw [isQueryBoundP_query_bind]
     exact ⟨Or.inl (hp u), fun r => by simp only [hp u, ↓reduceIte]; exact ih r⟩
 
@@ -157,10 +163,10 @@ variable {Sc Pt CKey : Type} [Zero Pt] [SampleableType Sc]
       (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) :=
   let cka := hybridCkaScheme D K kdf
   let liftU : QueryImpl unifSpec
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := fun u =>
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := QueryImpl.mk fun u =>
     liftM (query (spec := unifSpec + mlkemDecapsSpec) (.inl u) : OracleComp (unifSpec + mlkemDecapsSpec) _)
   let sendH : QueryImpl (Party →ₒ Option (HybridMsg Pt × CKey))
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := fun P => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     if !(s.base.canSend P) || s.base.epoch P + 1 == tStar then return none
     if decide (2 ≤ tStar) && (s.base.epoch P + 1 == tStar - 1) then
@@ -181,14 +187,14 @@ variable {Sc Pt CKey : Type} [Zero Pt] [SampleableType Sc]
       set ({ s with base := s.base.afterSend P out.1 out.2.1 } : RevealDhState Sc Pt)
       return some out.2
   let sendAdvH : QueryImpl ((Party × HybridCoins Sc) →ₒ Option (HybridMsg Pt × CKey))
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := fun ⟨P, r⟩ => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := QueryImpl.mk fun ⟨P, r⟩ => do
     let s : RevealDhState Sc Pt ← get
     if !(s.base.canSend P) || !decide (s.base.epoch P + 1 + 2 ≤ tStar) then return none
     let out := cka.send (s.base.st P) r
     set ({ s with base := s.base.afterSend P out.1 out.2.1 } : RevealDhState Sc Pt)
     return some out.2
   let challH : QueryImpl (Party →ₒ Option (HybridMsg Pt × CKey))
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := fun P => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     if !(s.base.canSend P) || s.base.epoch P + 1 != tStar then return none
     let x ← liftM (liftProbTo (S := mlkemDecapsSpec) ($ᵗ Sc : ProbComp Sc))
@@ -201,7 +207,7 @@ variable {Sc Pt CKey : Type} [Zero Pt] [SampleableType Sc]
       RevealDhState Sc Pt)
     return some (T, I)
   let recvH : QueryImpl (Party →ₒ Option Unit)
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := fun P => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     if !(s.base.canReceive P) then return none
     match s.base.lastMsg with
@@ -211,18 +217,18 @@ variable {Sc Pt CKey : Type} [Zero Pt] [SampleableType Sc]
         RevealDhState Sc Pt)
       return some ()
   let corrH : QueryImpl (Party →ₒ Option (HybridState Sc Pt))
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := fun P => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     if s.base.allowCorr tStar || s.base.finished 1 tStar P then
       return some (s.base.st P)
     else
       return none
   let revDhH : QueryImpl (Party →ₒ CryptoGames.CKA.DDH.State Sc Pt)
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := fun P => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     return (s.base.st P).1
   let probeH : QueryImpl ((Party × HybridMsg Pt) →ₒ Option CKey)
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := fun ⟨P, T⟩ => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + mlkemDecapsSpec))) := QueryImpl.mk fun ⟨P, T⟩ => do
     let s : RevealDhState Sc Pt ← get
     match (s.base.st P).2 with
     | .ek _ => return none
@@ -268,11 +274,11 @@ from a broken-DH (`revealDh` + `probeDecaps`) hybrid CKA adversary `A`. -/
       (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) :=
   let cka := hybridCkaScheme D K kdf
   let liftU : QueryImpl unifSpec
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := fun u =>
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := QueryImpl.mk fun u =>
     liftM (query (spec := unifSpec + MACScheme.prfSpec Pt CKey) (.inl u) : OracleComp
       (unifSpec + MACScheme.prfSpec Pt CKey) _)
   let sendH : QueryImpl (Party →ₒ Option (HybridMsg Pt × CKey))
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := fun P => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     if !(s.base.canSend P) || s.base.epoch P + 1 == tStar then return none
     let r ← liftM (liftProbTo (S := MACScheme.prfSpec Pt CKey)
@@ -281,14 +287,14 @@ from a broken-DH (`revealDh` + `probeDecaps`) hybrid CKA adversary `A`. -/
     set ({ s with base := s.base.afterSend P out.1 out.2.1 } : RevealDhState Sc Pt)
     return some out.2
   let sendAdvH : QueryImpl ((Party × HybridCoins Sc) →ₒ Option (HybridMsg Pt × CKey))
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := fun ⟨P, r⟩ => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := QueryImpl.mk fun ⟨P, r⟩ => do
     let s : RevealDhState Sc Pt ← get
     if !(s.base.canSend P) || !decide (s.base.epoch P + 1 + 2 ≤ tStar) then return none
     let out := cka.send (s.base.st P) r
     set ({ s with base := s.base.afterSend P out.1 out.2.1 } : RevealDhState Sc Pt)
     return some out.2
   let challH : QueryImpl (Party →ₒ Option (HybridMsg Pt × CKey))
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := fun P => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     if !(s.base.canSend P) || s.base.epoch P + 1 != tStar then return none
     let r ← liftM (liftProbTo (S := MACScheme.prfSpec Pt CKey)
@@ -300,7 +306,7 @@ from a broken-DH (`revealDh` + `probeDecaps`) hybrid CKA adversary `A`. -/
     let I ← liftM (MACScheme.evalQuery (Input := Pt) (Tag := CKey) dhOut.2.2)
     return some (out.2.1, I)
   let recvH : QueryImpl (Party →ₒ Option Unit)
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := fun P => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     if !(s.base.canReceive P) then return none
     match s.base.lastMsg with
@@ -310,18 +316,18 @@ from a broken-DH (`revealDh` + `probeDecaps`) hybrid CKA adversary `A`. -/
         RevealDhState Sc Pt)
       return some ()
   let corrH : QueryImpl (Party →ₒ Option (HybridState Sc Pt))
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := fun P => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     if s.base.allowCorr tStar || s.base.finished 1 tStar P then
       return some (s.base.st P)
     else
       return none
   let revDhH : QueryImpl (Party →ₒ CryptoGames.CKA.DDH.State Sc Pt)
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := fun P => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     return (s.base.st P).1
   let probeH : QueryImpl ((Party × HybridMsg Pt) →ₒ Option CKey)
-      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := fun ⟨P, T⟩ => do
+      (StateT (RevealDhState Sc Pt) (OracleComp (unifSpec + MACScheme.prfSpec Pt CKey))) := QueryImpl.mk fun ⟨P, T⟩ => do
     let s : RevealDhState Sc Pt ← get
     match (s.base.st P).2 with
     | .ek _ => return none
@@ -419,9 +425,9 @@ theorem redMlKemCca_decaps_query_bound (D : DHFun Sc Pt) (K : MlKem) (kdf : Pt �
       · simp [isProbeQuery, redMlKemCcaImpl]
       · simp only [isProbeQuery, ↓reduceIte, redMlKemCcaImpl, QueryImpl.add_apply_inr,
           StateT.run_bind, StateT.run_get, pure_bind]
-        cases (s.base.st P).2 <;> try simp
+        cases (s.base.st P).2 <;> simp
         split_ifs <;> try simp
-        cases s.challCt <;> try simp
+        cases s.challCt <;> simp
         split_ifs
         · simp
         · simp only [StateT.run_bind, liftM_stateT_run, bind_assoc, pure_bind, mlkemDecapsQuery]
@@ -432,7 +438,7 @@ theorem redMlKemCca_decaps_query_bound (D : DHFun Sc Pt) (K : MlKem) (kdf : Pt �
           ((simulateQ (redMlKemCcaImpl D K kdf tStar pkStar ctStar ssStar) A).run' s)
           (fun q => q.isRight) q_probe := fun s => by
       rw [StateT.run'_eq]
-      exact (OracleComp.isQueryBound_map_iff _ _ _ _ _).mpr
+      exact (OracleComp.isQueryBoundP_map_iff _ _ _).mpr
         (OracleComp.IsQueryBoundP.simulateQ_run_StateT_of_step hA hstep s)
     exact (OracleComp.isQueryBoundP_bind (isQueryBoundP_liftProbTo _ 0) (m := q_probe) fun x₀ _ => by
       split_ifs
@@ -598,7 +604,7 @@ theorem redSpqrKdfPrf_at_most_one_query (D : DHFun Sc Pt) (K : MlKem) (kdf : Pt 
             exact ih (some ((hybridCkaScheme D K kdf).receive (s.base.st P) T).2) s
   exact (OracleComp.isQueryBoundP_bind (isQueryBoundP_liftProbTo _ 0) (m := 1) fun k _ => by
     change OracleComp.IsQueryBoundP (Prod.fst <$> (simulateQ (redSpqrKdfPrfImpl D K kdf tStar) A).run _) _ 1
-    refine (OracleComp.isQueryBound_map_iff _ _ _ _ _).mpr ?_
+    refine (OracleComp.isQueryBoundP_map_iff _ _ _).mpr ?_
     have h := haux A { base := CryptoGames.CKA.initState (hybridCkaScheme D K kdf) k false }
     rwa [show usedEpochGe tStar
       ({ base := CryptoGames.CKA.initState (hybridCkaScheme D K kdf) k false } : RevealDhState Sc Pt) = false by
@@ -631,7 +637,7 @@ private def revealDhCustomImpl (D : DHFun Sc Pt) (K : MlKem) (kdf : Pt → MlKem
 private def lazyChallH (D : DHFun Sc Pt) (K : MlKem) (tStar : ℕ)
     (challKey : Pt → Option (MlKemCt × MlKemSS) → ProbComp CKey) :
     QueryImpl (Party →ₒ Option (HybridMsg Pt × CKey)) (StateT (RevealDhState Sc Pt) ProbComp) :=
-  fun P => do
+  QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     if !(s.base.canSend P) || s.base.epoch P + 1 != tStar then return none
     let r ← liftM ($ᵗ (HybridCoins Sc) : ProbComp (HybridCoins Sc))
@@ -650,7 +656,7 @@ private def lazyChallH (D : DHFun Sc Pt) (K : MlKem) (tStar : ℕ)
 private def eagerChallH (D : DHFun Sc Pt) (K : MlKem) (tStar : ℕ)
     (challKey : Pt → Option (MlKemCt × MlKemSS) → ProbComp CKey) (mStar : MlKemRand) :
     QueryImpl (Party →ₒ Option (HybridMsg Pt × CKey)) (StateT (RevealDhState Sc Pt) ProbComp) :=
-  fun P => do
+  QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     if !(s.base.canSend P) || s.base.epoch P + 1 != tStar then return none
     let x ← liftM ($ᵗ Sc : ProbComp Sc)
@@ -671,7 +677,7 @@ private def eagerSendH (D : DHFun Sc Pt) (K : MlKem) (kdf : Pt → MlKemSS → C
     (tStar : ℕ) (seedStar : MlKemSeed) :
     QueryImpl (Party →ₒ Option (HybridMsg Pt × CKey)) (StateT (RevealDhState Sc Pt) ProbComp) :=
   let cka := hybridCkaScheme D K kdf
-  fun P => do
+  QueryImpl.mk fun P => do
     let s : RevealDhState Sc Pt ← get
     if !(s.base.canSend P) || s.base.epoch P + 1 == tStar then return none
     if decide (2 ≤ tStar) && (s.base.epoch P + 1 == tStar - 1) then
@@ -793,9 +799,9 @@ private theorem lazyCustomBranch_eq_revealDh [SampleableType CKey]
   · simp [lazyCustomImpl, revealDhCustomImpl, revealDhOracleImpl, revealDhExposureImpl, φ]
   · simp only [lazyCustomImpl, revealDhCustomImpl, revealDhOracleImpl, revealDhProbeImpl,
       QueryImpl.add_apply_inr, StateT.run_bind, StateT.run_get, pure_bind, φ]
-    cases hst : (s.base.st P).2 <;> try simp
+    cases hst : (s.base.st P).2 <;> simp
     split_ifs
-    · cases hct : s.challCt <;> try simp [hct]
+    · cases hct : s.challCt <;> simp [hct]
       split_ifs <;> simp [hct, hybridCkaScheme, hst]
     · simp [hybridCkaScheme, hst]
 
@@ -1165,7 +1171,7 @@ private theorem eagerCustomBranch_eq_lazy (D : DHFun Sc Pt) (K : MlKem)
   by_cases h1 : tStar = 1
   · subst h1
     have hEqImpl : ∀ sS mS, eagerBothImpl D K kdf 1 challKey sS mS = eagerMImpl D K kdf 1 challKey mS := fun sS mS => by
-      funext t; rcases t with _ | (((((P | _) | _) | _) | _) | _) | _ <;> try rfl
+      apply QueryImpl.ext; intro t; rcases t with _ | (((((P | _) | _) | _) | _) | _) | _ <;> try rfl
       apply StateT.ext
       intro s
       simp only [eagerBothImpl, eagerMImpl, revealDhCustomImpl, eagerSendH, QueryImpl.add_apply_inr,
@@ -1506,7 +1512,7 @@ private theorem sim_redMlKemCca_eq_eagerInner (D : DHFun Sc Pt) (K : MlKem)
     (henc : mlkemEncaps K (mlkemKeyGen K seedStar).1 mStar = some (ctStar, ssReal)) :
     let kp := mlkemKeyGen K seedStar
     let decImpl : QueryImpl mlkemDecapsSpec ProbComp :=
-      fun ct => if ct == ctStar then pure none else pure (some (mlkemDecaps K kp.2 ct))
+      QueryImpl.mk fun ct => if ct == ctStar then pure none else pure (some (mlkemDecaps K kp.2 ct))
     simulateQ (QueryImpl.ofLift unifSpec ProbComp + decImpl) (redMlKemCca D K kdf tStar A kp.1 ctStar ssStar) =ᵈ
       eagerInner D K kdf tStar (fun dh _ => pure (kdf dh ssStar)) A seedStar mStar := by
   intro kp decImpl
@@ -1829,10 +1835,8 @@ private theorem eagerInner_congr_challKey (D : DHFun Sc Pt) (K : MlKem) (kdf : P
       (kemTrackInv_preserved D K kdf tStar ht ck₁ seedStar mStar) (fun t s hI => ?_) A hinit
     rw [SingleUseBase.map_snd_id]
     rcases t with u | (((((P | ⟨P, r⟩) | P) | P) | P) | P) | ⟨P, T⟩ <;>
-      first
-        | (simp only [id_eq, eagerBothImpl, revealDhCustomImpl, QueryImpl.add_apply_inl,
+      try (simp only [id_eq, eagerBothImpl, revealDhCustomImpl, QueryImpl.add_apply_inl,
             QueryImpl.add_apply_inr]; exact EvalDistEq.rfl)
-        | skip
     simp only [id_eq, eagerBothImpl, revealDhCustomImpl, eagerChallH, QueryImpl.add_apply_inr,
       QueryImpl.add_apply_inl, StateT.run_bind, StateT.run_get, pure_bind]
     by_cases h1 : (!(s.base.canSend P) || s.base.epoch P + 1 != tStar) = true
@@ -1871,7 +1875,7 @@ private theorem hop1_mlkemIndCca (D : DHFun Sc Pt) (K : MlKem) (kdf : Pt → MlK
     | some (ctStar, ssReal) => do
       let ss ← if b then ($ᵗ MlKemSS : ProbComp MlKemSS) else pure ssReal
       let decImpl : QueryImpl mlkemDecapsSpec ProbComp :=
-        fun ct => if ct == ctStar then pure none else pure (some (mlkemDecaps K kp.2 ct))
+        QueryImpl.mk fun ct => if ct == ctStar then pure none else pure (some (mlkemDecaps K kp.2 ct))
       simulateQ (QueryImpl.ofLift unifSpec ProbComp + decImpl) (redMlKemCca D K kdf tStar A kp.1 ctStar ss)
   have hprod : ∀ (h : MlKemSeed × MlKemRand → ProbComp Bool),
       (do let s ← ($ᵗ MlKemSeed : ProbComp MlKemSeed); let m ← ($ᵗ MlKemRand : ProbComp
@@ -1982,7 +1986,8 @@ private theorem redSpqrKdfPrf_sim_eq [DecidableEq Pt] [SampleableType CKey]
   · dsimp only at hk hb htab; rcases t with u | (((((P | ⟨P, r⟩) | P) | P) | P) | P) | ⟨P, T⟩ <;> intro z hz
     · simp only [QueryImpl.flattenStateT_mapStateTBase_apply_run, redSpqrKdfPrfImpl,
         QueryImpl.add_apply_inl, liftM_stateT_run, simulateQ_bind, simulateQ_pure, simulateQ_query_apply,
-        prfOuter, StateT.run_bind, map_bind, mem_support_bind_iff] at hz
+        prfOuter, StateT.run_bind, StateT.run_pure, map_bind, map_pure, mem_support_bind_iff,
+        mem_support_pure_iff] at hz
       rcases hz with ⟨w, hw, rfl⟩; have hw2 :=
                   mem_support_liftTarget_ofLift_run hw; exact ⟨hw2 ▸ hk, hw2 ▸ hb, fun hbt hu => hw2 ▸ htab hbt hu⟩
     · simp only [QueryImpl.flattenStateT_mapStateTBase_apply_run, redSpqrKdfPrfImpl,

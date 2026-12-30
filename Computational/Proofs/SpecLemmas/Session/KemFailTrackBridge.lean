@@ -16,7 +16,7 @@ public import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCalibDefs
 import Computational.Proofs.SpecLemmas.Session.GameRCoinLogged
 import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 public import ToMathlib.MeasureTheory.Measure.Bool
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.OracleComp.SimSemantics.SimulateQ
 import VCVio.EvalDist.Monad.Basic
 import VCVio.EvalDist.ProbabilityBounds
@@ -154,7 +154,7 @@ abbrev KemFailSessionTrack (F : ShaCompress) (C : Type) : Type :=
     (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Option (BitVec 512)) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (KemFailSessionTrack F C) ProbComp)) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -179,7 +179,7 @@ abbrev KemFailSessionTrack (F : ShaCompress) (C : Type) : Type :=
     (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Msg × Option (BitVec 512)) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (KemFailSessionTrack F C) ProbComp)) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -207,7 +207,7 @@ abbrev KemFailSessionTrack (F : ShaCompress) (C : Type) : Type :=
     (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
       (StateT (GameState St Msg C) (StateT (KemFailSessionTrack F C) ProbComp)) :=
-  fun ⟨Q, w⟩ => do
+  QueryImpl.mk fun ⟨Q, w⟩ => do
     let (_, honestWires) ← StateT.lift get
     let j? := honestWires.reverse.findIdx? (fun wp => wp.1 == w && wp.2 == Q.other)
     let res ← liftStateT (deliverR sm cfg (Q, w))
@@ -225,10 +225,10 @@ abbrev KemFailSessionTrack (F : ShaCompress) (C : Type) : Type :=
       (StateT (GameState St Msg C) (StateT (KemFailSessionTrack F C) ProbComp)) :=
   transmitRTrackHalted F K sm Δ qep cfg + challRTrackHalted F K sm Δ qep cfg +
     deliverRTrackHalted F K sm cfg +
-    ((fun q => liftStateT (injectR sm Δ qep cfg q)) :
+    (QueryImpl.mk (fun q => liftStateT (injectR sm Δ qep cfg q)) :
       QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
         (StateT (GameState St Msg C) (StateT (KemFailSessionTrack F C) ProbComp))) +
-    ((fun P => liftStateT (corrR cfg P)) :
+    (QueryImpl.mk (fun P => liftStateT (corrR cfg P)) :
       QueryImpl (Party →ₒ Option St)
         (StateT (GameState St Msg C) (StateT (KemFailSessionTrack F C) ProbComp)))
 
@@ -502,7 +502,7 @@ private def transmitRGhost {Key St Msg RCoins C : Type} (halted : Bool)
     (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Option (BitVec 512)) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (TL F C) ProbComp)) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -516,7 +516,7 @@ private def challRGhost {Key St Msg RCoins C : Type} (halted : Bool)
     (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Msg × Option (BitVec 512)) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (TL F C) ProbComp)) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -534,7 +534,7 @@ private def deliverRGhost {Key St Msg RCoins C : Type}
     (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
       (StateT (GameState St Msg C) (StateT (TL F C) ProbComp)) :=
-  fun ⟨Q, w⟩ => do
+  QueryImpl.mk fun ⟨Q, w⟩ => do
     let ((_, honestWires), _) ← StateT.lift get
     let j? := honestWires.reverse.findIdx? (fun wp => wp.1 == w && wp.2 == Q.other)
     let res ← liftStateT (deliverR sm cfg (Q, w))
@@ -552,10 +552,10 @@ private def oracleImplRGhost {Key St Msg RCoins C : Type}
       (StateT (GameState St Msg C) (StateT (TL F C) ProbComp)) :=
   transmitRGhost halted F K sm Δ qep cfg + challRGhost halted F K sm Δ qep cfg +
     deliverRGhost F K sm cfg +
-    ((fun q => liftStateT (injectR sm Δ qep cfg q)) :
+    (QueryImpl.mk (fun q => liftStateT (injectR sm Δ qep cfg q)) :
       QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
         (StateT (GameState St Msg C) (StateT (TL F C) ProbComp))) +
-    ((fun P => liftStateT (corrR cfg P)) :
+    (QueryImpl.mk (fun P => liftStateT (corrR cfg P)) :
       QueryImpl (Party →ₒ Option St)
         (StateT (GameState St Msg C) (StateT (TL F C) ProbComp)))
 

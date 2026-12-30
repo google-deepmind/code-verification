@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Shared Curve25519 / Ed25519 Memory Layouts & Cross-Module `AbiSpec`s (`EdwardsDefs`)

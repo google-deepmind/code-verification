@@ -22,7 +22,7 @@ import LibsignalBinary.Proofs.Runtime.Top
 import LibsignalBinary.Proofs.Wire.Top
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol1
 import BugInjection.Proofs.Computational.Common.CarveKit
-import BugInjection.Proofs.Computational.Tier1a.Bug22ConsumeMkDecomp
+import BugInjection.Proofs.Computational.Tier1a.MutantAtoms
 import BugInjection.Proofs.Computational.Tier1a.PrekeyRecvExec
 import BugInjection.Proofs.Computational.Tier1a.PrekeyRecvDom
 import BugInjection.Proofs.Computational.Tier1a.PrekeyRecvLeaf2

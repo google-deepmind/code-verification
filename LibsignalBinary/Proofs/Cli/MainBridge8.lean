@@ -21,6 +21,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.ConsumerBridges
 import LibsignalBinary.Proofs.SignalSession.SessionCap.TopStateTight
 import LibsignalBinary.Proofs.Protocol.BundlePure
 import LibsignalBinary.Proofs.Cli.SpqrSendEncryptPure
+import LibsignalBinary.Proofs.SpecLemmas.FsFold
 import LibsignalBinary.Proofs.SpecLemmas.SignalSession.Run
 import LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout
 import LibsignalBinary.Proofs.Cli.ParseDefs
@@ -131,7 +132,7 @@ open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (
 )
 open LibsignalBinary.Proofs.Cli.MainExecDefs (
   COMMIT_PHYS COMMIT_SLOTS CommitDirValid CommitEntryValid CommitStoresValid
-  coinsPathBytes commitDirChanges commitStoresEntries mainValidPhys mainValidSlots
+  coinsPathBytes commitDirChanges commitDirTree commitStoresEntries commitStoresTree mainValidPhys mainValidSlots
 )
 open LibsignalBinary.Proofs.Cli.MainRunDefs (
   BundleAllValidRead BundleFileValidRead CLI_RUN_FIXED_PHYS CLI_RUN_FIXED_SLOTS addressFileBytes
@@ -141,7 +142,7 @@ open LibsignalBinary.Proofs.Cli.MainRunDefs (
 )
 open LibsignalBinary.Proofs.Cli.Spec (BundleFilesFlatRaw BundleReadWithinCap parseBundleDir pkToE? pkVecTag? pqSessionOf)
 open LibsignalBinary.Proofs.Cli.MainBridge1 (
-  ValidComp cStringOfBytes_pathBytes cStringOfBytes_static filesFold_entries_of_flat
+  StdFsTree ValidComp cStringOfBytes_pathBytes cStringOfBytes_static filesFold_entries_of_flat
   normalizePath_single revLookup revLookup_append splitSlash_single validComp_storeDirs
 )
 open LibsignalBinary.Proofs.Cli.MainBridge2 (
@@ -787,13 +788,14 @@ private theorem ratchetEnc_bridge_for {pops : CliProtocolModelOps} {sops : CliSt
     {st : PqParty} (hdom : PqxdhPartyInSpecDomainFor realPEParams aA aB st)
     (ptext : List (BitVec 8)) (r : List.Vector (BitVec 8) 64) (hpt : ptext.length ≤ stdinCapBytes) :
     let inp := pqSendInputsFor realPEParams aA aB st ptext r
+    let tree := (initFsState (cliProcessInputs inp)).tree
     let entries := (initFsState (cliProcessInputs inp)).entries
     let rName := bytesOfString (addrOfParty aA aB st.party.other).name
     let rDev := BitVec.ofNat 8 (addrOfParty aA aB st.party.other).device
     let lName := bytesOfString (addrOfParty aA aB st.party).name
     let lDev := BitVec.ofNat 8 (addrOfParty aA aB st.party).device
     let evalRes := ratchetEncEval realCrypto.F realPqxdhPrims.K pops sops entries ptext rName rDev lName lDev [] [] [] r.toList
-    ratchetEncDom realCrypto.F realPqxdhPrims.K pops sops entries ptext rName rDev lName lDev [] [] [] r.toList ∧
+    ratchetEncDom realCrypto.F realPqxdhPrims.K pops sops tree ptext rName rDev lName lDev [] [] [] r.toList ∧
     (∀ cm c1 c2 c3, evalRes = .ok (cm, c1, c2, c3) → cmSerializedLen cm ≤ ptext.length + 65536) ∧
     (match pqSendModelFor realPEParams aA aB st ptext r.toList with
      | none => evalRes = .panic | some none => evalRes = .err
@@ -803,7 +805,7 @@ private theorem ratchetEnc_bridge_for {pops : CliProtocolModelOps} {sops : CliSt
            [(addressTextBytes rName rDev, encodeRecordUnderExtras (fun _ => x) g')]) ∧
          encodeSendWire cm = wire ∧ st' = { st with peerId := some remIk, session := some (x, g') } ∧
          (encodeRecordUnderExtras (fun _ => x) g').length ≤ FS_SAFE_MAX_FILESIZE) := by
-  intro inp entries rName rDev lName lDev evalRes
+  intro inp tree entries rName rDev lName lDev evalRes
   have hcap_val : stdinCapBytes = 1048576 := rfl
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams) (aA := aA) (aB := aB) (st := st)
     (cmd := .send (addrOfParty aA aB st.party.other)) (coins := r.toList) (stdin := ptext) hpair nil_dirs_bundle bundleFlat_nil
@@ -813,7 +815,7 @@ private theorem ratchetEnc_bridge_for {pops : CliProtocolModelOps} {sops : CliSt
     (cmd := .send (addrOfParty aA aB st.party.other)) (coins := r.toList) (stdin := ptext) nil_dirs_bundle bundleFlat_nil).2.2.2.1
   have hp_len (Q : Party) : (bytesOfString (addrOfParty aA aB Q).name).length ≤ 8180 := by
     rw [bytesOfString_validCliName_length (validCliAddress_of_pair hpair Q)]; decide
-  have hdom_enc : ratchetEncDom realCrypto.F realPqxdhPrims.K pops sops entries ptext rName rDev lName lDev [] [] [] r.toList := by
+  have hdom_enc : ratchetEncDom realCrypto.F realPqxdhPrims.K pops sops tree ptext rName rDev lName lDev [] [] [] r.toList := by
     refine ⟨hp_len _, hp_len _,
       serviceIdParse_validCliName (validCliAddress_of_pair hpair _),
       serviceIdParse_validCliName (validCliAddress_of_pair hpair _),
@@ -823,7 +825,9 @@ private theorem ratchetEnc_bridge_for {pops : CliProtocolModelOps} {sops : CliSt
         dsimp only [entries, inp, rName, rDev, pqSendInputsFor] at hg
         exact sessDeserBounded_pqInputsFor (cmd := .send (addrOfParty aA aB st.party.other))
           (coins := r.toList) (stdin := ptext) hlaws hpair hdom nil_dirs_bundle bundleFlat_nil hg hne, ?_⟩
-    intro prev curr hls; dsimp only [entries, inp, rName, rDev, pqSendInputsFor] at hls; rw [hload] at hls
+    intro prev curr hls; dsimp only [tree, entries, inp, rName, rDev, pqSendInputsFor] at hls
+    rw [show (initFsState (cliProcessInputs (pqInputsFor realPEParams aA aB st (.send (addrOfParty aA aB st.party.other)) [] r.toList ptext))).tree.entries =
+        (initFsState (cliProcessInputs (pqInputsFor realPEParams aA aB st (.send (addrOfParty aA aB st.party.other)) [] r.toList ptext))).entries from rfl, hload] at hls
     cases hs : st.session with
     | none => simp [hs] at hls
     | some xg =>
@@ -1062,13 +1066,14 @@ private theorem ratchetDecSignal_bridge_for {pops : CliProtocolModelOps} {sops :
     {body : List (BitVec 8)} {sm : SignalMessage} (rc : BitVec 256)
     (hbody : body.length ≤ stdinCapBytes) (htf : SignalMessage.tryFrom protoSignalCodec body = .ok sm) :
     let inp := pqRecvInputsFor realPEParams aA aB st (wireWhisper :: body) rc
+    let tree := (initFsState (cliProcessInputs inp)).tree
     let entries := (initFsState (cliProcessInputs inp)).entries
     let rName := bytesOfString (addrOfParty aA aB st.party.other).name
     let rDev := BitVec.ofNat 8 (addrOfParty aA aB st.party.other).device
     let lName := bytesOfString (addrOfParty aA aB st.party).name
     let lDev := BitVec.ofNat 8 (addrOfParty aA aB st.party).device
     let evalRes := ratchetDecSignalEval realCrypto.F realPqxdhPrims.K pops sops entries sm rName rDev lName lDev [] [] [] (keyToBytes32 rc)
-    ratchetDecSignalDom realCrypto.F realPqxdhPrims.K pops sops entries sm rName rDev lName lDev [] [] [] (keyToBytes32 rc) ∧
+    ratchetDecSignalDom realCrypto.F realPqxdhPrims.K pops sops tree sm rName rDev lName lDev [] [] [] (keyToBytes32 rc) ∧
     (match pqRecvWhisperModelFor realPEParams aA aB st body rc with
      | none => evalRes = .panic | some none => evalRes = .err
      | some (some (st', pt)) =>
@@ -1076,7 +1081,7 @@ private theorem ratchetDecSignal_bridge_for {pops : CliProtocolModelOps} {sops :
            [(addressTextBytes rName rDev, encodeRecordUnderExtras (fun _ => x) g')]) ∧
          st' = { st with peerId := some remIk, session := some (x, g') } ∧
          (encodeRecordUnderExtras (fun _ => x) g').length ≤ FS_SAFE_MAX_FILESIZE) := by
-  intro inp entries rName rDev lName lDev evalRes
+  intro inp tree entries rName rDev lName lDev evalRes
   obtain ⟨hser, hser9, hct_le, hpq_le⟩ := signalMessage_tryFrom_bounds htf; have hcap_val : stdinCapBytes = 1048576 := rfl
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams) (aA := aA) (aB := aB) (st := st)
     (cmd := .recv (addrOfParty aA aB st.party.other)) (coins := keyToBytes32 rc) (stdin := wireWhisper :: body) hpair nil_dirs_bundle bundleFlat_nil
@@ -1086,7 +1091,7 @@ private theorem ratchetDecSignal_bridge_for {pops : CliProtocolModelOps} {sops :
     (cmd := .recv (addrOfParty aA aB st.party.other)) (coins := keyToBytes32 rc) (stdin := wireWhisper :: body) nil_dirs_bundle bundleFlat_nil).2.2.2.1
   have hp_len (Q : Party) : (bytesOfString (addrOfParty aA aB Q).name).length ≤ 8180 := by
     rw [bytesOfString_validCliName_length (validCliAddress_of_pair hpair Q)]; decide
-  have hdom_dec : ratchetDecSignalDom realCrypto.F realPqxdhPrims.K pops sops entries sm rName rDev lName lDev [] [] [] (keyToBytes32 rc) := by
+  have hdom_dec : ratchetDecSignalDom realCrypto.F realPqxdhPrims.K pops sops tree sm rName rDev lName lDev [] [] [] (keyToBytes32 rc) := by
     refine ⟨hp_len _, hp_len _,
       serviceIdParse_validCliName (validCliAddress_of_pair hpair _),
       serviceIdParse_validCliName (validCliAddress_of_pair hpair _),
@@ -1097,7 +1102,9 @@ private theorem ratchetDecSignal_bridge_for {pops : CliProtocolModelOps} {sops :
         dsimp only [entries, inp, rName, rDev, pqRecvInputsFor] at hg
         exact sessDeserBounded_pqInputsFor (cmd := .recv (addrOfParty aA aB st.party.other))
           (coins := keyToBytes32 rc) (stdin := wireWhisper :: body) hlaws hpair hdom nil_dirs_bundle bundleFlat_nil hg hne, ?_⟩
-    intro prev curr hls; dsimp only [entries, inp, rName, rDev, pqRecvInputsFor] at hls; rw [hload] at hls
+    intro prev curr hls; dsimp only [tree, entries, inp, rName, rDev, pqRecvInputsFor] at hls
+    rw [show (initFsState (cliProcessInputs (pqInputsFor realPEParams aA aB st (.recv (addrOfParty aA aB st.party.other)) [] (keyToBytes32 rc) (wireWhisper :: body)))).tree.entries =
+        (initFsState (cliProcessInputs (pqInputsFor realPEParams aA aB st (.recv (addrOfParty aA aB st.party.other)) [] (keyToBytes32 rc) (wireWhisper :: body)))).entries from rfl, hload] at hls
     cases hs : st.session with
     | none => simp [hs] at hls
     | some xg =>
@@ -1290,7 +1297,7 @@ private theorem handshakeInitDom_of_readBundleData?_for {pops : CliProtocolModel
     let peerAddr := addrOfParty aA aB st.party.other
     let myAddr := addrOfParty aA aB st.party
     let inp := pqInputsFor realPEParams aA aB st (.init peerAddr bundleDir) extra t.toList []
-    handshakeInitDom realCrypto.F realPqxdhPrims.K pops sops (initFsState (cliProcessInputs inp)).entries
+    handshakeInitDom realCrypto.F realPqxdhPrims.K pops sops (initFsState (cliProcessInputs inp)).tree
       (bytesOfString peerAddr.name) (BitVec.ofNat 8 peerAddr.device)
       (bytesOfString myAddr.name) (BitVec.ofNat 8 myAddr.device) [] [] [] bd t.toList := by
   intro peerAddr myAddr inp
@@ -1308,10 +1315,10 @@ private theorem handshakeInitDom_of_readBundleData?_for {pops : CliProtocolModel
     ext_dirValidRead_nil _ _ _ ▸ hdvr.2.2.2.2.1 peerAddr (validCliAddress_of_pair hpair st.party.other) [] nofun,
     by decide, by decide,
     fun bs hg hne => sessDeserBounded_pqInputsFor hlaws hpair hdom (cmd := .init peerAddr bundleDir) (coins := t.toList) (stdin := []) (by simp) hextra_f hg hne,
-    (fun prev curr hls => by dsimp only [inp] at hls; rw [hload, hs_none] at hls; cases hls), ?_, Or.inl hlaws.allow_excuse, hlaws.allow_alloc_format, hlaws.allow_set_unack⟩
+    (fun prev curr hls => by dsimp only [inp] at hls; rw [show (initFsState (cliProcessInputs (pqInputsFor realPEParams aA aB st (.init peerAddr bundleDir) extra t.toList []))).tree.entries = (initFsState (cliProcessInputs (pqInputsFor realPEParams aA aB st (.init peerAddr bundleDir) extra t.toList []))).entries from rfl, hload, hs_none] at hls; cases hls), ?_, Or.inl hlaws.allow_excuse, hlaws.allow_alloc_format, hlaws.allow_set_unack⟩
   intro prev curr ourIk ourIdSk dh4Opt sendRk sendCk pqState localRegId hls _ _ baseKp tape1
   rcases hls with hls | ⟨_, rfl, rfl⟩
-  · dsimp only [inp] at hls; rw [hload, hs_none] at hls; cases hls
+  · dsimp only [inp] at hls; rw [show (initFsState (cliProcessInputs (pqInputsFor realPEParams aA aB st (.init peerAddr bundleDir) extra t.toList []))).tree.entries = (initFsState (cliProcessInputs (pqInputsFor realPEParams aA aB st (.init peerAddr bundleDir) extra t.toList []))).entries from rfl, hload, hs_none] at hls; cases hls
   · have hic : (initKemCoins tape1).length = 32 := by simp [initKemCoins]
     obtain ⟨kemOut, hkem_out⟩ := eq_self_ex (realPqxdhPrims.encaps ⟨bd.kyberPreKeyPublicRaw, hbd_bounds.2.2⟩ ⟨initKemCoins tape1, hic⟩)
     have hkem_eq : pops.kyberEncaps bd.kyberPreKeyPublicRaw (initKemCoins tape1) = (kemOut.1.toList, kemOut.2.toList) := by
@@ -1544,9 +1551,17 @@ theorem pksmParse_inner_tryFrom {body : List (BitVec 8)} {pm : PreKeySignalMessa
       rcases hmsg : m.message with _ | msg; · rw [hbk, hik, hmsg] at h; cases h
       rcases hsid : m.signedPreKeyId with _ | sid; · rw [hbk, hik, hmsg, hsid] at h; cases h
       rw [hbk, hik, hmsg, hsid] at h; dsimp only at h; split_ifs at h
-      rcases h1 : PublicKey.deserialize bk with _ | _ <;> rcases h2 : PublicKey.deserialize ik with _ | _ <;>
-        rcases h3 : SignalMessage.tryFrom protoSignalCodec msg with _ | _ <;> rw [h1, h2, h3] at h <;> try cases h
-      dsimp only; rw [(signalMessage_tryFrom_bounds h3).1]; exact h3
+      cases h1 : PublicKey.deserialize bk with
+      | error _ => rw [h1] at h; cases h
+      | ok _ =>
+        cases h2 : PublicKey.deserialize ik with
+        | error _ => rw [h1, h2] at h; cases h
+        | ok _ =>
+          cases h3 : SignalMessage.tryFrom protoSignalCodec msg with
+          | error _ => rw [h1, h2, h3] at h; cases h
+          | ok _ =>
+            rw [h1, h2, h3] at h; cases h
+            dsimp only; rw [(signalMessage_tryFrom_bounds h3).1]; exact h3
 
 theorem pkToE?_inv {pm : PreKeySignalMessage} {m : PreKeyMessageFields} (hpk : pkToE? pm = some m) :
     pm.messageVersion = 4#8 ∧ pm.registrationId = m.regId ∧ pm.preKeyId = m.opkId ∧
@@ -1932,15 +1947,15 @@ theorem mainValidSlots_default_le (pops : CliProtocolModelOps) (sops : CliStores
   | .keygen _ n => .keygen peerName peerDev (BitVec.ofNat 32 n)
 
 @[expose] def cliExecPre
-    (rd : (FsPath → Option FsEntry) → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) → Prop)
+    (rd : FsTree → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) → Prop)
     (re : (FsPath → Option FsEntry) → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) → HrmEval (StoresState × List (BitVec 8)))
-    (cmd : Cmd) (entries : FsPath → Option FsEntry) (coins origStdin : List (BitVec 8)) : Prop :=
+    (cmd : Cmd) (tree : FsTree) (coins origStdin : List (BitVec 8)) : Prop :=
   ∀ peerName peerDev, parseCliAddress uuidTryParse (cmdAddrBytes cmd) = some (peerName, peerDev) →
     coins.length ≤ FILE_CAP → cmdWithinStdinCap cmd origStdin = true →
     ¬ (cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length) →
-    rd entries (cmdToCallVal cmd peerName peerDev) {} (cmdEffInput cmd origStdin) coins ∧
-    (∀ st' out, re entries (cmdToCallVal cmd peerName peerDev) {} (cmdEffInput cmd origStdin) coins = .ok (st', out) →
-      CommitStoresValid entries st')
+    rd tree (cmdToCallVal cmd peerName peerDev) {} (cmdEffInput cmd origStdin) coins ∧
+    (∀ st' out, re tree.entries (cmdToCallVal cmd peerName peerDev) {} (cmdEffInput cmd origStdin) coins = .ok (st', out) →
+      CommitStoresValid tree st')
 
 @[expose] def cliExecEval
     (re : (FsPath → Option FsEntry) → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) → HrmEval (StoresState × List (BitVec 8)))
@@ -1952,7 +1967,7 @@ theorem mainValidSlots_default_le (pops : CliProtocolModelOps) (sops : CliStores
       if cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length then .exited 1 [] (fsView fs0)
       else match re fs0.entries (cmdToCallVal cmd peerName peerDev) {} (cmdEffInput cmd origStdin) coins with
         | .panic => .aborted | .err => .exited 1 [] (fsView fs0)
-        | .ok (st', out) => .exited 0 out (fsView { fs0 with entries := commitStoresEntries fs0.entries st' })
+        | .ok (st', out) => .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' })
     else .exited 2 [] (fsView fs0)
 
 theorem pqInputs_dirs_loadable (W : PEParams) (st : PqParty) (cmd : Cmd)
@@ -1996,83 +2011,85 @@ theorem pqCmd_argv_valid_for {addr : Address} (hv : ValidCliAddress addr) (cmd :
 private theorem file_cap_val : FILE_CAP = 2097152 := rfl
 private theorem stdin_cap_eq : STDIN_CAP = stdinCapBytes := rfl
 
-private theorem cliRun_recv_2 (hops : CliHrmModelOps) (entries : FsPath → Option FsEntry)
+private theorem cliRun_recv_2 (hops : CliHrmModelOps) (tree : FsTree)
     (rName lName : List (BitVec 8)) (rDev lDev : BitVec 8) (body tape : List (BitVec 8))
-    (hres : resolveOwnAddress? entries [] = some (lName, lDev)) :
-    cliRunDom hops entries (.recv rName rDev) {} (2#8 :: body) tape =
-      (DirValidRead entries [] [] addressFileBytes ∧
+    (hres : resolveOwnAddress? tree.entries [] = some (lName, lDev)) :
+    cliRunDom hops tree (.recv rName rDev) {} (2#8 :: body) tape =
+      (DirValidRead tree [] [] addressFileBytes ∧
         ∀ sm, SignalMessage.tryFrom protoSignalCodec body = .ok sm →
-          hops.decSignalDom entries sm rName rDev lName lDev [] [] [] tape) ∧
-    cliRunEval hops entries (.recv rName rDev) {} (2#8 :: body) tape =
+          hops.decSignalDom tree sm rName rDev lName lDev [] [] [] tape) ∧
+    cliRunEval hops tree.entries (.recv rName rDev) {} (2#8 :: body) tape =
       (match SignalMessage.tryFrom protoSignalCodec body with
        | .error _ => .err
-       | .ok sm => match hops.decSignalEval entries sm rName rDev lName lDev [] [] [] tape with
+       | .ok sm => match hops.decSignalEval tree.entries sm rName rDev lName lDev [] [] [] tape with
          | .panic => .panic | .err => .err
          | .ok (pt, c1, c2, c3) => .ok ({ identityOwn := c1, identityPeers := c2, sessions := c3 }, pt)) := by
   unfold cliRunDom cliRunEval; rw [hres]; exact ⟨rfl, rfl⟩
 
-private theorem cliRun_recv_3 (hops : CliHrmModelOps) (entries : FsPath → Option FsEntry)
+private theorem cliRun_recv_3 (hops : CliHrmModelOps) (tree : FsTree)
     (rName lName : List (BitVec 8)) (rDev lDev : BitVec 8) (body tape : List (BitVec 8))
-    (hres : resolveOwnAddress? entries [] = some (lName, lDev)) :
-    cliRunDom hops entries (.recv rName rDev) {} (3#8 :: body) tape =
-      (DirValidRead entries [] [] addressFileBytes ∧
+    (hres : resolveOwnAddress? tree.entries [] = some (lName, lDev)) :
+    cliRunDom hops tree (.recv rName rDev) {} (3#8 :: body) tape =
+      (DirValidRead tree [] [] addressFileBytes ∧
         ∀ pm, pksmParse body = some pm →
-          hops.decPrekeyDom entries pm rName rDev lName lDev [] [] [] [] [] [] [] tape) ∧
-    cliRunEval hops entries (.recv rName rDev) {} (3#8 :: body) tape =
+          hops.decPrekeyDom tree pm rName rDev lName lDev [] [] [] [] [] [] [] tape) ∧
+    cliRunEval hops tree.entries (.recv rName rDev) {} (3#8 :: body) tape =
       (match pksmParse body with
        | none => .err
-       | some pm => match hops.decPrekeyEval entries pm rName rDev lName lDev [] [] [] [] [] [] [] tape with
+       | some pm => match hops.decPrekeyEval tree.entries pm rName rDev lName lDev [] [] [] [] [] [] [] tape with
          | .panic => .panic | .err => .err
          | .ok (pt, c1, c2, c3, c4, c5, c6) =>
            .ok ({ identityOwn := c1, identityPeers := c2, kyberOneTime := c3, kyberLastResort := c4, oneTime := c5, sessions := c6 }, pt)) := by
   unfold cliRunDom cliRunEval; rw [hres]; exact ⟨rfl, rfl⟩
 
-private theorem cliRun_recv_other_eq (hops : CliHrmModelOps) (entries : FsPath → Option FsEntry)
+private theorem cliRun_recv_other_eq (hops : CliHrmModelOps) (tree : FsTree)
     (rName lName : List (BitVec 8)) (rDev lDev : BitVec 8) (c tape : List (BitVec 8))
-    (hres : resolveOwnAddress? entries [] = some (lName, lDev))
+    (hres : resolveOwnAddress? tree.entries [] = some (lName, lDev))
     (hn2 : c.head? ≠ some 2#8) (hn3 : c.head? ≠ some 3#8) :
-    cliRunDom hops entries (.recv rName rDev) {} c tape = (DirValidRead entries [] [] addressFileBytes ∧ True) ∧
-    cliRunEval hops entries (.recv rName rDev) {} c tape = .err := by
+    cliRunDom hops tree (.recv rName rDev) {} c tape = (DirValidRead tree [] [] addressFileBytes ∧ True) ∧
+    cliRunEval hops tree.entries (.recv rName rDev) {} c tape = .err := by
   unfold cliRunDom cliRunEval; rw [hres]; dsimp only
   exact ⟨by congr 1; split <;> [exact absurd rfl hn2; exact absurd rfl hn3; rfl],
          by split <;> [exact absurd rfl hn2; exact absurd rfl hn3; rfl]⟩
 
 /-! ## 5. Plan-3 `FsReadEquiv` Transfer Engine -/
 
-private abbrev EntriesReadEquiv (e₁ e₂ : FsPath → Option FsEntry) : Prop :=
-  FsReadEquiv { entries := e₁ } { entries := e₂ }
+private def TreesReadEquiv (t₁ t₂ : FsTree) : Prop :=
+  StdFsTree t₁ ∧ StdFsTree t₂ ∧ FsReadEquiv { tree := t₁ } { tree := t₂ }
 
-private theorem entriesReadEquiv_symm {e₁ e₂ : FsPath → Option FsEntry} (h : EntriesReadEquiv e₁ e₂) :
-    EntriesReadEquiv e₂ e₁ :=
-  ⟨fun p hnp hbk => (h.1 p hnp hbk).symm, fun i => (h.2 i).elim (fun he => Or.inl he.symm) (fun ⟨h1, h2⟩ => Or.inr ⟨h2, h1⟩)⟩
+private theorem treesReadEquiv_symm {t₁ t₂ : FsTree} (h : TreesReadEquiv t₁ t₂) :
+    TreesReadEquiv t₂ t₁ :=
+  ⟨h.2.1, h.1, fun p hnp hbk => (h.2.2.1 p hnp hbk).symm,
+    fun i => (h.2.2.2 i).elim (fun he => Or.inl he.symm) (fun ⟨h1, h2⟩ => Or.inr ⟨h2, h1⟩)⟩
 
-private theorem fsState_files_of_ne_nil (e : FsPath → Option FsEntry) {p : String} (hne : normalizePath p ≠ []) :
-    ({ entries := e } : FsState).files p = e (normalizePath p) := by
-  unfold FsState.files FsState.getEntry; cases hn : normalizePath p with | nil => exact absurd hn hne | cons _ _ => rfl
+private theorem fsState_files_of_ne_nil (t : FsTree) {p : String} (hne : normalizePath p ≠ []) :
+    ({ tree := t } : FsState).files p = t.entries (normalizePath p) := by
+  unfold FsState.files FsState.getEntry FsTree.getEntry
+  cases hn : normalizePath p with | nil => exact absurd hn hne | cons _ _ => rfl
 
-private theorem entriesReadEquiv_files_props {e₁ e₂ : FsPath → Option FsEntry}
-    (heq : EntriesReadEquiv e₁ e₂) {p : String} (hnp : isPublicPath p = false) :
-    (({ entries := e₁ } : FsState).files p ≠ some .dir ↔ ({ entries := e₂ } : FsState).files p ≠ some .dir) ∧
-    (({ entries := e₁ } : FsState).files p = some .dir → ({ entries := e₂ } : FsState).files p = some .dir) ∧
-    ((match ({ entries := e₁ } : FsState).files p with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | some .dir => none) =
-     (match ({ entries := e₂ } : FsState).files p with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | some .dir => none)) := by
+private theorem treesReadEquiv_files_props {t₁ t₂ : FsTree}
+    (heq : TreesReadEquiv t₁ t₂) {p : String} (hnp : isPublicPath p = false) :
+    (({ tree := t₁ } : FsState).files p ≠ some .dir ↔ ({ tree := t₂ } : FsState).files p ≠ some .dir) ∧
+    (({ tree := t₁ } : FsState).files p = some .dir → ({ tree := t₂ } : FsState).files p = some .dir) ∧
+    ((match ({ tree := t₁ } : FsState).files p with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | _ => none) =
+     (match ({ tree := t₂ } : FsState).files p with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | _ => none)) := by
   by_cases hbk : isBaseKeysPath p
   · rcases hbk with ⟨i, hi⟩
-    have hfiles (e : FsPath → Option FsEntry) : ({ entries := e } : FsState).files p = ({ entries := e } : FsState).files (baseKeysFile i) := by
+    have hfiles (t : FsTree) : ({ tree := t } : FsState).files p = ({ tree := t } : FsState).files (baseKeysFile i) := by
       unfold FsState.files; rw [hi]
-    rw [hfiles e₁, hfiles e₂]; rcases heq.2 i with h | ⟨h1, h2⟩
+    rw [hfiles t₁, hfiles t₂]; rcases heq.2.2.2 i with h | ⟨h1, h2⟩
     · rw [h]; exact ⟨Iff.rfl, id, rfl⟩
     · rcases h1 with h1 | h1 <;> rcases h2 with h2 | h2 <;> simp [h1, h2]
-  · rw [heq.1 p hnp hbk]; exact ⟨Iff.rfl, id, rfl⟩
+  · rw [heq.2.2.1 p hnp hbk]; exact ⟨Iff.rfl, id, rfl⟩
 
-private theorem entriesReadEquiv_props {e₁ e₂ : FsPath → Option FsEntry}
-    (heq : EntriesReadEquiv e₁ e₂) {p : String} (hnp : isPublicPath p = false) (hne : normalizePath p ≠ []) :
-    (e₁ (normalizePath p) ≠ some .dir ↔ e₂ (normalizePath p) ≠ some .dir) ∧
-    (e₁ (normalizePath p) = some .dir → e₂ (normalizePath p) = some .dir) ∧
-    ((match e₁ (normalizePath p) with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | some .dir => none) =
-     (match e₂ (normalizePath p) with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | some .dir => none)) := by
-  have h := entriesReadEquiv_files_props heq hnp
-  rwa [fsState_files_of_ne_nil e₁ hne, fsState_files_of_ne_nil e₂ hne] at h
+private theorem treesReadEquiv_props {t₁ t₂ : FsTree}
+    (heq : TreesReadEquiv t₁ t₂) {p : String} (hnp : isPublicPath p = false) (hne : normalizePath p ≠ []) :
+    (t₁.entries (normalizePath p) ≠ some .dir ↔ t₂.entries (normalizePath p) ≠ some .dir) ∧
+    (t₁.entries (normalizePath p) = some .dir → t₂.entries (normalizePath p) = some .dir) ∧
+    ((match t₁.entries (normalizePath p) with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | _ => none) =
+     (match t₂.entries (normalizePath p) with | none => some [] | some (.file c) => if c.length ≤ FILE_CAP then some c else none | _ => none)) := by
+  have h := treesReadEquiv_files_props heq hnp
+  rwa [fsState_files_of_ne_nil t₁ hne, fsState_files_of_ne_nil t₂ hne] at h
 
 theorem fsReadEquiv_coins_entry {fs₁ fs₂ : FsState} {coins : List (BitVec 8)}
     (heq : FsReadEquiv fs₁ fs₂) (h : fs₁.entries (normalizePath (cStringOfBytes coinsPathBytes)) = some (.file coins)) :
@@ -2085,8 +2102,8 @@ theorem fsReadEquiv_coins_entry {fs₁ fs₂ : FsState} {coins : List (BitVec 8)
       unfold baseKeysFile; exact normalizePath_head_slash "last-resort-kyber-pre-keys" (toString i.toNat ++ ".base-keys") (by decide) (by decide)
     rw [(by decide : normalizePath "coins" = ["coins"])] at hi; rw [← hi] at hbk; simp at hbk
   have he := heq.1 (cStringOfBytes coinsPathBytes) hnp hnbk
-  have h1 : fs₁.files (cStringOfBytes coinsPathBytes) = fs₁.entries (normalizePath (cStringOfBytes coinsPathBytes)) := fsState_files_of_ne_nil fs₁.entries hne
-  have h2 : fs₂.files (cStringOfBytes coinsPathBytes) = fs₂.entries (normalizePath (cStringOfBytes coinsPathBytes)) := fsState_files_of_ne_nil fs₂.entries hne
+  have h1 : fs₁.files (cStringOfBytes coinsPathBytes) = fs₁.entries (normalizePath (cStringOfBytes coinsPathBytes)) := fsState_files_of_ne_nil fs₁.tree hne
+  have h2 : fs₂.files (cStringOfBytes coinsPathBytes) = fs₂.entries (normalizePath (cStringOfBytes coinsPathBytes)) := fsState_files_of_ne_nil fs₂.tree hne
   rw [h1, h2] at he; exact he.symm.trans h
 
 private theorem splitSlash_go_mem_no_slash (cs : List Char) :
@@ -2141,76 +2158,140 @@ private theorem isPublicPath_false_iff_head_ne {p : String} :
   | nil => simp
   | cons a tl => by_cases h : a = "public" <;> simp [h]
 
-private theorem walk_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry} (heq : EntriesReadEquiv e₁ e₂) (xs : List String) :
-    ∀ (cur : List String), (∀ s ∈ cur, s ≠ "" ∧ s ≠ "." ∧ '/' ∉ s.toList) →
-      (∀ s ∈ xs, s ≠ "" ∧ s ≠ ".." ∧ '/' ∉ s.toList) → (cur ++ xs.filter (· != ".")).head? ≠ some "public" →
-      AsmCore.ancestorWalkErrno?.walk { entries := e₁ } cur xs = none →
-      AsmCore.ancestorWalkErrno?.walk { entries := e₂ } cur xs = none := by
+private theorem resolveDirFd_std_mb8 {t : FsTree} (ht : StdFsTree t) :
+    resolveDirFd ({ tree := t } : FsState) AT_FDCWD_W32 = .ok (rootInodeId, some []) := by
+  unfold resolveDirFd
+  simp only [beq_self_eq_true, ↓reduceIte, ht.2.2.1, ht.pathOf_of_lookupName ht.2.1]
+  rfl
+
+private theorem walkStep_treesReadEquiv {t₁ t₂ : FsTree} (heq : TreesReadEquiv t₁ t₂)
+    {onSym1 onSym2 : Option FsPath → InodeId → Bool → Option (List (BitVec 8)) → List String →
+      FsResolve (Option FsPath × Option FsPath × Option InodeId)}
+    (xs : List String) :
+    ∀ (cur : FsPath) (ino₁ ino₂ : InodeId),
+      (∀ s ∈ cur, s ≠ "" ∧ s ≠ "." ∧ '/' ∉ s.toList) →
+      (∀ s ∈ xs, s ≠ "" ∧ s ≠ ".." ∧ '/' ∉ s.toList) →
+      xs.filter (· != ".") ≠ [] →
+      (cur ++ xs.filter (· != ".")).head? ≠ some "public" →
+      t₁.inodes ino₁ = some { mode := 0o755#16, content := .dir } →
+      t₂.inodes ino₂ = some { mode := 0o755#16, content := .dir } →
+      t₁.entries cur = some .dir → t₂.entries cur = some .dir →
+      t₁.entries (cur ++ xs.filter (· != ".")) ≠ some .dir →
+      (∃ r, AsmCore.resolveAtPath.walkStep ({ tree := t₁ } : FsState) true false false false (some []) rootInodeId
+        onSym1 (some cur) ino₁ false xs = .ok r) →
+      AsmCore.resolveAtPath.walkStep ({ tree := t₂ } : FsState) true false false false (some []) rootInodeId
+        onSym2 (some cur) ino₂ false xs =
+        .ok (some (AtomSep.parentDir (cur ++ xs.filter (· != "."))), some (cur ++ xs.filter (· != ".")),
+          t₂.lookupName (cur ++ xs.filter (· != "."))) ∧
+      t₂.entries (AtomSep.parentDir (cur ++ xs.filter (· != "."))) = some .dir := by
+  have hperm : checkOwnerPerm { mode := 0o755#16, content := .dir } S_IXUSR = .ok () := by decide
+  have hnbne : (FsEntry.dir != FsEntry.dir) = false := rfl
   induction xs with
-  | nil => intro _ _ _ _ _; rfl
+  | nil => intro _ _ _ _ _ hne; exact absurd rfl hne
   | cons seg rest ih =>
-    intro cur hcur hxs hpub hwalk
+    intro cur ino₁ ino₂ hcur hxs hne hpub hino₁ hino₂ hdir₁ hdir₂ hnd ⟨r, hwalk⟩
     obtain ⟨hseg_ne, hseg_ndd, hseg_ns⟩ := hxs seg (List.mem_cons_self ..)
-    unfold AsmCore.ancestorWalkErrno?.walk at hwalk ⊢; split at hwalk
-    · cases hwalk
-    · next hlen =>
-      simp only [hlen, ↓reduceIte]
+    unfold AsmCore.resolveAtPath.walkStep at hwalk
+    simp only [hino₁, hnbne, Bool.false_eq_true, ↓reduceIte, hperm] at hwalk
+    by_cases hlen : seg.length > NAME_MAX
+    · simp [hlen] at hwalk
+    · simp only [hlen, ↓reduceIte] at hwalk
+      conv_lhs => unfold AsmCore.resolveAtPath.walkStep
+      simp only [hino₂, hnbne, Bool.false_eq_true, ↓reduceIte, hperm, hlen]
       by_cases hd : seg = "."
-      · simp only [hd, beq_self_eq_true, ↓reduceIte] at hwalk ⊢
-        have hcat_eq : cur ++ rest.filter (· != ".") = cur ++ ("." :: rest).filter (· != ".") := by simp
-        exact ih cur hcur (fun s hs => hxs s (List.mem_cons_of_mem _ hs)) (hcat_eq.symm ▸ (hd ▸ hpub)) hwalk
+      · subst hd
+        simp only [beq_self_eq_true, ↓reduceIte] at hwalk ⊢
+        have hf_eq : ("." :: rest).filter (· != ".") = rest.filter (· != ".") := by simp
+        rw [hf_eq] at hne hpub hnd ⊢
+        exact ih cur ino₁ ino₂ hcur (fun s hs => hxs s (List.mem_cons_of_mem _ hs)) hne hpub hino₁ hino₂ hdir₁ hdir₂ hnd ⟨r, hwalk⟩
       · have hd_f : (seg == ".") = false := beq_eq_false_iff_ne.mpr hd
         have hdd_f : (seg == "..") = false := beq_eq_false_iff_ne.mpr hseg_ndd
         simp only [hd_f, hdd_f, Bool.false_eq_true, ↓reduceIte] at hwalk ⊢
         set cur' := cur ++ [seg]
-        have hcur' : ∀ s ∈ cur', s ≠ "" ∧ s ≠ "." ∧ '/' ∉ s.toList := by
-          intro s hs
+        have hcur' : ∀ s ∈ cur', s ≠ "" ∧ s ≠ "." ∧ '/' ∉ s.toList := fun s hs => by
           simp only [cur', List.mem_append, List.mem_singleton] at hs
           exact hs.elim (hcur s) (fun h => h ▸ ⟨hseg_ne, hd, hseg_ns⟩)
         have hcat_eq : cur' ++ rest.filter (· != ".") = cur ++ (seg :: rest).filter (· != ".") := by
           simp [cur', hd, List.append_assoc]
         have hpub' : cur'.head? ≠ some "public" := head_ne_public_of_prefix (by rw [← hcat_eq]; exact List.prefix_append _ _) hpub
         obtain ⟨pStr, hpStr⟩ := exists_string_normalizePath cur' hcur'
-        have hnp : isPublicPath pStr = false := isPublicPath_false_iff_head_ne.mpr (hpStr.symm ▸ hpub')
-        have hdir1 : ({ entries := e₁ } : FsState).getEntry cur' = some .dir := by
-          cases hget : ({ entries := e₁ } : FsState).getEntry cur' with
-          | none => simp [hget] at hwalk
-          | some ent => cases ent with | file _ => simp [hget] at hwalk | dir => rfl
-        have hdir2 : ({ entries := e₂ } : FsState).getEntry cur' = some .dir := by
-          have h2 := (entriesReadEquiv_files_props heq hnp).2.1 (show ({ entries := e₁ } : FsState).files pStr = some .dir by unfold FsState.files; rwa [hpStr])
-          unfold FsState.files at h2; rwa [hpStr] at h2
-        change (match ({ entries := e₂ } : FsState).getEntry cur' with
-          | some .dir => AsmCore.ancestorWalkErrno?.walk { entries := e₂ } cur' rest
-          | some (.file _) => some ENOTDIR | none => some ENOENT) = none
-        rw [hdir2]
-        exact ih cur' hcur' (fun s hs => hxs s (List.mem_cons_of_mem _ hs)) (hcat_eq.symm ▸ hpub) (by simpa [hdir1] using hwalk)
+        have hnp' : isPublicPath pStr = false := isPublicPath_false_iff_head_ne.mpr (hpStr.symm ▸ hpub')
+        have hcur'_ne : cur' ≠ [] := by simp [cur']
+        have hprops' := treesReadEquiv_props heq hnp' (hpStr ▸ hcur'_ne)
+        rw [hpStr] at hprops'
+        cases rest with
+        | nil =>
+          have hnorm_eq : cur ++ (seg :: []).filter (· != ".") = cur' := by simp [cur', hd]
+          have hpar_eq : AtomSep.parentDir cur' = cur := by
+            unfold AtomSep.parentDir; simp [cur', List.dropLast_append_of_ne_nil]
+          rw [hnorm_eq, hpar_eq]
+          have hnd2 : t₂.entries cur' ≠ some .dir := hprops'.1.mp (hnorm_eq ▸ hnd)
+          refine ⟨?_, hdir₂⟩
+          cases hlk2 : t₂.lookupName cur' with
+          | none => rfl
+          | some nextIno₂ =>
+            obtain ⟨inode₂, hi2, _, hk2⟩ := heq.2.1.2.2.2 cur' nextIno₂ hlk2
+            rcases hk2 with hdir2 | ⟨bs2, hfile2⟩
+            · exfalso; apply hnd2; unfold FsTree.entries; rw [hlk2]; simp [hi2, hdir2]
+            · dsimp only; rw [hi2]; dsimp only; rw [hfile2]; rfl
+        | cons r0 rs =>
+          have hdir1' : t₁.entries cur' = some .dir := by
+            cases hlk1 : t₁.lookupName cur' with
+            | none => simp [hlk1] at hwalk
+            | some nextIno₁ =>
+              obtain ⟨inode₁, hi1, _, hk1⟩ := heq.1.2.2.2 cur' nextIno₁ hlk1
+              rcases hk1 with hd1 | ⟨bs1, hf1⟩
+              · unfold FsTree.entries; rw [hlk1]; simp [hi1, hd1]
+              · simp [hlk1, hi1, hf1] at hwalk
+          have hdir2' : t₂.entries cur' = some .dir := hprops'.2.1 hdir1'
+          have hrest_ne : (r0 :: rs).filter (· != ".") ≠ [] := fun hnil => by
+            have hnorm_eq : cur ++ (seg :: r0 :: rs).filter (· != ".") = cur' := by
+              rw [← hcat_eq, hnil, List.append_nil]
+            exact hnd (hnorm_eq ▸ hdir1')
+          obtain ⟨_, dIno₁, hlk1, hdino1⟩ := heq.1.entry_cases hdir1'
+          obtain ⟨_, dIno₂, hlk2, hdino2⟩ := heq.2.1.entry_cases hdir2'
+          dsimp only [FsInode.ofFsEntry] at hdino1 hdino2
+          simp only [hlk1, hdino1, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hwalk
+          simp only [hlk2, hdino2, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+          rw [← hcat_eq] at hpub hnd ⊢
+          exact ih cur' dIno₁ dIno₂ hcur' (fun s hs => hxs s (List.mem_cons_of_mem _ hs))
+            hrest_ne hpub hdino1 hdino2 hdir1' hdir2' hnd ⟨r, hwalk⟩
 
-private theorem ancestorWalkErrno_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry}
-    (heq : EntriesReadEquiv e₁ e₂) {rawPath : String} (hnp : isPublicPath rawPath = false)
-    (hndd : hasDotDot rawPath = false) :
-    ancestorWalkErrno? { entries := e₁ } rawPath = none ↔ ancestorWalkErrno? { entries := e₂ } rawPath = none := by
-  have himp : ∀ {a b : FsPath → Option FsEntry}, EntriesReadEquiv a b →
-      ancestorWalkErrno? { entries := a } rawPath = none → ancestorWalkErrno? { entries := b } rawPath = none := by
-    intro a b hab h1; unfold ancestorWalkErrno? at h1 ⊢; dsimp only at h1 ⊢
-    set segs := (splitSlash rawPath).filter (!·.isEmpty)
-    have hndd_mem : ".." ∉ splitSlash rawPath := by
-      unfold hasDotDot at hndd; simpa using hndd
-    have hsegs_mem : ∀ s ∈ segs, s ≠ "" ∧ s ≠ ".." ∧ '/' ∉ s.toList := fun s hs => by
-      rw [List.mem_filter] at hs
-      exact ⟨fun h => by subst h; simp at hs, fun h => hndd_mem (h ▸ hs.1),
-        splitSlash_go_mem_no_slash rawPath.toList [] (by simp) s hs.1⟩
-    have hfilt_pref : (segs.dropLast).filter (· != ".") <+: normalizePath rawPath := by
-      have hnorm_eq : normalizePath rawPath = segs.filter (· != ".") := by
-        unfold normalizePath; simp only [segs, List.filter_filter]; congr 1; funext s; exact Bool.and_comm _ _
-      rw [hnorm_eq]; exact (List.dropLast_prefix segs).filter _
-    have hpub_drop : ([] ++ (segs.dropLast).filter (· != ".")).head? ≠ some "public" :=
-      head_ne_public_of_prefix (by simpa using hfilt_pref) (isPublicPath_false_iff_head_ne.mp hnp)
-    cases hw : AsmCore.ancestorWalkErrno?.walk { entries := a } [] segs.dropLast with
-    | some _ => simp [hw] at h1
-    | none =>
-      rw [walk_fsReadEquiv hab segs.dropLast [] (by simp) (fun s hs => hsegs_mem s (List.dropLast_prefix segs |>.subset hs)) hpub_drop hw]
-      rwa [hw] at h1
-  exact ⟨himp heq, himp (entriesReadEquiv_symm heq)⟩
+private theorem resolveAtPath_treesReadEquiv {t₁ t₂ : FsTree} (heq : TreesReadEquiv t₁ t₂)
+    {rawPath : String} (hvalid : AtomSep.ValidRelFilePath rawPath) (hnp : isPublicPath rawPath = false)
+    (hnd : t₁.entries (normalizePath rawPath) ≠ some .dir)
+    (hok : ∃ r, resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 rawPath (followLast := true) = .ok r) :
+    resolveAtPath ({ tree := t₂ } : FsState) AT_FDCWD_W32 rawPath (followLast := true) =
+      .ok (some (AtomSep.parentDir (normalizePath rawPath)), some (normalizePath rawPath),
+        t₂.lookupName (normalizePath rawPath)) ∧
+    t₂.entries (AtomSep.parentDir (normalizePath rawPath)) = some .dir := by
+  have hne : rawPath.isEmpty = false := hvalid.1
+  have hlead : hasLeadingSlash rawPath = false := hvalid.2.1
+  have hndd : hasDotDot rawPath = false := hvalid.2.2.1
+  have htrail : hasTrailingSlash rawPath = false := by
+    have ht := hvalid.2.2.2.1; unfold AtomSep.trailingDir at ht
+    simp only [Bool.or_eq_false_iff] at ht; exact ht.1.1.2
+  have hnorm_ne : normalizePath rawPath ≠ [] := by
+    have := hvalid.2.2.2.2; cases hn : normalizePath rawPath <;> [simp [hn] at this; simp]
+  set segs := (splitSlash rawPath).filter (!·.isEmpty)
+  have hnorm_eq : normalizePath rawPath = segs.filter (· != ".") := by
+    unfold normalizePath; simp only [segs, List.filter_filter]; congr 1; funext s; exact Bool.and_comm _ _
+  have hndd_mem : ".." ∉ splitSlash rawPath := by unfold hasDotDot at hndd; simpa using hndd
+  have hsegs_mem : ∀ s ∈ segs, s ≠ "" ∧ s ≠ ".." ∧ '/' ∉ s.toList := fun s hs => by
+    rw [List.mem_filter] at hs
+    exact ⟨fun h => by subst h; simp at hs, fun h => hndd_mem (h ▸ hs.1),
+      splitSlash_go_mem_no_slash rawPath.toList [] (by simp) s hs.1⟩
+  unfold resolveAtPath at hok ⊢
+  simp only [hne, Bool.false_eq_true, ↓reduceIte, hlead, htrail, Bool.false_and, Bool.or_self,
+    resolveDirFd_std_mb8 heq.1, heq.1.pathOf_of_lookupName heq.1.2.1] at hok
+  simp only [hne, Bool.false_eq_true, ↓reduceIte, hlead, htrail, Bool.false_and, Bool.or_self,
+    resolveDirFd_std_mb8 heq.2.1, heq.2.1.pathOf_of_lookupName heq.2.1.2.1]
+  unfold AsmCore.resolveAtPath.walk at hok ⊢; dsimp only [MAXSYMLINKS] at hok ⊢
+  simpa [← hnorm_eq] using walkStep_treesReadEquiv heq segs [] rootInodeId rootInodeId
+    (by simp) hsegs_mem (hnorm_eq ▸ hnorm_ne)
+    (by simpa [← hnorm_eq] using isPublicPath_false_iff_head_ne.mp hnp)
+    heq.1.2.2.1 heq.2.1.2.2.1 heq.1.entries_root heq.2.1.entries_root
+    (by simpa [← hnorm_eq] using hnd) hok
 
 private theorem isPublicPath_dir_slash {dirStr : String} (hcomp : ValidComp dirStr) (hnePub : dirStr ≠ "public") (rest : String) :
     isPublicPath (dirStr ++ "/" ++ rest) = false ∧ normalizePath (dirStr ++ "/" ++ rest) ≠ [] := by
@@ -2229,42 +2310,88 @@ private theorem isPublicPath_storeDir_eff {dirBytes : List (BitVec 8)} {dirStr :
   simp only [dirEffectivePath, hne, Bool.false_eq_true, ↓reduceIte, cStringOfBytes_pathBytes, hstr]
   exact isPublicPath_dir_slash hcomp hnePub _
 
-private theorem dirValidRead_dirGetOpt_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry}
-    (heq : EntriesReadEquiv e₁ e₂) {dirBytes nameBytes : List (BitVec 8)} (ch : DirChanges)
+private theorem validRead_tail_treesReadEquiv {t₁ t₂ : FsTree} (heq : TreesReadEquiv t₁ t₂)
+    {pathStr : String} (hvalid : AtomSep.ValidRelFilePath pathStr) (hnp : isPublicPath pathStr = false)
+    (hne : normalizePath pathStr ≠ []) :
+    (match t₁.entries (normalizePath pathStr) with
+     | none => AtomSep.fsResolveTargetIno? (resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 pathStr (followLast := true)) = some none
+     | some (.file _) =>
+       AtomSep.fsResolveTargetIno? (resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 pathStr (followLast := true)) = some (t₁.lookupName (normalizePath pathStr)) ∧
+       AtomSep.fsTreePathHasMode t₁ (normalizePath pathStr) S_IRUSR = true
+     | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => False) →
+    (match t₂.entries (normalizePath pathStr) with
+     | none => AtomSep.fsResolveTargetIno? (resolveAtPath ({ tree := t₂ } : FsState) AT_FDCWD_W32 pathStr (followLast := true)) = some none
+     | some (.file _) =>
+       AtomSep.fsResolveTargetIno? (resolveAtPath ({ tree := t₂ } : FsState) AT_FDCWD_W32 pathStr (followLast := true)) = some (t₂.lookupName (normalizePath pathStr)) ∧
+       AtomSep.fsTreePathHasMode t₂ (normalizePath pathStr) S_IRUSR = true
+     | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => False) := by
+  intro h1
+  have hnd1 : t₁.entries (normalizePath pathStr) ≠ some .dir := fun hd => by rw [hd] at h1; exact h1
+  have hok1 : ∃ r, resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 pathStr (followLast := true) = .ok r := by
+    cases he1 : t₁.entries (normalizePath pathStr) with
+    | none =>
+      rw [he1] at h1
+      cases hr : resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 pathStr true <;>
+        [exact ⟨_, rfl⟩; simp [hr, AtomSep.fsResolveTargetIno?] at h1; simp [hr, AtomSep.fsResolveTargetIno?] at h1]
+    | some e =>
+      cases e with
+      | file _ =>
+        rw [he1] at h1
+        cases hr : resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 pathStr true <;>
+          [exact ⟨_, rfl⟩; simp [hr, AtomSep.fsResolveTargetIno?] at h1; simp [hr, AtomSep.fsResolveTargetIno?] at h1]
+      | _ => rw [he1] at h1; exact False.elim h1
+  have hres2 := (resolveAtPath_treesReadEquiv heq hvalid hnp hnd1 hok1).1
+  have hnd2 := (treesReadEquiv_props heq hnp hne).1.mp hnd1
+  exact heq.2.1.validRead_of_resolve hnd2 hres2
+
+private theorem dirValidRead_dirGetOpt_fsReadEquiv {t₁ t₂ : FsTree}
+    (heq : TreesReadEquiv t₁ t₂) {dirBytes nameBytes : List (BitVec 8)} (ch : DirChanges)
     (hnp : isPublicPath (cStringOfBytes (dirEffectivePath dirBytes nameBytes)) = false ∧
       normalizePath (cStringOfBytes (dirEffectivePath dirBytes nameBytes)) ≠ []) :
-    (DirValidRead e₁ dirBytes ch nameBytes ↔ DirValidRead e₂ dirBytes ch nameBytes) ∧
-    dirGetOpt e₁ dirBytes ch nameBytes = dirGetOpt e₂ dirBytes ch nameBytes := by
+    (DirValidRead t₁ dirBytes ch nameBytes ↔ DirValidRead t₂ dirBytes ch nameBytes) ∧
+    dirGetOpt t₁.entries dirBytes ch nameBytes = dirGetOpt t₂.entries dirBytes ch nameBytes := by
   unfold DirValidRead dirGetOpt; cases dirLookup ch nameBytes with
   | some _ => exact ⟨Iff.rfl, rfl⟩
   | none =>
-    have hp := entriesReadEquiv_props heq hnp.1 hnp.2
-    refine ⟨?_, hp.2.2⟩
-    constructor
-    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
-      exact ⟨a1, a2, a3, a4, hp.1.mp a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mp a6⟩
-    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
-      exact ⟨a1, a2, a3, a4, hp.1.mpr a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mpr a6⟩
+    have hp := treesReadEquiv_props heq hnp.1 hnp.2
+    refine ⟨?_, ?_⟩
+    · constructor
+      · rintro ⟨a1, a2, a3, a4, a5⟩
+        exact ⟨a1, a2, a3, a4, validRead_tail_treesReadEquiv heq a4 hnp.1 hnp.2 a5⟩
+      · rintro ⟨a1, a2, a3, a4, a5⟩
+        exact ⟨a1, a2, a3, a4, validRead_tail_treesReadEquiv (treesReadEquiv_symm heq) a4 hnp.1 hnp.2 a5⟩
+    · have h2 := hp.2.2
+      generalize t₁.entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes nameBytes))) = e₁ at h2 ⊢
+      generalize t₂.entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes nameBytes))) = e₂ at h2 ⊢
+      cases e₁ with
+      | none => cases e₂ with | none => rfl | some y => cases y <;> exact h2
+      | some x => cases x <;> cases e₂ with | none => exact h2 | some y => cases y <;> exact h2
 
-private theorem ext_dirValidRead_dirGetOpt_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry}
-    (heq : EntriesReadEquiv e₁ e₂) {dirBytes nameBytes : List (BitVec 8)} (ch : DirChanges)
+private theorem ext_dirValidRead_dirGetOpt_fsReadEquiv {t₁ t₂ : FsTree}
+    (heq : TreesReadEquiv t₁ t₂) {dirBytes nameBytes : List (BitVec 8)} (ch : DirChanges)
     (hnp : isPublicPath (cStringOfBytes (dirEffectivePath dirBytes nameBytes)) = false ∧
       normalizePath (cStringOfBytes (dirEffectivePath dirBytes nameBytes)) ≠ []) :
-    (ExtDepsStoresLayout.DirValidRead e₁ dirBytes ch nameBytes ↔ ExtDepsStoresLayout.DirValidRead e₂ dirBytes ch nameBytes) ∧
-    ExtDepsStoresLayout.dirGetOpt e₁ dirBytes ch nameBytes = ExtDepsStoresLayout.dirGetOpt e₂ dirBytes ch nameBytes := by
+    (ExtDepsStoresLayout.DirValidRead t₁ dirBytes ch nameBytes ↔ ExtDepsStoresLayout.DirValidRead t₂ dirBytes ch nameBytes) ∧
+    ExtDepsStoresLayout.dirGetOpt t₁.entries dirBytes ch nameBytes = ExtDepsStoresLayout.dirGetOpt t₂.entries dirBytes ch nameBytes := by
   unfold ExtDepsStoresLayout.DirValidRead ExtDepsStoresLayout.dirGetOpt
   cases ExtDepsStoresLayout.dirLookup ch nameBytes with
   | some _ => exact ⟨Iff.rfl, rfl⟩
   | none =>
-    have hp := entriesReadEquiv_props heq hnp.1 hnp.2
+    have hp := treesReadEquiv_props heq hnp.1 hnp.2
     have hde : ExtDepsStoresLayout.dirEffectivePath dirBytes nameBytes = dirEffectivePath dirBytes nameBytes := rfl
-    refine ⟨?_, by simp only [hde]; exact hp.2.2⟩
     simp only [hde]
-    constructor
-    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
-      exact ⟨a1, a2, a3, a4, hp.1.mp a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mp a6⟩
-    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
-      exact ⟨a1, a2, a3, a4, hp.1.mpr a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mpr a6⟩
+    refine ⟨?_, ?_⟩
+    · constructor
+      · rintro ⟨a1, a2, a3, a4, a5⟩
+        exact ⟨a1, a2, a3, a4, validRead_tail_treesReadEquiv heq a4 hnp.1 hnp.2 a5⟩
+      · rintro ⟨a1, a2, a3, a4, a5⟩
+        exact ⟨a1, a2, a3, a4, validRead_tail_treesReadEquiv (treesReadEquiv_symm heq) a4 hnp.1 hnp.2 a5⟩
+    · have h2 := hp.2.2
+      generalize t₁.entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes nameBytes))) = e₁ at h2 ⊢
+      generalize t₂.entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes nameBytes))) = e₂ at h2 ⊢
+      cases e₁ with
+      | none => cases e₂ with | none => rfl | some y => cases y <;> exact h2
+      | some x => cases x <;> cases e₂ with | none => exact h2 | some y => cases y <;> exact h2
 
 private theorem isPublicPath_static_root :
     (isPublicPath (cStringOfBytes (dirEffectivePath [] addressFileBytes)) = false ∧ normalizePath (cStringOfBytes (dirEffectivePath [] addressFileBytes)) ≠ []) ∧
@@ -2309,16 +2436,16 @@ private theorem isPublicPath_ext_nonPub_dirs (nm : List (BitVec 8)) :
       normalizePath (cStringOfBytes (dirEffectivePath ExtDepsStoresLayout.lastResortKyberDirBytes nm)) ≠ []) :=
   isPublicPath_nonPub_dirs nm
 
-private theorem evalStores_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry} (heq : EntriesReadEquiv e₁ e₂) :
-    (∀ sdec ch n d, evalLoadSession sdec e₁ ch n d = evalLoadSession sdec e₂ ch n d) ∧
-    (∀ ch n, evalPeerIdentity e₁ ch n = evalPeerIdentity e₂ ch n) ∧
-    (∀ ch, evalGetIdentityKeyPair e₁ ch = evalGetIdentityKeyPair e₂ ch) ∧
-    (∀ ch, evalGetLocalRegId e₁ ch = evalGetLocalRegId e₂ ch) ∧
-    (∀ ch id, evalGetSignedPreKey e₁ ch id = evalGetSignedPreKey e₂ ch id) ∧
-    (∀ ch id, evalGetPreKey e₁ ch id = evalGetPreKey e₂ ch id) ∧
-    (∀ chOt chLr id, evalGetKyberPreKey e₁ chOt chLr id = evalGetKyberPreKey e₂ chOt chLr id) ∧
-    (∀ chOt chLr id sid bk, evalMarkKyberUsed e₁ chOt chLr id sid bk = evalMarkKyberUsed e₂ chOt chLr id sid bk) ∧
-    (∀ ch, resolveOwnAddress? e₁ ch = resolveOwnAddress? e₂ ch) := by
+private theorem evalStores_fsReadEquiv {t₁ t₂ : FsTree} (heq : TreesReadEquiv t₁ t₂) :
+    (∀ sdec ch n d, evalLoadSession sdec t₁.entries ch n d = evalLoadSession sdec t₂.entries ch n d) ∧
+    (∀ ch n, evalPeerIdentity t₁.entries ch n = evalPeerIdentity t₂.entries ch n) ∧
+    (∀ ch, evalGetIdentityKeyPair t₁.entries ch = evalGetIdentityKeyPair t₂.entries ch) ∧
+    (∀ ch, evalGetLocalRegId t₁.entries ch = evalGetLocalRegId t₂.entries ch) ∧
+    (∀ ch id, evalGetSignedPreKey t₁.entries ch id = evalGetSignedPreKey t₂.entries ch id) ∧
+    (∀ ch id, evalGetPreKey t₁.entries ch id = evalGetPreKey t₂.entries ch id) ∧
+    (∀ chOt chLr id, evalGetKyberPreKey t₁.entries chOt chLr id = evalGetKyberPreKey t₂.entries chOt chLr id) ∧
+    (∀ chOt chLr id sid bk, evalMarkKyberUsed t₁.entries chOt chLr id sid bk = evalMarkKyberUsed t₂.entries chOt chLr id sid bk) ∧
+    (∀ ch, resolveOwnAddress? t₁.entries ch = resolveOwnAddress? t₂.entries ch) := by
   refine ⟨fun sdec ch n d => by unfold evalLoadSession; rw [(ext_dirValidRead_dirGetOpt_fsReadEquiv heq ch (isPublicPath_ext_nonPub_dirs _).2.1).2],
     fun ch n => by unfold evalPeerIdentity; rw [(ext_dirValidRead_dirGetOpt_fsReadEquiv heq ch (isPublicPath_ext_nonPub_dirs _).1).2],
     fun ch => by unfold evalGetIdentityKeyPair; rw [(ext_dirValidRead_dirGetOpt_fsReadEquiv heq ch isPublicPath_ext_static_root.1).2],
@@ -2329,49 +2456,56 @@ private theorem evalStores_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry} (
     fun chOt chLr id sid bk => by unfold evalMarkKyberUsed; dsimp only; simp only [(ext_dirValidRead_dirGetOpt_fsReadEquiv heq chOt (isPublicPath_ext_nonPub_dirs _).2.2.2.2.1).2, (ext_dirValidRead_dirGetOpt_fsReadEquiv heq chLr (isPublicPath_ext_nonPub_dirs _).2.2.2.2.2).2],
     fun ch => by unfold resolveOwnAddress?; rw [(dirValidRead_dirGetOpt_fsReadEquiv heq ch isPublicPath_static_root.1).2]⟩
 
-private theorem bundle_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry} (heq : EntriesReadEquiv e₁ e₂) :
-    (BundleAllValidRead e₁ (bytesOfString bundleDir) ↔ BundleAllValidRead e₂ (bytesOfString bundleDir)) ∧
-    (∀ rDev, readBundleData? e₁ (bytesOfString bundleDir) rDev = readBundleData? e₂ (bytesOfString bundleDir) rDev) := by
+private theorem bundle_fsReadEquiv {t₁ t₂ : FsTree} (heq : TreesReadEquiv t₁ t₂) :
+    (BundleAllValidRead t₁ (bytesOfString bundleDir) ↔ BundleAllValidRead t₂ (bytesOfString bundleDir)) ∧
+    (∀ rDev, readBundleData? t₁.entries (bytesOfString bundleDir) rDev = readBundleData? t₂.entries (bytesOfString bundleDir) rDev) := by
   have hfile (nm : List (BitVec 8)) :
-      (BundleFileValidRead e₁ (bytesOfString bundleDir) nm ↔ BundleFileValidRead e₂ (bytesOfString bundleDir) nm) ∧
-      bundleReadFileOpt e₁ (bytesOfString bundleDir) nm = bundleReadFileOpt e₂ (bytesOfString bundleDir) nm := by
+      (BundleFileValidRead t₁ (bytesOfString bundleDir) nm ↔ BundleFileValidRead t₂ (bytesOfString bundleDir) nm) ∧
+      bundleReadFileOpt t₁.entries (bytesOfString bundleDir) nm = bundleReadFileOpt t₂.entries (bytesOfString bundleDir) nm := by
     have hnp : isPublicPath (cStringOfBytes (pathBytes (bytesOfString bundleDir) nm)) = false ∧
         normalizePath (cStringOfBytes (pathBytes (bytesOfString bundleDir) nm)) ≠ [] := by
       rw [cStringOfBytes_pathBytes, show cStringOfBytes (bytesOfString bundleDir) = "bundle" by decide]
       exact isPublicPath_dir_slash validComp_storeDirs.2.2.2.2.2.2 (by decide) _
-    have hp := entriesReadEquiv_props heq hnp.1 hnp.2
-    refine ⟨?_, by unfold bundleReadFileOpt; exact hp.2.2⟩
-    unfold BundleFileValidRead
-    constructor
-    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
-      exact ⟨a1, a2, a3, a4, hp.1.mp a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mp a6⟩
-    · rintro ⟨a1, a2, a3, a4, a5, a6⟩
-      exact ⟨a1, a2, a3, a4, hp.1.mpr a5, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a4.2.2.1).mpr a6⟩
+    have hp := treesReadEquiv_props heq hnp.1 hnp.2
+    refine ⟨?_, ?_⟩
+    · unfold BundleFileValidRead
+      constructor
+      · rintro ⟨a1, a2, a3, a4, a5⟩
+        exact ⟨a1, a2, a3, a4, validRead_tail_treesReadEquiv heq a4 hnp.1 hnp.2 a5⟩
+      · rintro ⟨a1, a2, a3, a4, a5⟩
+        exact ⟨a1, a2, a3, a4, validRead_tail_treesReadEquiv (treesReadEquiv_symm heq) a4 hnp.1 hnp.2 a5⟩
+    · unfold bundleReadFileOpt
+      have h2 := hp.2.2
+      generalize t₁.entries (normalizePath (cStringOfBytes (pathBytes (bytesOfString bundleDir) nm))) = e₁ at h2 ⊢
+      generalize t₂.entries (normalizePath (cStringOfBytes (pathBytes (bytesOfString bundleDir) nm))) = e₂ at h2 ⊢
+      cases e₁ with
+      | none => cases e₂ with | none => rfl | some y => cases y <;> exact h2
+      | some x => cases x <;> cases e₂ with | none => exact h2 | some y => cases y <;> exact h2
   exact ⟨by unfold BundleAllValidRead; simp only [(hfile idKeyFileBytes).1, (hfile regIdFileBytes).1, (hfile spkFileBytes).1, (hfile kpkFileBytes).1, (hfile opkFileBytes).1],
          fun rDev => by unfold readBundleData?; simp only [(hfile idKeyFileBytes).2, (hfile regIdFileBytes).2, (hfile spkFileBytes).2, (hfile kpkFileBytes).2, (hfile opkFileBytes).2]⟩
 
 private theorem hrm_fsReadEquiv {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
-    {e₁ e₂ : FsPath → Option FsEntry} (heq : EntriesReadEquiv e₁ e₂) :
+    {t₁ t₂ : FsTree} (heq : TreesReadEquiv t₁ t₂) :
     (∀ rN rD lN lD c1 c2 c3 b tp,
-      (handshakeInitDom realCrypto.F realPqxdhPrims.K pops sops e₁ rN rD lN lD c1 c2 c3 b tp ↔
-        handshakeInitDom realCrypto.F realPqxdhPrims.K pops sops e₂ rN rD lN lD c1 c2 c3 b tp) ∧
-      handshakeInitEval realCrypto.F realPqxdhPrims.K pops sops e₁ rN rD lN lD c1 c2 c3 b tp =
-        handshakeInitEval realCrypto.F realPqxdhPrims.K pops sops e₂ rN rD lN lD c1 c2 c3 b tp) ∧
+      (handshakeInitDom realCrypto.F realPqxdhPrims.K pops sops t₁ rN rD lN lD c1 c2 c3 b tp ↔
+        handshakeInitDom realCrypto.F realPqxdhPrims.K pops sops t₂ rN rD lN lD c1 c2 c3 b tp) ∧
+      handshakeInitEval realCrypto.F realPqxdhPrims.K pops sops t₁.entries rN rD lN lD c1 c2 c3 b tp =
+        handshakeInitEval realCrypto.F realPqxdhPrims.K pops sops t₂.entries rN rD lN lD c1 c2 c3 b tp) ∧
     (∀ pt rN rD lN lD c1 c2 c3 tp,
-      (ratchetEncFullDom realCrypto.F realPqxdhPrims.K pops sops e₁ pt rN rD lN lD c1 c2 c3 tp ↔
-        ratchetEncFullDom realCrypto.F realPqxdhPrims.K pops sops e₂ pt rN rD lN lD c1 c2 c3 tp) ∧
-      ratchetEncEval realCrypto.F realPqxdhPrims.K pops sops e₁ pt rN rD lN lD c1 c2 c3 tp =
-        ratchetEncEval realCrypto.F realPqxdhPrims.K pops sops e₂ pt rN rD lN lD c1 c2 c3 tp) ∧
+      (ratchetEncFullDom realCrypto.F realPqxdhPrims.K pops sops t₁ pt rN rD lN lD c1 c2 c3 tp ↔
+        ratchetEncFullDom realCrypto.F realPqxdhPrims.K pops sops t₂ pt rN rD lN lD c1 c2 c3 tp) ∧
+      ratchetEncEval realCrypto.F realPqxdhPrims.K pops sops t₁.entries pt rN rD lN lD c1 c2 c3 tp =
+        ratchetEncEval realCrypto.F realPqxdhPrims.K pops sops t₂.entries pt rN rD lN lD c1 c2 c3 tp) ∧
     (∀ sm rN rD lN lD c1 c2 c3 tp,
-      (ratchetDecSignalDom realCrypto.F realPqxdhPrims.K pops sops e₁ sm rN rD lN lD c1 c2 c3 tp ↔
-        ratchetDecSignalDom realCrypto.F realPqxdhPrims.K pops sops e₂ sm rN rD lN lD c1 c2 c3 tp) ∧
-      ratchetDecSignalEval realCrypto.F realPqxdhPrims.K pops sops e₁ sm rN rD lN lD c1 c2 c3 tp =
-        ratchetDecSignalEval realCrypto.F realPqxdhPrims.K pops sops e₂ sm rN rD lN lD c1 c2 c3 tp) ∧
+      (ratchetDecSignalDom realCrypto.F realPqxdhPrims.K pops sops t₁ sm rN rD lN lD c1 c2 c3 tp ↔
+        ratchetDecSignalDom realCrypto.F realPqxdhPrims.K pops sops t₂ sm rN rD lN lD c1 c2 c3 tp) ∧
+      ratchetDecSignalEval realCrypto.F realPqxdhPrims.K pops sops t₁.entries sm rN rD lN lD c1 c2 c3 tp =
+        ratchetDecSignalEval realCrypto.F realPqxdhPrims.K pops sops t₂.entries sm rN rD lN lD c1 c2 c3 tp) ∧
     (∀ pm rN rD lN lD c1 c2 c3 c4 c5 c6 c7 tp,
-      (handshakeDecPrekeyDom realCrypto.F realPqxdhPrims.K pops sops e₁ pm rN rD lN lD c1 c2 c3 c4 c5 c6 c7 tp ↔
-        handshakeDecPrekeyDom realCrypto.F realPqxdhPrims.K pops sops e₂ pm rN rD lN lD c1 c2 c3 c4 c5 c6 c7 tp) ∧
-      handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K pops sops e₁ pm rN rD lN lD c1 c2 c3 c4 c5 c6 c7 tp =
-        handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K pops sops e₂ pm rN rD lN lD c1 c2 c3 c4 c5 c6 c7 tp) := by
+      (handshakeDecPrekeyDom realCrypto.F realPqxdhPrims.K pops sops t₁ pm rN rD lN lD c1 c2 c3 c4 c5 c6 c7 tp ↔
+        handshakeDecPrekeyDom realCrypto.F realPqxdhPrims.K pops sops t₂ pm rN rD lN lD c1 c2 c3 c4 c5 c6 c7 tp) ∧
+      handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K pops sops t₁.entries pm rN rD lN lD c1 c2 c3 c4 c5 c6 c7 tp =
+        handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K pops sops t₂.entries pm rN rD lN lD c1 c2 c3 c4 c5 c6 c7 tp) := by
   obtain ⟨hLoad, hPeer, hIdKp, hReg, hSpk, hOpk, hKpk, hMark, _⟩ := evalStores_fsReadEquiv heq
   have hd_idKp := fun ch => (ext_dirValidRead_dirGetOpt_fsReadEquiv heq ch isPublicPath_ext_static_root.1).1
   have hd_reg := fun ch => (ext_dirValidRead_dirGetOpt_fsReadEquiv heq ch isPublicPath_ext_static_root.2).1
@@ -2392,8 +2526,8 @@ private theorem hrm_fsReadEquiv {pops : CliProtocolModelOps} {sops : CliStoresSp
     fun _ _ _ _ _ _ _ _ _ => ⟨by unfold ratchetDecSignalDom; simp only [hd_sess_v, hd_peer_v, hd_sess_g, hLoad],
                               by unfold ratchetDecSignalEval; simp only [hLoad, hPeer]⟩,
     fun pm rN _ lN _ c1 c2 c3 c4 c5 c6 _ _ => ?_⟩
-  have hproc : ∀ curr, handshakeProcessPrekeyEval pops e₁ pm rN lN c1 c2 c3 c4 c5 c6 curr =
-      handshakeProcessPrekeyEval pops e₂ pm rN lN c1 c2 c3 c4 c5 c6 curr := fun curr => by
+  have hproc : ∀ curr, handshakeProcessPrekeyEval pops t₁.entries pm rN lN c1 c2 c3 c4 c5 c6 curr =
+      handshakeProcessPrekeyEval pops t₂.entries pm rN lN c1 c2 c3 c4 c5 c6 curr := fun curr => by
     unfold handshakeProcessPrekeyEval; simp only [hPeer, hSpk, hKpk, hOpk, hIdKp, hReg]
   exact ⟨by unfold handshakeDecPrekeyDom ExtDepsStoresLayout.SpkFileBounded
             simp only [hd_sess_v, hd_peer_v, hd_idKp, hd_reg, hd_spk_v, hd_spk_g, hd_opk_v, hd_kot_v, hd_kot_g, hd_klr_v, hd_klr_g, hd_sess_g, hLoad, hproc, hKpk, hIdKp, hSpk, hOpk],
@@ -2456,74 +2590,93 @@ private theorem cliRunEval_empty_st_invariants {pops : CliProtocolModelOps} {sop
                 refine ⟨?_, rfl, rfl⟩; dsimp only [handshakeDecPrekeyEval] at he; revert he; repeat' split
                 all_goals intro he; cases he
                 all_goals rfl
-          · rw [(cliRun_recv_other_eq (concreteHrmModelOps pops sops initPhys initSlots hrmPhys hrmSlots hrmStack)
-              entries rN lAddr.1 rD lAddr.2 (b :: body) tape hres
-              (fun h => hb2 (Option.some.inj h)) (fun h => hb3 (Option.some.inj h))).2] at hok0
-            cases hok0
+          · have hoth : cliRunEval (concreteHrmModelOps pops sops initPhys initSlots hrmPhys hrmSlots hrmStack)
+                entries (.recv rN rD) {} (b :: body) tape = .err := by
+              unfold cliRunEval; rw [hres]; dsimp only
+              split
+              · simp_all
+              · simp_all
+              · rfl
+            rw [hoth] at hok0; cases hok0
 
-private theorem entriesReadEquiv_update_nonPub {e₁ e₂ : FsPath → Option FsEntry}
-    (heq : EntriesReadEquiv e₁ e₂) {q : FsPath} (hq : q.head? ≠ some "public") (v : List (BitVec 8)) :
-    EntriesReadEquiv (AtomSep.updateFsEntries e₁ q (some (.file v))) (AtomSep.updateFsEntries e₂ q (some (.file v))) ∧
+private theorem treesReadEquiv_writeFile_nonPub {t₁ t₂ : FsTree}
+    (heq : TreesReadEquiv t₁ t₂) {q : FsPath} (hne : q ≠ []) (hq : q.head? ≠ some "public")
+    (hnd1 : t₁.entries q ≠ some .dir) (hnd2 : t₂.entries q ≠ some .dir) (v : List (BitVec 8)) :
+    TreesReadEquiv (IoDefs.writeFileTree t₁ q v) (IoDefs.writeFileTree t₂ q v) ∧
     (∀ p, isPublicPath p = true →
-      ({ entries := AtomSep.updateFsEntries e₁ q (some (.file v)) } : FsState).files p = ({ entries := e₁ } : FsState).files p ∧
-      ({ entries := AtomSep.updateFsEntries e₂ q (some (.file v)) } : FsState).files p = ({ entries := e₂ } : FsState).files p) := by
-  refine ⟨⟨?_, ?_⟩, ?_⟩
-  · intro p hnp hbk; unfold FsState.files FsState.getEntry
+      ({ tree := IoDefs.writeFileTree t₁ q v } : FsState).files p = ({ tree := t₁ } : FsState).files p ∧
+      ({ tree := IoDefs.writeFileTree t₂ q v } : FsState).files p = ({ tree := t₂ } : FsState).files p) := by
+  obtain ⟨hs1, he1⟩ := heq.1.writeFileTree hne hnd1 v
+  obtain ⟨hs2, he2⟩ := heq.2.1.writeFileTree hne hnd2 v
+  refine ⟨⟨hs1, hs2, ?_, ?_⟩, ?_⟩
+  · intro p hnp hbk; unfold FsState.files FsState.getEntry FsTree.getEntry
     cases hn : normalizePath p with | nil => rfl | cons hd tl =>
-      dsimp only [List.isEmpty]; by_cases hpq : hd :: tl = q
+      dsimp only [List.isEmpty]; rw [he1, he2]; by_cases hpq : hd :: tl = q
       · simp only [AtomSep.updateFsEntries, beq_iff_eq.mpr hpq, ↓reduceIte]
       · rw [AtomSep.updateFsEntries_ne _ _ hpq, AtomSep.updateFsEntries_ne _ _ hpq]
-        have h1 := heq.1 p hnp hbk; unfold FsState.files FsState.getEntry at h1; simpa [hn] using h1
+        have h1 := heq.2.2.1 p hnp hbk; unfold FsState.files FsState.getEntry FsTree.getEntry at h1; simpa [hn] using h1
   · intro i
     have hbk_ne : normalizePath (baseKeysFile i) ≠ [] := by
       have hhd := normalizePath_head_slash "last-resort-kyber-pre-keys" (toString i.toNat ++ ".base-keys") (by decide) (by decide)
       have hstr : baseKeysFile i = "last-resort-kyber-pre-keys" ++ "/" ++ (toString i.toNat ++ ".base-keys") := by unfold baseKeysFile; simp [String.append_assoc]
       intro h; rw [hstr] at h; rw [h] at hhd; simp at hhd
-    rw [fsState_files_of_ne_nil _ hbk_ne, fsState_files_of_ne_nil _ hbk_ne]
+    rw [fsState_files_of_ne_nil _ hbk_ne, fsState_files_of_ne_nil _ hbk_ne, he1, he2]
     by_cases hpq : normalizePath (baseKeysFile i) = q
     · rw [hpq]; left; simp [AtomSep.updateFsEntries]
     · rw [AtomSep.updateFsEntries_ne _ _ hpq, AtomSep.updateFsEntries_ne _ _ hpq]
-      have h2 := heq.2 i; rwa [fsState_files_of_ne_nil _ hbk_ne, fsState_files_of_ne_nil _ hbk_ne] at h2
+      have h2 := heq.2.2.2 i; rwa [fsState_files_of_ne_nil _ hbk_ne, fsState_files_of_ne_nil _ hbk_ne] at h2
   · intro p hp
     have hp_hd : (normalizePath p).head? = some "public" := by
-      by_contra hne; exact Bool.false_ne_true ((isPublicPath_false_iff_head_ne.mpr hne).symm.trans hp)
+      by_contra hne'; exact Bool.false_ne_true ((isPublicPath_false_iff_head_ne.mpr hne').symm.trans hp)
     have hpq : normalizePath p ≠ q := fun h => hq (h ▸ hp_hd)
-    unfold FsState.files FsState.getEntry
+    unfold FsState.files FsState.getEntry FsTree.getEntry
     cases hn : normalizePath p with
     | nil => exact ⟨rfl, rfl⟩
-    | cons hd tl => rw [hn] at hpq; exact ⟨AtomSep.updateFsEntries_ne _ _ hpq, AtomSep.updateFsEntries_ne _ _ hpq⟩
+    | cons hd tl =>
+      dsimp only [List.isEmpty]; rw [he1, he2]; rw [hn] at hpq
+      exact ⟨AtomSep.updateFsEntries_ne _ _ hpq, AtomSep.updateFsEntries_ne _ _ hpq⟩
 
 private theorem commitDir_fsReadEquiv {dirBytes : List (BitVec 8)} {dirStr : String}
     (hne : dirBytes.isEmpty = false) (hstr : cStringOfBytes dirBytes = dirStr)
     (hcomp : ValidComp dirStr) (hnePub : dirStr ≠ "public") (ch : DirChanges) :
-    ∀ {e₁ e₂ : FsPath → Option FsEntry}, EntriesReadEquiv e₁ e₂ → CommitDirValid dirBytes e₁ ch →
-      CommitDirValid dirBytes e₂ ch ∧
-      EntriesReadEquiv (commitDirChanges dirBytes e₁ ch) (commitDirChanges dirBytes e₂ ch) ∧
+    ∀ {t₁ t₂ : FsTree}, TreesReadEquiv t₁ t₂ → CommitDirValid dirBytes t₁ ch →
+      CommitDirValid dirBytes t₂ ch ∧
+      TreesReadEquiv (commitDirTree dirBytes t₁ ch) (commitDirTree dirBytes t₂ ch) ∧
       (∀ p, isPublicPath p = true →
-        ({ entries := commitDirChanges dirBytes e₁ ch } : FsState).files p = ({ entries := e₁ } : FsState).files p ∧
-        ({ entries := commitDirChanges dirBytes e₂ ch } : FsState).files p = ({ entries := e₂ } : FsState).files p) := by
+        ({ tree := commitDirTree dirBytes t₁ ch } : FsState).files p = ({ tree := t₁ } : FsState).files p ∧
+        ({ tree := commitDirTree dirBytes t₂ ch } : FsState).files p = ({ tree := t₂ } : FsState).files p) := by
   induction ch with
   | nil => intro _ _ heq _; exact ⟨trivial, heq, fun _ _ => ⟨rfl, rfl⟩⟩
   | cons kv rest ih =>
-    rcases kv with ⟨k, v⟩; intro e₁ e₂ heq ⟨h1, hrest⟩
+    rcases kv with ⟨k, v⟩; intro t₁ t₂ heq ⟨h1, hrest⟩
     have hnp := isPublicPath_storeDir_eff hne hstr hcomp hnePub k
-    have h1' : CommitEntryValid e₂ dirBytes k v := by
-      unfold CommitEntryValid at h1 ⊢; obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ := h1
-      exact ⟨a1, a2, a3, a4, a5, a6, a7, (entriesReadEquiv_props heq hnp.1 hnp.2).1.mp a8, (ancestorWalkErrno_fsReadEquiv heq hnp.1 a7.2.2.1).mp a9⟩
-    obtain ⟨heq', hpub_step⟩ := entriesReadEquiv_update_nonPub heq (isPublicPath_false_iff_head_ne.mp hnp.1) v
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, _, _⟩ := h1
+    have hnd1 : t₁.entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) ≠ some .dir := fun hd => by
+      have := a8 .dir hd; cases this
+    have hnd2 : t₂.entries (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) ≠ some .dir :=
+      (treesReadEquiv_props heq hnp.1 hnp.2).1.mp hnd1
+    have hok1 : ∃ r, resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32
+        (cStringOfBytes (dirEffectivePath dirBytes k)) (followLast := true) = .ok r := by
+      cases hr : resolveAtPath ({ tree := t₁ } : FsState) AT_FDCWD_W32 (cStringOfBytes (dirEffectivePath dirBytes k)) true <;>
+        [exact ⟨_, rfl⟩; simp [hr, AtomSep.fsResolveParentTarget?] at a9; simp [hr, AtomSep.fsResolveParentTarget?] at a9]
+    obtain ⟨hres2, hpdir2⟩ := resolveAtPath_treesReadEquiv heq a7 hnp.1 hnd1 hok1
+    have htail2 := heq.2.1.commitEntryTail_of_resolve hnp.2 hnd2 hpdir2 hres2
+    have h1' : CommitEntryValid t₂ dirBytes k v :=
+      ⟨a1, a2, a3, a4, a5, a6, a7, htail2.1, htail2.2.1, htail2.2.2.1, htail2.2.2.2⟩
+    obtain ⟨heq', hpub_step⟩ := treesReadEquiv_writeFile_nonPub heq hnp.2 (isPublicPath_false_iff_head_ne.mp hnp.1) hnd1 hnd2 v
     obtain ⟨hrest', heq_fin, hpub_rest⟩ := ih heq' hrest
     exact ⟨⟨h1', hrest'⟩, heq_fin, fun p hp => ⟨(hpub_rest p hp).1.trans (hpub_step p hp).1, (hpub_rest p hp).2.trans (hpub_step p hp).2⟩⟩
 
-private theorem commitStores_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry} {st' : StoresState}
-    (heq : EntriesReadEquiv e₁ e₂) (hinv : st'.identityOwn = [] ∧ st'.signed = [] ∧ st'.pubDir = [])
-    (hcv : CommitStoresValid e₁ st') :
-    CommitStoresValid e₂ st' ∧ EntriesReadEquiv (commitStoresEntries e₁ st') (commitStoresEntries e₂ st') ∧
+private theorem commitStores_fsReadEquiv {t₁ t₂ : FsTree} {st' : StoresState}
+    (heq : TreesReadEquiv t₁ t₂) (hinv : st'.identityOwn = [] ∧ st'.signed = [] ∧ st'.pubDir = [])
+    (hcv : CommitStoresValid t₁ st') :
+    CommitStoresValid t₂ st' ∧ TreesReadEquiv (commitStoresTree t₁ st') (commitStoresTree t₂ st') ∧
     (∀ p, isPublicPath p = true →
-      ({ entries := commitStoresEntries e₁ st' } : FsState).files p = ({ entries := e₁ } : FsState).files p ∧
-      ({ entries := commitStoresEntries e₂ st' } : FsState).files p = ({ entries := e₂ } : FsState).files p) := by
+      ({ tree := commitStoresTree t₁ st' } : FsState).files p = ({ tree := t₁ } : FsState).files p ∧
+      ({ tree := commitStoresTree t₂ st' } : FsState).files p = ({ tree := t₂ } : FsState).files p) := by
   obtain ⟨hown, hsgn, hpub⟩ := hinv; obtain ⟨h1, h2, _, h4, h5, h6, _⟩ := validComp_storeDirs
-  unfold CommitStoresValid at hcv ⊢; unfold commitStoresEntries; rw [hown, hsgn, hpub] at hcv ⊢
-  simp only [commitDirChanges, CommitDirValid, true_and, and_true] at hcv ⊢
+  unfold CommitStoresValid at hcv ⊢; unfold commitStoresTree; rw [hown, hsgn, hpub] at hcv ⊢
+  simp only [commitDirTree, CommitDirValid, true_and, and_true] at hcv ⊢
   obtain ⟨htot, hvPeers, hvKot, hvKlr, hvOpk, hvSess⟩ := hcv
   obtain ⟨hvP2, heq1, hp1⟩ := commitDir_fsReadEquiv (by decide) cStringOfBytes_static.2.2.2.2.1 h1 (by decide) st'.identityPeers heq hvPeers
   obtain ⟨hvKot2, heq2, hp2⟩ := commitDir_fsReadEquiv (by decide) cStringOfBytes_static.2.2.2.2.2.2.2.2.1 h5 (by decide) st'.kyberOneTime heq1 hvKot
@@ -2535,14 +2688,14 @@ private theorem commitStores_fsReadEquiv {e₁ e₂ : FsPath → Option FsEntry}
      (hp5 p hp).2.trans ((hp4 p hp).2.trans ((hp3 p hp).2.trans ((hp2 p hp).2.trans (hp1 p hp).2)))⟩⟩
 
 private theorem outcomeDirReadEquiv_exited {fs₁ fs₂ fs₁' fs₂' : FsState} (c : Nat) (out : List (BitVec 8))
-    (heq : EntriesReadEquiv fs₁'.entries fs₂'.entries)
+    (heq : TreesReadEquiv fs₁'.tree fs₂'.tree)
     (hpub : ∀ p, isPublicPath p = true → fs₁'.files p = fs₁.files p ∧ fs₂'.files p = fs₂.files p) :
     OutcomeDirReadEquiv (fsView fs₁) (fsView fs₂) (.exited c out (fsView fs₁')) (.exited c out (fsView fs₂')) := by
-  refine ⟨rfl, rfl, ⟨fun p hnp hbk => by unfold fsView; have h1 : fs₁'.files p = fs₂'.files p := heq.1 p hnp hbk; rw [h1], fun i => ?_⟩,
+  refine ⟨rfl, rfl, ⟨fun p hnp hbk => by unfold fsView; have h1 : fs₁'.files p = fs₂'.files p := heq.2.2.1 p hnp hbk; rw [h1], fun i => ?_⟩,
     fun p hp => by obtain ⟨h1, h2⟩ := hpub p hp; unfold fsView; rw [h1, h2]; exact ⟨rfl, rfl⟩⟩
   unfold fsView; split
   · rfl
-  · rcases heq.2 i with h | ⟨h1, h2⟩
+  · rcases heq.2.2.2 i with h | ⟨h1, h2⟩
     · change (match fs₁'.files (baseKeysFile i) with | some (.file bs) => some bs | _ => none).getD [] =
           (match fs₂'.files (baseKeysFile i) with | some (.file bs) => some bs | _ => none).getD []
       rw [show fs₁'.files (baseKeysFile i) = fs₂'.files (baseKeysFile i) from h]
@@ -2556,42 +2709,44 @@ theorem cliExec_fsReadEquiv_transfer {pops : CliProtocolModelOps} {sops : CliSto
     (initPhys initSlots : Nat) (hrmPhys hrmSlots : Nat → Nat) (hrmStack : Nat)
     {cmd : Cmd} {fs₁ fs₂ : FsState} {coins origStdin : List (BitVec 8)}
     (hcmd : (∃ peer, cmd = .init peer bundleDir) ∨ (∃ peer, cmd = .send peer) ∨ (∃ peer, cmd = .recv peer))
+    (ht₁ : StdFsTree fs₁.tree) (ht₂ : StdFsTree fs₂.tree)
     (heq : FsReadEquiv fs₁ fs₂)
     (hpre : cliExecPre
       (cliRunDom (concreteHrmModelOps pops sops initPhys initSlots hrmPhys hrmSlots hrmStack))
       (cliRunEval (concreteHrmModelOps pops sops initPhys initSlots hrmPhys hrmSlots hrmStack))
-      cmd fs₁.entries coins origStdin) :
+      cmd fs₁.tree coins origStdin) :
     let hops := concreteHrmModelOps pops sops initPhys initSlots hrmPhys hrmSlots hrmStack
-    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs₂.entries coins origStdin ∧
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs₂.tree coins origStdin ∧
     OutcomeDirReadEquiv (fsView fs₁) (fsView fs₂)
       (cliExecEval (cliRunEval hops) cmd fs₁ coins origStdin)
       (cliExecEval (cliRunEval hops) cmd fs₂ coins origStdin) := by
   intro hops
-  have heqE : EntriesReadEquiv fs₁.entries fs₂.entries := heq
+  have heqT : TreesReadEquiv fs₁.tree fs₂.tree := ⟨ht₁, ht₂, heq⟩
   have hrun_eq (pn : List (BitVec 8)) (pd : BitVec 8) :
-      (cliRunDom hops fs₁.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins ↔
-        cliRunDom hops fs₂.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins) ∧
+      (cliRunDom hops fs₁.tree (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins ↔
+        cliRunDom hops fs₂.tree (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins) ∧
       cliRunEval hops fs₁.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins =
         cliRunEval hops fs₂.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins := by
-    have haddr_dvr := (dirValidRead_dirGetOpt_fsReadEquiv heqE [] isPublicPath_static_root.1).1
-    have hres_eq := (evalStores_fsReadEquiv heqE).2.2.2.2.2.2.2.2 []
-    obtain ⟨hInit, hEnc, hDecS, hDecP⟩ := hrm_fsReadEquiv (pops := pops) (sops := sops) heqE
-    obtain ⟨hbDom, hbEval⟩ := bundle_fsReadEquiv heqE
+    have haddr_dvr := (dirValidRead_dirGetOpt_fsReadEquiv heqT [] isPublicPath_static_root.1).1
+    have hres_eq := (evalStores_fsReadEquiv heqT).2.2.2.2.2.2.2.2 []
+    obtain ⟨hInit, hEnc, hDecS, hDecP⟩ := hrm_fsReadEquiv (pops := pops) (sops := sops) heqT
+    obtain ⟨hbDom, hbEval⟩ := bundle_fsReadEquiv heqT
+    rw [show fs₁.entries = fs₁.tree.entries from rfl, show fs₂.entries = fs₂.tree.entries from rfl]
     rcases hcmd with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
     · dsimp only [cmdToCallVal, cmdEffInput]; unfold cliRunDom cliRunEval hops concreteHrmModelOps; dsimp only; rw [hres_eq]
-      cases resolveOwnAddress? fs₂.entries [] with
+      cases resolveOwnAddress? fs₂.tree.entries [] with
       | none => exact ⟨by simp only [haddr_dvr], rfl⟩
       | some lAddr =>
         rcases lAddr with ⟨lName, lDev⟩; constructor
         · simp only [haddr_dvr, hbDom, hbEval]
           exact and_congr_right fun _ => and_congr_right fun _ => forall_congr' fun b => imp_congr_right fun _ => (hInit pn pd lName lDev [] [] [] b coins).1
-        · rw [hbEval]; cases readBundleData? fs₂.entries (bytesOfString bundleDir) pd with | none => rfl | some b => dsimp only; rw [(hInit pn pd lName lDev [] [] [] b coins).2]
+        · rw [hbEval]; cases readBundleData? fs₂.tree.entries (bytesOfString bundleDir) pd with | none => rfl | some b => dsimp only; rw [(hInit pn pd lName lDev [] [] [] b coins).2]
     · dsimp only [cmdToCallVal, cmdEffInput]; unfold cliRunDom cliRunEval hops concreteHrmModelOps; dsimp only; rw [hres_eq]
-      cases resolveOwnAddress? fs₂.entries [] with
+      cases resolveOwnAddress? fs₂.tree.entries [] with
       | none => exact ⟨by simp only [haddr_dvr], rfl⟩
       | some lAddr => rcases lAddr with ⟨lName, lDev⟩; obtain ⟨h1, h2⟩ := hEnc origStdin pn pd lName lDev [] [] [] coins; exact ⟨by simp only [haddr_dvr, h1, h2], by dsimp only; rw [h2]⟩
     · dsimp only [cmdToCallVal, cmdEffInput]
-      cases hres2 : resolveOwnAddress? fs₂.entries [] with
+      cases hres2 : resolveOwnAddress? fs₂.tree.entries [] with
       | none => unfold cliRunDom cliRunEval hops concreteHrmModelOps; dsimp only; rw [hres_eq, hres2]; exact ⟨by simp only [haddr_dvr], rfl⟩
       | some lAddr =>
         rcases lAddr with ⟨lName, lDev⟩; have hres1 := hres_eq.trans hres2
@@ -2600,47 +2755,126 @@ theorem cliExec_fsReadEquiv_transfer {pops : CliProtocolModelOps} {sops : CliSto
         | cons b body =>
           by_cases hb2 : b = 2#8
           · subst hb2
-            obtain ⟨hd1, he1⟩ := cliRun_recv_2 hops fs₁.entries pn lName pd lDev body coins hres1
-            obtain ⟨hd2, he2⟩ := cliRun_recv_2 hops fs₂.entries pn lName pd lDev body coins hres2
+            obtain ⟨hd1, he1⟩ := cliRun_recv_2 hops fs₁.tree pn lName pd lDev body coins hres1
+            obtain ⟨hd2, he2⟩ := cliRun_recv_2 hops fs₂.tree pn lName pd lDev body coins hres2
             rw [hd1, hd2, he1, he2]; dsimp only [hops, concreteHrmModelOps]
             exact ⟨by simp only [haddr_dvr]; exact and_congr_right fun _ => forall_congr' fun sm => imp_congr_right fun _ => (hDecS sm pn pd lName lDev [] [] [] coins).1,
                    by cases SignalMessage.tryFrom protoSignalCodec body with | error _ => rfl | ok sm => dsimp only; rw [(hDecS sm pn pd lName lDev [] [] [] coins).2]⟩
           · by_cases hb3 : b = 3#8
             · subst hb3
-              obtain ⟨hd1, he1⟩ := cliRun_recv_3 hops fs₁.entries pn lName pd lDev body coins hres1
-              obtain ⟨hd2, he2⟩ := cliRun_recv_3 hops fs₂.entries pn lName pd lDev body coins hres2
+              obtain ⟨hd1, he1⟩ := cliRun_recv_3 hops fs₁.tree pn lName pd lDev body coins hres1
+              obtain ⟨hd2, he2⟩ := cliRun_recv_3 hops fs₂.tree pn lName pd lDev body coins hres2
               rw [hd1, hd2, he1, he2]; dsimp only [hops, concreteHrmModelOps]
               exact ⟨by simp only [haddr_dvr]; exact and_congr_right fun _ => forall_congr' fun pm => imp_congr_right fun _ => (hDecP pm pn pd lName lDev [] [] [] [] [] [] [] coins).1,
                      by cases pksmParse body with | none => rfl | some pm => dsimp only; rw [(hDecP pm pn pd lName lDev [] [] [] [] [] [] [] coins).2]⟩
-            · obtain ⟨hd1, he1⟩ := cliRun_recv_other_eq hops fs₁.entries pn lName pd lDev (b :: body) coins hres1 (fun h => hb2 (Option.some.inj h)) (fun h => hb3 (Option.some.inj h))
-              obtain ⟨hd2, he2⟩ := cliRun_recv_other_eq hops fs₂.entries pn lName pd lDev (b :: body) coins hres2 (fun h => hb2 (Option.some.inj h)) (fun h => hb3 (Option.some.inj h))
+            · obtain ⟨hd1, he1⟩ := cliRun_recv_other_eq hops fs₁.tree pn lName pd lDev (b :: body) coins hres1 (fun h => hb2 (Option.some.inj h)) (fun h => hb3 (Option.some.inj h))
+              obtain ⟨hd2, he2⟩ := cliRun_recv_other_eq hops fs₂.tree pn lName pd lDev (b :: body) coins hres2 (fun h => hb2 (Option.some.inj h)) (fun h => hb3 (Option.some.inj h))
               rw [hd1, hd2, he1, he2]; exact ⟨by simp only [haddr_dvr], rfl⟩
   constructor
   · intro pn pd hp hc hw hns
     obtain ⟨hdom1, hcom1⟩ := hpre pn pd hp hc hw hns; obtain ⟨hdom_iff, hev_eq⟩ := hrun_eq pn pd
     refine ⟨hdom_iff.mp hdom1, fun st' out hok2 => ?_⟩
     have hok1 := hev_eq.trans hok2
-    exact (commitStores_fsReadEquiv heqE (cliRunEval_empty_st_invariants initPhys initSlots hrmPhys hrmSlots hrmStack fs₁.entries _ _ _ hok1) (hcom1 st' out hok1)).1
+    exact (commitStores_fsReadEquiv heqT (cliRunEval_empty_st_invariants initPhys initSlots hrmPhys hrmSlots hrmStack fs₁.entries _ _ _ hok1) (hcom1 st' out hok1)).1
   · unfold cliExecEval
     cases hp : parseCliAddress uuidTryParse (cmdAddrBytes cmd) with
-    | none => exact outcomeDirReadEquiv_exited 2 [] heqE (fun _ _ => ⟨rfl, rfl⟩)
+    | none => exact outcomeDirReadEquiv_exited 2 [] heqT (fun _ _ => ⟨rfl, rfl⟩)
     | some p =>
       rcases p with ⟨pn, pd⟩; dsimp only
       by_cases hcap : coins.length ≤ FILE_CAP ∧ cmdWithinStdinCap cmd origStdin = true
       · simp only [hcap]
         by_cases hsend : cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length
-        · simp only [hsend]; exact outcomeDirReadEquiv_exited 1 [] heqE (fun _ _ => ⟨rfl, rfl⟩)
+        · simp only [hsend]; exact outcomeDirReadEquiv_exited 1 [] heqT (fun _ _ => ⟨rfl, rfl⟩)
         · simp only [hsend]; obtain ⟨_, hev_eq⟩ := hrun_eq pn pd; rw [← hev_eq]
           cases hev : cliRunEval hops fs₁.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins with
           | panic => trivial
-          | err => exact outcomeDirReadEquiv_exited 1 [] heqE (fun _ _ => ⟨rfl, rfl⟩)
+          | err => exact outcomeDirReadEquiv_exited 1 [] heqT (fun _ _ => ⟨rfl, rfl⟩)
           | ok res =>
             rcases res with ⟨st', out⟩
-            obtain ⟨_, heq_fin, hpub_fin⟩ := commitStores_fsReadEquiv heqE
+            obtain ⟨_, heq_fin, hpub_fin⟩ := commitStores_fsReadEquiv heqT
               (cliRunEval_empty_st_invariants initPhys initSlots hrmPhys hrmSlots hrmStack fs₁.entries _ _ _ hev)
               ((hpre pn pd hp hcap.1 hcap.2 hsend).2 st' out hev)
             exact outcomeDirReadEquiv_exited 0 out heq_fin hpub_fin
-      · simp only [hcap, ↓reduceIte]; exact outcomeDirReadEquiv_exited 2 [] heqE (fun _ _ => ⟨rfl, rfl⟩)
+      · simp only [hcap, ↓reduceIte]; exact outcomeDirReadEquiv_exited 2 [] heqT (fun _ _ => ⟨rfl, rfl⟩)
+
+theorem cliExec_entriesEq_transfer {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
+    (initPhys initSlots : Nat) (hrmPhys hrmSlots : Nat → Nat) (hrmStack : Nat)
+    {cmd : Cmd} {fs₁ fs₂ : FsState} {coins origStdin : List (BitVec 8)}
+    (hcmd : (∃ peer, cmd = .init peer bundleDir) ∨ (∃ peer, cmd = .send peer) ∨ (∃ peer, cmd = .recv peer))
+    (ht₁ : StdFsTree fs₁.tree) (ht₂ : StdFsTree fs₂.tree)
+    (hent : fs₁.entries = fs₂.entries)
+    (hpre : cliExecPre
+      (cliRunDom (concreteHrmModelOps pops sops initPhys initSlots hrmPhys hrmSlots hrmStack))
+      (cliRunEval (concreteHrmModelOps pops sops initPhys initSlots hrmPhys hrmSlots hrmStack))
+      cmd fs₁.tree coins origStdin) :
+    let hops := concreteHrmModelOps pops sops initPhys initSlots hrmPhys hrmSlots hrmStack
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs₂.tree coins origStdin ∧
+    cliExecEval (cliRunEval hops) cmd fs₂ coins origStdin =
+      cliExecEval (cliRunEval hops) cmd fs₁ coins origStdin := by
+  intro hops
+  have hfiles_eq : ∀ p, fs₁.files p = fs₂.files p := fun p => by
+    unfold FsState.files FsState.getEntry FsTree.getEntry
+    change (if (normalizePath p).isEmpty then some .dir else fs₁.entries (normalizePath p)) =
+      if (normalizePath p).isEmpty then some .dir else fs₂.entries (normalizePath p)
+    rw [hent]
+  have hfsView_eq : fsView fs₂ = fsView fs₁ := funext fun p => by unfold fsView; rw [hfiles_eq p]
+  have hfeq : FsReadEquiv fs₁ fs₂ := ⟨fun p _ _ => hfiles_eq p, fun i => Or.inl (hfiles_eq _)⟩
+  obtain ⟨hpre₂, _⟩ := cliExec_fsReadEquiv_transfer (pops := pops) (sops := sops)
+    initPhys initSlots hrmPhys hrmSlots hrmStack hcmd ht₁ ht₂ hfeq hpre
+  refine ⟨hpre₂, ?_⟩
+  unfold cliExecEval; rw [hfsView_eq, ← hent]
+  cases hp : parseCliAddress uuidTryParse (cmdAddrBytes cmd) with
+  | none => rfl
+  | some p =>
+    rcases p with ⟨pn, pd⟩; dsimp only
+    by_cases hcap : coins.length ≤ FILE_CAP ∧ cmdWithinStdinCap cmd origStdin = true
+    · simp only [hcap, and_self, ↓reduceIte]
+      by_cases hsend : cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length
+      · simp only [hsend, and_self, ↓reduceIte]
+      · simp only [hsend, ↓reduceIte]
+        cases hev : cliRunEval hops fs₁.entries (cmdToCallVal cmd pn pd) {} (cmdEffInput cmd origStdin) coins with
+        | panic => rfl
+        | err => rfl
+        | ok res =>
+          rcases res with ⟨st', out⟩
+          have hcv1 := (hpre pn pd hp hcap.1 hcap.2 hsend).2 st' out hev
+          have hcv2 := (hpre₂ pn pd hp hcap.1 hcap.2 hsend).2 st' out (show cliRunEval hops fs₂.entries _ _ _ _ = _ by rw [← hent]; exact hev)
+          have hcommit_ent : ∀ (t : FsTree), StdFsTree t → CommitStoresValid t st' →
+              (commitStoresTree t st').entries = commitStoresEntries t.entries st' := by
+            have hdir_ent : ∀ (db : List (BitVec 8)) (ch : DirChanges) (t : FsTree),
+                StdFsTree t → CommitDirValid db t ch →
+                StdFsTree (commitDirTree db t ch) ∧ (commitDirTree db t ch).entries = commitDirChanges db t.entries ch := by
+              intro db ch; induction ch with
+              | nil => intro t ht _; exact ⟨ht, rfl⟩
+              | cons kv rest ih =>
+                rcases kv with ⟨k, v⟩; intro t ht ⟨h1, hr⟩
+                have hne : normalizePath (cStringOfBytes (dirEffectivePath db k)) ≠ [] := by
+                  have := h1.2.2.2.2.2.2.1.2.2.2.2; cases hn : normalizePath (cStringOfBytes (dirEffectivePath db k)) <;> [simp [hn] at this; simp]
+                have hnd : t.entries (normalizePath (cStringOfBytes (dirEffectivePath db k))) ≠ some .dir := fun hd => by
+                  have := h1.2.2.2.2.2.2.2.1 .dir hd; cases this
+                obtain ⟨ht', he'⟩ := ht.writeFileTree hne hnd v
+                obtain ⟨htf, hef⟩ := ih _ ht' hr
+                exact ⟨htf, by simp only [commitDirTree, commitDirChanges]; rw [hef, he']⟩
+            intro t ht hcv
+            obtain ⟨_, v0, v1, v2, v3, v4, v5, v6, v7⟩ := hcv
+            obtain ⟨s0, e0⟩ := hdir_ent _ _ _ ht v0
+            obtain ⟨s1, e1⟩ := hdir_ent _ _ _ s0 v1
+            obtain ⟨s2, e2⟩ := hdir_ent _ _ _ s1 v2
+            obtain ⟨s3, e3⟩ := hdir_ent _ _ _ s2 v3
+            obtain ⟨s4, e4⟩ := hdir_ent _ _ _ s3 v4
+            obtain ⟨s5, e5⟩ := hdir_ent _ _ _ s4 v5
+            obtain ⟨s6, e6⟩ := hdir_ent _ _ _ s5 v6
+            obtain ⟨_, e7⟩ := hdir_ent _ _ _ s6 v7
+            unfold commitStoresTree commitStoresEntries
+            rw [e7, e6, e5, e4, e3, e2, e1, e0]
+          apply congrArg (Outcome.exited 0 out); funext q; unfold fsView FsState.files FsState.getEntry FsTree.getEntry
+          change (if normalizePath q ∈ CryptoVerification.SignalSession.stdioPaths.map normalizePath then none
+            else CryptoVerification.SignalSession.fileOfEntry (if (normalizePath q).isEmpty then some .dir else (commitStoresTree fs₂.tree st').entries (normalizePath q))) =
+            if normalizePath q ∈ CryptoVerification.SignalSession.stdioPaths.map normalizePath then none
+            else CryptoVerification.SignalSession.fileOfEntry (if (normalizePath q).isEmpty then some .dir else (commitStoresTree fs₁.tree st').entries (normalizePath q))
+          rw [hcommit_ent fs₁.tree ht₁ hcv1, hcommit_ent fs₂.tree ht₂ hcv2,
+              show fs₁.tree.entries = fs₁.entries from rfl, show fs₂.tree.entries = fs₂.entries from rfl, hent]
+    · simp only [hcap, ↓reduceIte]
 
 /-! ## 6. Address-Parametric `pqInputsFor` & Clause-by-Clause `cliExecEval` Bridges (`OA-1e`) -/
 
@@ -2674,7 +2908,7 @@ theorem pqInputsFor_coins_entry (W : PEParams) {aA aB : Address} (hpair : ValidA
   rw [hnorm_c, initFsState_entries]
   have hfiles_eq : (cliProcessInputs (pqInputsFor W aA aB st cmd extra coins stdin)).files =
       (pqInputsFor W aA aB st cmd extra coins stdin).files := rfl
-  rw [hfiles_eq, (filesFold_entries_of_flat hflat _).2.1 ["coins"] hfq]
+  rw [hfiles_eq, (filesFold_entries_of_flat hflat _ (CryptoVerification.SignalSession.FsTreeWf.dirsFold CryptoVerification.SignalSession.FsTreeWf.base _)).2.1 ["coins"] hfq]
   have hrev : revLookup (pqInputsFor W aA aB st cmd extra coins stdin).files ["coins"] = some coins := by
     dsimp only [pqInputsFor]; rw [revLookup_append]
     have hc1 : revLookup [(coinsFile, coins)] ["coins"] = some coins := by
@@ -2683,20 +2917,20 @@ theorem pqInputsFor_coins_entry (W : PEParams) {aA aB : Address} (hpair : ValidA
   rw [hrev]
 
 theorem cliExec_valid_of_run
-    {rd : (FsPath → Option FsEntry) → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) → Prop}
+    {rd : FsTree → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) → Prop}
     {re : (FsPath → Option FsEntry) → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) → HrmEval (StoresState × List (BitVec 8))}
     (cmd : Cmd) (addr : Address) (fs0 : FsState) (coins origStdin : List (BitVec 8))
     (hv : ValidCliAddress addr) (haddr : cmdAddrBytes cmd = bytesOfString addr.text)
     (hcoins : coins.length ≤ FILE_CAP) (hwin : cmdWithinStdinCap cmd origStdin = true)
     (hns : ¬ (cmdIsSend cmd = true ∧ maxPlaintextBytes < origStdin.length))
-    (hdom : rd fs0.entries (cmdToCallVal cmd (bytesOfString addr.name) (BitVec.ofNat 8 addr.device)) {} (cmdEffInput cmd origStdin) coins)
+    (hdom : rd fs0.tree (cmdToCallVal cmd (bytesOfString addr.name) (BitVec.ofNat 8 addr.device)) {} (cmdEffInput cmd origStdin) coins)
     (hcom : ∀ st' out, re fs0.entries (cmdToCallVal cmd (bytesOfString addr.name) (BitVec.ofNat 8 addr.device)) {} (cmdEffInput cmd origStdin) coins = .ok (st', out) →
-      CommitStoresValid fs0.entries st') :
-    cliExecPre rd re cmd fs0.entries coins origStdin ∧
+      CommitStoresValid fs0.tree st') :
+    cliExecPre rd re cmd fs0.tree coins origStdin ∧
     cliExecEval re cmd fs0 coins origStdin =
       match re fs0.entries (cmdToCallVal cmd (bytesOfString addr.name) (BitVec.ofNat 8 addr.device)) {} (cmdEffInput cmd origStdin) coins with
       | .panic => .aborted | .err => .exited 1 [] (fsView fs0)
-      | .ok (st', out) => .exited 0 out (fsView { fs0 with entries := commitStoresEntries fs0.entries st' }) := by
+      | .ok (st', out) => .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' }) := by
   have hadr := parseCliAddress_validCliAddress hv
   refine ⟨fun pn pd hp _ _ _ => ?_, ?_⟩
   · rw [haddr, hadr] at hp; injection hp with hp'; rcases Prod.mk.inj hp' with ⟨rfl, rfl⟩; exact ⟨hdom, hcom⟩
@@ -2710,7 +2944,7 @@ theorem cliExec_recvOverStdinCap_for {pops : CliProtocolModelOps} {sops : CliSto
     let inp := pqRecvInputsFor realPEParams aA aB st c rc
     let fs0 := initFsState (cliProcessInputs inp)
     let cmd := Cmd.recv (addrOfParty aA aB st.party.other)
-    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries (keyToBytes32 rc) c ∧
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree (keyToBytes32 rc) c ∧
     cliExecEval (cliRunEval hops) cmd fs0 (keyToBytes32 rc) c = .exited 2 [] (filesOf inp.files) := by
   intro hops inp fs0 cmd
   have hwin_f : cmdWithinStdinCap cmd c = false := by dsimp only [cmdWithinStdinCap, cmd]; rw [stdin_cap_eq]; exact decide_eq_false (by omega)
@@ -2732,7 +2966,7 @@ theorem cliExec_initNone_for {pops : CliProtocolModelOps} {sops : CliStoresSpqrO
     let fRaw := pqInitInputsFRawFor realPEParams aA aB st files t
     let fs0 := initFsState (cliProcessInputs fRaw)
     let cmd := Cmd.init (addrOfParty aA aB st.party.other) bundleDir
-    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries t.toList [] ∧
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree t.toList [] ∧
     cliExecEval (cliRunEval hops) cmd fs0 t.toList [] = .exited 1 [] (filesOf fRaw.files) := by
   intro hops fRaw fs0 cmd
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams) (aA := aA) (aB := aB) (st := st) (cmd := cmd) (coins := t.toList) (stdin := []) hpair (by simp [cmd]) hflat_f
@@ -2743,7 +2977,7 @@ theorem cliExec_initNone_for {pops : CliProtocolModelOps} {sops : CliStoresSpqrO
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run (rd := cliRunDom hops) (re := cliRunEval hops)
     cmd (addrOfParty aA aB st.party.other) fs0 t.toList []
     (validCliAddress_of_pair hpair st.party.other) rfl (by rw [t.toList_length, file_cap_val]; decide) rfl (by simp [cmd, cmdIsSend])
-    (by dsimp only [fs0, fRaw, pqInitInputsFRawFor, cmd, cmdToCallVal, cmdEffInput, cliRunDom, hops, concreteHrmModelOps] at hdvr hres_own hb_all hrd_none ⊢; rw [hres_own, hrd_none]; exact ⟨hdvr.1 [] nofun, hb_all, nofun⟩)
+    (by dsimp only [fs0, fRaw, pqInitInputsFRawFor, cmd, cmdToCallVal, cmdEffInput, cliRunDom, hops, concreteHrmModelOps] at hdvr hres_own hb_all hrd_none ⊢; change DirValidRead _ _ _ _ ∧ (match resolveOwnAddress? (initFsState _).entries [] with | none => True | some (lName, lDev) => BundleAllValidRead _ _ ∧ ∀ b, readBundleData? (initFsState _).entries _ _ = some b → _); rw [hres_own, hrd_none]; exact ⟨hdvr.1 [] nofun, hb_all, nofun⟩)
     (by rw [hev_err]; exact nofun)
   exact ⟨hpre, by rw [hev, hev_err, fsView_initFsState]; rfl⟩
 
@@ -2757,19 +2991,19 @@ theorem cliExec_pqRecvOther_for {pops : CliProtocolModelOps} {sops : CliStoresSp
     let inp := pqRecvInputsFor realPEParams aA aB st c rc
     let fs0 := initFsState (cliProcessInputs inp)
     let cmd := Cmd.recv (addrOfParty aA aB st.party.other)
-    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries (keyToBytes32 rc) c ∧
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree (keyToBytes32 rc) c ∧
     cliExecEval (cliRunEval hops) cmd fs0 (keyToBytes32 rc) c = .exited 1 [] (filesOf inp.files) := by
   intro hops inp fs0 cmd
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams) (aA := aA) (aB := aB) (st := st) (cmd := cmd) (coins := keyToBytes32 rc) (stdin := c) hpair nil_dirs_bundle bundleFlat_nil
   have hres_own := (storesEval_pqInputsFor hpair hdom (cmd := cmd) (coins := keyToBytes32 rc) (stdin := c) nil_dirs_bundle bundleFlat_nil).1
-  obtain ⟨hdom_o, hev_o⟩ := cliRun_recv_other_eq hops fs0.entries _ _ _ _ c (keyToBytes32 rc) hres_own hn2 hn3
+  obtain ⟨hdom_o, hev_o⟩ := cliRun_recv_other_eq hops fs0.tree _ _ _ _ c (keyToBytes32 rc) hres_own hn2 hn3
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run (rd := cliRunDom hops) (re := cliRunEval hops)
     cmd (addrOfParty aA aB st.party.other) fs0 (keyToBytes32 rc) c
     (validCliAddress_of_pair hpair st.party.other) rfl (by simp [file_cap_val])
     (by dsimp only [cmdWithinStdinCap, cmd]; rw [stdin_cap_eq]; exact decide_eq_true hcap) (by simp [cmd, cmdIsSend])
-    (by dsimp only [cmdToCallVal, cmdEffInput]; rw [hdom_o]; exact ⟨hdvr.1 [] nofun, trivial⟩)
-    (by dsimp only [cmdToCallVal, cmdEffInput]; rw [hev_o]; exact nofun)
-  exact ⟨hpre, by rw [hev]; dsimp only [cmdToCallVal, cmdEffInput]; rw [hev_o, fsView_initFsState]; rfl⟩
+    (by dsimp only [cmd, cmdToCallVal, cmdEffInput]; rw [hdom_o]; exact ⟨hdvr.1 [] nofun, trivial⟩)
+    (by dsimp only [cmd, cmdToCallVal, cmdEffInput]; rw [show fs0.entries = fs0.tree.entries from rfl, hev_o]; exact nofun)
+  exact ⟨hpre, by rw [hev]; dsimp only [cmd, cmdToCallVal, cmdEffInput]; rw [show fs0.entries = fs0.tree.entries from rfl, hev_o, fsView_initFsState]; rfl⟩
 
 theorem cliExec_prekey_of_hrm_for {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
     (initPhys initSlots : Nat) (hrmPhys hrmSlots : Nat → Nat) (hrmStack : Nat)
@@ -2778,7 +3012,7 @@ theorem cliExec_prekey_of_hrm_for {pops : CliProtocolModelOps} {sops : CliStores
     {body : List (BitVec 8)} {pm : PreKeySignalMessage} (rc : BitVec 256)
     (hcap : (wirePrekey :: body).length ≤ stdinCapBytes) (hparse : pksmParse body = some pm)
     (hdom_pk : handshakeDecPrekeyDom realCrypto.F realPqxdhPrims.K pops sops
-      (initFsState (cliProcessInputs (pqRecvInputsFor realPEParams aA aB st (wirePrekey :: body) rc))).entries
+      (initFsState (cliProcessInputs (pqRecvInputsFor realPEParams aA aB st (wirePrekey :: body) rc))).tree
       pm (bytesOfString (addrOfParty aA aB st.party.other).name) (BitVec.ofNat 8 (addrOfParty aA aB st.party.other).device)
       (bytesOfString (addrOfParty aA aB st.party).name) (BitVec.ofNat 8 (addrOfParty aA aB st.party).device) [] [] [] [] [] [] [] (keyToBytes32 rc)) :
     let hops := concreteHrmModelOps pops sops initPhys initSlots hrmPhys hrmSlots hrmStack
@@ -2792,26 +3026,27 @@ theorem cliExec_prekey_of_hrm_for {pops : CliProtocolModelOps} {sops : CliStores
        | .panic => HrmEval.panic | .err => .err
        | .ok (pt, c1, c2, c3, c4, c5, c6) =>
          .ok (({ identityOwn := c1, identityPeers := c2, kyberOneTime := c3, kyberLastResort := c4, oneTime := c5, sessions := c6 } : StoresState), pt)) = .ok (st', out) →
-      CommitStoresValid fs0.entries st') →
-    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries (keyToBytes32 rc) (wirePrekey :: body) ∧
+      CommitStoresValid fs0.tree st') →
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree (keyToBytes32 rc) (wirePrekey :: body) ∧
     cliExecEval (cliRunEval hops) cmd fs0 (keyToBytes32 rc) (wirePrekey :: body) =
       match evalRes with
       | .panic => .aborted | .err => .exited 1 [] (filesOf inp.files)
       | .ok (pt, c1, c2, c3, c4, c5, c6) =>
-        .exited 0 pt (fsView { fs0 with entries := (commitStoresEntries fs0.entries
+        .exited 0 pt (fsView { fs0 with tree := (commitStoresTree fs0.tree
           { identityOwn := c1, identityPeers := c2, kyberOneTime := c3, kyberLastResort := c4, oneTime := c5, sessions := c6 }) }) := by
   intro hops inp fs0 cmd evalRes hcom_ok
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams) (aA := aA) (aB := aB) (st := st) (cmd := cmd) (coins := keyToBytes32 rc) (stdin := wirePrekey :: body) hpair nil_dirs_bundle bundleFlat_nil
   have hres_own := (storesEval_pqInputsFor hpair hdom (cmd := cmd) (coins := keyToBytes32 rc) (stdin := wirePrekey :: body) nil_dirs_bundle bundleFlat_nil).1
-  obtain ⟨hdom3, hev3⟩ := cliRun_recv_3 hops fs0.entries _ _ _ _ body (keyToBytes32 rc) hres_own
+  obtain ⟨hdom3, hev3⟩ := cliRun_recv_3 hops fs0.tree _ _ _ _ body (keyToBytes32 rc) hres_own
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run (rd := cliRunDom hops) (re := cliRunEval hops)
     cmd (addrOfParty aA aB st.party.other) fs0 (keyToBytes32 rc) (wirePrekey :: body)
     (validCliAddress_of_pair hpair st.party.other) rfl (by simp [file_cap_val])
     (by dsimp only [cmdWithinStdinCap, cmd]; rw [stdin_cap_eq]; exact decide_eq_true hcap) (by simp [cmd, cmdIsSend])
-    (by dsimp only [cmdToCallVal, cmdEffInput, wirePrekey]; rw [hdom3, hparse]; exact ⟨hdvr.1 [] nofun, fun pm' hpm' => Option.some.inj hpm' ▸ hdom_pk⟩)
-    (by dsimp only [cmdToCallVal, cmdEffInput, wirePrekey]; rw [hev3, hparse]; exact hcom_ok)
-  refine ⟨hpre, ?_⟩; rw [hev]; dsimp only [cmdToCallVal, cmdEffInput, wirePrekey]; rw [hev3, hparse]; dsimp only [hops, concreteHrmModelOps, evalRes]
-  rcases handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K pops sops fs0.entries pm
+    (by dsimp only [cmd, cmdToCallVal, cmdEffInput, wirePrekey]; rw [hdom3, hparse]; exact ⟨hdvr.1 [] nofun, fun pm' hpm' => Option.some.inj hpm' ▸ hdom_pk⟩)
+    (by dsimp only [cmd, cmdToCallVal, cmdEffInput, wirePrekey]; rw [show fs0.entries = fs0.tree.entries from rfl, hev3, hparse]; exact hcom_ok)
+  refine ⟨hpre, ?_⟩; rw [hev]; dsimp only [cmd, cmdToCallVal, cmdEffInput, wirePrekey]; rw [show fs0.entries = fs0.tree.entries from rfl, hev3, hparse]; dsimp only [hops, concreteHrmModelOps, evalRes]
+  rw [show fs0.entries = fs0.tree.entries from rfl]
+  rcases handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K pops sops fs0.tree.entries pm
       (bytesOfString (addrOfParty aA aB st.party.other).name) (BitVec.ofNat 8 (addrOfParty aA aB st.party.other).device)
       (bytesOfString (addrOfParty aA aB st.party).name) (BitVec.ofNat 8 (addrOfParty aA aB st.party).device)
       [] [] [] [] [] [] [] (keyToBytes32 rc) with _ | _ | ⟨_, _, _, _, _, _, _⟩ <;>
@@ -2827,19 +3062,19 @@ theorem cliExec_pksmParseNone_for {pops : CliProtocolModelOps} {sops : CliStores
     let inp := pqRecvInputsFor realPEParams aA aB st (wirePrekey :: body) rc
     let fs0 := initFsState (cliProcessInputs inp)
     let cmd := Cmd.recv (addrOfParty aA aB st.party.other)
-    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries (keyToBytes32 rc) (wirePrekey :: body) ∧
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree (keyToBytes32 rc) (wirePrekey :: body) ∧
     cliExecEval (cliRunEval hops) cmd fs0 (keyToBytes32 rc) (wirePrekey :: body) = .exited 1 [] (filesOf inp.files) := by
   intro hops inp fs0 cmd
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams) (aA := aA) (aB := aB) (st := st) (cmd := cmd) (coins := keyToBytes32 rc) (stdin := wirePrekey :: body) hpair nil_dirs_bundle bundleFlat_nil
   have hres_own := (storesEval_pqInputsFor hpair hdom (cmd := cmd) (coins := keyToBytes32 rc) (stdin := wirePrekey :: body) nil_dirs_bundle bundleFlat_nil).1
-  obtain ⟨hdom3, hev3⟩ := cliRun_recv_3 hops fs0.entries _ _ _ _ body (keyToBytes32 rc) hres_own
+  obtain ⟨hdom3, hev3⟩ := cliRun_recv_3 hops fs0.tree _ _ _ _ body (keyToBytes32 rc) hres_own
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run (rd := cliRunDom hops) (re := cliRunEval hops)
     cmd (addrOfParty aA aB st.party.other) fs0 (keyToBytes32 rc) (wirePrekey :: body)
     (validCliAddress_of_pair hpair st.party.other) rfl (by simp [file_cap_val])
     (by dsimp only [cmdWithinStdinCap, cmd]; rw [stdin_cap_eq]; exact decide_eq_true hcap) (by simp [cmd, cmdIsSend])
-    (by dsimp only [cmdToCallVal, cmdEffInput, wirePrekey]; rw [hdom3, hnone]; exact ⟨hdvr.1 [] nofun, nofun⟩)
-    (by dsimp only [cmdToCallVal, cmdEffInput, wirePrekey]; rw [hev3, hnone]; exact nofun)
-  exact ⟨hpre, by rw [hev]; dsimp only [cmdToCallVal, cmdEffInput, wirePrekey]; rw [hev3, hnone, fsView_initFsState]; rfl⟩
+    (by dsimp only [cmd, cmdToCallVal, cmdEffInput, wirePrekey]; rw [hdom3, hnone]; exact ⟨hdvr.1 [] nofun, nofun⟩)
+    (by dsimp only [cmd, cmdToCallVal, cmdEffInput, wirePrekey]; rw [show fs0.entries = fs0.tree.entries from rfl, hev3, hnone]; exact nofun)
+  exact ⟨hpre, by rw [hev]; dsimp only [cmd, cmdToCallVal, cmdEffInput, wirePrekey]; rw [show fs0.entries = fs0.tree.entries from rfl, hev3, hnone, fsView_initFsState]; rfl⟩
 
 theorem cliExec_initFiles_for {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
     (hlaws : CliProtocolFullLawsFor pops sops) (initPhys initSlots : Nat)
@@ -2854,7 +3089,7 @@ theorem cliExec_initFiles_for {pops : CliProtocolModelOps} {sops : CliStoresSpqr
     let fRaw := pqInitInputsFRawFor realPEParams aA aB st files t
     let fs0 := initFsState (cliProcessInputs fRaw)
     let cmd := Cmd.init (addrOfParty aA aB st.party.other) bundleDir
-    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries t.toList [] ∧
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree t.toList [] ∧
     cliExecEval (cliRunEval hops) cmd fs0 t.toList [] =
       pqxdhExpectedOutcomeFor realPEParams aA aB fRaw (pqInitModelFor X realPEParams st b t) := by
   intro hops fRaw fs0 cmd
@@ -2870,7 +3105,7 @@ theorem cliExec_initFiles_for {pops : CliProtocolModelOps} {sops : CliStoresSpqr
     (.init (addrOfParty aA aB st.party.other) bundleDir) (addrOfParty aA aB st.party.other)
     (initFsState (cliProcessInputs (pqInputsFor realPEParams aA aB st (.init (addrOfParty aA aB st.party.other) bundleDir) files t.toList []))) t.toList []
     (validCliAddress_of_pair hpair st.party.other) rfl (by rw [t.toList_length, file_cap_val]; decide) rfl (by simp [cmdIsSend])
-    (by dsimp only [cmdToCallVal, cmdEffInput, cliRunDom, hops, concreteHrmModelOps]; rw [hres_own, hrd]; exact ⟨hdvr.1 [] nofun, hb_all, fun _ hbd => Option.some.inj hbd ▸ hdom_init⟩)
+    (by dsimp only [cmdToCallVal, cmdEffInput, cliRunDom, hops, concreteHrmModelOps]; rw [show (initFsState _).tree.entries = (initFsState _).entries from rfl, hres_own, hrd]; exact ⟨hdvr.1 [] nofun, hb_all, fun _ hbd => Option.some.inj hbd ▸ hdom_init⟩)
     (by
       intro st' out hok; dsimp only [cmdToCallVal, cmdEffInput, cliRunEval, hops, concreteHrmModelOps] at hok; rw [hres_own, hrd] at hok; dsimp only at hok
       rcases hpq : pqInitModelFor X realPEParams st b t with _ | (_ | ⟨st_m, out_m⟩) <;> rw [hpq] at hinit_br
@@ -2898,7 +3133,7 @@ theorem cliExec_pqSend_for {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps
     let inp := pqSendInputsFor realPEParams aA aB st m r
     let fs0 := initFsState (cliProcessInputs inp)
     let cmd := Cmd.send (addrOfParty aA aB st.party.other)
-    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries r.toList m ∧
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree r.toList m ∧
     cliExecEval (cliRunEval hops) cmd fs0 r.toList m =
       if m.length > stdinCapBytes then .exited 2 [] (filesOf inp.files)
       else if m.length > maxPlaintextBytes then .exited 1 [] (filesOf inp.files)
@@ -2927,10 +3162,11 @@ theorem cliExec_pqSend_for {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps
         (initFsState (cliProcessInputs (pqInputsFor realPEParams aA aB st (.send (addrOfParty aA aB st.party.other)) [] r.toList m))) r.toList m
         (validCliAddress_of_pair hpair st.party.other) rfl hr_cap hwin_t (by simp [cmdIsSend, hgt_pt])
         (by
-          dsimp only [cmdToCallVal, cmdEffInput, cliRunDom, hops, concreteHrmModelOps]; rw [hres_own]; dsimp only
+          dsimp only [cmdToCallVal, cmdEffInput, cliRunDom, hops, concreteHrmModelOps]
+          rw [show (initFsState _).tree.entries = (initFsState _).entries from rfl, hres_own]; dsimp only
           refine ⟨hdvr.1 [] nofun, ⟨hdom_enc, fun prev sd otr hls hotr => ?_⟩, hcm_len⟩
           have hload := evalLoadSession_pqInputsFor hlaws hpair hdom (cmd := .send (addrOfParty aA aB st.party.other)) (coins := r.toList) (stdin := m) nil_dirs_bundle bundleFlat_nil
-          rw [hload] at hls; cases hs : st.session with | none => simp [hs] at hls | some xg =>
+          rw [show (initFsState _).tree.entries = (initFsState _).entries from rfl, hload] at hls; cases hs : st.session with | none => simp [hs] at hls | some xg =>
             rcases xg with ⟨x, g⟩; simp only [hs, Option.map, Option.some.injEq, Prod.mk.injEq] at hls; rcases hls with ⟨_, rfl⟩
             obtain ⟨⟨g₀, hR, _, hsess⟩, _, _⟩ := hdom.1 x g hs
             rw [hlaws.otrExtract_ofSession x g (hsess ▸ reachPqFor_senderChainClamped hR)] at hotr
@@ -2973,21 +3209,22 @@ theorem cliExec_pqRecvWhisper_for {pops : CliProtocolModelOps} {sops : CliStores
     let inp := pqRecvInputsFor realPEParams aA aB st (wireWhisper :: body) rc
     let fs0 := initFsState (cliProcessInputs inp)
     let cmd := Cmd.recv (addrOfParty aA aB st.party.other)
-    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries (keyToBytes32 rc) (wireWhisper :: body) ∧
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree (keyToBytes32 rc) (wireWhisper :: body) ∧
     cliExecEval (cliRunEval hops) cmd fs0 (keyToBytes32 rc) (wireWhisper :: body) =
       pqxdhExpectedOutcomeFor realPEParams aA aB inp (pqRecvWhisperModelFor realPEParams aA aB st body rc) := by
   intro hops inp fs0 cmd
   have hbody_le : body.length ≤ stdinCapBytes := by simp only [List.length_cons] at hcap; omega
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams) (aA := aA) (aB := aB) (st := st) (cmd := cmd) (coins := keyToBytes32 rc) (stdin := wireWhisper :: body) hpair nil_dirs_bundle bundleFlat_nil
   have hres_own := (storesEval_pqInputsFor hpair hdom (cmd := cmd) (coins := keyToBytes32 rc) (stdin := wireWhisper :: body) nil_dirs_bundle bundleFlat_nil).1
-  obtain ⟨hdom2, hev2⟩ := cliRun_recv_2 hops fs0.entries _ _ _ _ body (keyToBytes32 rc) hres_own
+  obtain ⟨hdom2, hev2⟩ := cliRun_recv_2 hops fs0.tree _ _ _ _ body (keyToBytes32 rc) hres_own
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run (rd := cliRunDom hops) (re := cliRunEval hops)
     cmd (addrOfParty aA aB st.party.other) fs0 (keyToBytes32 rc) (wireWhisper :: body)
     (validCliAddress_of_pair hpair st.party.other) rfl (by simp [file_cap_val])
     (by dsimp only [cmdWithinStdinCap, cmd]; rw [stdin_cap_eq]; exact decide_eq_true hcap) (by simp [cmd, cmdIsSend])
-    (by dsimp only [cmdToCallVal, cmdEffInput, wireWhisper]; rw [hdom2]; exact ⟨hdvr.1 [] nofun, fun sm htf => (ratchetDecSignal_bridge_for hlaws hpair hdom rc hbody_le htf).1⟩)
+    (by dsimp only [cmd, cmdToCallVal, cmdEffInput, wireWhisper]; rw [hdom2]; exact ⟨hdvr.1 [] nofun, fun sm htf => (ratchetDecSignal_bridge_for hlaws hpair hdom rc hbody_le htf).1⟩)
     (by
-      intro st' out hok; dsimp only [cmdToCallVal, cmdEffInput, wireWhisper] at hok; rw [hev2] at hok; dsimp only [hops, concreteHrmModelOps, fs0, inp, pqRecvInputsFor, wireWhisper] at hok
+      intro st' out hok; dsimp only [cmd, cmdToCallVal, cmdEffInput, wireWhisper] at hok; rw [show fs0.entries = fs0.tree.entries from rfl, hev2] at hok; dsimp only [hops, concreteHrmModelOps, fs0, inp, pqRecvInputsFor, wireWhisper] at hok
+      rw [show (initFsState _).tree.entries = (initFsState _).entries from rfl] at hok
       rcases htf : SignalMessage.tryFrom protoSignalCodec body with _ | sm <;> rw [htf] at hok
       · cases hok
       · dsimp only at hok; have hbr := (ratchetDecSignal_bridge_for hlaws hpair hdom rc hbody_le htf).2
@@ -2998,7 +3235,8 @@ theorem cliExec_pqRecvWhisper_for {pops : CliProtocolModelOps} {sops : CliStores
         · obtain ⟨remIk, x, g', hev_d, _, hrec_le⟩ := hbr; rw [hev_d] at hok; injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩
           exact (commit_peer_session_fsView_for (W := realPEParams) (aA := aA) (aB := aB) (st := st)
             (cmd := .recv (addrOfParty aA aB st.party.other)) (coins := keyToBytes32 rc) (stdin := 2#8 :: body) hpair nil_dirs_bundle bundleFlat_nil remIk x g' hrec_le).1)
-  refine ⟨hpre, ?_⟩; rw [hev]; dsimp only [cmdToCallVal, cmdEffInput, wireWhisper]; rw [hev2]; dsimp only [hops, concreteHrmModelOps, fs0, inp, pqRecvInputsFor, wireWhisper]
+  refine ⟨hpre, ?_⟩; rw [hev]; dsimp only [cmd, cmdToCallVal, cmdEffInput, wireWhisper]; rw [show fs0.entries = fs0.tree.entries from rfl, hev2]; dsimp only [hops, concreteHrmModelOps, fs0, inp, pqRecvInputsFor, wireWhisper]
+  rw [show (initFsState _).tree.entries = (initFsState _).entries from rfl]
   rcases htf : SignalMessage.tryFrom protoSignalCodec body with _ | sm
   · have hmod_err : pqRecvWhisperModelFor realPEParams aA aB st body rc = some none := by unfold pqRecvWhisperModelFor; cases st.session <;> simp [htf]
     rw [hmod_err]; unfold pqxdhExpectedOutcomeFor observe; dsimp only [Option.map]; rw [fsView_initFsState]; rfl

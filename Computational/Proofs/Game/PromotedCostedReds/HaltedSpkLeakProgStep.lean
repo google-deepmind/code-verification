@@ -22,7 +22,7 @@ import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.LibsignalBoundDDHChain
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 import Computational.Proofs.Tactics.RdslBoundTactic
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Tracker-Halted `spkLeakRed` Step Handler and Evaluation Proofs
@@ -498,31 +498,36 @@ private theorem sendOrChallRTrackHalted_inv (isChall : Bool) (qep qRem : ℕ) (s
   cases hok : cfg.sendOK st party
   · exact hSkip (.inl hok)
   · cases hwin : st.win
-    · have hz' : z ∈ support (if isChall then
-          (((challRTrackHalted C.F K (sessionSchemeU P_of ℓ) 3 qep
-            Cfg (party, m0, m1, optR)).run st).run (tr, honestWires))
-        else
-          (((transmitRTrackHalted C.F K (sessionSchemeU P_of ℓ) 3 qep
-            Cfg (party, m0, optR)).run st).run (tr, honestWires))) := by
+    · suffices ∀ z' : (Option Bytes × Gs) × KemFailTrackState C.F × List (Bytes × Party),
+          z' ∈ support ((if isChall then
+            (((challRTrackHalted C.F K (sessionSchemeU P_of ℓ) 3 qep
+              Cfg (party, m0, m1, optR)).run st).run (tr, honestWires))
+          else
+            (((transmitRTrackHalted C.F K (sessionSchemeU P_of ℓ) 3 qep
+              Cfg (party, m0, optR)).run st).run (tr, honestWires))) :
+            ProbComp ((Option Bytes × Gs) × KemFailTrackState C.F × List (Bytes × Party))) →
+          HInv (qRem + 1) (z'.1.2, z'.2) by
+        refine this z ?_
         cases isChall <;> (
           simp only [Bool.false_eq_true, ↓reduceIte] at hz ⊢
           rw [← liftComp_eq_liftM, support_liftComp] at hz; exact hz)
+      intro z' hz'
       rw [sendOrChallRTrackHalted_eq C K encT decT idA idB isChall qep st tr honestWires
         party m0 m1 optR hok hwin] at hz'
       obtain ⟨⟨coins, bad⟩, hsam, hz⟩ := (mem_support_bind_iff _ _ _).mp hz'
       clear hz'
       cases hep : st.epMgmt 3 qep party bad with
-      | none => simp only [hep] at hz; subst hz; exact hmono
+      | none => simp only [hep, support_pure, Set.mem_singleton_iff] at hz; subst hz; exact hmono
       | some s₁ =>
         simp only [hep] at hz
         by_cases hsc : (isChall && !(s₁.safeCh 3 party)) = true
-        · simp only [hsc, ↓reduceIte] at hz; subst hz; exact hmono
+        · simp only [hsc, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hz; subst hz; exact hmono
         · simp only [hsc, Bool.false_eq_true, ↓reduceIte] at hz
           by_cases hcand : (stepKemFailSend C.F K tr party coins).cand.isSome
-          · simp only [hcand, ↓reduceIte] at hz; subst hz
+          · simp only [hcand, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hz; subst hz
             exact ⟨hRem.sm.mono (Nat.le_succ qRem), kemInv_cand_latch C K qRem tr party coins hRem.kem,
               hRem.wires.trans (Nat.le_succ qRem)⟩
-          · simp only [hcand, Bool.false_eq_true, ↓reduceIte] at hz; subst hz
+          · simp only [hcand, Bool.false_eq_true, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hz; subst hz
             refine ⟨?_, ?_, Nat.succ_le_succ hRem.wires⟩
             · cases isChall
               · simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]

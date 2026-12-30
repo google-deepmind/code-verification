@@ -9,11 +9,9 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
+public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak0a -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak0 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakEnc -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakDec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval
@@ -21,10 +19,9 @@ import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval
 /-!
 # SHAKE-128 Absorb, Dual-Lane Rate-21 Squeeze, & Matrix Polynomial Bridges (`KyberSampleKeccak`)
 
-Umbrella re-export of all 16 inline 24-round dual-lane NEON `Keccak-f[1600]` loops
-(`encK0..encK7`, `decK0..decK7`) together with the pure 34-byte `SHAKE-128` absorb state
-equivalence, dual-lane rate-21 (`168`-B) `zip1.2d`/`zip2.2d` squeeze extraction, and
-`RejSlotClampedInv` exit bridge to `sampleMatrixWith sampleNtt 4 rho false` (`LibsignalBinary`).
+Pure 34-byte `SHAKE-128` absorb state equivalence, dual-lane rate-21 (`168`-B) `zip1.2d`/`zip2.2d`
+squeeze extraction, and `RejSlotClampedInv` exit bridge to `sampleMatrixWith sampleNtt 4 rho false`
+(`LibsignalBinary`).
 -/
 
 set_option autoImplicit false

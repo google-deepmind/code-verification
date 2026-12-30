@@ -58,7 +58,7 @@ import Computational.Proofs.WordRAM.Form1.Composition.HaltedQueryCodecInst
 import Computational.Proofs.WordRAM.Form1.Composition.Inst1
 import Computational.Proofs.WordRAM.Form1.Composition.Inst2
 import Computational.Proofs.WordRAM.Form1.Composition.PureifyOps
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Guarded Dynamic `exactX` Bounds & State Invariants for 2-Stage Prefix Reduction (`HaltedPrefixDynXBounds`, L3)

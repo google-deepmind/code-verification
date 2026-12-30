@@ -15,7 +15,7 @@ import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGSplitE
 import Computational.Proofs.ReductionDsl.SM.DeliverForgeBucketSimEval
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.Notation
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 set_option autoImplicit false
 set_option linter.unusedSectionVars false

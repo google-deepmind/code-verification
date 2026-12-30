@@ -713,7 +713,7 @@ theorem kemIndCca_chall_fits {P : Primitives} (hP : CryptoWellFormedPrimitivesδ
 (`≤ 290 ≤ 2 ^ 17` bits) under `CryptoWellFormedPrimitivesδ P`. -/
 theorem kemCca_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
     (sk ctStar : Bytes) :
-    let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
+    let decImpl : QueryImpl kemCcaSpec ProbComp := QueryImpl.mk fun (.decaps ct) =>
       if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps sk ct)
     AnswersFitAt kemCcaAnsBudget decImpl := by
   intro decImpl ⟨ct⟩ a ha
@@ -751,7 +751,7 @@ private theorem mem_support_liftM_sampleBytes32 {σ : Type} {x : Bytes} {s s' : 
 theorem hkdfPrf_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
     (b : Bool) (ss : Bytes) :
     let impl : QueryImpl hkdfPrfSpec (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) :=
-      fun q => do
+      QueryImpl.mk fun q => do
         if b then
           return P.hkdfDerive96 (q.buildIkm ss)
         else
@@ -802,7 +802,7 @@ theorem hkdfPrf_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P
 theorem rootKdfPrf_shortAnsAt {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
     (b : Bool) (rk : Bytes) :
     let impl : QueryImpl rootKdfPrfSpec (StateT (List (Bytes × (Bytes × Bytes))) ProbComp) :=
-      fun (.eval dh) => do
+      QueryImpl.mk fun (.eval dh) => do
         if b then
           return P.rootCreateChain rk dh
         else
@@ -1262,7 +1262,8 @@ theorem keyIndHybridRoSoundAt_one (S : Setup) (P : Primitives) (w n T D : ℕ) (
     _ ≤ KeyInd1KeyHybridRo S P B.1 + 1 := le_add_self
 
 private def keyIndStatelessImpl (S : Setup) (P : Primitives) :
-    QueryImpl (unifSpec + keyIndSpec S) ProbComp
+    QueryImpl (unifSpec + keyIndSpec S) ProbComp where
+  toFun
   | .inl u => query (spec := unifSpec) u
   | .inr (.roQuery secrets) => pure (.drKeyResp (P.hkdfDerive96 secrets))
   | .inr _ => pure .noneResp

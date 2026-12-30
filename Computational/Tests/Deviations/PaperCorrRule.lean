@@ -58,16 +58,18 @@ local notation "GameM" => StateT (GameState St Msg C) ProbComp
 local notation "BadM" => StateT (GameState St Msg C × Bool) ProbComp
 
 def liftBad {ι : Type} {spec' : OracleSpec.{0, 0} ι} (impl : QueryImpl spec' GameM) :
-    QueryImpl spec' BadM := fun q sb =>
-  (fun p => (p.1, (p.2, sb.2))) <$> impl q sb.1
+    QueryImpl spec' BadM :=
+  QueryImpl.mk fun q sb =>
+    (fun p => (p.1, (p.2, sb.2))) <$> impl q sb.1
 
 /-- ACD19 Fig. 2 `corr-P` oracle, setting `bad` whenever `corrAllowed` would have refused the
 query (DEV-SM6). -/
-def corrImplPaper : QueryImpl (Party →ₒ Option St) BadM := fun P => do
-  let (s, bad) ← get
-  if s.win || !(s.corrAllowedPaperDev6 P) then return none
-  set (s.afterCorr P, bad || !(s.corrAllowed P))
-  return some (s.st P)
+def corrImplPaper : QueryImpl (Party →ₒ Option St) BadM :=
+  QueryImpl.mk fun P => do
+    let (s, bad) ← get
+    if s.win || !(s.corrAllowedPaperDev6 P) then return none
+    set (s.afterCorr P, bad || !(s.corrAllowed P))
+    return some (s.st P)
 
 def oracleImplPaper : QueryImpl (spec St Msg Coins C) BadM :=
   liftBad (transmitImpl sm Δ qep + challImpl sm Δ qep cfg + deliverImpl sm cfg

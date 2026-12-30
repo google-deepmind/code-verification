@@ -14,7 +14,7 @@ import Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInProg
 public import Computational.Proofs.E2E.HaltedSpkDefs
 import Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDsl
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Evaluation and Invariant Preservation for Tracker-Halted Hop-2 Step Handler
@@ -418,13 +418,14 @@ private theorem sendStepTrW_inv {qRem : ℕ} {st s1 : Gs} {tr : KTr}
   simp only [StateT.run_bind, stateT_lift_get_run2, pure_bind] at hz
   cases hcand : (stepKemFailSend C.F K tr party rCoins).cand.isSome
   · simp only [hcand, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set,
-      pure_bind, stateT_lift_set_run2, StateT.run_pure] at hz
-    supp_norm; subst hz
+      pure_bind, stateT_lift_set_run2, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
+    subst hz
     refine ⟨?_, by simp only [List.length_cons]; bound_solve⟩
     rw [kemBridgeToRef_stepSend]
     exact kemTrackDeliverInv_stepSend C.F K qRem (bRef tr) party rCoins hTrRem
-  · simp only [hcand, ↓reduceIte, StateT.run_bind, stateT_lift_set_run2, pure_bind, StateT.run_pure] at hz
-    supp_norm; subst hz
+  · simp only [hcand, ↓reduceIte, StateT.run_bind, stateT_lift_set_run2, pure_bind, StateT.run_pure,
+      support_pure, Set.mem_singleton_iff] at hz
+    subst hz
     exact ⟨kemTrackDeliverInv_withCand C.F K (qRem + 1) (bRef tr) _
       (hTrRem.mono (Nat.le_succ qRem)), by bound_solve⟩
 
@@ -514,7 +515,7 @@ theorem hop2StepTrackC_eval_and_inv (M : HMode PrfI)
         KemTrackDeliverInv C.F K (qRem + 1) kEnc(r.2.1) ∧ r.2.2.length ≤ qRem + 1 := by
     intro m hSmOf hTrOf r hr
     dsimp only [hop2LiftTrackHalted] at hr; rw [StateT.run_mk, StateT.run_mk, mem_support_bind_iff] at hr
-    rcases hr with ⟨z, hz, hrEq⟩; supp_norm; subst hrEq
+    rcases hr with ⟨z, hz, hrEq⟩; simp only [support_pure, Set.mem_singleton_iff] at hrEq; subst hrEq
     rw [← liftComp_eq_liftM, support_liftComp] at hz
     exact ⟨hSmOf z hz, hAuxRem.mono (Nat.le_succ qRem), hTrOf z hz⟩
   rcases sq with (((⟨party, m, optR⟩ | ⟨party, m0, m1, optR⟩) | ⟨party, c⟩) | ⟨party, c⟩) | party
@@ -557,12 +558,12 @@ theorem hop2StepTrackC_eval_and_inv (M : HMode PrfI)
     · unfold transmitRTrackHalted at hz
       simp only [StateT.run_bind, StateT.run_get, pure_bind] at hz
       split_ifs at hz
-      · simp only [StateT.run_pure] at hz; supp_norm; subst hz; exact hTrWStay
-      · simp only [StateT.run_pure] at hz; supp_norm; subst hz; exact hTrWStay
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz; exact hTrWStay
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz; exact hTrWStay
       · simp only [StateT.run_bind, stateT_lift_prob_run2, bind_assoc, pure_bind, mem_support_bind_iff] at hz
         rcases hz with ⟨⟨rCoins, bad⟩, -, hz⟩
         cases hep : st.epMgmt 3 qep party bad with
-        | none => simp only [hep, StateT.run_pure] at hz; supp_norm; subst hz; exact hTrWStay
+        | none => simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz; exact hTrWStay
         | some s1 => simp only [hep] at hz; exact sendStepTrW_inv C K idA idB hTrRem hWiresRem hz
   · have hImplCh : runC = (((hop2LiftTrackHalted (challRTrackHalted
         C.F K (sessionSchemeU P_of ℓ) 3 qep cfg (party, m0, m1, optR))).run (st, aux)).run (tr, honestWires)) := rfl
@@ -611,17 +612,17 @@ theorem hop2StepTrackC_eval_and_inv (M : HMode PrfI)
       simp only [StateT.run_bind, StateT.run_get, pure_bind] at hz
       cases hok : cfg.sendOK st party <;> cases hwin : st.win
       all_goals try (simp only [hok, hwin, Bool.not_false, Bool.not_true, Bool.false_eq_true,
-        ↓reduceIte, StateT.run_pure] at hz; supp_norm; subst hz; exact hTrWStay)
+        ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz; exact hTrWStay)
       simp only [hok, hwin, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
         stateT_lift_prob_run2, bind_assoc, pure_bind, mem_support_bind_iff] at hz
       rcases hz with ⟨⟨rCoins, bad⟩, -, hz⟩
       cases hep : st.epMgmt 3 qep party bad with
-      | none => simp only [hep, StateT.run_pure] at hz; supp_norm; subst hz; exact hTrWStay
+      | none => simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz; exact hTrWStay
       | some s1 =>
         simp only [hep, show cfg.base.challAllowedIn (s1.epoch party) = true from rfl,
           Bool.not_true, Bool.or_false] at hz
         cases hsafe : s1.safeCh 3 party
-        · simp only [hsafe, Bool.not_false, ↓reduceIte, StateT.run_pure] at hz; supp_norm; subst hz; exact hTrWStay
+        · simp only [hsafe, Bool.not_false, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz; exact hTrWStay
         · simp only [hsafe, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hz
           exact sendStepTrW_inv C K idA idB hTrRem hWiresRem hz
   · have hdl := hop2DlArmC_eval_and_inv C K Dh encPt encT decT idA idB lam M hM q qRem k s chall

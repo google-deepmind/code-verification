@@ -12,7 +12,7 @@ module
 public import LibsignalBinary.Proofs.Cli.LinkPanicHook
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookEnv
 public import LibsignalBinary.Proofs.Runtime.Spec
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Banner-Unrestricted Static-String `panic_fmt` → `SIGABRT` (`Tier1b.PanicFmtAny`)

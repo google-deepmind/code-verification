@@ -14,7 +14,7 @@ public import Computational.Proofs.Hndl.Pqxdh.SamplingBase
 public import Computational.Proofs.Hndl.Pqxdh.HybridsDefs
 import Computational.Proofs.GameHop.Rnd
 import Computational.Proofs.Hndl.Pqxdh.PrimSimBase
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Hop 0 → Hop 1: Eager Table Pre-Sampling and Static Collision Bounds
@@ -300,7 +300,7 @@ private def stagedAcceptCore (S : Setup) (P : Primitives) (kB : Fin S.N_id) (sid
 private def stagedImpl (S : Setup) (P : Primitives)
     (mKem : ℕ) (kemKeys : KemKeysFn S) (mEk : ℕ) (ekSks : EkVecFn S)
     (mCoins : ℕ) (kemCoins : PairVecFn S Bytes) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q => do
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q => do
   let st ← get
   match q with
   | .initPrin u => pqxdhKeyIndImpl1KeyReal S P (.initPrin u)
@@ -791,7 +791,7 @@ private theorem evalDist_stage_kemKeys (S : Setup) (P : Primitives) (hKem : Well
       liftM (finishGenSPK S P u j uEntry spkSk spkPk spkSig pqPair st)
   let stepSlot : ℕ → KemKeysFn S →
       QueryImpl (unifSpec + keyIndSpec S) (StateT (KeyIndState S) (SlotM (Bytes × Bytes))) :=
-    fun m f q => match q with
+    fun m f => QueryImpl.mk fun q => match q with
     | .inr (.genSPK u j) => slotGenSPK m f u j
     | q => liftToSlot (stepWith m f q)
   have hSlotGen : ∀ m f u j st, (stepSlot m f (.inr (.genSPK u j))).run st = slotGenSPK m f u j st :=
@@ -945,7 +945,7 @@ private theorem evalDist_stage_initSlot {S : Setup} {n : ℕ}
   let stepWith : ℕ → (Fin n → Bytes) → QueryImpl (unifSpec + keyIndSpec S) (StateT (KeyIndState S) ProbComp) :=
     fun m f => (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndState S) ProbComp) + stepStaged m f
   let stepSlot : ℕ → (Fin n → Bytes) → QueryImpl (unifSpec + keyIndSpec S) (StateT (KeyIndState S) (SlotM Bytes)) :=
-    fun m f q => match q with
+    fun m f => QueryImpl.mk fun q => match q with
     | .inr (.initiateOPK u i b) =>
       if b.opkB?.isNone then pure .noneResp else fun st => slotInit m f (.sendOPK u i) u (sendOpkFlatIdx S u i) b st
     | .inr (.initiateNoOPK u i b) =>
@@ -1222,10 +1222,11 @@ private theorem stagedFull_eq_hndlKemHybridImpl0 (S : Setup) (P : Primitives) (t
           | none => simp only [StateT.run_pure]
           | some p => exact finishInitiateProb_eq_stateT_match P sid pr.2 bundle (tbl.ekSks sSlot) p.2 _ st
     · simp only [↓reduceIte, StateT.run_pure]
-  funext q
+  apply QueryImpl.ext
+  intro q
   cases q with
   | genSPK u j =>
-    ext st; change (stagedImpl _ _ _ _ _ _ _ _ _).run st = (hndlKemHybridImpl _ _ _ _ _).run st
+    ext st
     simp only [stagedImpl, finishGenSPK, hndlKemHybridImpl, StateT.run_bind, StateT.run_get, pure_bind, stateT_run_ite]
     cases st.spkBundles.any (fun (idx, _) => idx == (u.val, j.val))
     · simp only [Bool.false_eq_true, ↓reduceIte]
@@ -1235,13 +1236,13 @@ private theorem stagedFull_eq_hndlKemHybridImpl0 (S : Setup) (P : Primitives) (t
           monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind]
     · simp only [↓reduceIte, StateT.run_pure]
   | initiateOPK u i bundle | initiateNoOPK u i bundle =>
-    ext st; change (stagedImpl _ _ _ _ _ _ _ _ _).run st = (hndlKemHybridImpl _ _ _ _ _).run st
+    ext st
     simp only [stagedImpl, hndlKemHybridImpl, StateT.run_bind, StateT.run_get, pure_bind, stateT_run_ite]
     split_ifs
     · rfl
     · exact hInit _ u _ bundle st
   | acceptOPK kB j o hdr =>
-    ext st; change (stagedImpl _ _ _ _ _ _ _ _ _).run st = (hndlKemHybridImpl _ _ _ _ _).run st
+    ext st
     simp only [stagedImpl, stagedAcceptCore, hndlKemHybridImpl, findHonestCtSlotBelow_zero, StateT.run_bind,
       StateT.run_get, pure_bind, stateT_run_ite]
     split_ifs <;> try rfl
@@ -1249,18 +1250,16 @@ private theorem stagedFull_eq_hndlKemHybridImpl0 (S : Setup) (P : Primitives) (t
     cases st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => rfl | some bP =>
     cases st.opkEntries.find? (fun (idx, _) => idx == (kB.val, j.val, o.val)) with | none => rfl | some oP =>
     simp only [stateT_run_ite, Option.map_some]; split_ifs <;> try rfl
-    cases P.kemDecaps bP.2.pqspkSk hdr.kemCt <;>
-      (simp only [StateT.run_bind]; try rfl)
+    cases P.kemDecaps bP.2.pqspkSk hdr.kemCt <;> rfl
   | acceptNoOPK kB j l hdr =>
-    ext st; change (stagedImpl _ _ _ _ _ _ _ _ _).run st = (hndlKemHybridImpl _ _ _ _ _).run st
+    ext st
     simp only [stagedImpl, stagedAcceptCore, hndlKemHybridImpl, findHonestCtSlotBelow_zero, StateT.run_bind,
       StateT.run_get, pure_bind, stateT_run_ite]
     split_ifs <;> try rfl
     cases st.principals.find? (fun (idx, _) => idx == kB.val) with | none => rfl | some _ =>
     cases st.spkBundles.find? (fun (idx, _) => idx == (kB.val, j.val)) with | none => rfl | some bP =>
     simp only [stateT_run_ite, Option.map_none]; split_ifs <;> try rfl
-    cases P.kemDecaps bP.2.pqspkSk hdr.kemCt <;>
-      (simp only [StateT.run_bind]; try rfl)
+    cases P.kemDecaps bP.2.pqspkSk hdr.kemCt <;> rfl
   | _ => rfl
 
 private theorem evalDist_pqxdhKeyInd1KeyHndlExp_eq_core (S : Setup) (P : Primitives)

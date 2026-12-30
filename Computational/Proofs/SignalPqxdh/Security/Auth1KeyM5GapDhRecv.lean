@@ -318,11 +318,11 @@ private def authM5G4TracePreStep (uIdx bIdx : ℕ) (optUsk optVsk : Option Bytes
 private def pqxdhAuthM5G4TracePreImpl (uIdx bIdx : ℕ) (optUsk optVsk : Option Bytes)
     (S : Setup) (P : Primitives) :
     QueryImpl (authSpec S) (StateT (AuthM5G4TraceState S) ProbComp) :=
-  fun q => StateT.mk (authM5G4TracePreStep uIdx bIdx optUsk optVsk S P q)
+  QueryImpl.mk fun q => StateT.mk (authM5G4TracePreStep uIdx bIdx optUsk optVsk S P q)
 
 @[expose] def pqxdhAuthM5G4TraceImpl (S : Setup) (P : Primitives) :
     QueryImpl (authSpec S) (StateT (AuthM5G4TraceState S) ProbComp) :=
-  fun q => StateT.mk (authM5G4TraceStep S P q)
+  QueryImpl.mk fun q => StateT.mk (authM5G4TraceStep S P q)
 
 /-- Runs adversary `A` against the traced `.g4_fn` (`checkAuth = false`) oracle. -/
 @[expose] def runAuthM5G4Trace (S : Setup) (P : Primitives) (A : AuthAdversary S) :
@@ -406,8 +406,7 @@ private theorem authM5G4TraceSendStep_support_props {S : Setup} (P : Primitives)
   all_goals
     cases hSp : P.spqrInitSend dk.pqrKey _ <;> rw [hSp] at hx; · simp at hx; subst hx; exact ⟨rfl, rfl, rfl⟩
     simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
-    try rcases hx with ⟨_, _, rfl⟩
-    try subst hx
+    rcases hx with ⟨_, _, rfl⟩
     unfold finishAuthM5Send; dsimp only
     cases (findHonestPrincipal P tr.mst.hyb.base.principals bundle.ikB).isSome <;> exact ⟨rfl, rfl, rfl⟩
 
@@ -584,7 +583,7 @@ private theorem evalDist_runAuthM5G4Trace_eq_preSample {S : Setup}
   refine OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool) _ _ (fun secb _ => ?_)
   rw [OracleComp.evalDist_bind_congr_of_support sampleScalar32 _ _ (fun uSk _ => hPreV (some uSk) secb),
     hPreU secb, show pqxdhAuthM5G4TracePreImpl uIdx bIdx none none S P = pqxdhAuthM5G4TraceImpl S P from
-      funext fun q => congrArg StateT.mk (funext fun tr => authM5G4TracePreStep_none_none uIdx bIdx S P q tr)]
+      QueryImpl.ext fun q => congrArg StateT.mk (funext fun tr => authM5G4TracePreStep_none_none uIdx bIdx S P q tr)]
 
 /-! ## Shallow one-key `GapDhWithSign` simulator for `.g4_fn` (`fgAuth1KeyGapDhRecvAdv`) -/
 
@@ -977,7 +976,7 @@ of `do`-notation to avoid Lean 4 nested-`match` elaboration quirks). -/
 private theorem mem_support_of_liftGdhToSign {α : Type} (c : OracleComp GdhSimSpec α) {y : α}
     (hy : y ∈ support (liftGdhToSign c)) : y ∈ support c := by
   induction c using OracleComp.inductionOn with
-  | pure _ => exact hy
+  | pure _ => simp only [liftGdhToSign, OracleComp.construct_pure, support_pure] at hy ⊢; exact hy
   | query_bind q _ ih =>
     cases q <;> (
       simp only [liftGdhToSign, OracleComp.construct_query_bind, MonadAttach.mem_support_bind] at hy ⊢
@@ -992,7 +991,7 @@ private theorem fgAuthM5RecvSendGdh_sigBudget (S : Setup) (maxLen : ℕ)
       y ∈ support (if c then t else e) → y ∈ support t ∨ y ∈ support e :=
     fun c _ _ _ hy => by cases c <;> simp_all
   unfold fgAuthM5RecvSendGdh at hx; dsimp only at hx
-  all_goals repeat first
+  repeat first
     | (simp only [support_pure, Set.mem_singleton_iff] at hx; subst hx; rfl)
     | (rw [MonadAttach.mem_support_bind] at hx; rcases hx with ⟨_, _, hx⟩)
     | (rcases hIf2 _ _ _ _ hx with hx | hx)
@@ -1047,7 +1046,7 @@ private theorem m5SigQb_step (uIdx bIdx : ℕ) (S : Setup) (maxLen : ℕ) (U V :
     clear_value stR
     unfold fgAuthM5RecvFinishGdh fgAuthM5RecvFinishNonIdealGdh at hx
     dsimp only at hx
-    all_goals repeat first
+    repeat first
       | (simp only [support_pure, Set.mem_singleton_iff] at hx; subst hx; rfl)
       | (rw [MonadAttach.mem_support_bind] at hx; rcases hx with ⟨_, _, hx⟩)
       | (split at hx)
@@ -1121,7 +1120,7 @@ theorem sum_gapDhWithSign_fgAuth1KeyGapDhRecvAdv_eq (S : Setup) (P : Primitives)
   have hDouble := mul_toReal_sampleIndexRange2_bind_eq_double_sum_fg S.N_id S.N_spk_tot
     (fun u bIdx => gapDhWithSignExp P ddh pow8 (fgAuth1KeyGapDhRecvAdvAt u bIdx S b A))
   unfold GapDhWithSignReal GapDhWithSign
-  rw [hExp, ← hDouble]; push_cast; ring
+  rw [hExp, ← hDouble]; ring
 
 /-! ## Pure unfolding of `fgAuthM5RecvStepHalt` and `extractCdhFromAuthM5Recv` -/
 
@@ -1443,7 +1442,7 @@ private def fgAuthM5RecvStepHaltPure (P : Primitives) (uSk : Bytes)
 private def fgAuthM5RecvSimImpl (P : Primitives) (uSk : Bytes)
     (ddh : Bytes → Bytes → Bytes → Bool) (uIdx bIdx : ℕ) (S : Setup) (maxLen : ℕ)
     (U V : Bytes) : QueryImpl (authSpec S) (StateT (FgAuthM5RecvSimState S) ProbComp) :=
-  fun q => StateT.mk (fgAuthM5RecvStepHaltPure P uSk ddh uIdx bIdx S maxLen U V q)
+  QueryImpl.mk fun q => StateT.mk (fgAuthM5RecvStepHaltPure P uSk ddh uIdx bIdx S maxLen U V q)
 
 private theorem simulateQ_gapDhFullImpl_embedPrim_findMPrim_matchIdeal {S : Setup}
     (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool)
@@ -1646,7 +1645,7 @@ private theorem simulateQ_gapDhWithSignFullImpl_fgAuthM5RecvStepHalt
     simp only [fgAuthM5RecvStep, fgAuthM5RecvStepPure, simulateQ_bind,
       simulateQ_gapDhWithSignFullImpl_fgAuthGenSPK1KeyGdh, simulateQ_pure]
   | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ =>
-    unfold fgAuthM5RecvStep fgAuthM5RecvStepPure; dsimp only; split
+    unfold fgAuthM5RecvStep fgAuthM5RecvStepPure; split
     · simp only [simulateQ_pure]
     · rw [simulateQ_gapDhWithSignFullImpl_liftGdhToSign]
       exact simulateQ_gapDhFullImpl_fgAuthM5RecvSendGdh S P ddh maxLen _ _ _ _ _ st
@@ -2977,8 +2976,8 @@ private theorem fgAuthM5RecvStepCoupling_recv (hq : q matches .recvOPK .. ∨ q 
     rename_i k j oOrL msg _
     let rRec : AuthRespRecord := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
     unfold authM5G4TracePreStep authM5G4TraceStep authM5Step fgAuthM5RecvStepPure
-    try unfold fgAuthM5RecvOPKPure
-    try unfold fgAuthM5RecvNoOPKPure
+    unfold fgAuthM5RecvOPKPure
+    unfold fgAuthM5RecvNoOPKPure
     unfold fgAuthM5RecvCorePure
     simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hUsedOpkEq, hUsedNoOpkEq, hKybEq, hOpkEq,
       fgM5Recv_prinFind w.simEq w.baseRel.principals_eq k.val, hSpkFind k j, hKoskEq msg.hdr.ikAPk,

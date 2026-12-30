@@ -310,7 +310,7 @@ theorem whisperTrials_congr_gamma {g₁ g₂ : Ghost}
   unfold whisperTrials; split; swap; · rfl
   refine List.flatMap_congr fun st hst => ?_; dsimp only; congr 1
   · congr 2; exact List.filter_congr fun c hc => by rw [hrk_recv st hst c hc, hrk_msg]
-  · refine List.filterMap_congr fun idx hidx => ?_
+  · refine List.filterMap_congr rfl fun idx hidx => ?_
     cases hget : tr.getEventAt TREvent idx with
     | none => rfl
     | some ev => cases ev with

@@ -708,9 +708,10 @@ theorem x25519PtSamplerOps_sizeHonest : OpsSizeHonest x25519PtSamplerOps := by
 private theorem x25519PtSampler_liftP_id {α : Type} (p : ProbComp α) :
     x25519PtSamplerIface.liftP p = p := by
   unfold Iface.liftP
-  have hid : (fun n => x25519PtSamplerIface.fwdU n : QueryImpl unifSpec ProbComp) =
+  have hid : (QueryImpl.mk (fun n => x25519PtSamplerIface.fwdU n) : QueryImpl unifSpec ProbComp) =
       QueryImpl.id' unifSpec := by
-    funext n
+    apply QueryImpl.ext
+    intro n
     rfl
   rw [hid, simulateQ_id']
 

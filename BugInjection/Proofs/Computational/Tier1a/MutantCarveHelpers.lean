@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import ProofLib.Process.StaticCarve
+public import ProofLib.Arm64
+public import ProofLib.Arm64.Process.StaticCarve
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.LinkBase

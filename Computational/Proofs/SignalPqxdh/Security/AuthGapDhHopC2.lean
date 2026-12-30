@@ -56,7 +56,7 @@ theorem AuthAdvCutoffState.hyb_empty (S : Setup) (secb : Bool) :
 
 /-- Executes `pqxdhAuthHybridKoskImpl` while logging `.roQuery` inputs and responder handshakes. -/
 @[expose] def pqxdhAuthAdvStageImpl (stage : AuthHybridStage) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthAdvCutoffState S) ProbComp) := fun q =>
+    QueryImpl (authSpec S) (StateT (AuthAdvCutoffState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .roQuery secrets => StateT.mk (fun hst => do
     let (resp, h') ← (pqxdhAuthHybridKoskImpl stage true true S P (.roQuery secrets)).run hst.hyb

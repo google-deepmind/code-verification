@@ -437,7 +437,7 @@ public theorem isHonestHdrMultiBucketE_eval [DecidableEq T] (heqT : eqT = (· ==
 
 private def liftFSMultiBucketRaw (sIdx : ℕ) {α : Type} (x : AdversaryComp SS RS (Header T) M E α) :
     TComp MBS α :=
-  simulateQ (fun
+  simulateQ (QueryImpl.mk fun
     | .inl n => query (spec := unifSpec + MBS) (.inl n)
     | .inr q => query (spec := unifSpec + MBS) (.inr ⟨sIdx, q⟩)) x
 
@@ -445,7 +445,7 @@ private theorem liftFSMultiBucket_eq (sIdx : ℕ) {α : Type}
     (x : AdversaryComp SS RS (Header T) M E α) :
     (liftFSMultiBucket sIdx x : MBHM α) = StateT.lift (liftFSMultiBucketRaw sIdx x) := by
   unfold liftFSMultiBucket liftFSMultiBucketRaw
-  exact congrArg (fun f => StateT.lift (simulateQ f x)) (by funext z; cases z <;> rfl)
+  exact congrArg (fun f => StateT.lift (simulateQ f x)) (by apply QueryImpl.ext; intro z; cases z <;> rfl)
 
 private theorem cs_setSCorr_eval {Γ'} (sIdx : ℕ) (h : MBSt)
     (ρ : Env Γ') (sE : Expr OO Γ' .nat) (hE1 : Expr OO (.opt (.base .ss) :: Γ') mbHsTy)

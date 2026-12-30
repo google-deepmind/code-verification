@@ -171,7 +171,7 @@ variable (P : Primitives) {σ : Type} (ev : QueryImpl prfHmacSpec (StateT σ Pro
 
 @[expose] def gOuter (defer : ℕ → Prop) [DecidablePred defer]
     (tag : ℕ → Bytes → OracleComp PrfHmacSimSpec Bytes) :
-    QueryImpl AeadMuIntSimSpec (StateT (PrfHmacMuState × σ) ProbComp) := fun q =>
+    QueryImpl AeadMuIntSimSpec (StateT (PrfHmacMuState × σ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | Sum.inl pq => StateT.mk fun s => (primBaseImpl P pq) >>= fun u => pure (u, s)
   | Sum.inr mq => StateT.mk fun s =>

@@ -134,7 +134,7 @@ sampling `(key, bit)` via `mkKeyBit`. -/
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (mkKeyBit : ModelDriverKeyBitGen) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvState S ℓ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -165,7 +165,7 @@ promotion. -/
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (mkP : BHDrvPrefixKeyBitGen) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvState S ℓ) ProbComp) := QueryImpl.mk fun q =>
   StateT.mk fun σ =>
     (bhE2EDrvImplGenWith ki P C K qep decT encT (mkP σ.insts.length) q).run σ
 

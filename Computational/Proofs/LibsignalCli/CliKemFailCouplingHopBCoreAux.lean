@@ -484,7 +484,7 @@ theorem cliDrvImplCoinLogged_nonSend_eq_liftCoinS2
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhGameSpec S ℓ (BitVec 512))
-      (StateT (CliAdapterState S) (StateT (BHE2EDrvState S ℓ) CoinLogM)) := fun q =>
+      (StateT (CliAdapterState S) (StateT (BHE2EDrvState S ℓ) CoinLogM)) := QueryImpl.mk fun q =>
   StateT.mk fun σ_ad =>
     simulateQ (cliE2EDrvImplWithCoinLogged P ki C K qep decT encT)
       ((bhShallowAdapterImpl S ℓ (BitVec 512) q).run σ_ad)
@@ -495,7 +495,7 @@ theorem cliDrvImplCoinLogged_nonSend_eq_liftCoinS2
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (cliGameSpec S ℓ (BitVec 512))
-      (StateT (CliAdapterState S) (StateT (BHE2EDrvState S ℓ) CoinLogM)) := fun q =>
+      (StateT (CliAdapterState S) (StateT (BHE2EDrvState S ℓ) CoinLogM)) := QueryImpl.mk fun q =>
   match q with
   | .inl (.inl (.inl n)) =>
     cliAdapterStepImplWithCoinLogged P ki C K qep decT encT (.inl n)

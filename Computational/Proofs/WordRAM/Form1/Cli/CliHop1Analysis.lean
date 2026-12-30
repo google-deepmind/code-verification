@@ -551,7 +551,8 @@ private def toAtTag : E2EAdapterTag → _root_.ReductionDsl.E2EAdapterTag
   | .ki => .ki | .ctl => .ctl | .tr => .tr | .ch => .ch | .dl => .dl | .ij => .ij | .cr => .cr
 
 private def implDlProbe (S : Setup) (ℓ : ℕ) :
-    QueryImpl (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)) Option
+    QueryImpl (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)) Option where
+  toFun
   | .inr (.inr (_, .inl (.inl (.inr _)))) => some none
   | _ => none
 

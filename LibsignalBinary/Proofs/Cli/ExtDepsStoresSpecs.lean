@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
@@ -36,7 +36,7 @@ open Arm64
 open Arm64.Process (ProcessOutcome)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
-  SepProp Dfrac AbiSpec ptsToUninit fdCredit fsEntries
+  SepProp Dfrac AbiSpec ptsToUninit fdCredit fsTreeOwn
 )
 open AtomSep.ObjLink (LinkPlacement ObjDataAtom)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -186,7 +186,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData))
     (sessDeserBounded : List (BitVec 8) → Prop)
     (sretPtr futPtr selfPtr addrPtr : BitVec 64) (dqDir dqAddr dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (changed : List (List (BitVec 8) × List (BitVec 8)))
     (nameBytes : List (BitVec 8)) (devId : BitVec 8)
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
@@ -194,24 +194,24 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = futPtr ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 368 ≤ 2 ^ 64 ∧
       nameBytes.length ≤ 8180 ∧
-      DirValidRead entries sessionsDirBytes changed (addressTextBytes nameBytes devId) ∧
-      (∀ bs, dirGetOpt entries sessionsDirBytes changed (addressTextBytes nameBytes devId) = some bs →
+      DirValidRead tree sessionsDirBytes changed (addressTextBytes nameBytes devId) ∧
+      (∀ bs, dirGetOpt tree.entries sessionsDirBytes changed (addressTextBytes nameBytes devId) = some bs →
         bs ≠ [] → sessDeserBounded bs) ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 368 ∗
     BoxedFuture24AddrOwn m.Block futPtr selfPtr addrPtr 0#8 ∗
     DirOwn m.Block selfPtr (pl.atomAddr cst8Atom.id) 8 dqDir changed ∗
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
       LoadSessionPollResultOwn m.Block sretPtr
-        (evalLoadSession sessDec entries changed nameBytes devId) ∗
+        (evalLoadSession sessDec tree.entries changed nameBytes devId) ∗
       BoxedFuture24AddrOwn m.Block futPtr selfPtr addrPtr 1#8 ∗
       DirOwn m.Block selfPtr (pl.atomAddr cst8Atom.id) 8 dqDir changed ∗
       CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
-      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 @[expose] def storeSessionPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
@@ -252,53 +252,53 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
 @[expose] def getIdentityKeyPairPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (sretPtr futPtr selfPtr : BitVec 64) (dqOwn dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (chOwn : List (List (BitVec 8) × List (BitVec 8)))
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = futPtr ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 72 ≤ 2 ^ 64 ∧
-      DirValidRead entries [] chOwn idKeyPairFileBytes ∧
+      DirValidRead tree [] chOwn idKeyPairFileBytes ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 72 ∗
     BoxedFuture16SelfOwn m.Block futPtr selfPtr 0#8 ∗
     DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
-      PollReadyIdentityKeyPairResultOwn m.Block sretPtr (evalGetIdentityKeyPair entries chOwn) ∗
+      PollReadyIdentityKeyPairResultOwn m.Block sretPtr (evalGetIdentityKeyPair tree.entries chOwn) ∗
       BoxedFuture16SelfOwn m.Block futPtr selfPtr 1#8 ∗
       DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗
-      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 @[expose] def getLocalRegistrationIdPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (sretPtr futPtr selfPtr : BitVec 64) (dqOwn dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (chOwn : List (List (BitVec 8) × List (BitVec 8)))
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = futPtr ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 48 ≤ 2 ^ 64 ∧
-      DirValidRead entries [] chOwn regIdFileBytes ∧
+      DirValidRead tree [] chOwn regIdFileBytes ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗
     BoxedFuture16SelfOwn m.Block futPtr selfPtr 0#8 ∗
     DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
-      PollReadyU32ResultOwn m.Block sretPtr (evalGetLocalRegId entries chOwn) ∗
+      PollReadyU32ResultOwn m.Block sretPtr (evalGetLocalRegId tree.entries chOwn) ∗
       BoxedFuture16SelfOwn m.Block futPtr selfPtr 1#8 ∗
       DirOwn m.Block selfPtr 1#64 0 dqOwn chOwn ∗
-      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 @[expose] def saveIdentityPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (sretPtr futPtr selfPtr addrPtr keyPtr : BitVec 64) (dqAddr dqKey dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (chPeers : List (List (BitVec 8) × List (BitVec 8)))
     (nameBytes : List (BitVec 8)) (devId : BitVec 8) (ik : IdentityKey)
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
@@ -307,7 +307,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     ⌜rb.x8 = sretPtr ∧ rb.x0 = futPtr ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 48 ≤ 2 ^ 64 ∧
       selfPtr.toNat + 80 ≤ 2 ^ 64 ∧ nameBytes.length ≤ 8180 ∧
       chPeers.length ≤ 64 ∧
-      DirValidRead entries identitiesDirBytes chPeers nameBytes ∧
+      DirValidRead tree identitiesDirBytes chPeers nameBytes ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗
     BoxedFuture32Ptr3Own m.Block futPtr selfPtr addrPtr keyPtr 0#8 ∗
@@ -315,11 +315,11 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chPeers ∗
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
     IdentityKeyAt keyPtr dqKey ik ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
-      (match evalPeerIdentity entries chPeers nameBytes with
+      (match evalPeerIdentity tree.entries chPeers nameBytes with
        | some peerOpt =>
          let replaced := match peerOpt with | some known => known != ik | none => false
          PollReadyBoolResultOwn m.Block sretPtr (some replaced) ∗
@@ -333,13 +333,13 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       BoxedFuture32Ptr3Own m.Block futPtr selfPtr addrPtr keyPtr 1#8 ∗
       CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
       IdentityKeyAt keyPtr dqKey ik ∗
-      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 @[expose] def isTrustedIdentityPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (sretPtr futPtr selfPtr addrPtr keyPtr : BitVec 64) (dir : BitVec 8)
     (dqPeers dqAddr dqKey dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (chPeers : List (List (BitVec 8) × List (BitVec 8)))
     (nameBytes : List (BitVec 8)) (devId : BitVec 8) (ik : IdentityKey)
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
@@ -347,7 +347,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = futPtr ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 48 ≤ 2 ^ 64 ∧
       selfPtr.toNat + 80 ≤ 2 ^ 64 ∧ nameBytes.length ≤ 8180 ∧
-      DirValidRead entries identitiesDirBytes chPeers nameBytes ∧
+      DirValidRead tree identitiesDirBytes chPeers nameBytes ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗
     BoxedFuture32TrustOwn m.Block futPtr selfPtr addrPtr keyPtr dir 0#8 ∗
@@ -355,24 +355,24 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 dqPeers chPeers ∗
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
     IdentityKeyAt keyPtr dqKey ik ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
       PollReadyBoolResultOwn m.Block sretPtr
-        ((evalPeerIdentity entries chPeers nameBytes).map fun peerOpt =>
+        ((evalPeerIdentity tree.entries chPeers nameBytes).map fun peerOpt =>
           match peerOpt with | none => true | some known => known == ik) ∗
       BoxedFuture32TrustOwn m.Block futPtr selfPtr addrPtr keyPtr dir 1#8 ∗
       DirOwn m.Block (selfPtr + 40#64)
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 dqPeers chPeers ∗
       CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
       IdentityKeyAt keyPtr dqKey ik ∗
-      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 @[expose] def getIdentityPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (sretPtr futPtr selfPtr addrPtr : BitVec 64) (dqPeers dqAddr dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (chPeers : List (List (BitVec 8) × List (BitVec 8)))
     (nameBytes : List (BitVec 8)) (devId : BitVec 8)
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
@@ -380,79 +380,79 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = futPtr ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 48 ≤ 2 ^ 64 ∧
       selfPtr.toNat + 80 ≤ 2 ^ 64 ∧ nameBytes.length ≤ 8180 ∧
-      DirValidRead entries identitiesDirBytes chPeers nameBytes ∧
+      DirValidRead tree identitiesDirBytes chPeers nameBytes ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗
     BoxedFuture24AddrOwn m.Block futPtr selfPtr addrPtr 0#8 ∗
     DirOwn m.Block (selfPtr + 40#64)
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 dqPeers chPeers ∗
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
-      PollReadyOptIkResultOwn m.Block sretPtr (evalPeerIdentity entries chPeers nameBytes) ∗
+      PollReadyOptIkResultOwn m.Block sretPtr (evalPeerIdentity tree.entries chPeers nameBytes) ∗
       BoxedFuture24AddrOwn m.Block futPtr selfPtr addrPtr 1#8 ∗
       DirOwn m.Block (selfPtr + 40#64)
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 dqPeers chPeers ∗
       CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
-      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 @[expose] def getSignedPreKeyPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (sretPtr futPtr selfPtr : BitVec 64) (id : BitVec 32) (dqDir dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (changed : List (List (BitVec 8) × List (BitVec 8)))
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = futPtr ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 88 ≤ 2 ^ 64 ∧
-      DirValidRead entries signedPreKeysDirBytes changed (decimalBytes id.toNat) ∧
-      SpkFileBounded entries signedPreKeysDirBytes changed (decimalBytes id.toNat) ∧
+      DirValidRead tree signedPreKeysDirBytes changed (decimalBytes id.toNat) ∧
+      SpkFileBounded tree.entries signedPreKeysDirBytes changed (decimalBytes id.toNat) ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 88 ∗
     BoxedFuture16IdOwn m.Block futPtr selfPtr id 0#8 ∗
     DirOwn m.Block selfPtr
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqDir changed ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
-      PollReadySignedPreKeyResultOwn m.Block sretPtr (evalGetSignedPreKey entries changed id) ∗
+      PollReadySignedPreKeyResultOwn m.Block sretPtr (evalGetSignedPreKey tree.entries changed id) ∗
       BoxedFuture16IdOwn m.Block futPtr selfPtr id 1#8 ∗
       DirOwn m.Block selfPtr
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqDir changed ∗
-      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 @[expose] def getPreKeyPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (sretPtr futPtr selfPtr : BitVec 64) (id : BitVec 32) (dqDir dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (changed : List (List (BitVec 8) × List (BitVec 8)))
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = futPtr ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 56 ≤ 2 ^ 64 ∧
-      DirValidRead entries oneTimePreKeysDirBytes changed (decimalBytes id.toNat) ∧
+      DirValidRead tree oneTimePreKeysDirBytes changed (decimalBytes id.toNat) ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 56 ∗
     BoxedFuture16IdOwn m.Block futPtr selfPtr id 0#8 ∗
     DirOwn m.Block selfPtr
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqDir changed ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
-      PollReadyPreKeyResultOwn m.Block sretPtr (evalGetPreKey entries changed id) ∗
+      PollReadyPreKeyResultOwn m.Block sretPtr (evalGetPreKey tree.entries changed id) ∗
       BoxedFuture16IdOwn m.Block futPtr selfPtr id 1#8 ∗
       DirOwn m.Block selfPtr
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqDir changed ∗
-      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 @[expose] def removePreKeyPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (sretPtr futPtr selfPtr : BitVec 64) (id : BitVec 32) (dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (changed : List (List (BitVec 8) × List (BitVec 8)))
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
   stackNeed := stackNeed
@@ -460,18 +460,18 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     let fn := decimalBytes id.toNat
     ⌜rb.x8 = sretPtr ∧ rb.x0 = futPtr ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 48 ≤ 2 ^ 64 ∧
       changed.length ≤ 64 ∧
-      DirValidRead entries oneTimePreKeysDirBytes changed fn ∧
+      DirValidRead tree oneTimePreKeysDirBytes changed fn ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗
     BoxedFuture16IdOwn m.Block futPtr selfPtr id 0#8 ∗
     DirOwn m.Block selfPtr
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full changed ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     let fn := decimalBytes id.toNat
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
-      (match dirGetOpt entries oneTimePreKeysDirBytes changed fn with
+      (match dirGetOpt tree.entries oneTimePreKeysDirBytes changed fn with
        | none =>
          PollReadyUnitResultOwn m.Block sretPtr false ∗
          DirOwn m.Block selfPtr
@@ -486,12 +486,12 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
            (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full
            (dirUpsert changed fn [])) ∗
       BoxedFuture16IdOwn m.Block futPtr selfPtr id 1#8 ∗
-      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 @[expose] def getKyberPreKeyPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (sretPtr futPtr selfPtr : BitVec 64) (id : BitVec 32) (dqOt dqLr dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (chOt chLr : List (List (BitVec 8) × List (BitVec 8)))
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
   stackNeed := stackNeed
@@ -499,10 +499,10 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     let fn := decimalBytes id.toNat
     ⌜rb.x8 = sretPtr ∧ rb.x0 = futPtr ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 88 ≤ 2 ^ 64 ∧
       selfPtr.toNat + 80 ≤ 2 ^ 64 ∧
-      DirValidRead entries oneTimeKyberDirBytes chOt fn ∧
-      DirValidRead entries lastResortKyberDirBytes chLr fn ∧
-      SpkFileBounded entries oneTimeKyberDirBytes chOt fn ∧
-      SpkFileBounded entries lastResortKyberDirBytes chLr fn ∧
+      DirValidRead tree oneTimeKyberDirBytes chOt fn ∧
+      DirValidRead tree lastResortKyberDirBytes chLr fn ∧
+      SpkFileBounded tree.entries oneTimeKyberDirBytes chOt fn ∧
+      SpkFileBounded tree.entries lastResortKyberDirBytes chLr fn ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 88 ∗
     BoxedFuture16IdOwn m.Block futPtr selfPtr id 0#8 ∗
@@ -510,23 +510,23 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqOt chOt ∗
     DirOwn m.Block (selfPtr + 40#64)
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqLr chLr ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
-      PollReadySignedPreKeyResultOwn m.Block sretPtr (evalGetKyberPreKey entries chOt chLr id) ∗
+      PollReadySignedPreKeyResultOwn m.Block sretPtr (evalGetKyberPreKey tree.entries chOt chLr id) ∗
       BoxedFuture16IdOwn m.Block futPtr selfPtr id 1#8 ∗
       DirOwn m.Block selfPtr
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqOt chOt ∗
       DirOwn m.Block (selfPtr + 40#64)
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqLr chLr ∗
-      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 @[expose] def markKyberPreKeyUsedPollSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (sretPtr futPtr selfPtr baseKeyPtr : BitVec 64) (id signedId : BitVec 32)
     (dqBk dqFs : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (chOt chLr : List (List (BitVec 8) × List (BitVec 8)))
     (baseKey : PublicKey)
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
@@ -537,8 +537,8 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       selfPtr.toNat + 80 ≤ 2 ^ 64 ∧
       chOt.length ≤ 64 ∧
       chLr.length ≤ 64 ∧
-      DirValidRead entries oneTimeKyberDirBytes chOt fn ∧
-      DirValidRead entries lastResortKyberDirBytes chLr (fn ++ baseKeysSuffixBytes) ∧
+      DirValidRead tree oneTimeKyberDirBytes chOt fn ∧
+      DirValidRead tree lastResortKyberDirBytes chLr (fn ++ baseKeysSuffixBytes) ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗
     BoxedFuture32MarkKyberOwn m.Block futPtr selfPtr baseKeyPtr id signedId 0#8 ∗
@@ -547,9 +547,9 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     DirOwn m.Block (selfPtr + 40#64)
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chLr ∗
     PublicKeyAt baseKeyPtr dqBk baseKey ∗
-    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
-    let (ok, chOt', chLr') := evalMarkKyberUsed entries chOt chLr id signedId baseKey
+    let (ok, chOt', chLr') := evalMarkKyberUsed tree.entries chOt chLr id signedId baseKey
     ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
       PollReadyUnitResultOwn m.Block sretPtr ok ∗
@@ -559,7 +559,7 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       DirOwn m.Block (selfPtr + 40#64)
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chLr' ∗
       PublicKeyAt baseKeyPtr dqBk baseKey ∗
-      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 #derive_abi_frames loadSessionPollSpec storeSessionPollSpec getIdentityKeyPairPollSpec getLocalRegistrationIdPollSpec saveIdentityPollSpec isTrustedIdentityPollSpec getIdentityPollSpec getSignedPreKeyPollSpec getPreKeyPollSpec removePreKeyPollSpec getKyberPreKeyPollSpec markKyberPreKeyUsedPollSpec
 

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import VerifiedLibraries.RustStd -- proof-setup: allow-public-import
@@ -19,19 +19,20 @@ public import LibsignalBinary.Proofs.Cli.RatchetDefs -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.Cli.SmallClonePool1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SmallClonePool3 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Computational.NatTail.Bug35DecryptPrekey1 -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Computational.NatTail.Bug35DecryptPrekey2 -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Protocol.PoolAllocRatchet2a
 import LibsignalBinary.Proofs.Cli.SmallClonePool
 import LibsignalBinary.Proofs.Cli.StoresDrop1
+import LibsignalBinary.Proofs.Cli.RatchetClone0
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 import LibsignalBinary.Proofs.Cli.HandshakeClone0
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 import LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom
+import BugInjection.Proofs.Computational.PrekeyReject.MdpKit
 import BugInjection.Proofs.Computational.NatTail.Bug35DecryptPrekeySubAtoms
 
 /-!
@@ -104,26 +105,28 @@ open LibsignalBinary.Proofs.Cli.RatchetEncrypt3 (
   word128OfBytesLE_leBytes128_pair_0 word128OfBytesLE_leBytes128_pair_16
   reaches_apply_sub ss_cap_ne_neg1
 )
+open LibsignalBinary.Proofs.Cli.RatchetClone0 (ClonedVecParts)
 open LibsignalBinary.Proofs.Cli.HandshakeClone0 (
   pure_eq_emp reaches_contradict_false reaches_mat_uninit ptsToU64_pair_eq
   ofNat64_toNat ofNat64_eq_zero_iff reaches_strip_alloc_pure reloc_protoChain
-  ClonedVecParts clonedVecParts_nonempty pack_clonedVecParts max_malloc_req_lt_pow63
+  clonedVecParts_nonempty pack_clonedVecParts max_malloc_req_lt_pow63
   pack_rustVecU8Src alloc_u8_pure memcpy_u8_pure
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (
   MdpSavedRegs SimdV10To15Eq simdV10To15Eq_step
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (zext128_trunc64)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (sepImp_mp_swap)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
+  MdpArgsBlock
   readSlice8_leBytes32_pair word32_leBytes32_pair_0 word32_leBytes32_pair_4
-  ptsToU32_pair_eq regIdWord ptsToU32_regIds_eq uninit_merge reaches_forget_at
+  ptsToU32_pair_eq regIdWord ptsToU32_regIds_eq uninit_merge
   Words96At Pairs96At Words104At ptsTo_eq_words96 ptsTo_eq_pairs96 ptsTo_eq_words104
   unpack_rustVecU8_nonempty repack_vec_nonempty protoChain_peek_cap
   ppkIdBytes ppkIdField_eq_u32_pair ClonedOptPpkParts pack_clonedOptPpkParts
   ClonedOptPkpParts pack_clonedOptPkpParts
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpFrontArgs MdpArgsBlock regs_eq_of_fields simdV10To15Eq_upd sepImp_mp_swap split_uninit
+open BugInjection.Proofs.Computational.PrekeyReject.MdpKit (
+  zext128_trunc64 reaches_forget_at regs_eq_of_fields simdV10To15Eq_upd split_uninit
 )
 open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (shiftAtomPl shiftAtomAddr)
 open BugInjection.Proofs.Computational.NatTail.Bug35DecryptPrekeySubAtoms (
@@ -136,7 +139,7 @@ open BugInjection.Proofs.Computational.NatTail.Bug35DecryptPrekey1 (
   bug35_chain_clone_small_pool_ok liftB35SymOk liftB35AtomOk reaches_with_b35Sub
 )
 open BugInjection.Proofs.Computational.NatTail.Bug35DecryptPrekey2 (
-  B35FrontArgsValid B35StageBPre exit_b35Sub
+  MdpFrontArgs B35FrontArgsValid B35StageBPre exit_b35Sub
 )
 
 attribute [local simp]

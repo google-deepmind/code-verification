@@ -1176,6 +1176,688 @@ theorem astCompW_foldM_nle {sp : AstCostSpec S O I} {Γ t u} (k : Nat) (l : Expr
     (hs : Nat.le (Nat.add (Nat.add (Nat.add nc nl) nz) (Nat.mul k nf)) n) :
     Nat.le (astCompW sp (.foldM k l z f)) n := nat_add2_mul_le hc hl hz hf hs
 
+/-! ## §7. Zero-`brecOn` `@Expr.rec` Op-Free Evaluators (`exprOpFree`, `NonOpZero`, `NonOpLe`) -/
+
+@[expose] noncomputable def exprAllOpsRec (okOp : O.Op → Bool) :
+    {Γ : List (Ty S)} → {t : Ty S} → Expr O Γ t → Bool :=
+  @Expr.rec S O (fun _ _ _ => Bool)
+    (fun _ => true) true (fun _ => true) (fun _ => true)
+    (fun _ _ a b => a && b) (fun _ _ a b => a && b)
+    (fun _ _ a => a) (fun _ _ a => a) (fun _ _ a => a)
+    (fun _ _ a b => a && b) (fun _ _ a b => a && b)
+    (fun _ a => a) (fun _ _ a b => a && b)
+    (fun _ _ _ c a b => c && a && b)
+    (fun _ _ a b => a && b)
+    (fun _ a => a) (fun _ a => a) (fun _ a => a) (fun _ a => a)
+    true (fun _ a => a)
+    (fun _ _ _ e n s => e && n && s)
+    (fun _ _ _ e l r => e && l && r)
+    (fun _ _ a b => a && b)
+    (fun o _ a => okOp o && a)
+    true (fun _ _ a b => a && b) (fun _ a => a)
+    (fun _ _ a b => a && b) (fun _ _ _ a b => a && b)
+    (fun _ _ _ a b => a && b) (fun _ _ _ a b => a && b)
+    (fun _ _ _ a b => a && b) (fun _ _ _ _ l z f => l && z && f)
+    (fun _ a => a) (fun _ _ a b => a && b) (fun _ _ _ m i v => m && i && v)
+
+@[expose] noncomputable def exprQFreeRec (qOp : O.Op → Bool) :
+    {Γ : List (Ty S)} → {t : Ty S} → Expr O Γ t → Bool :=
+  @Expr.rec S O (fun _ _ _ => Bool)
+    (fun _ => true) true (fun _ => true) (fun _ => true)
+    (fun _ _ a b => a && b) (fun _ _ a b => a && b)
+    (fun _ _ a => a) (fun _ _ a => a) (fun _ _ a => a)
+    (fun _ _ a b => a && b) (fun _ _ a b => a && b)
+    (fun _ a => a) (fun _ _ a b => a && b)
+    (fun _ _ _ c a b => c && a && b)
+    (fun _ _ a b => a && b)
+    (fun _ a => a) (fun _ a => a) (fun _ a => a) (fun _ a => a)
+    true (fun _ a => a)
+    (fun _ _ _ e n s => e && n && s)
+    (fun _ _ _ e l r => e && l && r)
+    (fun _ _ a b => a && b)
+    (fun o _ a => !qOp o && a)
+    true (fun _ _ a b => a && b) (fun _ a => a)
+    (fun _ _ a b => a && b) (fun _ _ _ a b => a && b)
+    (fun _ _ _ a b => a && b) (fun _ _ _ a b => a && b)
+    (fun _ _ _ a b => a && b) (fun _ _ _ _ l z f => l && z && f)
+    (fun _ a => a) (fun _ _ a b => a && b) (fun _ _ _ m i v => m && i && v)
+
+theorem exprQFree_of_rec {qOp : O.Op → Bool} {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t)
+    (h : exprQFreeRec qOp e = true) : exprQFree qOp e = true := by
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | _ =>
+      dsimp only [exprQFreeRec, exprQFree] at *
+      simp_all only [Bool.and_eq_true, and_self]
+
+@[expose] noncomputable def exprOpFree : {Γ : List (Ty S)} → {t : Ty S} → Expr O Γ t → Bool :=
+  @Expr.rec S O (fun _ _ _ => Bool)
+    (fun _ => true) true (fun _ => true) (fun _ => true)
+    (fun _ _ a b => a && b) (fun _ _ a b => a && b)
+    (fun _ _ a => a) (fun _ _ a => a) (fun _ _ a => a)
+    (fun _ _ a b => a && b) (fun _ _ a b => a && b)
+    (fun _ a => a) (fun _ _ a b => a && b)
+    (fun _ _ _ c a b => c && a && b)
+    (fun _ _ a b => a && b)
+    (fun _ a => a) (fun _ a => a) (fun _ a => a) (fun _ a => a)
+    true (fun _ a => a)
+    (fun _ _ _ e n s => e && n && s)
+    (fun _ _ _ e l r => e && l && r)
+    (fun _ _ a b => a && b)
+    (fun _ _ _ => false)
+    true (fun _ _ a b => a && b) (fun _ a => a)
+    (fun _ _ a b => a && b) (fun _ _ _ a b => a && b)
+    (fun _ _ _ a b => a && b) (fun _ _ _ a b => a && b)
+    (fun _ _ _ a b => a && b) (fun _ _ _ _ l z f => l && z && f)
+    (fun _ a => a) (fun _ _ a b => a && b) (fun _ _ _ m i v => m && i && v)
+
+theorem exprQFree_of_opFree {qOp : O.Op → Bool} {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t)
+    (h : exprOpFree e = true) : exprQFree qOp e = true := by
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ _ => cases h
+  | _ =>
+      dsimp only [exprOpFree, exprQFree] at *
+      simp_all only [Bool.and_eq_true, and_self]
+
+inductive AstCostSpec.NonOpZero (sp : AstCostSpec S O I) : Prop
+  | mk (zVar : sp.cVar = 0) (zUnit : sp.cUnit = 0) (zBool : sp.cBool = 0)
+       (zNat : ∀ n, sp.cNat n = 0) (zNone : sp.cNone = 0) (zNil : sp.cNil = 0)
+       (zNot : sp.cNot = 0) (zFst : sp.cFst = 0) (zSnd : sp.cSnd = 0)
+       (zInl : sp.cInl = 0) (zInr : sp.cInr = 0) (zSome : sp.cSome = 0) (zLen : sp.cLen = 0)
+       (zTconst : sp.cTconst = 0) (zMulK : ∀ k, sp.cMulK k = 0) (zDivK : ∀ k, sp.cDivK k = 0)
+       (zModK : ∀ k, sp.cModK k = 0) (zAdd : sp.cAdd = 0) (zSub : sp.cSub = 0) (zLt : sp.cLt = 0)
+       (zEqN : sp.cEqN = 0) (zAnd : sp.cAnd = 0) (zPair : sp.cPair = 0) (zCons : sp.cCons = 0)
+       (zTake : sp.cTake = 0) (zTget : sp.cTget = 0) (zLetE : sp.cLetE = 0)
+       (zAppendL : ∀ k, sp.cAppendL k = 0) (zFindB : ∀ k, sp.cFindB k = 0)
+       (zAnyB : ∀ k, sp.cAnyB k = 0) (zMapB : ∀ k, sp.cMapB k = 0)
+       (zIte : sp.cIte = 0) (zCaseOpt : sp.cCaseOpt = 0) (zCaseSum : sp.cCaseSum = 0)
+       (zTset : sp.cTset = 0) (zFoldrB : ∀ k, sp.cFoldrB k = 0)
+
+theorem astExprM_of_nonOpZero {sp : AstCostSpec S O I} (hz : sp.NonOpZero)
+    {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) (h : exprOpFree e = true) :
+    Nat.le (astExprM sp e) 0 := by
+  cases hz; refine Nat.le_of_eq ?_
+  induction e with
+  | op _ _ _ => cases h
+  | _ =>
+      dsimp only [exprOpFree, astExprM] at *
+      simp_all only [Bool.and_eq_true, Nat.add_zero]
+
+theorem astExprW_of_nonOpZero {sp : AstCostSpec S O I} (hz : sp.NonOpZero)
+    {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) (h : exprOpFree e = true) :
+    Nat.le (astExprW sp e) 0 := by
+  cases hz; refine Nat.le_of_eq ?_
+  induction e with
+  | op _ _ _ => cases h
+  | _ =>
+      dsimp only [exprOpFree, astExprW] at *
+      simp_all only [Bool.and_eq_true, Nat.add_zero, Nat.mul_zero, Nat.max_self]
+
+theorem astExprM_badOpSpec_of_allOpsRec (p : O.Op → Bool) {Γ : List (Ty S)} {t : Ty S}
+    (e : Expr O Γ t) (h : exprAllOpsRec p e = true) : Nat.le (astExprM (badOpSpec I p) e) 0 := by
+  refine Nat.le_of_eq ?_
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op o _ ih =>
+      dsimp only [exprAllOpsRec, astExprM, badOpSpec] at *
+      simp only [Bool.and_eq_true] at h
+      rw [h.1, ih h.2]; rfl
+  | _ =>
+      dsimp only [exprAllOpsRec, astExprM, badOpSpec] at *
+      simp_all only [Bool.and_eq_true, Nat.add_zero]
+
+theorem astExprW_badOpSpec_of_allOpsRec (p : O.Op → Bool) {Γ : List (Ty S)} {t : Ty S}
+    (e : Expr O Γ t) (h : exprAllOpsRec p e = true) : Nat.le (astExprW (badOpSpec I p) e) 0 := by
+  refine Nat.le_of_eq ?_
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op o _ ih =>
+      dsimp only [exprAllOpsRec, astExprW, badOpSpec] at *
+      simp only [Bool.and_eq_true] at h
+      rw [h.1, ih h.2]; rfl
+  | _ =>
+      dsimp only [exprAllOpsRec, astExprW, badOpSpec] at *
+      simp_all only [Bool.and_eq_true, Nat.add_zero, Nat.mul_zero, Nat.max_self]
+
+theorem badOpSpec_nonOpZero (p : O.Op → Bool) : (badOpSpec I p).NonOpZero :=
+  ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+   rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+   rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
+
+theorem opWSpec_nonOpZero (opW : O.Op → Nat) : (opWSpec I opW).NonOpZero :=
+  ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+   rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+   rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
+
+local macro "mk_ez1" nm:ident a:ident bs:bracketedBinder* ":" e:term : command => `(
+  theorem $nm {sp : AstCostSpec S O I} (hz : sp.NonOpZero) $bs*
+      (ha : Nat.le (astExprM sp $a) 0) : Nat.le (astExprM sp $e) 0 := by
+    cases hz; dsimp only [astExprM]; simp only [*, Nat.zero_add])
+
+local macro "mk_ez2" nm:ident a:ident b:ident bs:bracketedBinder* ":" e:term : command => `(
+  theorem $nm {sp : AstCostSpec S O I} (hz : sp.NonOpZero) $bs*
+      (ha : Nat.le (astExprM sp $a) 0) (hb : Nat.le (astExprM sp $b) 0) :
+      Nat.le (astExprM sp $e) 0 := by
+    cases hz; dsimp only [astExprM]; simp only [*, Nat.zero_add]; exact Nat.add_le_add ha hb)
+
+local macro "mk_ez3" nm:ident a:ident b:ident c:ident bs:bracketedBinder* ":" e:term : command => `(
+  theorem $nm {sp : AstCostSpec S O I} (hz : sp.NonOpZero) $bs*
+      (ha : Nat.le (astExprM sp $a) 0) (hb : Nat.le (astExprM sp $b) 0)
+      (hc : Nat.le (astExprM sp $c) 0) : Nat.le (astExprM sp $e) 0 := by
+    cases hz; dsimp only [astExprM]; simp only [*, Nat.zero_add]
+    exact Nat.add_le_add (Nat.add_le_add ha hb) hc)
+
+mk_ez1 astExprM_not_z a {Γ} (a : Expr O Γ .bool) : (.not a)
+mk_ez1 astExprM_fst_z a {Γ t u} (a : Expr O Γ (.prod t u)) : (.fst a)
+mk_ez1 astExprM_snd_z a {Γ t u} (a : Expr O Γ (.prod t u)) : (.snd a)
+mk_ez1 astExprM_inl_z a {Γ t u} (a : Expr O Γ t) : (.inl (u := u) a)
+mk_ez1 astExprM_inr_z a {Γ t u} (a : Expr O Γ u) : (.inr (t := t) a)
+mk_ez1 astExprM_some_z a {Γ t} (a : Expr O Γ t) : (.some a)
+mk_ez1 astExprM_len_z a {Γ t} (a : Expr O Γ (.list t)) : (.len a)
+mk_ez1 astExprM_tconst_z a {Γ t} (a : Expr O Γ t) : (.tconst a)
+mk_ez2 astExprM_add_z a b {Γ} (a b : Expr O Γ .nat) : (.add a b)
+mk_ez2 astExprM_sub_z a b {Γ} (a b : Expr O Γ .nat) : (.sub a b)
+mk_ez2 astExprM_lt_z a b {Γ} (a b : Expr O Γ .nat) : (.lt a b)
+mk_ez2 astExprM_eqN_z a b {Γ} (a b : Expr O Γ .nat) : (.eqN a b)
+mk_ez2 astExprM_and_z a b {Γ} (a b : Expr O Γ .bool) : (.and a b)
+mk_ez2 astExprM_pair_z a b {Γ t u} (a : Expr O Γ t) (b : Expr O Γ u) : (.pair a b)
+mk_ez2 astExprM_cons_z a b {Γ t} (a : Expr O Γ t) (b : Expr O Γ (.list t)) : (.cons a b)
+mk_ez2 astExprM_take_z a b {Γ t} (a : Expr O Γ .nat) (b : Expr O Γ (.list t)) : (.take a b)
+mk_ez2 astExprM_tget_z a b {Γ t} (a : Expr O Γ (.tbl t)) (b : Expr O Γ .nat) : (.tget a b)
+mk_ez2 astExprM_letE_z a b {Γ t u} (a : Expr O Γ t) (b : Expr O (t :: Γ) u) : (.letE a b)
+mk_ez3 astExprM_ite_z a b c {Γ t} (a : Expr O Γ .bool) (b c : Expr O Γ t) : (.ite a b c)
+mk_ez3 astExprM_caseOpt_z a b c {Γ t u} (a : Expr O Γ (.opt t)) (b : Expr O Γ u) (c : Expr O (t :: Γ) u) : (.caseOpt a b c)
+mk_ez3 astExprM_caseSum_z a b c {Γ t₁ t₂ u} (a : Expr O Γ (.sum t₁ t₂)) (b : Expr O (t₁ :: Γ) u) (c : Expr O (t₂ :: Γ) u) : (.caseSum a b c)
+mk_ez3 astExprM_tset_z a b c {Γ t} (a : Expr O Γ (.tbl t)) (b : Expr O Γ .nat) (c : Expr O Γ t) : (.tset a b c)
+
+theorem astExprM_badOpSpec_of_opFree (p : O.Op → Bool) {Γ : List (Ty S)} {t : Ty S}
+    (e : Expr O Γ t) (h : exprOpFree e = true) : Nat.le (astExprM (badOpSpec I p) e) 0 :=
+  astExprM_of_nonOpZero ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩ e h
+
+theorem astExprW_badOpSpec_of_opFree (p : O.Op → Bool) {Γ : List (Ty S)} {t : Ty S}
+    (e : Expr O Γ t) (h : exprOpFree e = true) : Nat.le (astExprW (badOpSpec I p) e) 0 :=
+  astExprW_of_nonOpZero ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩ e h
+
+theorem astExprM_opWSpec_of_opFree (opW : O.Op → Nat) {Γ : List (Ty S)} {t : Ty S}
+    (e : Expr O Γ t) (h : exprOpFree e = true) : Nat.le (astExprM (opWSpec I opW) e) 0 :=
+  astExprM_of_nonOpZero ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩ e h
+
+theorem astExprW_opWSpec_of_opFree (opW : O.Op → Nat) {Γ : List (Ty S)} {t : Ty S}
+    (e : Expr O Γ t) (h : exprOpFree e = true) : Nat.le (astExprW (opWSpec I opW) e) 0 :=
+  astExprW_of_nonOpZero ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩ e h
+
+/-- Constant per-constructor cost table for zero-`brecOn` `@Expr.rec` op-free evaluation.
+    The 9 `Nat → Nat` fields use `Option Nat` so specs with `k`-dependent fields (e.g. `dslSizeSpec`
+    / `dslCostSpec`) still accelerate all 27 constant-cost constructors. -/
+structure ExprConstTbl where
+  cVar : Nat
+  cUnit : Nat
+  cBool : Nat
+  cNat : Option Nat
+  cNone : Nat
+  cNil : Nat
+  cNot : Nat
+  cFst : Nat
+  cSnd : Nat
+  cInl : Nat
+  cInr : Nat
+  cSome : Nat
+  cLen : Nat
+  cTconst : Nat
+  cMulK : Option Nat
+  cDivK : Option Nat
+  cModK : Option Nat
+  cAdd : Nat
+  cSub : Nat
+  cLt : Nat
+  cEqN : Nat
+  cAnd : Nat
+  cPair : Nat
+  cCons : Nat
+  cTake : Nat
+  cTget : Nat
+  cLetE : Nat
+  cAppendL : Option Nat
+  cFindB : Option Nat
+  cAnyB : Option Nat
+  cMapB : Option Nat
+  cIte : Nat
+  cCaseOpt : Nat
+  cCaseSum : Nat
+  cTset : Nat
+  cFoldrB : Option Nat
+
+@[expose] def optFieldLe (f : Nat → Nat) : Option Nat → Prop
+  | none => True
+  | some c => ∀ k, Nat.le (f k) c
+
+inductive AstCostSpec.NonOpLe (sp : AstCostSpec S O I) (t : ExprConstTbl) : Prop
+  | mk (leVar : Nat.le sp.cVar t.cVar) (leUnit : Nat.le sp.cUnit t.cUnit)
+       (leBool : Nat.le sp.cBool t.cBool) (leNat : optFieldLe sp.cNat t.cNat)
+       (leNone : Nat.le sp.cNone t.cNone) (leNil : Nat.le sp.cNil t.cNil)
+       (leNot : Nat.le sp.cNot t.cNot) (leFst : Nat.le sp.cFst t.cFst)
+       (leSnd : Nat.le sp.cSnd t.cSnd) (leInl : Nat.le sp.cInl t.cInl)
+       (leInr : Nat.le sp.cInr t.cInr) (leSome : Nat.le sp.cSome t.cSome)
+       (leLen : Nat.le sp.cLen t.cLen) (leTconst : Nat.le sp.cTconst t.cTconst)
+       (leMulK : optFieldLe sp.cMulK t.cMulK) (leDivK : optFieldLe sp.cDivK t.cDivK)
+       (leModK : optFieldLe sp.cModK t.cModK) (leAdd : Nat.le sp.cAdd t.cAdd)
+       (leSub : Nat.le sp.cSub t.cSub) (leLt : Nat.le sp.cLt t.cLt)
+       (leEqN : Nat.le sp.cEqN t.cEqN) (leAnd : Nat.le sp.cAnd t.cAnd)
+       (lePair : Nat.le sp.cPair t.cPair) (leCons : Nat.le sp.cCons t.cCons)
+       (leTake : Nat.le sp.cTake t.cTake) (leTget : Nat.le sp.cTget t.cTget)
+       (leLetE : Nat.le sp.cLetE t.cLetE) (leAppendL : optFieldLe sp.cAppendL t.cAppendL)
+       (leFindB : optFieldLe sp.cFindB t.cFindB) (leAnyB : optFieldLe sp.cAnyB t.cAnyB)
+       (leMapB : optFieldLe sp.cMapB t.cMapB) (leIte : Nat.le sp.cIte t.cIte)
+       (leCaseOpt : Nat.le sp.cCaseOpt t.cCaseOpt) (leCaseSum : Nat.le sp.cCaseSum t.cCaseSum)
+       (leTset : Nat.le sp.cTset t.cTset) (leFoldrB : optFieldLe sp.cFoldrB t.cFoldrB)
+
+@[expose] def optAdd1 (c : Nat) (a : Option Nat) : Option Nat :=
+  match a with | none => none | some na => some (Nat.add c na)
+@[expose] def optAdd1? (c a : Option Nat) : Option Nat :=
+  match c, a with | some nc, some na => some (Nat.add nc na) | _, _ => none
+@[expose] def optAdd2 (c : Nat) (a b : Option Nat) : Option Nat :=
+  match a, b with | some na, some nb => some (Nat.add (Nat.add c na) nb) | _, _ => none
+@[expose] def optAdd2? (c a b : Option Nat) : Option Nat :=
+  match c, a, b with | some nc, some na, some nb => some (Nat.add (Nat.add nc na) nb) | _, _, _ => none
+@[expose] def optAdd3 (c : Nat) (a b d : Option Nat) : Option Nat :=
+  match a, b, d with | some na, some nb, some nd => some (Nat.add (Nat.add (Nat.add c na) nb) nd) | _, _, _ => none
+@[expose] def optAdd3? (c a b d : Option Nat) : Option Nat :=
+  match c, a, b, d with | some nc, some na, some nb, some nd => some (Nat.add (Nat.add (Nat.add nc na) nb) nd) | _, _, _, _ => none
+@[expose] def natMaxB (a b : Nat) : Nat := if Nat.ble a b then b else a
+@[expose] def optAddMax2 (c : Nat) (e a b : Option Nat) : Option Nat :=
+  match e, a, b with | some ne, some na, some nb => some (Nat.add (Nat.add c ne) (natMaxB na nb)) | _, _, _ => none
+@[expose] def optAdd2Mul? (c : Option Nat) (k : Nat) (a b : Option Nat) : Option Nat :=
+  match c, a, b with | some nc, some na, some nb => some (Nat.add (Nat.add nc na) (Nat.mul k nb)) | _, _, _ => none
+@[expose] def optAdd3Mul? (c : Option Nat) (k : Nat) (a b d : Option Nat) : Option Nat :=
+  match c, a, b, d with | some nc, some na, some nb, some nd => some (Nat.add (Nat.add (Nat.add nc na) nb) (Nat.mul k nd)) | _, _, _, _ => none
+@[expose] def optNatLe (o : Option Nat) (n : Nat) : Bool :=
+  match o with | none => false | some c => Nat.ble c n
+
+@[expose] noncomputable def evalExprMRec (t : ExprConstTbl) (opC : O.Op → Option Nat) :
+    {Γ : List (Ty S)} → {u : Ty S} → Expr O Γ u → Option Nat :=
+  @Expr.rec S O (fun _ _ _ => Option Nat)
+    (fun _ => some t.cVar) (some t.cUnit) (fun _ => some t.cBool) (fun _ => t.cNat)
+    (fun _ _ a b => optAdd2 t.cAdd a b) (fun _ _ a b => optAdd2 t.cSub a b)
+    (fun _ _ a => optAdd1? t.cMulK a) (fun _ _ a => optAdd1? t.cDivK a) (fun _ _ a => optAdd1? t.cModK a)
+    (fun _ _ a b => optAdd2 t.cLt a b) (fun _ _ a b => optAdd2 t.cEqN a b)
+    (fun _ a => optAdd1 t.cNot a) (fun _ _ a b => optAdd2 t.cAnd a b)
+    (fun _ _ _ c a b => optAdd3 t.cIte c a b) (fun _ _ a b => optAdd2 t.cPair a b)
+    (fun _ a => optAdd1 t.cFst a) (fun _ a => optAdd1 t.cSnd a)
+    (fun _ a => optAdd1 t.cInl a) (fun _ a => optAdd1 t.cInr a)
+    (some t.cNone) (fun _ a => optAdd1 t.cSome a)
+    (fun _ _ _ e n s => optAdd3 t.cCaseOpt e n s) (fun _ _ _ e l r => optAdd3 t.cCaseSum e l r)
+    (fun _ _ a b => optAdd2 t.cLetE a b) (fun o _ a => optAdd1? (opC o) a)
+    (some t.cNil) (fun _ _ a b => optAdd2 t.cCons a b) (fun _ a => optAdd1 t.cLen a)
+    (fun _ _ a b => optAdd2 t.cTake a b) (fun _ _ _ a b => optAdd2? t.cAppendL a b)
+    (fun _ _ _ a b => optAdd2? t.cFindB a b) (fun _ _ _ a b => optAdd2? t.cAnyB a b)
+    (fun _ _ _ a b => optAdd2? t.cMapB a b) (fun _ _ _ _ l z f => optAdd3? t.cFoldrB l z f)
+    (fun _ a => optAdd1 t.cTconst a) (fun _ _ a b => optAdd2 t.cTget a b)
+    (fun _ _ _ m i v => optAdd3 t.cTset m i v)
+
+@[expose] noncomputable def evalExprWRec (t : ExprConstTbl) (opC : O.Op → Option Nat) :
+    {Γ : List (Ty S)} → {u : Ty S} → Expr O Γ u → Option Nat :=
+  @Expr.rec S O (fun _ _ _ => Option Nat)
+    (fun _ => some t.cVar) (some t.cUnit) (fun _ => some t.cBool) (fun _ => t.cNat)
+    (fun _ _ a b => optAdd2 t.cAdd a b) (fun _ _ a b => optAdd2 t.cSub a b)
+    (fun _ _ a => optAdd1? t.cMulK a) (fun _ _ a => optAdd1? t.cDivK a) (fun _ _ a => optAdd1? t.cModK a)
+    (fun _ _ a b => optAdd2 t.cLt a b) (fun _ _ a b => optAdd2 t.cEqN a b)
+    (fun _ a => optAdd1 t.cNot a) (fun _ _ a b => optAdd2 t.cAnd a b)
+    (fun _ _ _ c a b => optAddMax2 t.cIte c a b) (fun _ _ a b => optAdd2 t.cPair a b)
+    (fun _ a => optAdd1 t.cFst a) (fun _ a => optAdd1 t.cSnd a)
+    (fun _ a => optAdd1 t.cInl a) (fun _ a => optAdd1 t.cInr a)
+    (some t.cNone) (fun _ a => optAdd1 t.cSome a)
+    (fun _ _ _ e n s => optAddMax2 t.cCaseOpt e n s) (fun _ _ _ e l r => optAddMax2 t.cCaseSum e l r)
+    (fun _ _ a b => optAdd2 t.cLetE a b) (fun o _ a => optAdd1? (opC o) a)
+    (some t.cNil) (fun _ _ a b => optAdd2 t.cCons a b) (fun _ a => optAdd1 t.cLen a)
+    (fun _ _ a b => optAdd2 t.cTake a b) (fun _ _ _ a b => optAdd2? t.cAppendL a b)
+    (fun k _ _ a b => optAdd2Mul? t.cFindB k a b) (fun k _ _ a b => optAdd2Mul? t.cAnyB k a b)
+    (fun k _ _ a b => optAdd2Mul? t.cMapB k a b) (fun k _ _ _ l z f => optAdd3Mul? t.cFoldrB k l z f)
+    (fun _ a => optAdd1 t.cTconst a) (fun _ _ a b => optAdd2 t.cTget a b)
+    (fun _ _ _ m i v => optAdd3 t.cTset m i v)
+
+@[expose] noncomputable def evalExprMOpFree (t : ExprConstTbl) :
+    {Γ : List (Ty S)} → {u : Ty S} → Expr O Γ u → Option Nat :=
+  evalExprMRec t (fun _ => none)
+
+@[expose] noncomputable def evalExprWOpFree (t : ExprConstTbl) :
+    {Γ : List (Ty S)} → {u : Ty S} → Expr O Γ u → Option Nat :=
+  evalExprWRec t (fun _ => none)
+
+private theorem natMaxB_eq (a b : Nat) : natMaxB a b = max a b := by
+  unfold natMaxB
+  cases hb : Nat.ble a b
+  · have h : ¬ (a ≤ b) := fun hle => by
+      have : Nat.ble a b = true := Nat.ble_eq.mpr hle
+      rw [this] at hb; cases hb
+    exact (Nat.max_eq_left (Nat.le_of_not_le h)).symm
+  · exact (Nat.max_eq_right (Nat.le_of_ble_eq_true hb)).symm
+
+private theorem optAdd1_le {c nc x r : Nat} {oa : Option Nat}
+    (hc : Nat.le c nc) (ha : ∀ na, oa = some na → Nat.le x na) (h : optAdd1 nc oa = some r) :
+    Nat.le (c + x) r := by
+  cases oa with | none => cases h | some na => cases h; exact Nat.add_le_add hc (ha na rfl)
+
+private theorem optAdd1?_le {f : Nat → Nat} {oc oa : Option Nat} {k x r : Nat}
+    (hc : optFieldLe f oc) (ha : ∀ na, oa = some na → Nat.le x na) (h : optAdd1? oc oa = some r) :
+    Nat.le (f k + x) r := by
+  cases oc with | none => cases h | some nc => cases oa with | none => cases h | some na =>
+    cases h; exact Nat.add_le_add (hc k) (ha na rfl)
+
+private theorem optAdd2_le {c nc x y r : Nat} {oa ob : Option Nat}
+    (hc : Nat.le c nc) (ha : ∀ na, oa = some na → Nat.le x na) (hb : ∀ nb, ob = some nb → Nat.le y nb)
+    (h : optAdd2 nc oa ob = some r) : Nat.le (c + x + y) r := by
+  cases oa with | none => cases h | some na => cases ob with | none => cases h | some nb =>
+    cases h; exact Nat.add_le_add (Nat.add_le_add hc (ha na rfl)) (hb nb rfl)
+
+private theorem optAdd2?_le {f : Nat → Nat} {oc oa ob : Option Nat} {k x y r : Nat}
+    (hc : optFieldLe f oc) (ha : ∀ na, oa = some na → Nat.le x na) (hb : ∀ nb, ob = some nb → Nat.le y nb)
+    (h : optAdd2? oc oa ob = some r) : Nat.le (f k + x + y) r := by
+  cases oc with | none => cases h | some nc => cases oa with | none => cases h | some na =>
+    cases ob with | none => cases h | some nb =>
+      cases h; exact Nat.add_le_add (Nat.add_le_add (hc k) (ha na rfl)) (hb nb rfl)
+
+private theorem optAdd3_le {c nc x y z r : Nat} {oa ob od : Option Nat}
+    (hc : Nat.le c nc) (ha : ∀ na, oa = some na → Nat.le x na)
+    (hb : ∀ nb, ob = some nb → Nat.le y nb) (hd : ∀ nd, od = some nd → Nat.le z nd)
+    (h : optAdd3 nc oa ob od = some r) : Nat.le (c + x + y + z) r := by
+  cases oa with | none => cases h | some na => cases ob with | none => cases h | some nb =>
+    cases od with | none => cases h | some nd =>
+      cases h; exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add hc (ha na rfl)) (hb nb rfl)) (hd nd rfl)
+
+private theorem optAdd3?_le {f : Nat → Nat} {oc oa ob od : Option Nat} {k x y z r : Nat}
+    (hc : optFieldLe f oc) (ha : ∀ na, oa = some na → Nat.le x na)
+    (hb : ∀ nb, ob = some nb → Nat.le y nb) (hd : ∀ nd, od = some nd → Nat.le z nd)
+    (h : optAdd3? oc oa ob od = some r) : Nat.le (f k + x + y + z) r := by
+  cases oc with | none => cases h | some nc => cases oa with | none => cases h | some na =>
+    cases ob with | none => cases h | some nb => cases od with | none => cases h | some nd =>
+      cases h; exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (hc k) (ha na rfl)) (hb nb rfl)) (hd nd rfl)
+
+private theorem optAddMax2_le {c nc e x y r : Nat} {oe oa ob : Option Nat}
+    (hc : Nat.le c nc) (he : ∀ ne, oe = some ne → Nat.le e ne)
+    (ha : ∀ na, oa = some na → Nat.le x na) (hb : ∀ nb, ob = some nb → Nat.le y nb)
+    (h : optAddMax2 nc oe oa ob = some r) : Nat.le (c + e + max x y) r := by
+  cases oe with | none => cases h | some ne => cases oa with | none => cases h | some na =>
+    cases ob with | none => cases h | some nb =>
+      cases h; rw [natMaxB_eq]
+      exact Nat.add_le_add (Nat.add_le_add hc (he ne rfl))
+        (Nat.max_le.2 ⟨Nat.le_trans (ha na rfl) (Nat.le_max_left _ _),
+          Nat.le_trans (hb nb rfl) (Nat.le_max_right _ _)⟩)
+
+private theorem optAdd2Mul?_le {f : Nat → Nat} {oc oa ob : Option Nat} {k x y r : Nat}
+    (hc : optFieldLe f oc) (ha : ∀ na, oa = some na → Nat.le x na) (hb : ∀ nb, ob = some nb → Nat.le y nb)
+    (h : optAdd2Mul? oc k oa ob = some r) : Nat.le (f k + x + k * y) r := by
+  cases oc with | none => cases h | some nc => cases oa with | none => cases h | some na =>
+    cases ob with | none => cases h | some nb =>
+      cases h; exact Nat.add_le_add (Nat.add_le_add (hc k) (ha na rfl)) (Nat.mul_le_mul_left k (hb nb rfl))
+
+private theorem optAdd3Mul?_le {f : Nat → Nat} {oc oa ob od : Option Nat} {k x y z r : Nat}
+    (hc : optFieldLe f oc) (ha : ∀ na, oa = some na → Nat.le x na)
+    (hb : ∀ nb, ob = some nb → Nat.le y nb) (hd : ∀ nd, od = some nd → Nat.le z nd)
+    (h : optAdd3Mul? oc k oa ob od = some r) : Nat.le (f k + x + y + k * z) r := by
+  cases oc with | none => cases h | some nc => cases oa with | none => cases h | some na =>
+    cases ob with | none => cases h | some nb => cases od with | none => cases h | some nd =>
+      cases h; exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (hc k) (ha na rfl)) (hb nb rfl)) (Nat.mul_le_mul_left k (hd nd rfl))
+
+private theorem optAdd1_of_some {c r : Nat} {oa : Option Nat} {P : Prop}
+    (ha : ∀ na, oa = some na → P) (h : optAdd1 c oa = some r) : P := by
+  cases oa with | none => cases h | some na => exact ha na rfl
+
+private theorem optAdd1?_of_some {oc oa : Option Nat} {r : Nat} {P : Prop}
+    (ha : ∀ na, oa = some na → P) (h : optAdd1? oc oa = some r) : P := by
+  cases oc with | none => cases h | some _ => cases oa with | none => cases h | some na => exact ha na rfl
+
+private theorem optAdd2_of_some {c r : Nat} {oa ob : Option Nat} {ba bb : Bool}
+    (ha : ∀ na, oa = some na → ba = true) (hb : ∀ nb, ob = some nb → bb = true)
+    (h : optAdd2 c oa ob = some r) : (ba && bb) = true := by
+  cases oa with | none => cases h | some na => cases ob with | none => cases h | some nb =>
+    rw [ha na rfl, hb nb rfl]; rfl
+
+private theorem optAdd2?_of_some {oc oa ob : Option Nat} {r : Nat} {ba bb : Bool}
+    (ha : ∀ na, oa = some na → ba = true) (hb : ∀ nb, ob = some nb → bb = true)
+    (h : optAdd2? oc oa ob = some r) : (ba && bb) = true := by
+  cases oc with | none => cases h | some _ => cases oa with | none => cases h | some na =>
+    cases ob with | none => cases h | some nb => rw [ha na rfl, hb nb rfl]; rfl
+
+private theorem optAdd3_of_some {c r : Nat} {oa ob od : Option Nat} {ba bb bd : Bool}
+    (ha : ∀ na, oa = some na → ba = true) (hb : ∀ nb, ob = some nb → bb = true)
+    (hd : ∀ nd, od = some nd → bd = true) (h : optAdd3 c oa ob od = some r) :
+    (ba && bb && bd) = true := by
+  cases oa with | none => cases h | some na => cases ob with | none => cases h | some nb =>
+    cases od with | none => cases h | some nd => rw [ha na rfl, hb nb rfl, hd nd rfl]; rfl
+
+private theorem optAdd3?_of_some {oc oa ob od : Option Nat} {r : Nat} {ba bb bd : Bool}
+    (ha : ∀ na, oa = some na → ba = true) (hb : ∀ nb, ob = some nb → bb = true)
+    (hd : ∀ nd, od = some nd → bd = true) (h : optAdd3? oc oa ob od = some r) :
+    (ba && bb && bd) = true := by
+  cases oc with | none => cases h | some _ => cases oa with | none => cases h | some na =>
+    cases ob with | none => cases h | some nb => cases od with | none => cases h | some nd =>
+      rw [ha na rfl, hb nb rfl, hd nd rfl]; rfl
+
+private theorem optAdd1?_op_le {c : Nat} {oc oa : Option Nat} {x r : Nat}
+    (hc : ∀ nc, oc = some nc → Nat.le c nc) (ha : ∀ na, oa = some na → Nat.le x na)
+    (h : optAdd1? oc oa = some r) : Nat.le (c + x) r := by
+  cases oc with | none => cases h | some nc => cases oa with | none => cases h | some na =>
+    cases h; exact Nat.add_le_add (hc nc rfl) (ha na rfl)
+
+private theorem optAdd1?_op_qfree {q : Bool} {oc oa : Option Nat} {r : Nat} {ba : Bool}
+    (hq : ∀ nc, oc = some nc → q = false) (ha : ∀ na, oa = some na → ba = true)
+    (h : optAdd1? oc oa = some r) : (!q && ba) = true := by
+  cases oc with | none => cases h | some nc => cases oa with | none => cases h | some na =>
+    rw [hq nc rfl, ha na rfl]; rfl
+
+private theorem exprQFree_of_evalExprMRec_some {qOp : O.Op → Bool} {t : ExprConstTbl}
+    {opC : O.Op → Option Nat} (hq : ∀ o c, opC o = some c → qOp o = false)
+    {Γ : List (Ty S)} {u : Ty S} (e : Expr O Γ u) {c : Nat}
+    (h : evalExprMRec t opC e = some c) : exprQFree qOp e = true := by
+  induction e generalizing c with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op o _ ih => exact optAdd1?_op_qfree (hq o) (fun _ => ih) h
+  | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
+      exact optAdd1_of_some (fun _ => ih) h
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih =>
+      exact optAdd1?_of_some (fun _ => ih) h
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | tget _ _ iha ihb | letE _ _ iha ihb =>
+      exact optAdd2_of_some (fun _ => iha) (fun _ => ihb) h
+  | appendL _ _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb =>
+      exact optAdd2?_of_some (fun _ => iha) (fun _ => ihb) h
+  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb
+  | tset _ _ _ ihc iha ihb =>
+      exact optAdd3_of_some (fun _ => ihc) (fun _ => iha) (fun _ => ihb) h
+  | foldrB _ _ _ _ ihl ihz ihf =>
+      exact optAdd3?_of_some (fun _ => ihl) (fun _ => ihz) (fun _ => ihf) h
+
+private theorem astExprM_le_of_evalExprMRec {sp : AstCostSpec S O I} {t : ExprConstTbl}
+    (ht : sp.NonOpLe t) {opC : O.Op → Option Nat}
+    (hop : ∀ o c, opC o = some c → Nat.le (sp.cOp o) c)
+    {Γ : List (Ty S)} {u : Ty S} (e : Expr O Γ u) {c : Nat}
+    (h : evalExprMRec t opC e = some c) : Nat.le (astExprM sp e) c := by
+  cases ht with
+  | mk hVar hUnit hBool hNat hNone hNil hNot hFst hSnd hInl hInr hSome hLen hTconst
+       hMulK hDivK hModK hAdd hSub hLt hEqN hAnd hPair hCons hTake hTget hLetE
+       hAppendL hFindB hAnyB hMapB hIte hCaseOpt hCaseSum hTset hFoldrB =>
+    induction e generalizing c with
+    | var _ => cases h; exact hVar
+    | unit => cases h; exact hUnit
+    | bool _ => cases h; exact hBool
+    | nat k => dsimp only [evalExprMRec] at h; rw [h] at hNat; exact hNat k
+    | none => cases h; exact hNone
+    | nil => cases h; exact hNil
+    | op o _ ih => exact optAdd1?_op_le (hop o) (fun _ => ih) h
+    | not _ ih => exact optAdd1_le hNot (fun _ => ih) h
+    | fst _ ih => exact optAdd1_le hFst (fun _ => ih) h
+    | snd _ ih => exact optAdd1_le hSnd (fun _ => ih) h
+    | inl _ ih => exact optAdd1_le hInl (fun _ => ih) h
+    | inr _ ih => exact optAdd1_le hInr (fun _ => ih) h
+    | some _ ih => exact optAdd1_le hSome (fun _ => ih) h
+    | len _ ih => exact optAdd1_le hLen (fun _ => ih) h
+    | tconst _ ih => exact optAdd1_le hTconst (fun _ => ih) h
+    | mulK _ _ ih => exact optAdd1?_le hMulK (fun _ => ih) h
+    | divK _ _ ih => exact optAdd1?_le hDivK (fun _ => ih) h
+    | modK _ _ ih => exact optAdd1?_le hModK (fun _ => ih) h
+    | add _ _ iha ihb => exact optAdd2_le hAdd (fun _ => iha) (fun _ => ihb) h
+    | sub _ _ iha ihb => exact optAdd2_le hSub (fun _ => iha) (fun _ => ihb) h
+    | lt _ _ iha ihb => exact optAdd2_le hLt (fun _ => iha) (fun _ => ihb) h
+    | eqN _ _ iha ihb => exact optAdd2_le hEqN (fun _ => iha) (fun _ => ihb) h
+    | and _ _ iha ihb => exact optAdd2_le hAnd (fun _ => iha) (fun _ => ihb) h
+    | pair _ _ iha ihb => exact optAdd2_le hPair (fun _ => iha) (fun _ => ihb) h
+    | cons _ _ iha ihb => exact optAdd2_le hCons (fun _ => iha) (fun _ => ihb) h
+    | take _ _ iha ihb => exact optAdd2_le hTake (fun _ => iha) (fun _ => ihb) h
+    | tget _ _ iha ihb => exact optAdd2_le hTget (fun _ => iha) (fun _ => ihb) h
+    | letE _ _ iha ihb => exact optAdd2_le hLetE (fun _ => iha) (fun _ => ihb) h
+    | appendL _ _ _ iha ihb => exact optAdd2?_le hAppendL (fun _ => iha) (fun _ => ihb) h
+    | findB _ _ _ iha ihb => exact optAdd2?_le hFindB (fun _ => iha) (fun _ => ihb) h
+    | anyB _ _ _ iha ihb => exact optAdd2?_le hAnyB (fun _ => iha) (fun _ => ihb) h
+    | mapB _ _ _ iha ihb => exact optAdd2?_le hMapB (fun _ => iha) (fun _ => ihb) h
+    | ite _ _ _ ihc iha ihb => exact optAdd3_le hIte (fun _ => ihc) (fun _ => iha) (fun _ => ihb) h
+    | caseOpt _ _ _ ihc iha ihb => exact optAdd3_le hCaseOpt (fun _ => ihc) (fun _ => iha) (fun _ => ihb) h
+    | caseSum _ _ _ ihc iha ihb => exact optAdd3_le hCaseSum (fun _ => ihc) (fun _ => iha) (fun _ => ihb) h
+    | tset _ _ _ ihc iha ihb => exact optAdd3_le hTset (fun _ => ihc) (fun _ => iha) (fun _ => ihb) h
+    | foldrB _ _ _ _ ihl ihz ihf => exact optAdd3?_le hFoldrB (fun _ => ihl) (fun _ => ihz) (fun _ => ihf) h
+
+private theorem astExprW_le_of_evalExprWRec {sp : AstCostSpec S O I} {t : ExprConstTbl}
+    (ht : sp.NonOpLe t) {opC : O.Op → Option Nat}
+    (hop : ∀ o c, opC o = some c → Nat.le (sp.cOp o) c)
+    {Γ : List (Ty S)} {u : Ty S} (e : Expr O Γ u) {c : Nat}
+    (h : evalExprWRec t opC e = some c) : Nat.le (astExprW sp e) c := by
+  cases ht with
+  | mk hVar hUnit hBool hNat hNone hNil hNot hFst hSnd hInl hInr hSome hLen hTconst
+       hMulK hDivK hModK hAdd hSub hLt hEqN hAnd hPair hCons hTake hTget hLetE
+       hAppendL hFindB hAnyB hMapB hIte hCaseOpt hCaseSum hTset hFoldrB =>
+    induction e generalizing c with
+    | var _ => cases h; exact hVar
+    | unit => cases h; exact hUnit
+    | bool _ => cases h; exact hBool
+    | nat k => dsimp only [evalExprWRec] at h; rw [h] at hNat; exact hNat k
+    | none => cases h; exact hNone
+    | nil => cases h; exact hNil
+    | op o _ ih => exact optAdd1?_op_le (hop o) (fun _ => ih) h
+    | not _ ih => exact optAdd1_le hNot (fun _ => ih) h
+    | fst _ ih => exact optAdd1_le hFst (fun _ => ih) h
+    | snd _ ih => exact optAdd1_le hSnd (fun _ => ih) h
+    | inl _ ih => exact optAdd1_le hInl (fun _ => ih) h
+    | inr _ ih => exact optAdd1_le hInr (fun _ => ih) h
+    | some _ ih => exact optAdd1_le hSome (fun _ => ih) h
+    | len _ ih => exact optAdd1_le hLen (fun _ => ih) h
+    | tconst _ ih => exact optAdd1_le hTconst (fun _ => ih) h
+    | mulK _ _ ih => exact optAdd1?_le hMulK (fun _ => ih) h
+    | divK _ _ ih => exact optAdd1?_le hDivK (fun _ => ih) h
+    | modK _ _ ih => exact optAdd1?_le hModK (fun _ => ih) h
+    | add _ _ iha ihb => exact optAdd2_le hAdd (fun _ => iha) (fun _ => ihb) h
+    | sub _ _ iha ihb => exact optAdd2_le hSub (fun _ => iha) (fun _ => ihb) h
+    | lt _ _ iha ihb => exact optAdd2_le hLt (fun _ => iha) (fun _ => ihb) h
+    | eqN _ _ iha ihb => exact optAdd2_le hEqN (fun _ => iha) (fun _ => ihb) h
+    | and _ _ iha ihb => exact optAdd2_le hAnd (fun _ => iha) (fun _ => ihb) h
+    | pair _ _ iha ihb => exact optAdd2_le hPair (fun _ => iha) (fun _ => ihb) h
+    | cons _ _ iha ihb => exact optAdd2_le hCons (fun _ => iha) (fun _ => ihb) h
+    | take _ _ iha ihb => exact optAdd2_le hTake (fun _ => iha) (fun _ => ihb) h
+    | tget _ _ iha ihb => exact optAdd2_le hTget (fun _ => iha) (fun _ => ihb) h
+    | letE _ _ iha ihb => exact optAdd2_le hLetE (fun _ => iha) (fun _ => ihb) h
+    | appendL _ _ _ iha ihb => exact optAdd2?_le hAppendL (fun _ => iha) (fun _ => ihb) h
+    | findB _ _ _ iha ihb => exact optAdd2Mul?_le hFindB (fun _ => iha) (fun _ => ihb) h
+    | anyB _ _ _ iha ihb => exact optAdd2Mul?_le hAnyB (fun _ => iha) (fun _ => ihb) h
+    | mapB _ _ _ iha ihb => exact optAdd2Mul?_le hMapB (fun _ => iha) (fun _ => ihb) h
+    | ite _ _ _ ihc iha ihb => exact optAddMax2_le hIte (fun _ => ihc) (fun _ => iha) (fun _ => ihb) h
+    | caseOpt _ _ _ ihc iha ihb => exact optAddMax2_le hCaseOpt (fun _ => ihc) (fun _ => iha) (fun _ => ihb) h
+    | caseSum _ _ _ ihc iha ihb => exact optAddMax2_le hCaseSum (fun _ => ihc) (fun _ => iha) (fun _ => ihb) h
+    | tset _ _ _ ihc iha ihb => exact optAdd3_le hTset (fun _ => ihc) (fun _ => iha) (fun _ => ihb) h
+    | foldrB _ _ _ _ ihl ihz ihf => exact optAdd3Mul?_le hFoldrB (fun _ => ihl) (fun _ => ihz) (fun _ => ihf) h
+
+theorem astExprM_of_nonOpLe {sp : AstCostSpec S O I} {t : ExprConstTbl} (ht : sp.NonOpLe t)
+    {Γ : List (Ty S)} {u : Ty S} (e : Expr O Γ u) {n : Nat}
+    (h : optNatLe (evalExprMOpFree t e) n = true) : Nat.le (astExprM sp e) n := by
+  unfold optNatLe evalExprMOpFree at h
+  cases he : evalExprMRec t (fun _ => none) e with
+  | none => rw [he] at h; cases h
+  | some c => rw [he] at h; exact Nat.le_trans (astExprM_le_of_evalExprMRec ht (fun _ _ h => by cases h) e he) (Nat.le_of_ble_eq_true h)
+
+theorem astExprW_of_nonOpLe {sp : AstCostSpec S O I} {t : ExprConstTbl} (ht : sp.NonOpLe t)
+    {Γ : List (Ty S)} {u : Ty S} (e : Expr O Γ u) {n : Nat}
+    (h : optNatLe (evalExprWOpFree t e) n = true) : Nat.le (astExprW sp e) n := by
+  unfold optNatLe evalExprWOpFree at h
+  cases he : evalExprWRec t (fun _ => none) e with
+  | none => rw [he] at h; cases h
+  | some c => rw [he] at h; exact Nat.le_trans (astExprW_le_of_evalExprWRec ht (fun _ _ h => by cases h) e he) (Nat.le_of_ble_eq_true h)
+
+theorem astExprQF_of_nonOpLe {qOp : O.Op → Bool} {spT spM : AstCostSpec S O I}
+    {t : ExprConstTbl} (ht : spT.NonOpLe t)
+    {Γ : List (Ty S)} {u : Ty S} (e : Expr O Γ u) {n : Nat}
+    (h : optNatLe (evalExprMOpFree t e) n = true) : Nat.le (astExprQF qOp spT spM e) n := by
+  unfold optNatLe evalExprMOpFree at h
+  cases he : evalExprMRec t (fun _ => none) e with
+  | none => rw [he] at h; cases h
+  | some c =>
+      rw [he] at h
+      exact astExprQF_of_qFree_nle (exprQFree_of_evalExprMRec_some (fun _ _ h => by cases h) e he)
+        (Nat.le_trans (astExprM_le_of_evalExprMRec ht (fun _ _ h => by cases h) e he) (Nat.le_of_ble_eq_true h))
+
+@[expose] def tightExprConstTbl : ExprConstTbl where
+  cVar := 6; cUnit := 4; cBool := 4; cNat := some 4; cNone := 4; cNil := 11
+  cNot := 8; cFst := 9; cSnd := 9; cInl := 16; cInr := 16; cSome := 16; cLen := 5; cTconst := 13
+  cMulK := some 8; cDivK := some 8; cModK := some 8
+  cAdd := 10; cSub := 10; cLt := 11; cEqN := 15; cAnd := 10; cPair := 18
+  cCons := 28; cTake := 19; cTget := 26; cLetE := 6
+  cAppendL := some 37; cFindB := some 49; cAnyB := some 52; cMapB := some 52
+  cIte := 6; cCaseOpt := 21; cCaseSum := 39; cTset := 52; cFoldrB := some 38
+
+@[expose] def macroExprConstTbl : ExprConstTbl where
+  cVar := 6; cUnit := 4; cBool := 4; cNat := some 4; cNone := 4; cNil := 11
+  cNot := 20; cFst := 21; cSnd := 21; cInl := 28; cInr := 28; cSome := 28; cLen := 17; cTconst := 25
+  cMulK := some 20; cDivK := some 20; cModK := some 20
+  cAdd := 34; cSub := 34; cLt := 35; cEqN := 39; cAnd := 34; cPair := 42
+  cCons := 52; cTake := 43; cTget := 50; cLetE := 6
+  cAppendL := some 61; cFindB := some 59; cAnyB := some 59; cMapB := some 64
+  cIte := 18; cCaseOpt := 33; cCaseSum := 51; cTset := 88; cFoldrB := some 181
+
+@[expose] def varCountExprConstTbl : ExprConstTbl where
+  cVar := 1; cUnit := 0; cBool := 0; cNat := some 0; cNone := 0; cNil := 0
+  cNot := 0; cFst := 0; cSnd := 0; cInl := 0; cInr := 0; cSome := 0; cLen := 0; cTconst := 0
+  cMulK := some 0; cDivK := some 0; cModK := some 0
+  cAdd := 0; cSub := 0; cLt := 0; cEqN := 0; cAnd := 0; cPair := 0
+  cCons := 0; cTake := 0; cTget := 0; cLetE := 0
+  cAppendL := some 0; cFindB := some 0; cAnyB := some 0; cMapB := some 0
+  cIte := 0; cCaseOpt := 0; cCaseSum := 0; cTset := 0; cFoldrB := some 0
+
+theorem tightLenSpec_nonOpLe (opL : O.Op → Nat) (sL : I.smp.Samp → Nat) (qL : I.Tag → Nat) :
+    (tightLenSpec I opL sL qL).NonOpLe tightExprConstTbl := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals first | exact Nat.le_refl _ | exact fun _ => Nat.le_refl _
+
+theorem macroLenSpec_nonOpLe (opW : O.Op → Nat) (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) :
+    (macroLenSpec I opW sW qW).NonOpLe macroExprConstTbl := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals first | exact Nat.le_refl _ | exact fun _ => Nat.le_refl _
+
+theorem varCountSpec_nonOpLe :
+    (varCountSpec S O I).NonOpLe varCountExprConstTbl := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals first | exact Nat.le_refl _ | exact fun _ => Nat.le_refl _
+
+theorem astExprM_varCountSpec_of_rec {Γ : List (Ty S)} {u : Ty S} (e : Expr O Γ u) {n : Nat}
+    (h : optNatLe (evalExprMRec varCountExprConstTbl (fun _ => some 0) e) n = true) :
+    Nat.le (astExprM (varCountSpec S O I) e) n := by
+  unfold optNatLe at h
+  cases he : evalExprMRec varCountExprConstTbl (fun _ => some 0) e with
+  | none => rw [he] at h; cases h
+  | some c =>
+      rw [he] at h
+      exact Nat.le_trans
+        (astExprM_le_of_evalExprMRec (varCountSpec_nonOpLe (S := S) (O := O) (I := I))
+          (fun _ _ h0 => by cases h0; exact Nat.le_refl 0) e he)
+        (Nat.le_of_ble_eq_true h)
+
 end MetricDefs
 
 end Computational.Proofs.WordRAM.Compile.Auto.AstMetric

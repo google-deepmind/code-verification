@@ -13,13 +13,14 @@ open Lake DSL System
 /-!
 # Lake Build Configuration
 
-Configures `crypto-verification` on top of `arm64-semantics`, `VCVio` (bringing Mathlib for the
+Configures `crypto-verification` on top of `asm-verify` (single-ISA AArch64 packages `arm64`,
+`prooflib-core`, `prooflib-arm64`, and `verified-libraries-arm64`), `VCVio` (bringing Mathlib for the
 game-based definitions in `Computational/Specifications/` and
 `LibsignalBinary/Specifications/CryptoGames/`), and `dylean` (for the symbolic protocol models in
 `Symbolic/Specifications/Model/`).
 
 Whenever a `GeneratedLean.*` module is fetched or built, `target rustExports` (hooked into
-`Module.inputFacet` by `generatedInputFacet`) lazily runs `arm64-semantics/tools/elf2lean` on
+`Module.inputFacet` by `generatedInputFacet`) lazily runs `asm-verify/tools/elf2lean` on
 each `translation.toml` in `exportConfigs` and populates `.GeneratedLean/`. Queries and targets
 that do not touch `GeneratedLean.*` never invoke `cargo` or `rustc`.
 -/
@@ -65,12 +66,12 @@ def rustExportInputs : Array FilePath := (#[
   "third_party/libsignal/libsignal-session/cli/handshake/Cargo.toml",
   "third_party/libsignal/libsignal-session/cli/handshake/src/lib.rs",
   "third_party/libsignal/libsignal-session/cli-elf/stock/inputs_stock_stdbin.lock",
-  "arm64-semantics/VerifiedLibraries/MuslRust/Implementation/translation.toml",
-  "arm64-semantics/VerifiedLibraries/MuslRust/Implementation/build.sh",
-  "arm64-semantics/VerifiedLibraries/Mallocng/Implementation/translation.toml",
-  "arm64-semantics/VerifiedLibraries/Mallocng/Implementation/build.sh",
-  "arm64-semantics/VerifiedLibraries/RustStd/Implementation/translation.toml",
-  "arm64-semantics/VerifiedLibraries/RustStd/Implementation/build.sh"
+  "asm-verify/VerifiedLibraries/MuslRust/Implementation/translation.toml",
+  "asm-verify/VerifiedLibraries/MuslRust/Implementation/build.sh",
+  "asm-verify/VerifiedLibraries/Mallocng/Implementation/translation.toml",
+  "asm-verify/VerifiedLibraries/Mallocng/Implementation/build.sh",
+  "asm-verify/VerifiedLibraries/RustStd/Implementation/translation.toml",
+  "asm-verify/VerifiedLibraries/RustStd/Implementation/build.sh"
 ] : Array String).map FilePath.mk
 
 /-- Inputs of all exports, relative to the repository root. -/
@@ -172,23 +173,36 @@ def cleanupStaleGeneratedFiles (genDir : FilePath) (genRelDir : String)
       if !fname.startsWith "." && !knownRelStrs.contains s!"{genRelDir}/{fname}" && !isKnownCompanion then
         try IO.FS.removeFile entry.path catch _ => pure ()
 
+/-- Per-subsystem VDec decompilation configs (all optional; missing or `[[fn]]`-less files are skipped). -/
+def decompileConfigs : Array (String × String) := #[
+  ("",              "LibsignalBinary/Proofs/Build/decompile.toml"),
+  (".mlkem",        "LibsignalBinary/Proofs/Build/decompile_mlkem.toml"),
+  (".crypto",       "LibsignalBinary/Proofs/Build/decompile_crypto.toml"),
+  (".protocol",     "LibsignalBinary/Proofs/Build/decompile_protocol.toml"),
+  (".spqr",         "LibsignalBinary/Proofs/Build/decompile_spqr.toml"),
+  (".cli",          "LibsignalBinary/Proofs/Build/decompile_cli.toml"),
+  (".bug_injection","BugInjection/Proofs/Build/decompile_bug_injection.toml")
+]
+
 /--
 Regenerate out-of-source VDec `*Decomp.lean` modules under `.GeneratedLean/GeneratedLean/VDec/`
-declared in `LibsignalBinary/Proofs/Build/decompile.toml` unless already up to date.
+declared in `decompileConfigs` unless already up to date.
 Honors `LAKE_TRUST_CACHED_RUST_EXPORTS=true` so warm builds never invoke `cargo`.
 -/
-def ensureDecompiles (dir : FilePath) (depTrace : BuildTrace) :
+def ensureOneDecompile (dir : FilePath) (depTrace : BuildTrace) (suffix : String) (configRel : String) :
     JobM (BuildTrace × Array FilePath × Array FilePath) := do
-  let configRel := "LibsignalBinary/Proofs/Build/decompile.toml"
   let cfgPath := dir / configRel
   let genDir := dir / ".GeneratedLean"
   let buildDir := dir / ".lake" / "build"
-  let manifestFile := genDir / ".rustExports.decompile.outputs"
-  let genInputsStamp := genDir / ".rustExports.decompile.inputs.stamp"
-  let genStamp := genDir / ".rustExports.decompile.stamp"
-  let buildStamp := buildDir / "rustExports.decompile.stamp"
+  let manifestFile := genDir / s!".rustExports.decompile{suffix}.outputs"
+  let genInputsStamp := genDir / s!".rustExports.decompile{suffix}.inputs.stamp"
+  let genStamp := genDir / s!".rustExports.decompile{suffix}.stamp"
+  let buildStamp := buildDir / s!".rustExports.decompile{suffix}.stamp"
   unless ← cfgPath.pathExists do
-    return (.nil "rustExports:decompile", #[], #[])
+    return (.nil s!"rustExports:decompile{suffix}", #[], #[])
+  let cfgText ← IO.FS.readFile cfgPath
+  unless (cfgText.splitOn "[[fn]]").length > 1 do
+    return (.nil s!"rustExports:decompile{suffix}", #[], #[])
   let stampMatches (p : FilePath) (expected : String) : IO Bool := do
     if ← p.pathExists then
       return (← IO.FS.readFile p).trimAscii.toString == expected
@@ -206,10 +220,10 @@ def ensureDecompiles (dir : FilePath) (depTrace : BuildTrace) :
       unless ← (genDir / rel).pathExists do return false
     return true
   let cfgTrace ← computeRelativeFileTrace dir configRel
-  let toolTrace ← computeRelativeFileTrace dir "arm64-semantics/tools/arm64-decompile/Cargo.toml"
-  let lockTrace ← computeRelativeFileTrace dir "arm64-semantics/tools/Cargo.lock"
+  let toolTrace ← computeRelativeFileTrace dir "asm-verify/tools/arm64-decompile/Cargo.toml"
+  let lockTrace ← computeRelativeFileTrace dir "asm-verify/tools/Cargo.lock"
   let inputsTrace :=
-    (BuildTrace.nil "rustExports:decompile").mix cfgTrace |>.mix toolTrace |>.mix lockTrace |>.mix depTrace
+    (BuildTrace.nil s!"rustExports:decompile{suffix}").mix cfgTrace |>.mix toolTrace |>.mix lockTrace |>.mix depTrace
   let inputsFp := inputsTrace.hash.hex
   let trustCached := (← IO.getEnv "LAKE_TRUST_CACHED_RUST_EXPORTS") == some "true"
   let cachedRels? ← readManifest
@@ -223,7 +237,7 @@ def ensureDecompiles (dir : FilePath) (depTrace : BuildTrace) :
           writeFileAtomic genInputsStamp inputsFp
         return (inputsTrace, rels.map (fun r => genDir / FilePath.mk r), rels.map fun r => FilePath.mk (".GeneratedLean/" ++ r))
   updateAction .build
-  let toolsDir := dir / "arm64-semantics" / "tools"
+  let toolsDir := dir / "asm-verify" / "tools"
   let manifest := toolsDir / "Cargo.toml"
   let out ← IO.Process.output {
     cmd := "cargo"
@@ -251,6 +265,23 @@ def ensureDecompiles (dir : FilePath) (depTrace : BuildTrace) :
   writeFileAtomic genStamp inputsFp
   writeFileAtomic genInputsStamp inputsFp
   return (inputsTrace, rels.map (fun r => genDir / FilePath.mk r), rels.map fun r => FilePath.mk (".GeneratedLean/" ++ r))
+
+def ensureDecompiles (dir : FilePath) (depTrace : BuildTrace) :
+    JobM (BuildTrace × Array FilePath × Array FilePath) := do
+  let mut accTrace : BuildTrace := .nil "rustExports:decompile"
+  let mut accFiles : Array FilePath := #[]
+  let mut accRels : Array FilePath := #[]
+  for (suffix, cfgRel) in decompileConfigs do
+    let extraDep ←
+      if suffix == ".bug_injection" && (← (dir / "BugInjection/Proofs/Computational/Tier1a/MutantAtoms.lean").pathExists) then
+        pure (depTrace.mix (← computeRelativeFileTrace dir "BugInjection/Proofs/Computational/Tier1a/MutantAtoms.lean"))
+      else
+        pure depTrace
+    let (t, fs, rs) ← ensureOneDecompile dir extraDep suffix cfgRel
+    accTrace := accTrace.mix t
+    accFiles := accFiles ++ fs
+    accRels := accRels ++ rs
+  return (accTrace, accFiles, accRels)
 
 /--
 Regenerate `.GeneratedLean/GeneratedLean/*.lean` via `rust-obj2lean` unless it is already up to
@@ -317,7 +348,7 @@ def ensureRustExports (dir : FilePath) : JobM (BuildTrace × Array FilePath) := 
   IO.FS.createDirAll genDir
   -- Do not pre-delete outputs before running `elf2lean` so its `write_if_changed` check
   -- preserves existing `.lean` mtimes when generated output text is unchanged.
-  let manifest := dir / "arm64-semantics" / "tools" / "Cargo.toml"
+  let manifest := dir / "asm-verify" / "tools" / "Cargo.toml"
   let mut args : Array String := #[
     "run", "--release", "--quiet", "--locked",
     "--manifest-path", manifest.toString,
@@ -368,11 +399,11 @@ def ensureRustExports (dir : FilePath) : JobM (BuildTrace × Array FilePath) := 
   -- Ensure `VerifiedLibraries/{MuslRust,Mallocng,RustStd}` archives exist before `place-elf`
   -- when `lake build rustExports` runs standalone on a cold CI runner.
   for (vlibDir, archiveRel) in (#[
-    (dir / "arm64-semantics" / "VerifiedLibraries" / "MuslRust" / "Implementation",
+    (dir / "asm-verify" / "VerifiedLibraries" / "MuslRust" / "Implementation",
      ("build" : FilePath) / "libmusl_rust_runtime.a"),
-    (dir / "arm64-semantics" / "VerifiedLibraries" / "Mallocng" / "Implementation",
+    (dir / "asm-verify" / "VerifiedLibraries" / "Mallocng" / "Implementation",
      ("build" : FilePath) / "libmallocng.a"),
-    (dir / "arm64-semantics" / "VerifiedLibraries" / "RustStd" / "Implementation",
+    (dir / "asm-verify" / "VerifiedLibraries" / "RustStd" / "Implementation",
      ("build" : FilePath) / "libcompiler_builtins_aarch64.a")
   ] : Array (FilePath × FilePath)) do
     unless ← (vlibDir / archiveRel).pathExists do
@@ -405,9 +436,9 @@ def ensureRustExports (dir : FilePath) : JobM (BuildTrace × Array FilePath) := 
       "--require-export", "_RNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes9from_seed",
       "--require-export", "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate1",
       "--require-export", "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental26decapsulate_compressed_key",
-      "--unit", "arm64-semantics/VerifiedLibraries/MuslRust/Implementation/translation.toml=VerifiedLibraries.MuslRust.Generated.MuslRustAtoms:VerifiedLibraries.MuslRust",
-      "--unit", "arm64-semantics/VerifiedLibraries/Mallocng/Implementation/translation.toml=VerifiedLibraries.Mallocng.Generated.MallocngAtoms:VerifiedLibraries.Mallocng",
-      "--unit", "arm64-semantics/VerifiedLibraries/RustStd/Implementation/translation.toml=VerifiedLibraries.RustStd.Generated.RustStdAtoms:VerifiedLibraries.RustStd",
+      "--unit", "asm-verify/VerifiedLibraries/MuslRust/Implementation/translation.toml=VerifiedLibraries.MuslRust.Generated.MuslRustAtoms:VerifiedLibraries.MuslRust",
+      "--unit", "asm-verify/VerifiedLibraries/Mallocng/Implementation/translation.toml=VerifiedLibraries.Mallocng.Generated.MallocngAtoms:VerifiedLibraries.Mallocng",
+      "--unit", "asm-verify/VerifiedLibraries/RustStd/Implementation/translation.toml=VerifiedLibraries.RustStd.Generated.RustStdAtoms:VerifiedLibraries.RustStd",
       "--unit", "LibsignalBinary/Proofs/Build/runtime.toml=GeneratedLean.RuntimeAtoms:LibsignalBinary.Generated.Runtime",
       "--unit", "LibsignalBinary/Proofs/Build/cli.toml=GeneratedLean.CliAtoms:LibsignalBinary.Generated.Cli",
       "--unit", "LibsignalBinary/Proofs/Build/wire.toml=GeneratedLean.WireAtoms:LibsignalBinary.Generated.Wire",
@@ -454,29 +485,29 @@ elab "include_lake_file " rel:str : command => do
 
 include_lake_file "scripts/LakeInputFacet.lean"
 
--- Required before `«arm64-semantics»` so Lake's reverse-sibling BFS dependency loader visits
--- `«cv-input-facet-leaf»` at depth 2 strictly after `«arm64-semantics»` and its depth-2
--- subpackages (`«verified-libraries»`, `«casestudy-common»`, `«arm64-testing»`), making
+-- Required before the `asm-verify` packages so Lake's reverse-sibling BFS dependency loader visits
+-- `«cv-input-facet-leaf»` at depth 2 strictly after `«verified-libraries-arm64»` (depth 1), making
 -- `mkWorkspaceGeneratedInputFacet` the final registered `Module.inputFacet`.
 require «cv-input-facet» from "scripts/lake-facets"
 
-require «arm64-semantics» from "arm64-semantics"
-require «verified-libraries» from "arm64-semantics/VerifiedLibraries"
+require arm64 from "asm-verify/Arm64"
+require «prooflib-core» from "asm-verify/ProofLib/Core"
+require «prooflib-arm64» from "asm-verify/ProofLib/Arm64"
+require «verified-libraries-arm64» from "asm-verify/VerifiedLibraries/Arm64"
 
 require VCVio from git
-  "https://github.com/Verified-zkEVM/VCVio" @ "8781becff83faa559bfd1f1abf376d6e3ecd8f2d"
+  "https://github.com/Verified-zkEVM/VCVio" @ "72d5a06854a24492ca40b65f7c91b65c7023057a"
 
 -- DyLean symbolic protocol framework (ePrint 2026/1493) for `Symbolic/Specifications/Model/`.
--- Pinned to `v4.36.0-rc1` (`cdf1401d5c`) rather than `v4.36.0` (`bd605db6e2`) to keep
+-- Vendored from `v4.36.0-rc1` (`cdf1401d5c`) with minimal Lean v4.37.0 fixes to keep
 -- `Trace.nil`/`Trace.snoc` intact across trusted `Symbolic/Specifications/` with 0 TCB edits.
-require dylean from git
-  "https://github.com/BobDyLean/dylean" @ "cdf1401d5c245c1ac76778c3b5dbb2a7538abf29"
+require dylean from "third_party/dylean"
 
 /-- Adaptive per-process Lean memory cap (`-M`, in MiB; paired with `-j` in `leanMemoryCapArgs`):
 * `$LEAN_MAX_MEM_MB` if set;
 * `12288` when `$CI` or `$GITHUB_ACTIONS` is set or `/proc/meminfo` `MemAvailable` is unreadable;
 * `clamp(0.4 * (MemAvailable - 8 GiB), 12 GiB, 32 GiB)` otherwise.
-Mirrors `arm64-semantics/tools/dev/lean-sig/src/mem_policy.rs` (`scripts/lean-mem-policy`). -/
+Mirrors `asm-verify/tools/dev/lean-sig/src/mem_policy.rs` (`scripts/lean-mem-policy`). -/
 unsafe def leanMaxMemMbImpl (_ : Unit) : Nat :=
   unsafeBaseIO do
     let env? (k : String) : BaseIO (Option String) := do
@@ -575,7 +606,7 @@ package «crypto-verification» where
   ]
   -- `weakLeanArgs` are not part of the build trace, so adding the `-M` / `-j` caps (and disabling
   -- Mathlib's `linter.unusedTactic` and `linter.concreteInstances`, plus `linter.deprecated.syntax`
-  -- for legacy `AtomSep.IPM` `i*` tactics deprecated in `arm64-semantics` #2196, which fire under
+  -- for legacy `AtomSep.IPM` `i*` tactics deprecated in `asm-verify` #2196, which fire under
   -- `warningAsError`) rebuilds nothing cached.
   weakLeanArgs := leanMemoryCapArgs ++ #[
     "-Dweak.linter.unusedTactic=false",
@@ -649,8 +680,8 @@ target rustExports pkg : Array FilePath := Job.async do
 
 /-- Workspace-global `Module.inputFacet` (`scripts/LakeInputFacet.lean`), also re-registered by
 `«cv-input-facet-leaf»` (`scripts/lake-facets/leaf/lakefile.lean`) so it remains the final
-`Module.inputFacet` after Lake's breadth-first dependency load of `«arm64-semantics»` and its
-subpackages. -/
+`Module.inputFacet` after Lake's breadth-first dependency load of `«verified-libraries-arm64»`
+and the other `asm-verify` single-ISA subpackages. -/
 @[«module_facet»] def generatedInputFacet : ModuleFacetDecl :=
   mkWorkspaceGeneratedInputFacet
 
@@ -812,92 +843,6 @@ lean_lib LibsignalRefinement where
     `Symbolic.Specifications.Refinement.RefinementPreservation
   ]
 
-/-- The bug-injection framework (`BugInjection/README.md`): the split lemma, CLI witness shapes,
-machine-free `(S)` spec halves (`BugInjection/Proofs/Spec/`), recorded witnesses, and non-vacuity
-checks for all 33 proved bugs. No `sorry`; a default target. -/
-@[default_target]
-lean_lib BugInjection where
-  roots := #[
-    `BugInjection.Framework.Split,
-    `BugInjection.Framework.CliShape,
-    `BugInjection.Framework.CliShapePlaced,
-    `BugInjection.Framework.DirectElfCompat,
-    `BugInjection.Framework.CliSatisfiable,
-    `BugInjection.Framework.ComputationalDisproof,
-    `BugInjection.Framework.KeygenShape,
-    `BugInjection.Framework.KeygenSatisfiable
-  ]
-  globs := #[
-    .submodules `BugInjection.Framework,
-    .submodules `BugInjection.Proofs.Spec,
-    .one `BugInjection.Historical.SmallSubgroup.Witness,
-    .one `BugInjection.Historical.SmallSubgroup.NonVacuity,
-    .one `BugInjection.Historical.WeakState.Witness,
-    .one `BugInjection.Historical.WeakState.NonVacuity,
-    .one `BugInjection.Historical.WrongReceiverUks.Witness,
-    .one `BugInjection.Historical.WrongReceiverUks.NonVacuity,
-    .one `BugInjection.Historical.WrongSenderUks.Witness,
-    .one `BugInjection.Historical.WrongSenderUks.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug01.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug01.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug02.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug02.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug03.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug03.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug04.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug04.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug05.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug05.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug06.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug06.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug07.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug07.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug08.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug08.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug09.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug09.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug10.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug10.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug11.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug11.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug12.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug12.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug13.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug13.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug14.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug14.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug15.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug15.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug16.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug16.NonVacuity,
-    .one `BugInjection.Mutants.Synthetic.Bug17.Witness,
-    .one `BugInjection.Mutants.Synthetic.Bug17.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug02.Witness,
-    .one `BugInjection.Mutants.Natural.Bug02.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug03.Witness,
-    .one `BugInjection.Mutants.Natural.Bug03.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug05.Witness,
-    .one `BugInjection.Mutants.Natural.Bug05.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug08.Witness,
-    .one `BugInjection.Mutants.Natural.Bug08.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug18.Witness,
-    .one `BugInjection.Mutants.Natural.Bug18.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug19.Witness,
-    .one `BugInjection.Mutants.Natural.Bug19.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug20.Witness,
-    .one `BugInjection.Mutants.Natural.Bug20.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug22.Witness,
-    .one `BugInjection.Mutants.Natural.Bug22.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug25.Witness,
-    .one `BugInjection.Mutants.Natural.Bug25.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug31.Witness,
-    .one `BugInjection.Mutants.Natural.Bug31.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug33.Witness,
-    .one `BugInjection.Mutants.Natural.Bug33.NonVacuity,
-    .one `BugInjection.Mutants.Natural.Bug39.Witness,
-    .one `BugInjection.Mutants.Natural.Bug39.NonVacuity
-  ]
-
 /-- Per-mutant disproof obligations and binary execution proofs (`BugInjection/README.md`,
 `BugInjection/PIPELINE.md`): each bug's `DisproofSymbolic.lean` refutes Theorem 1 on the patched
 `libsignal-cli` ELF (`¬ SignalSessionSecure mutantCliElfBytes`, `0` `sorry` across all 33 proved
@@ -987,22 +932,93 @@ lean_lib BugInjectionDisproofs where
   ]
   leanOptions := #[⟨`warningAsError, false⟩]
 
-/-- Non-mutant `BugInjection/Proofs/{Binary,Computational}` support modules (`CkptMacro`,
-`CkptDump`, `Tier1a`, `Tier1b`, witness builders, wiring/refutation helpers, and per-bug
-`FastInputs`/`Files`/`Nodes*`). None of these modules transitively import
-`GeneratedLean.BugInjectionMutant*` or generated `Call*`/`Stage*Carve` checkpoints, so keeping
-them in a `@[default_target]` library ensures local `lake build` and `CI / lake build` catch
-engine/toolchain regressions immediately and populate the GCS module cache before sharded
-disproof runs. Declared after `BugInjectionDisproofs` so Lake's last-matching `ws.findModule?`
-resolution keeps these support modules under the package-level `warningAsError := true`. -/
+/-- The bug-injection framework (`BugInjection/README.md`): the split lemma, CLI witness shapes,
+machine-free `(S)` spec halves (`BugInjection/Proofs/Spec/`), recorded witnesses, non-vacuity
+checks, and per-bug `Nodes`/`Files` modules for all 33 proved bugs. Declared after
+`BugInjectionDisproofs` so Lake's last-matching `ws.findModule?` resolution keeps the `Nodes`/
+`Files` modules under the package-level `warningAsError := true`, and kept disjoint from
+`BugInjectionSupport` so CI can build `BugInjection` in its own parallel shard. -/
 @[default_target]
-lean_lib BugInjectionSupport where
-  roots := #[]
+lean_lib BugInjection where
+  roots := #[
+    `BugInjection.Framework.Split,
+    `BugInjection.Framework.CliShape,
+    `BugInjection.Framework.CliShapePlaced,
+    `BugInjection.Framework.DirectElfCompat,
+    `BugInjection.Framework.CliSatisfiable,
+    `BugInjection.Framework.ComputationalDisproof,
+    `BugInjection.Framework.KeygenShape,
+    `BugInjection.Framework.KeygenSatisfiable
+  ]
   globs := #[
-    .submodules `BugInjection.Proofs.Binary.CkptDump,
-    .submodules `BugInjection.Proofs.Computational.Common,
-    .submodules `BugInjection.Proofs.Computational.Tier1a,
-    .submodules `BugInjection.Proofs.Computational.Tier1b,
+    .submodules `BugInjection.Framework,
+    .submodules `BugInjection.Proofs.Spec,
+    .one `BugInjection.Historical.SmallSubgroup.Witness,
+    .one `BugInjection.Historical.SmallSubgroup.NonVacuity,
+    .one `BugInjection.Historical.WeakState.Witness,
+    .one `BugInjection.Historical.WeakState.NonVacuity,
+    .one `BugInjection.Historical.WrongReceiverUks.Witness,
+    .one `BugInjection.Historical.WrongReceiverUks.NonVacuity,
+    .one `BugInjection.Historical.WrongSenderUks.Witness,
+    .one `BugInjection.Historical.WrongSenderUks.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug01.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug01.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug02.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug02.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug03.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug03.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug04.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug04.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug05.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug05.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug06.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug06.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug07.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug07.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug08.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug08.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug09.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug09.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug10.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug10.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug11.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug11.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug12.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug12.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug13.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug13.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug14.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug14.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug15.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug15.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug16.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug16.NonVacuity,
+    .one `BugInjection.Mutants.Synthetic.Bug17.Witness,
+    .one `BugInjection.Mutants.Synthetic.Bug17.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug02.Witness,
+    .one `BugInjection.Mutants.Natural.Bug02.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug03.Witness,
+    .one `BugInjection.Mutants.Natural.Bug03.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug05.Witness,
+    .one `BugInjection.Mutants.Natural.Bug05.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug08.Witness,
+    .one `BugInjection.Mutants.Natural.Bug08.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug18.Witness,
+    .one `BugInjection.Mutants.Natural.Bug18.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug19.Witness,
+    .one `BugInjection.Mutants.Natural.Bug19.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug20.Witness,
+    .one `BugInjection.Mutants.Natural.Bug20.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug22.Witness,
+    .one `BugInjection.Mutants.Natural.Bug22.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug25.Witness,
+    .one `BugInjection.Mutants.Natural.Bug25.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug31.Witness,
+    .one `BugInjection.Mutants.Natural.Bug31.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug33.Witness,
+    .one `BugInjection.Mutants.Natural.Bug33.NonVacuity,
+    .one `BugInjection.Mutants.Natural.Bug39.Witness,
+    .one `BugInjection.Mutants.Natural.Bug39.NonVacuity,
     .one `BugInjection.Proofs.Binary.AddrKeyLeak.Nodes,
     .one `BugInjection.Proofs.Binary.DecryptCloneNotPersisted.Nodes,
     .one `BugInjection.Proofs.Binary.DhRatchetNoSendStep.Nodes,
@@ -1035,7 +1051,25 @@ lean_lib BugInjectionSupport where
     .one `BugInjection.Proofs.Binary.WeakState.Nodes,
     .one `BugInjection.Proofs.Binary.WrongReceiverUks.Files,
     .one `BugInjection.Proofs.Binary.WrongSenderUks.Files,
-    .one `BugInjection.Proofs.Binary.ZeroBaseKeyPqxdh.Nodes,
+    .one `BugInjection.Proofs.Binary.ZeroBaseKeyPqxdh.Nodes
+  ]
+
+/-- Non-mutant `BugInjection/Proofs/{Binary,Computational}` support modules (`CkptDump`,
+`Tier1a`, `Tier1b`, witness builders, and wiring/refutation helpers). None of these modules
+transitively import `GeneratedLean.BugInjectionMutant*` or generated `Call*`/`Stage*Carve`
+checkpoints, so keeping them in a `@[default_target]` library ensures local `lake build` and
+`CI / lake build` catch engine/toolchain regressions immediately and populate the GCS module
+cache before sharded disproof runs. Declared after `BugInjectionDisproofs` so Lake's
+last-matching `ws.findModule?` resolution keeps these support modules under the package-level
+`warningAsError := true`. -/
+@[default_target]
+lean_lib BugInjectionSupport where
+  roots := #[]
+  globs := #[
+    .submodules `BugInjection.Proofs.Binary.CkptDump,
+    .submodules `BugInjection.Proofs.Computational.Common,
+    .submodules `BugInjection.Proofs.Computational.Tier1a,
+    .submodules `BugInjection.Proofs.Computational.Tier1b,
     .one `BugInjection.Proofs.Computational.NatTail.AnyBannerAbort,
     .one `BugInjection.Proofs.Computational.NatTail.Bug21Witness,
     .one `BugInjection.Proofs.Computational.NatTail.Bug37ProtoAddrFmt,

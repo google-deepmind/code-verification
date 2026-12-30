@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.Mallocng.Proofs.Iface
 public import VerifiedLibraries.RustStd.Proofs.Alloc.RdlAllocZeroed
@@ -40,10 +40,12 @@ namespace LibsignalBinary.Proofs.Runtime.Defs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open AsmCore (S_IRUSR S_IWUSR S_IALLUGO)
 open AtomSep (SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk CalleeSavedPreserved
-  OPEN_AUX_MASK OPEN_WRONLY_CREAT_TRUNC_BASE ValidRelFilePath cStringOfBytes updateFsEntries
-  ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit fdOwn fdCredit fsEntries stdinStream emp
-  sepConj_mono_right sepExists_intro)
+  OPEN_AUX_MASK OPEN_WRONLY_CREAT_TRUNC_BASE ValidRelFilePath cStringOfBytes parentDir
+  fsResolveTargetIno? fsResolveParentTarget? fsTreePathHasMode
+  ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit fdOwn fdCredit fsTreeOwn stdinStream
+  stdoutStream stderrStream emp sepConj_mono_right sepExists_intro)
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (ErrnoOwn)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -577,7 +579,7 @@ theorem openatCap_intro (rem : List (BitVec 8)) :
 /-- Contract for musl `open(pathPtr, flags, mode)` opening an existing relative file read-only
 (`flags &&& ~~~OPEN_AUX_MASK = 0#32`, handling both `O_CLOEXEC` set and clear; `stackNeed := 112`). -/
 @[expose] def muslOpenRdonlySpec (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes content : List (BitVec 8)) : AbiSpec where
+    (tree : FsTree) (pathBytes content : List (BitVec 8)) : AbiSpec where
   stackNeed := 112
   pre := fun rb =>
     ⌜rb.x0 = pathPtr ∧
@@ -585,27 +587,33 @@ theorem openatCap_intro (rem : List (BitVec 8)) :
       0#8 ∉ pathBytes ∧
       pathBytes.length < PATH_MAX ∧
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
-      entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content) ∧
-      ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
+      tree.entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content) ∧
+      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes pathBytes)
+        (followLast := !((rb.x1.truncate 32 &&& O_NOFOLLOW_W32) != 0#32))) =
+        some (tree.lookupName (normalizePath (cStringOfBytes pathBytes))) ∧
+      fsTreePathHasMode tree (normalizePath (cStringOfBytes pathBytes)) S_IRUSR = true⌝ ∗
     openatCap ∗
-    fsEntries dqFs entries ∗
+    fsTreeOwn dqFs tree ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8])
   post := fun rb rb' =>
+    let ino := (tree.lookupName (normalizePath (cStringOfBytes pathBytes))).getD 0
     ∃ₛ fd : Nat,
       ⌜3 ≤ fd ∧
         fd < FsState.maxOpenFds ∧
         rb'.x0 = BitVec.ofNat 64 fd⌝ ∗
       fdOwn (BitVec.ofNat 64 fd) .full
-        { path := cStringOfBytes pathBytes, accMode := .rdonly, append := false,
-          cloexec := (rb.x1.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗
+        { ino := ino, accMode := .rdonly, append := false,
+          cloexec := (rb.x1.truncate 32 &&& O_CLOEXEC_W32) != 0#32,
+          nonblock := (rb.x1.truncate 32 &&& O_NONBLOCK_W32) != 0#32, offset := 0 } ∗
       stdioOpenTok ∗
-      fsEntries dqFs entries ∗
+      fsTreeOwn dqFs tree ∗
       ptsTo pathPtr dqPath (pathBytes ++ [0#8])
 
 /-- Contract for musl `open(pathPtr, flags, mode)` on a missing path without `O_CREAT`
 (`flags &&& ~~~OPEN_AUX_MASK = 0#32`): updates `ErrnoOwn` and returns `-1#64` (`stackNeed := 112`). -/
 @[expose] def muslOpenEnoentSpec (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) : AbiSpec where
+    (tree : FsTree) (pathBytes : List (BitVec 8)) : AbiSpec where
   stackNeed := 112
   pre := fun rb =>
     ⌜rb.x0 = pathPtr ∧
@@ -613,47 +621,68 @@ theorem openatCap_intro (rem : List (BitVec 8)) :
       0#8 ∉ pathBytes ∧
       pathBytes.length < PATH_MAX ∧
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
-      entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
-      ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
+      tree.entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
+      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes pathBytes)
+        (followLast := !((rb.x1.truncate 32 &&& O_NOFOLLOW_W32) != 0#32))) = some none⌝ ∗
     openatCap ∗
-    fsEntries dqFs entries ∗
+    fsTreeOwn dqFs tree ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗
     ErrnoOwn
   post := fun _ rb' =>
     ⌜rb'.x0 = -1#64⌝ ∗
     openatCap ∗
-    fsEntries dqFs entries ∗
+    fsTreeOwn dqFs tree ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗
     ErrnoOwn
 
 /-- Contract for musl `open(pathPtr, O_WRONLY | O_CREAT | O_TRUNC [| O_CLOEXEC], mode)` creating or
-truncating a relative file (`mode &&& 0600 == 0600`; `stackNeed := 112`). -/
+truncating a relative file in `tree` (`stackNeed := 112`). -/
 @[expose] def muslOpenWronlyCreatTruncSpec (pathPtr : BitVec 64) (dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) : AbiSpec where
+    (tree : FsTree) (pathBytes outBs errBs : List (BitVec 8)) : AbiSpec where
   stackNeed := 112
   pre := fun rb =>
     ⌜rb.x0 = pathPtr ∧
       rb.x1.truncate 32 &&& ~~~OPEN_AUX_MASK = OPEN_WRONLY_CREAT_TRUNC_BASE ∧
-      rb.x2.truncate 32 &&& O_CREAT_OWNER_RW_MASK = O_CREAT_OWNER_RW_MASK ∧
       0#8 ∉ pathBytes ∧
       pathBytes.length < PATH_MAX ∧
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
-      entries (normalizePath (cStringOfBytes pathBytes)) ≠ some .dir ∧
-      ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
-    openatCap ∗
-    fsEntries .full entries ∗
+      (∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e → e.kind = .regFile) ∧
+      fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        (cStringOfBytes pathBytes)
+        (followLast := !((rb.x1.truncate 32 &&& O_NOFOLLOW_W32) != 0#32))) =
+        some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
+              some (normalizePath (cStringOfBytes pathBytes)),
+              tree.lookupName (normalizePath (cStringOfBytes pathBytes))) ∧
+      (if (tree.lookupName (normalizePath (cStringOfBytes pathBytes))).isSome then
+          fsTreePathHasMode tree (normalizePath (cStringOfBytes pathBytes)) S_IWUSR
+        else fsTreePathHasMode tree (parentDir (normalizePath (cStringOfBytes pathBytes))) S_IWUSR) = true⌝ ∗
+    stdioOpenTok ∗
+    fdCredit (FsState.maxOpenFds - 3) ∗
+    stdoutStream outBs ∗
+    stderrStream errBs ∗
+    fsTreeOwn .full tree ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8])
   post := fun rb rb' =>
+    let normPath := normalizePath (cStringOfBytes pathBytes)
+    let newMode : BitVec 16 := (rb.x2.truncate 16 &&& S_IALLUGO) &&& ~~~0o022#16
+    let ino := match tree.lookupName normPath with | some i => i | none => tree.nextIno
+    let tree' := match tree.lookupName normPath with
+      | some i => tree.updateInode i (fun inode => { inode with content := .file [] })
+      | none => (tree.allocInode { mode := newMode, content := .file [] }).1.setName normPath (some tree.nextIno)
     ∃ₛ fd : Nat,
       ⌜3 ≤ fd ∧
         fd < FsState.maxOpenFds ∧
         rb'.x0 = BitVec.ofNat 64 fd⌝ ∗
       fdOwn (BitVec.ofNat 64 fd) .full
-        { path := cStringOfBytes pathBytes, accMode := .wronly, append := false,
-          cloexec := (rb.x1.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗
+        { ino := ino, accMode := .wronly, append := false,
+          cloexec := (rb.x1.truncate 32 &&& O_CLOEXEC_W32) != 0#32,
+          nonblock := (rb.x1.truncate 32 &&& O_NONBLOCK_W32) != 0#32, offset := 0 } ∗
       stdioOpenTok ∗
-      fsEntries .full
-        (updateFsEntries entries (normalizePath (cStringOfBytes pathBytes)) (some (.file []))) ∗
+      fdCredit (FsState.maxOpenFds - 4) ∗
+      stdoutStream outBs ∗
+      stderrStream errBs ∗
+      fsTreeOwn .full tree' ∗
       ptsTo pathPtr dqPath (pathBytes ++ [0#8])
 
 /-! ## 5. Out-of-Line Atomics (`cas8_acq_rel`, `ldadd8_rel`, `ldadd8_relax`) -/

@@ -95,8 +95,8 @@ private theorem oke_dfPostSendStateE {Γ} (stE s1E : Expr dfOps Γ _) (qE : Expr
   refine ⟨hAt_of_ne _ (ne_of_tyEqB rfl), G_of_noHB _ rfl, hAt_of_ne _ (ne_of_tyEqB rfl),
     ⟨hAt_of_ne _ (ne_of_tyEqB rfl), G_simBase_of ?_, G_of_noHB _ rfl⟩, G_of_noHB _ rfl⟩
   apply honestSerLe_cons
-  · simp only [toWireAtomicE, eval_eLet, Expr.eval, eval_sOpPure, AtomicPureOp.eval,
-      Expr.v0, Expr.v1, Env.get]
+  · simp only [toWireAtomicE, eval_eLet, Expr.eval, eval_sOpPure, Expr.v0, Expr.v1, Env.get]
+    dsimp only [AtomicPureOp.eval]
     exact (List.prefix_append _ _).length_le
   · refine honest_of_G (suppE_G (sessTblL ℓ Pt W C K Dh encPt encT decT lam) ?_ _ _
       (.cons (G_of_noHB _ rfl) hρ1) (suppE_eval_of_qFree _ _ _ rfl))

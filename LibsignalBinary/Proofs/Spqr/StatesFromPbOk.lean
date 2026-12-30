@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 
 /-!
 # SPQR v1.6.0 `States::from_pb` Pure `readSlice` / `writeSlice` Helpers (`StatesFromPbOk`)

@@ -11,7 +11,7 @@ module
 
 public import LibsignalBinary.Proofs.HookDischarge.CryptoSha512.Armv8.Defs
 public import LibsignalBinary.Proofs.Crypto.Sha2.Sha512RoundDefs -- proof-setup: allow-public-import
-import ProofLib
+import ProofLib.Arm64
 import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Pure.OpsEquiv
 
 /-!

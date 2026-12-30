@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
@@ -20,7 +20,7 @@ public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessio
 public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
 public import GeneratedLean.BugInjectionMutantAtoms -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Computational.SynPqxdh.NaturalBug16Defs
-import ProofLib.VDec
+import ProofLib.Arm64.VDec
 import VerifiedLibraries.MuslRust
 import LibsignalBinary.Proofs.Protocol.DefsSpecsHkdf
 import LibsignalBinary.Proofs.Protocol.CryptoHmac

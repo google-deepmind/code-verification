@@ -618,10 +618,10 @@ private theorem deliverRM_smSchemeTrackState_eq {Key St Msg Coins RCoins C τ : 
 private theorem injectRM_smSchemeTrackState_eq {Key St Msg Coins RCoins C τ : Type}
     [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
     (sm : CryptoGames.SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ)
-    (cfg : ConfigR St Msg C) :
-    CryptoVerification.E2E.injectRM (smSchemeTrackState (τ := τ) sm) Δ qep cfg =
-      fun q => CryptoVerification.E2E.liftStateT (injectR sm Δ qep cfg q) := by
-  funext ⟨P, c⟩; ext s tr; rw [liftStateT_run_state]
+    (cfg : ConfigR St Msg C) (q : Party × C) :
+    CryptoVerification.E2E.injectRM (smSchemeTrackState (τ := τ) sm) Δ qep cfg q =
+      CryptoVerification.E2E.liftStateT (injectR sm Δ qep cfg q) := by
+  rcases q with ⟨P, c⟩; ext s tr; rw [liftStateT_run_state]
   unfold CryptoVerification.E2E.injectRM injectR smSchemeTrackState
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases (s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) || !(cfg.injOK c)) <;>
@@ -738,7 +738,8 @@ private theorem oracleImplRSessionTracked_support_sub {τ RCoins : Type} [Sample
     simp only [StateT.run_bind, StateT.run_get, liftStateT_run_state, bind_assoc, pure_bind,
       mem_support_bind_iff] at hout
     rcases hout with ⟨⟨res0, s0⟩, hdl, hout⟩
-    simp only [StateT.run] at hout
+    simp only [StateT.run_lift, StateT.run_bind, StateT.run_pure] at hout
+    simp only [StateT.run, pure_bind, support_pure, Set.mem_singleton_iff] at hout
     rcases hout with ⟨_, rfl, hEq⟩
     obtain ⟨h1, _⟩ := Prod.mk.inj hEq; obtain ⟨rfl, rfl⟩ := Prod.mk.inj h1; exact Or.inl hdl
   · change _ ∈ support (((CryptoVerification.E2E.injectRM (smSchemeTrackState (τ := τ) sch)
@@ -1085,7 +1086,8 @@ private theorem bhE2EStepLocalSmSessionTracked_ij_wrapWhisperWire_eq
   cases y with
   | nil => rfl
   | cons b bs =>
-    simp only [E2EPureOp.eval, bhShallowWrapWhisper, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+    dsimp only [E2EPureOp.eval, bhShallowWrapWhisper]
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨m, hm⟩ : ∃ m, 32 * (2 * (ℓ / 32) + 26) = m + 1 := ⟨32 * (2 * (ℓ / 32) + 26) - 1, by omega⟩
     rw [hm, List.take_succ_cons]
     exact bhE2EStepLocalSmSessionTracked_ij_wireWhisper_irrel T C K qep decT encT hNoWhisp i P _ (b :: bs)
@@ -1842,7 +1844,7 @@ private theorem bhE2EHndl_step_tr (hInv : HndlTrackInv C K b qStart usedOn usedS
          simp_arm [eval_adapterPureOp, adapterNoneSmRespExpr, partyToBool, boolToParty,
            SpecLemmas.Reductions.E2E.CompositionCostedTables.boolToParty, CryptoGames.SM.partyEnc,
            instMetaToV, cliAdapterStateToV, bind_map_left];
-         convert hS using 2 <;> first | rfl | (congr 1; funext x; cases x <;> rfl))
+         convert hS using 2 <;> (congr 1; funext x; cases x <;> rfl))
 
 set_option linter.unusedSimpArgs false in
 private theorem bhE2EHndl_step_ch (hInv : HndlTrackInv C K b qStart usedOn usedStart s_ad σH)
@@ -1875,7 +1877,7 @@ private theorem bhE2EHndl_step_ch (hInv : HndlTrackInv C K b qStart usedOn usedS
          simp_arm [eval_adapterPureOp, adapterNoneSmRespExpr, partyToBool, boolToParty,
            SpecLemmas.Reductions.E2E.CompositionCostedTables.boolToParty, CryptoGames.SM.partyEnc,
            instMetaToV, cliAdapterStateToV, bind_map_left];
-         convert hS using 2 <;> first | rfl | (congr 1; funext x; cases x <;> rfl))
+         convert hS using 2 <;> (congr 1; funext x; cases x <;> rfl))
 
 set_option linter.unusedSimpArgs false in
 private theorem bhE2EHndl_step_dl (hInv : HndlTrackInv C K b qStart usedOn usedStart s_ad σH)

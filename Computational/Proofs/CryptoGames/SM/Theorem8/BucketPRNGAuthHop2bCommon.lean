@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs
 public import Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGCommon -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.OracleComp.EvalDist.Measure
 
 /-!

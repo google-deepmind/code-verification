@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Poly
 public import LibsignalBinary.Proofs.Common.AllocIfaceDefs
 public import LibsignalBinary.Proofs.Spqr.PolyBase -- proof-setup: allow-public-import

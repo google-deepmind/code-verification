@@ -40,7 +40,8 @@ abbrev mkG3Hybrid {S : Setup} (base : AuthState S) : AuthHybridState S :=
   { base := base, initKemRecs := [], recvKemRecs := [], idealSessions := [] }
 /-- `.g3` `Auth` oracle on `AuthFgCutoffState S` logging `.roQuery` inputs and responder handshakes. -/
 @[expose] def pqxdhAuthFgImpl (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp) where
+  toFun
   | .roQuery secrets => StateT.mk (fun hst => do
     let (resp, h') ←
       (pqxdhAuthHybridKoskImpl .g3 true false S P (.roQuery secrets)).run (mkG3Hybrid hst.base)
@@ -644,7 +645,8 @@ theorem liftAuthFgHybrid_liftAuthBase_eq {S : Setup}
     return .sendUnfreshResp drKey rk1 ck1_1 wireMsg
 @[expose] def pqxdhAuthFgPreImpl (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ)
     (optUsk optVsk : Option Bytes) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp) where
+  toFun
   | .initPrin u => liftAuthFgHybrid (do
       let hst ← get; let _ := hst.base
       liftAuthBase (fgPreAuthInitPrin useDh1 targetIdx optUsk S P u))
@@ -666,7 +668,7 @@ theorem pqxdhAuthFgPreImpl_none_none_eq {S : Setup} (useDh1 : Bool) (targetIdx t
     (P : Primitives) :
     pqxdhAuthFgPreImpl useDh1 targetIdx targetSpkIdx none none S P =
       pqxdhAuthFgImpl S P := by
-  funext q; cases q <;> rfl
+  apply QueryImpl.ext; intro q; cases q <;> rfl
 @[expose] def sampleAuthSendCoins : ProbComp (Bytes × Bytes × Bytes) := do
   let kemCoins ← sampleCoins32; let ephASk ← sampleScalar32
   let spqrCoins ← sampleCoins32

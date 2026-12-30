@@ -381,7 +381,7 @@ theorem storedStates_append_network (r : ProtocolSetup) (tr : ExecTrace) (b : DY
           (List.range' (setupTrace r).length (tr.length - (setupTrace r).length)) =
         List.filterMap (fun i => (tr.at? i : Option TRStEntryB).map (·.st))
           (List.range' (setupTrace r).length (tr.length - (setupTrace r).length)) :=
-      List.filterMap_congr fun i hi => by
+      List.filterMap_congr rfl fun i hi => by
         rw [List.mem_range'_1] at hi
         rw [at?_of_le (DY.Trace.append_le tr (NetE b)) (by omega)]
     have hlast : ((tr.append (NetE b)).at?
@@ -399,7 +399,7 @@ theorem storedSecrets_append_network (tr : ExecTrace) (b : DY.Bytes) :
   have hcongr : (List.range tr.length).filterMap
         (fun i => ((tr.append (NetE b)).at? i : Option PQStEntryB).map fun e => serialize e.st) =
       (List.range tr.length).filterMap (fun i => (tr.at? i : Option PQStEntryB).map fun e => serialize e.st) :=
-    List.filterMap_congr fun i hi => by rw [at?_of_le (DY.Trace.append_le tr (NetE b)) (List.mem_range.mp hi)]
+    List.filterMap_congr rfl fun i hi => by rw [at?_of_le (DY.Trace.append_le tr (NetE b)) (List.mem_range.mp hi)]
   have hnone : ((tr.append (NetE b)).at? tr.length : Option PQStEntryB) = none := by
     rw [at?_append_length]; rfl
   simp [hcongr, hnone]
@@ -438,7 +438,7 @@ theorem whisperTrials_append_network (interpretation : ExternInterpretation) (r 
     have hcongr : (List.range tr.length).filterMap
           (trSkippedAt interpretation S g (tr.append (NetE b)) st msg (ownKeys r tr st msg)) =
         (List.range tr.length).filterMap (trSkippedAt interpretation S g tr st msg (ownKeys r tr st msg)) :=
-      List.filterMap_congr fun i hi => by
+      List.filterMap_congr rfl fun i hi => by
         unfold trSkippedAt; rw [getEventAt_append_lt _ tr _ (List.mem_range.mp hi)]
     have hlast : trSkippedAt interpretation S g (tr.append (NetE b)) st msg
         (ownKeys r tr st msg) tr.length = none := by
@@ -576,7 +576,7 @@ private theorem bobDoneBaseKeys_append_other {E : Type} [DY.ExecTraceTypes.Has E
   rw [length_append', List.range_succ, List.filterMap_append]
   have hc : (List.range tr.length).filterMap (rpkT_bdKey (tr.append x)) =
       (List.range tr.length).filterMap (rpkT_bdKey tr) :=
-    List.filterMap_congr fun i hi => by unfold rpkT_bdKey; rw [getEventAt_append_lt _ tr x (List.mem_range.mp hi)]
+    List.filterMap_congr rfl fun i hi => by unfold rpkT_bdKey; rw [getEventAt_append_lt _ tr x (List.mem_range.mp hi)]
   have hn : rpkT_bdKey (tr.append x) tr.length = none := by
     unfold rpkT_bdKey; simp only [DY.Trace.getEventAt_eq_1]; rw [at?_append_length, hx]
   simp [hc, hn]
@@ -588,7 +588,7 @@ private theorem bobDoneBaseKeys_append_pq (tr : ExecTrace) (ev : PQXDHEvent)
   rw [length_append', List.range_succ, List.filterMap_append]
   have hc : (List.range tr.length).filterMap (rpkT_bdKey (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent))) =
       (List.range tr.length).filterMap (rpkT_bdKey tr) :=
-    List.filterMap_congr fun i hi => by unfold rpkT_bdKey; rw [getEventAt_append_lt _ tr _ (List.mem_range.mp hi)]
+    List.filterMap_congr rfl fun i hi => by unfold rpkT_bdKey; rw [getEventAt_append_lt _ tr _ (List.mem_range.mp hi)]
   have hn : rpkT_bdKey (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)) tr.length = none := by
     unfold rpkT_bdKey; simp only [DY.Trace.getEventAt_eq_1]; rw [at?_append_self']
     cases ev <;> first | rfl | exact absurd rfl (hne _ _ _ _ _ _ _ _ _ _)

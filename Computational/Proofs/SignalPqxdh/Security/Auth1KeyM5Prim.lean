@@ -184,7 +184,7 @@ theorem simulateQ_runWithPrimStepM5 {ι α St : Type} {QSpec : OracleSpec.{0, 0}
     (oa : OracleComp (unifSpec + QSpec) α) (st : St) :
     simulateQ (primBaseImpl P) (runWithPrimStepM5 step oa st) =
       (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT St ProbComp) +
-        (fun gq => StateT.mk (fun s => simulateQ (primBaseImpl P) (step gq s)))) oa).run st := by
+        QueryImpl.mk (fun gq => StateT.mk (fun s => simulateQ (primBaseImpl P) (step gq s)))) oa).run st := by
   induction oa using OracleComp.inductionOn generalizing st with
   | pure a => simp [runWithPrimStepM5_pure, simulateQ_pure, StateT.run_pure]
   | query_bind q k ih =>
@@ -307,7 +307,7 @@ theorem simulateQ_runWithChalStepM5 {ι ιC α St CSt : Type}
     let fullC := (primBaseImpl P).liftTarget (StateT CSt ProbComp) + cImpl
     (simulateQ fullC (runWithChalStepM5 step oa st)).run cst =
       ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (St × CSt) ProbComp) +
-        (fun gq => StateT.mk (fun (s, cs) => do
+        QueryImpl.mk (fun gq => StateT.mk (fun (s, cs) => do
           let ((r, s'), cs') ← (simulateQ fullC (step gq s)).run cs
           pure (r, (s', cs'))))) oa).run (st, cst) >>= fun (a, (s', cs')) =>
             pure ((a, s'), cs')) := by
@@ -938,15 +938,21 @@ theorem simulateQ_stepAuthM5OtherPrim {S : Setup} (checkAuth : Bool) (P : Primit
       cases (sk.length != 32) <;>
         (simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind, simulateQ_pure, StateT.run_bind,
           StateT.run_set, StateT.run_pure, map_eq_bind_pure_comp, pure_bind]; rfl)
-    | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _
-    | roQuery _ | roRootQuery _ _ | revealDhSecrets =>
+    | corruptIK _ | roQuery _ | roRootQuery _ _ | revealDhSecrets =>
       unfold pqxdhAuthImpl1KeyG evalHkdfOrRo evalRootKdfOrRo
         AuthSubHops1to3.evalHkdfRoPure AuthSubHops1to3.evalRootKdfRoPure
       dsimp only; rw [StateT.run_bind, StateT.run_get, pure_bind]
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      repeat' split
+      all_goals simp_all [simulateQ_embedUnif, StateT.run_set,
+        map_eq_bind_pure_comp, cacheAuthAdvKeysM5]
+    | initPrin _ | genSPK _ _ | genOPK _ _ _ =>
+      unfold pqxdhAuthImpl1KeyG
+      dsimp only; rw [StateT.run_bind, StateT.run_get, pure_bind]
       repeat' (first | split_ifs | split)
-      all_goals (simp_all [simulateQ_embedUnif, simulateQ_sampleKemKeyGenPrim, StateT.run_set,
-        map_eq_bind_pure_comp, cacheAuthAdvKeysM5]; try rfl)
+      all_goals simp_all [simulateQ_embedUnif, simulateQ_sampleKemKeyGenPrim, StateT.run_set,
+        map_eq_bind_pure_comp, cacheAuthAdvKeysM5]
+      rfl
   · simp [hWon, cacheAuthAdvKeysM5]
 
 /-- Support postconditions of non-send, non-receive `pqxdhAuthImpl1KeyG true checkAuth`. -/
@@ -1820,7 +1826,7 @@ theorem prepareAuthM5RecvOPKPure_valid {S : Setup} (checkAuth : Bool) (P : Primi
     p.tag.hstDec = p.hstDec ∧ ValidAuthM5 S P { hyb := p.hstDec } := by
   unfold prepareAuthM5RecvOPKPure at hp; dsimp only at hp
   repeat (split at hp <;> try cases hp)
-  all_goals rename_i hK; exact ⟨rfl, validAuthM5_cons_recvKem hV hK⟩
+  rename_i hK; exact ⟨rfl, validAuthM5_cons_recvKem hV hK⟩
 
 theorem prepareAuthM5RecvNoOPKPure_valid {S : Setup} (checkAuth : Bool) (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg)
@@ -1829,7 +1835,7 @@ theorem prepareAuthM5RecvNoOPKPure_valid {S : Setup} (checkAuth : Bool) (P : Pri
     p.tag.hstDec = p.hstDec ∧ ValidAuthM5 S P { hyb := p.hstDec } := by
   unfold prepareAuthM5RecvNoOPKPure at hp; dsimp only at hp
   repeat (split at hp <;> try cases hp)
-  all_goals rename_i hK; exact ⟨rfl, validAuthM5_cons_recvKem hV hK⟩
+  rename_i hK; exact ⟨rfl, validAuthM5_cons_recvKem hV hK⟩
 
 theorem prepareAuthM5RecvOPKPure_cache {S : Setup} (checkAuth : Bool) (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (msg : PreKeyMsg)
@@ -1908,7 +1914,7 @@ theorem prepareAuthM5RecvOPKPure_fields_m5 {S : Setup} (checkAuth : Bool) (P : P
   have hH : _ = false := Bool.eq_false_iff.mpr hHdr
   simp only [Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at hH
   repeat (split at hp <;> try cases hp)
-  all_goals exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hH.1.1.2, hH.2,
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hH.1.1.2, hH.2,
     _, List.mem_of_find?_eq_some (by assumption)⟩
 
 theorem prepareAuthM5RecvNoOPKPure_fields_m5 {S : Setup} (checkAuth : Bool) (P : Primitives)
@@ -1925,7 +1931,7 @@ theorem prepareAuthM5RecvNoOPKPure_fields_m5 {S : Setup} (checkAuth : Bool) (P :
   have hH : _ = false := Bool.eq_false_iff.mpr hHdr
   simp only [Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq] at hH
   repeat (split at hp <;> try cases hp)
-  all_goals exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hH.1.1.2, hH.2,
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hH.1.1.2, hH.2,
     _, List.mem_of_find?_eq_some (by assumption)⟩
 
 end Proofs.SignalPqxdh.Security

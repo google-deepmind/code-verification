@@ -43,7 +43,7 @@ attribute [local irreducible] CryptoVerification.LibsignalSpqrV1.sha256Compress
   CryptoGames.RFC7748.x25519Ref CryptoGames.RFC7748.x25519PubFromSecretRef
   CryptoGames.MLKEM.kyber1024EncapsVec CryptoGames.MLKEM.kyber1024DecapsVec
 
-open Arm64 (FS_SAFE_MAX_FILESIZE FsEntry FsPath)
+open Arm64 (FS_SAFE_MAX_FILESIZE FsEntry FsPath FsTree)
 open Arm64.Process (bytesOfString initFsState)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open CryptoGames.HMAC (keyToBytes32)
@@ -120,7 +120,7 @@ a loaded promoted session where `promote_matching_session` succeeds (skipping bo
 `is_trusted_identity` and `remote_identity_key`), `try_decrypt_with_state` returns `.ok (pt, sd'')`,
 and `store_session` succeeds on `([], some sd'')`. -/
 @[expose] def bug06DecPrekeyDom
-    (entries : FsPath → Option FsEntry) (pm : PreKeySignalMessage)
+    (tree : FsTree) (pm : PreKeySignalMessage)
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
     (_chIdOwn chIdPeers _chSpk _chKpkOt _chKpkLr _chOpk chSess : DirChanges)
@@ -136,15 +136,15 @@ and `store_session` succeeds on `([], some sd'')`. -/
   pm.message.pqRatchet.length ≤ 2097152 ∧
   pm.message.ciphertext.length ≤ MAX_MALLOC_REQ ∧
   pm.message.ciphertext.length ≤ pm.serialized.length + 4096 ∧
-  DirValidRead entries sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
-  DirValidRead entries identitiesDirBytes chIdPeers rName ∧
-  (evalPeerIdentity entries chIdPeers rName).isSome = true ∧
+  DirValidRead tree sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
+  DirValidRead tree identitiesDirBytes chIdPeers rName ∧
+  (evalPeerIdentity tree.entries chIdPeers rName).isSome = true ∧
   chIdPeers.length ≤ 64 ∧
   chSess.length ≤ 64 ∧
-  (∃ bs, dirGetOpt entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs ∧
+  (∃ bs, dirGetOpt tree.entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs ∧
     bs ≠ [] ∧ cliStoresSpqrOps.sessDeserBounded bs) ∧
   (∃ sd pt sd'' serBs,
-    evalLoadSession cliStoresSpqrOps.sessDec entries chSess rName rDev = some (some ([], some sd)) ∧
+    evalLoadSession cliStoresSpqrOps.sessDec tree.entries chSess rName rDev = some (some ([], some sd)) ∧
     synOpkProtocolOps.promoteMatchingBounded [] (some sd) ∧
     synOpkProtocolOps.promoteMatch [] (some sd) pm.messageVersion.toNat pm.baseKey.serialize =
       some (true, [], some sd) ∧
@@ -454,7 +454,7 @@ whereas clean `pqxdhExpectedOutcome` returns `.exited 1 []`. -/
 theorem bug06_recv_exec_and_ne :
     let fs0 := initFsState (cliProcessInputs bug06RecvInp)
     let cmd := Cmd.recv (partyAddress .B)
-    cliExecPre (cliRunDom bug06Hops) (cliRunEval bug06Hops) cmd fs0.entries
+    cliExecPre (cliRunDom bug06Hops) (cliRunEval bug06Hops) cmd fs0.tree
       (keyToBytes32 0#256) (wirePrekey :: bug06PreMsg.bytes) ∧
     cliExecEval (cliRunEval bug06Hops) cmd fs0 (keyToBytes32 0#256)
       (wirePrekey :: bug06PreMsg.bytes) ≠
@@ -473,12 +473,16 @@ theorem bug06_recv_exec_and_ne :
     (pksmParse_canonical_bytes bug06PreMsg hinner_lt64).2 bug06Sm bug06Sm_tryFrom
   obtain ⟨_, _, _, h9, hmsg_lt, hct_lt, hpq_lt, _⟩ := pksmParse_bounds hparse
   have hcap : (wirePrekey :: bug06PreMsg.bytes).length ≤ stdinCapBytes := bug06PreMsg_stdin_cap
-  have hfs0_eq : fs0.entries = (initFsState (cliProcessInputs
+  have hfs0_tree_eq : fs0.tree = (initFsState (cliProcessInputs
       (pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) stA1 cmd []
-        (keyToBytes32 0#256) (wirePrekey :: bug06PreMsg.bytes)))).entries := by
+        (keyToBytes32 0#256) (wirePrekey :: bug06PreMsg.bytes)))).tree := by
     dsimp only [fs0, bug06RecvInp, cmd]
     rw [← pqRecvInputsFor_partyAddress]
     rfl
+  have hfs0_eq : fs0.entries = (initFsState (cliProcessInputs
+      (pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) stA1 cmd []
+        (keyToBytes32 0#256) (wirePrekey :: bug06PreMsg.bytes)))).entries :=
+    congrArg FsTree.entries hfs0_tree_eq
   set rName := bytesOfString (partyAddress .B).name
   set rDev := BitVec.ofNat 8 (partyAddress .B).device
   set lName := bytesOfString (partyAddress .A).name
@@ -573,7 +577,7 @@ theorem bug06_recv_exec_and_ne :
       refine ⟨⟨.a2b, pqr0, ?_⟩, ?_⟩
       · rw [hpqr, hsess]; rfl
       · rw [hpm_msg]; rfl
-  have hdom_pk : bug06DecPrekeyDom fs0.entries pm rName rDev lName lDev [] [] [] [] [] [] []
+  have hdom_pk : bug06DecPrekeyDom fs0.tree pm rName rDev lName lDev [] [] [] [] [] [] []
       (keyToBytes32 0#256) := by
     have hp_len (Q : CryptoGames.Party) :
         (bytesOfString (LibsignalBinary.Proofs.Cli.AddressParamDefs.addrOfParty
@@ -592,11 +596,11 @@ theorem bug06_recv_exec_and_ne :
       serviceIdParse_validCliName (validCliAddress_of_pair hpair .B),
       serviceIdParse_validCliName (validCliAddress_of_pair hpair .A),
       by omega, by omega, by omega, by omega, by omega, by omega, by omega,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.1 (partyAddress .B) (validCliAddress_of_pair hpair .B) [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.1 (partyAddress .B) (validCliAddress_of_pair hpair .B) [] nofun,
-      by rw [hfs0_eq]
+      by rw [show fs0.tree.entries = fs0.entries from rfl, hfs0_eq]
          change (evalPeerIdentity _ [] (bytesOfString (LibsignalBinary.Proofs.Cli.AddressParamDefs.addrOfParty
            (partyAddress .A) (partyAddress .B) stA1.party.other).name)).isSome = true
          rw [hstores.2.2.2.1]; rfl,
@@ -617,11 +621,11 @@ theorem bug06_recv_exec_and_ne :
     (coins := keyToBytes32 0#256) (stdin := wirePrekey :: bug06PreMsg.bytes)
     hpair nofun nofun pm.identityKey xA gA'
     (by unfold FS_SAFE_MAX_FILESIZE; omega)).1
-  have hrun_dom : cliRunDom bug06Hops fs0.entries (cmdToCallVal cmd rName rDev) {}
+  have hrun_dom : cliRunDom bug06Hops fs0.tree (cmdToCallVal cmd rName rDev) {}
       (cmdEffInput cmd (wirePrekey :: bug06PreMsg.bytes)) (keyToBytes32 0#256) := by
     dsimp only [cliRunDom, cmdToCallVal, cmdEffInput, cmd, wirePrekey, bug06Hops, mkSynOpkHops]
-    rw [hres_own]
-    refine ⟨by rw [hfs0_eq]; exact hdvr.1 [] nofun, fun pm' hpm' => ?_⟩
+    rw [show fs0.tree.entries = fs0.entries from rfl, hres_own]
+    refine ⟨by rw [hfs0_tree_eq]; exact hdvr.1 [] nofun, fun pm' hpm' => ?_⟩
     rw [hparse] at hpm'; injection hpm' with hEq; subst hEq; exact hdom_pk
   have hrun_ev : cliRunEval bug06Hops fs0.entries (cmdToCallVal cmd rName rDev) {}
       (cmdEffInput cmd (wirePrekey :: bug06PreMsg.bytes)) (keyToBytes32 0#256) =
@@ -647,7 +651,7 @@ theorem bug06_recv_exec_and_ne :
     hrun_dom
     (fun st' out hok => by
       rw [hrun_ev] at hok; injection hok with hp'; rcases Prod.mk.inj hp' with ⟨rfl, _⟩
-      rw [hfs0_eq]; exact hcom)
+      rw [hfs0_tree_eq]; exact hcom)
   refine ⟨hpre, ?_⟩
   rw [hev, hrun_ev, bug06_clean_model_none]
   intro hEq

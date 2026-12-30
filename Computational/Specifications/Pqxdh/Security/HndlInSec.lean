@@ -15,9 +15,12 @@ public import Computational.Specifications.Pqxdh.Security.AbstractInSec
 /-!
 # Post-Quantum HNDL & Hybrid PQXDH Bounds and Experiments (Layer 2)
 
-**Checked by Lean.** Companion post-quantum HNDL advantage bounds (`pqxdhHndlKeyIndBoundδ`) and
-hybrid handshake game definitions (`KeyInd1KeyHybrid`, `KeyInd1KeyHybridRo`,
-`KeyIndHybridRoSoundAt`) used by `Pqxdh/Security/HeadlineHndlClean.lean`.
+**Trusted in part.** Only `pqxdhHndlKeyIndBoundActive` and `pqxdhHndlKeyIndAdvantageBoundActiveδ`
+are in the trusted closure of `libsignal_cli_pq_secure_post_quantum_hndl` (Theorem 2c);
+`pqxdhHndlKeyIndBoundδ` and the hybrid `min` companion definitions (`KeyInd1KeyHybrid`,
+`KeyInd1KeyHybridRo`, `KeyIndHybridRoSoundAt`, `pqxdhKeyInd1KeyHybridExp`,
+`pqxdhKeyInd1KeyHybridExpForHandshake`) used by `Pqxdh/Security/HeadlineHndlClean.lean` are checked
+by Lean.
 -/
 
 @[expose] public section

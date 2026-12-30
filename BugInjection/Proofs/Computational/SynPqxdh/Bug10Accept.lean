@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd
@@ -25,16 +25,15 @@ public import LibsignalBinary.Proofs.Protocol.CryptoHkdf1 -- proof-setup: allow-
 public import BugInjection.Proofs.Computational.SynPqxdh.AcceptDefs
 public import BugInjection.Proofs.Computational.SynPqxdh.Bug10AcceptDecomp
 import BugInjection.Proofs.Computational.SynPqxdh.PqxdhAcceptKit
-import ProofLib.VDec.IR.Tactics
-import ProofLib.VDec.IR.Ergonomics
-import ProofLib.VDec.Lift.AbiBridge
+import ProofLib.Arm64.VDec.IR.Tactics
+import ProofLib.Arm64.VDec.IR.Ergonomics
+import ProofLib.Arm64.VDec.Lift.AbiBridge
 import LibsignalBinary.Proofs.Runtime.Top
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Protocol.CoreCurve
 import LibsignalBinary.Proofs.Protocol.DropGlue
 import LibsignalBinary.Proofs.Protocol.CryptoHmac
 import LibsignalBinary.Proofs.Protocol.CryptoHkdfExpand
-import LibsignalBinary.Proofs.Protocol.Pqxdh3VDecBase
 import GeneratedLean.ProtocolAtoms
 
 /-!
@@ -87,7 +86,6 @@ open LibsignalBinary.Proofs.Protocol.Pqxdh1a (pqxdhAcceptSym publicKeyIsCanonica
   RecipientParamsOwn pqxdhInfoBytes pqxdhDeriveKeys hkdfExpand_96_length pqxdhBobPreDecapsOk)
 open LibsignalBinary.Proofs.Protocol.Pqxdh2 (PqxdhAcceptResultOwn dealloc_no_refund_ok intro_ro_pqxdhInfo_of_ro)
 open LibsignalBinary.Proofs.Protocol.Pqxdh3a (pqxdhAcceptPhysNeed pqxdhAcceptSlotsNeed pqxdhAcceptSubStack)
-open LibsignalBinary.Proofs.Protocol.Pqxdh3VDecBase (uninit_split uninit_merge uninit_merge_off forget_ptsTo forget_u64)
 open BugInjection.Proofs.Computational.SynPqxdh.PqxdhAcceptKit
 open BugInjection.Proofs.Computational.SynPqxdh.AcceptDefs
 open BugInjection.Proofs.Computational.SynPqxdh.Bug10AcceptDecomp
@@ -98,6 +96,28 @@ open VDec.Lift (calleeEnvOfList calleeAbiEnv_ofList CalleeAbiEnv calleeEntryOk_a
 
 attribute [local irreducible] fpInv recoverXEven edSmul
 attribute [local simp] memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
+
+private theorem uninit_split (p : BitVec 64) (m n : Nat) (h : m + n ≤ 2 ^ 64) :
+    ptsToUninit p (m + n) ⊢ ptsToUninit p m ∗ ptsToUninit (p + BitVec.ofNat 64 m) n :=
+  Entails.of_eq (ptsToUninit_add h)
+
+private theorem uninit_merge (p : BitVec 64) (m n : Nat) (h : m + n ≤ 2 ^ 64) :
+    ptsToUninit p m ∗ ptsToUninit (p + BitVec.ofNat 64 m) n ⊢ ptsToUninit p (m + n) :=
+  Entails.of_eq (ptsToUninit_add h).symm
+
+private theorem uninit_merge_off (p : BitVec 64) (off m n : Nat) (h : m + n ≤ 2 ^ 64) :
+    ptsToUninit (p + BitVec.ofNat 64 off) m ∗ ptsToUninit (p + BitVec.ofNat 64 (off + m)) n ⊢
+      ptsToUninit (p + BitVec.ofNat 64 off) (m + n) := by
+  have ha : p + BitVec.ofNat 64 (off + m) = (p + BitVec.ofNat 64 off) + BitVec.ofNat 64 m := by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  rw [ha]; exact Entails.of_eq (ptsToUninit_add h).symm
+
+private theorem forget_ptsTo (p : BitVec 64) (bs : List (BitVec 8)) (n : Nat) (h : bs.length = n) :
+    ptsTo p .full bs ⊢ |==> ptsToUninit p n := by
+  simpa [h] using ptsTo_uninit_of_full p bs
+
+private theorem forget_u64 (p w : BitVec 64) : ptsToU64 p .full w ⊢ |==> ptsToUninit p 8 := by
+  simpa [ptsToU64, AtomSep.Pure.leBytes64_length] using ptsTo_uninit_of_full p (leBytes64 w)
 
 abbrev bug10PqxdhAcceptAtom :=
   CryptoVerification.BugInjection.MutantAtoms.rNvXNtCsaH01afIOROt_18libsignal_protocol5pqxdhNtB2_5PqxdhNtNtB4_9handshake9Handshake6acceptAtom

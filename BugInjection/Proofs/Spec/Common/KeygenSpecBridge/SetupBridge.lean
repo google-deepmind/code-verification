@@ -799,7 +799,7 @@ theorem setupRandomsAtN_eq (ks : KeygenSetup) {withOpk : Bool}
     simp only [rnds, newIndices_nil_append, List.filterMap_append, List.filterMap_cons,
       List.filterMap_nil, at?_append_eq_of_proj tr e rfl _ rfl]
     congr 1
-    · apply List.filterMap_congr; intro i hi
+    · apply List.filterMap_congr rfl; intro i hi
       rw [at?_append_of_lt tr e (by simp [newIndices, DY.Trace.length_eq_1] at hi; omega)]
   have h6 : ∀ (tr : ExecTrace) (n1 n2 : Nat) ev p st m1 m2,
       rnds ((((((tr.append (RndE n1)).append (RndE n2)).append (EvE ev)).append

@@ -598,7 +598,7 @@ private theorem pqxdh1KeyReal_genSPK_succ {S : SignalPqxdh.Setup} (P : SignalPqx
   split_ifs at hmem; · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem; subst hmem; nomatch hresp
   rcases hp : st.principals.find? (fun (idx, _) => idx == u.val) with _ | ⟨_, uEntry⟩ <;> (rw [hp] at hmem; dsimp only at hmem)
   · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem; subst hmem; nomatch hresp
-  · simp only [st_run_lift_bind_loc, StateT.run_set, StateT.run_pure, pure_bind, LawfulMonad.bind_assoc, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
+  · simp only [st_run_lift_bind_loc, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, LawfulMonad.bind_assoc, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
     rcases hmem with ⟨_, -, _, -, ⟨_, _⟩, -, _, -, rfl⟩; simp
 
 set_option linter.unusedSimpArgs false in
@@ -611,7 +611,7 @@ private theorem pqxdh1KeyReal_genOPK_succ {S : SignalPqxdh.Setup} (P : SignalPqx
   unfold SignalPqxdh.pqxdhKeyIndImpl1KeyReal SignalPqxdh.pqxdhKeyIndImpl at hmem
   simp only [st_run_get_bind_loc, st_run_getOf_bind_loc, LawfulMonad.bind_assoc] at hmem
   split_ifs at hmem; · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem; subst hmem; nomatch hresp
-  simp only [st_run_lift_bind_loc, StateT.run_set, StateT.run_pure, pure_bind, LawfulMonad.bind_assoc, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
+  simp only [st_run_lift_bind_loc, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, LawfulMonad.bind_assoc, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hmem
   rcases hmem with ⟨_, -, rfl⟩; simp
 
 private theorem simulateQ_kiImpl_bhFwdU {S : SignalPqxdh.Setup} {P : SignalPqxdh.Primitives}

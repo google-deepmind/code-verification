@@ -22,7 +22,7 @@ Arm64.*
 AsmCore.*
 ProofLib.*
 GeneratedLean.*
-# Engine `mallocng` build-generated object module (gitignored in `arm64-semantics`).
+# Engine `mallocng` build-generated object module (gitignored in `asm-verify`).
 VerifiedLibraries.Mallocng.Generated.*
 
 # 2. Specification modules whose constants describe machine state, the loader, ELF images, hooks,

@@ -110,7 +110,8 @@ variable (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt] 
 
 /-- Evaluate `MPrimGA ℓ Pt` queries at `MP`; forward coins and challenger `W` queries unchanged. -/
 def simMPrimAdv {ιW : Type} (MP : ModelPrimBundle ℓ Pt) (W : OracleSpec ιW) :
-    QueryImpl (unifSpec + (MPrimGA ℓ Pt + W)) (OracleComp (unifSpec + W))
+    QueryImpl (unifSpec + (MPrimGA ℓ Pt + W)) (OracleComp (unifSpec + W)) where
+  toFun
   | .inl u => (query (spec := unifSpec + W) (.inl u) : OracleComp (unifSpec + W) (unifSpec u))
   | .inr (.inl (.inl p)) => liftM (primImpl MP.P p)
   | .inr (.inl (.inr p)) =>
@@ -119,7 +120,8 @@ def simMPrimAdv {ιW : Type} (MP : ModelPrimBundle ℓ Pt) (W : OracleSpec ιW) 
 
 /-- Evaluate `MPrimGA ℓ Pt` queries at `MP`; forward coins unchanged. -/
 def simMPrimCoin (MP : ModelPrimBundle ℓ Pt) :
-    QueryImpl (unifSpec + MPrimGA ℓ Pt) ProbComp
+    QueryImpl (unifSpec + MPrimGA ℓ Pt) ProbComp where
+  toFun
   | .inl u => (query (spec := unifSpec) u : ProbComp (unifSpec u))
   | .inr (.inl p) => primImpl MP.P p
   | .inr (.inr p) =>
@@ -128,23 +130,25 @@ def simMPrimCoin (MP : ModelPrimBundle ℓ Pt) :
 /-- Route `unifSpec + MPrimGA ℓ Pt` into `PrimBaseSpec` (`unifSpec + primSpec`) by answering
 `sessPrimSpec ℓ Pt` via `sP` (lifting its `ProbComp` coins to `PrimBaseSpec`'s `unifSpec`). -/
 def routeMPrimToPrimBase (sP : SessPrimBundle ℓ Pt) :
-    QueryImpl (unifSpec + MPrimGA ℓ Pt) (OracleComp PrimBaseSpec)
+    QueryImpl (unifSpec + MPrimGA ℓ Pt) (OracleComp PrimBaseSpec) where
+  toFun
   | .inl u => (query (spec := PrimBaseSpec) (.inl u) : OracleComp PrimBaseSpec (unifSpec u))
   | .inr (.inl p) => (query (spec := PrimBaseSpec) (.inr p) : OracleComp PrimBaseSpec (primSpec p))
   | .inr (.inr p) =>
-      simulateQ (fun u => (query (spec := PrimBaseSpec) (.inl u) : OracleComp PrimBaseSpec (unifSpec u)))
+      simulateQ (QueryImpl.mk fun u => (query (spec := PrimBaseSpec) (.inl u) : OracleComp PrimBaseSpec (unifSpec u)))
         (sessPrimImpl ℓ Pt sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam p)
 
 /-- Route `unifSpec + (MPrimGA ℓ Pt + sigAndDdhSpec)` into `PrimBaseSpec + sigAndDdhSpec`. -/
 def routeMPrimToSigDdh (sP : SessPrimBundle ℓ Pt) :
-    QueryImpl (unifSpec + (MPrimGA ℓ Pt + sigAndDdhSpec)) (OracleComp (PrimBaseSpec + sigAndDdhSpec))
+    QueryImpl (unifSpec + (MPrimGA ℓ Pt + sigAndDdhSpec)) (OracleComp (PrimBaseSpec + sigAndDdhSpec)) where
+  toFun
   | .inl u => (query (spec := PrimBaseSpec + sigAndDdhSpec) (.inl (.inl u)) :
       OracleComp (PrimBaseSpec + sigAndDdhSpec) (unifSpec u))
   | .inr (.inl (.inl p)) => (query (spec := PrimBaseSpec + sigAndDdhSpec) (.inl (.inr p)) :
       OracleComp (PrimBaseSpec + sigAndDdhSpec) (primSpec p))
   | .inr (.inl (.inr p)) =>
       simulateQ
-        (fun u => (query (spec := PrimBaseSpec + sigAndDdhSpec) (.inl (.inl u)) :
+        (QueryImpl.mk fun u => (query (spec := PrimBaseSpec + sigAndDdhSpec) (.inl (.inl u)) :
           OracleComp (PrimBaseSpec + sigAndDdhSpec) (unifSpec u)))
         (sessPrimImpl ℓ Pt sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam p)
   | .inr (.inr t) => (query (spec := PrimBaseSpec + sigAndDdhSpec) (.inr t) :
@@ -259,7 +263,8 @@ instance instInhabitedPrimSpecRange (q : PrimQuery) : Inhabited (primSpec.Range 
   independent of `MP` and `useRo`, closing the `.hmacSha256Op` (and `rootCreateChain`/`aeadEnc`)
   side-channel leaks. -/
 def mprimKeyIndSharedImpl (useRo : Bool) (S : Setup) (MP : ModelPrimBundle ℓ Pt) :
-    QueryImpl (MPrimGA ℓ Pt + keyIndSpec S) (StateT (KeyIndState S) ProbComp)
+    QueryImpl (MPrimGA ℓ Pt + keyIndSpec S) (StateT (KeyIndState S) ProbComp) where
+  toFun
   | .inl (.inl p) =>
       if isSharedRoSafePrimQuery p then
         primImplSharedHkdf useRo S MP.P p
@@ -308,7 +313,8 @@ queries at `MP`, and returning constant `default` on excluded queries. Satisfies
 forwarding identity
 `KeyInd1KeyRoMPrimSharedAdvantage ℓ Pt S MP oa = KeyInd1KeyRoAdvantage S MP.P ⟨simulateQ (routeMPrimHkdfToRo ℓ Pt S MP) oa⟩`. -/
 def routeMPrimHkdfToRo (S : Setup) (MP : ModelPrimBundle ℓ Pt) :
-    QueryImpl (unifSpec + (MPrimGA ℓ Pt + keyIndSpec S)) (OracleComp (unifSpec + keyIndSpec S))
+    QueryImpl (unifSpec + (MPrimGA ℓ Pt + keyIndSpec S)) (OracleComp (unifSpec + keyIndSpec S)) where
+  toFun
   | .inl u =>
       (query (spec := unifSpec + keyIndSpec S) (.inl u) :
         OracleComp (unifSpec + keyIndSpec S) (unifSpec u))

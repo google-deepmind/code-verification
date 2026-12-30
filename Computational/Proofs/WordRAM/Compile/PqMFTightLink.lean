@@ -749,13 +749,13 @@ theorem sig_link_tight {q_sig q_ddh q_prim : ℕ} (ctx : GameCtx)
       gapSigEufCmaExp P P.isValidDhTriple sigNat by unfold GapSigEufCma; rw [hExp]
   refine OracleComp.bind_congr_of_forall_mem_support _ fun sk _ => ?_
   set pk := P.sigPkGen sk; obtain ⟨hHonPk, hFitPk⟩ := sigPkGen_honest_and_fit ctx.hP sk
-  set sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := fun (.sign m) => do
+  set sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := QueryImpl.mk fun (.sign m) => do
     let r ← liftM sampleRandom64; let sig := P.sigSign sk m r; modify (m :: ·); return sig
-  set ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+  set ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
   have hBSig : sigAndDdhAnsBudget = ansBudgetSum (W₁ := sigOracleSpec) (W₂ := gapDhOracleSpec)
       (fun _ => 2 ^ 17) (fun _ => 2 ^ 17) := by funext x; rcases x with _ | _ <;> rfl
   have hHonChal : ∀ s : List Bytes, True → ∀ (q : (primSpec + sigAndDdhSpec).Domain) out,
-      out ∈ support ((((fun q₁ => ((primBaseImpl P).liftTarget (StateT (List Bytes) ProbComp)) (.inr q₁)) + (sigImpl + ddhImpl)) q).run s) →
+      out ∈ support ((((QueryImpl.mk (spec := primSpec) fun q₁ => ((primBaseImpl P).liftTarget (StateT (List Bytes) ProbComp)) (.inr q₁)) + (sigImpl + ddhImpl)) q).run s) →
       (SigDdhAnsHonest q out.1 ∧ ShortAnsAt (primSpec + sigAndDdhSpec) (ansBudgetSum primAnsBudget sigAndDdhAnsBudget) q out.1) ∧ True := by
     intro s _ q out hout; refine ⟨?_, trivial⟩; rcases q with q₁ | (⟨⟨m⟩⟩ | ⟨X, Y, Z⟩)
     · obtain ⟨ha, -⟩ := primBaseImpl_liftTarget_inr_mem hout
@@ -807,8 +807,8 @@ theorem gdh_link_tight {q_ddh q_sig q_prim : ℕ} (ctx : GameCtx)
       gapDhWithSignExp P P.isValidDhTriple P.pow8 gdhNat by unfold GapDhWithSign; rw [hExp]
   refine OracleComp.bind_congr_of_forall_mem_support _ fun u _ => OracleComp.bind_congr_of_forall_mem_support _ fun v _ => ?_
   set U := P.x25519Base u; set V := P.x25519Base v; obtain ⟨hHonUV, hFitUV⟩ := x25519Base_pair_honest_and_fit ctx.hP u v
-  set sigImpl : QueryImpl sigOracleSpec ProbComp := fun (.sign m) => do let r ← sampleRandom64; return P.sigSign u m r
-  set ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+  set sigImpl : QueryImpl sigOracleSpec ProbComp := QueryImpl.mk fun (.sign m) => do let r ← sampleRandom64; return P.sigSign u m r
+  set ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
   have hHonImpl : ∀ q a, a ∈ support ((primImpl P + (sigImpl + ddhImpl)) q) →
       SigDdhAnsHonest q a ∧ ShortAnsAt (primSpec + sigAndDdhSpec) (ansBudgetSum primAnsBudget sigAndDdhAnsBudget) q a := fun q a ha =>
     ⟨by rcases q with q₁ | (⟨⟨m⟩⟩ | _)
@@ -985,7 +985,7 @@ private theorem prf2_link_core_tight {ι₂ : Type} {W₂ : OracleSpec ι₂}
        rcases t with _ | (_ | _) <;> exact ht, ?_⟩
   intro St s0 Inv hNil implPrf hHonPrf hInPrim
   let chalImplS : QueryImpl (primSpec + W₂) (StateT St ProbComp) :=
-    (fun q₁ => ((primBaseImpl P).liftTarget (StateT St ProbComp)) (.inr q₁)) + implPrf
+    (QueryImpl.mk (spec := primSpec) fun q₁ => ((primBaseImpl P).liftTarget (StateT St ProbComp)) (.inr q₁)) + implPrf
   have hHonChal : ∀ s : St, Inv s →
       ∀ (q : (primSpec + W₂).Domain) out, out ∈ support ((chalImplS q).run s) →
         (honestW q out.1 ∧ ShortAnsAt (primSpec + W₂) (ansBudgetSum primAnsBudget ansW₂) q out.1) ∧

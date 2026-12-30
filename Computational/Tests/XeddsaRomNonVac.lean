@@ -881,7 +881,7 @@ private theorem exists_clampedScalarZMod_ratio {x : ZMod l25519} (hx : x ≠ 0) 
     calc (Sx ∪ Spm).card ≤ Fintype.card (ZMod l25519) := Finset.card_le_univ _
       _ = l25519 := ZMod.card l25519
   have hNonempty : (Sx ∩ Spm).Nonempty := by
-    rw [Finset.nonempty_iff_ne_empty]
+    rw [← Finset.ne_empty_iff_nonempty]
     intro hemp
     have hu := Finset.card_union_add_card_inter Sx Spm
     rw [hemp, Finset.card_empty, add_zero, hSx_card] at hu

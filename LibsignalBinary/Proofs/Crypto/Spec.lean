@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib.Object.StaticTypes
-public import ProofLib.Process.FastElf
+public import ProofLib.Arm64.Object.StaticTypes
+public import ProofLib.Arm64.Process.FastElf
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Proofs.Crypto.Aes.Base
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import

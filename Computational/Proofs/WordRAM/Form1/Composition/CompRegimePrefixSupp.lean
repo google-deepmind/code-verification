@@ -310,6 +310,15 @@ variable {S₀ : Sig} {O : Ops S₀}
 private theorem suppEBy_var {Γ t} {x : Var Γ t} {ρ : Env Γ} {v : t.denote}
     (h : SuppEBy isP opPost (.var x) ρ v) : v = ρ.get x := h
 
+private theorem suppE_op {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'} (tbl : OpQTbl O T')
+    {Γ} {o : O.Op} {a : Expr O Γ (O.dom o)} {ρ : Env Γ} {v : (O.cod o).denote} :
+    SuppE tbl (.op o a) ρ v = (if qFree tbl (.op o a) then v = (Expr.op o a).eval ρ else OpPostVal tbl o v) := rfl
+
+private theorem suppE_op_mp {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'} (tbl : OpQTbl O T')
+    {Γ} {o : O.Op} {a : Expr O Γ (O.dom o)} {ρ : Env Γ} {v : (O.cod o).denote}
+    (h : SuppE tbl (.op o a) ρ v) :
+    if qFree tbl (.op o a) then v = (Expr.op o a).eval ρ else OpPostVal tbl o v := h
+
 private theorem suppEBy_pair {Γ a b} {x : Expr O Γ a} {y : Expr O Γ b} {ρ : Env Γ} {v : (Ty.prod a b).denote}
     (h : SuppEBy isP opPost (.pair x y) ρ v) :
     ∃ va vb, SuppEBy isP opPost x ρ va ∧ SuppEBy isP opPost y ρ vb ∧ v = (va, vb) := h
@@ -449,7 +458,7 @@ private theorem suppEBy_eq_eval_of_pure {S₀ : Sig} {O : Ops S₀}
   | op _ _ _ | bool _ | nat _ | nil | add _ _ | sub _ _ | mulK _ _ | divK _ _ | modK _ _ | lt _ _
   | eqN _ _ | not _ | and _ | cons _ _ | len _ | take _ _ | findB _ _ _ | anyB _ _ _
   | mapB _ _ _ | foldrB _ _ _ _ | tconst _ | tget _ _ | tset _ _ _ =>
-      intro _ _ h hv; simp only [SuppEBy, h, ↓reduceIte] at hv; exact hv
+      intro _ _ h hv; change (if isP _ then _ else _) at hv; simp only [h, ↓reduceIte] at hv; exact hv
 
 private theorem suppE_eval_of_qFree {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') :
@@ -482,7 +491,8 @@ private theorem suppE_eval_of_qFree {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T'
   | _, _, .not _, _, h | _, _, .and _ _, _, h | _, _, .cons _ _, _, h | _, _, .len _, _, h
   | _, _, .take _ _, _, h | _, _, .findB _ _ _, _, h | _, _, .anyB _ _ _, _, h
   | _, _, .mapB _ _ _, _, h | _, _, .foldrB _ _ _ _, _, h | _, _, .tconst _, _, h
-  | _, _, .tget _ _, _, h | _, _, .tset _ _ _, _, h => by simp [SuppE, SuppEBy, h]
+  | _, _, .tget _ _, _, h | _, _, .tset _ _ _, _, h => by
+      change (if qFree tbl _ then _ else _); simp only [h, ↓reduceIte]
 
 theorem suppE_eq_eval_of_qFree {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O T') {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (ρ : Env Γ) {v : t.denote}
@@ -597,7 +607,8 @@ private theorem gsupp_liftE_sub_suppE :
   | op o a _ =>
       intro ρ _ hv; by_cases hqf : qFree tbl (.op o a) = true
       · exact gsupp_liftE_of_qFree_eq I E tbl stbl A₀ _ ρ hqf hv
-      · simp only [SuppE, SuppEBy, OpPostVal, hqf]; by_cases ho : (tbl o).isSome = true
+      · rw [suppE_op]
+        simp only [hqf, OpPostVal]; by_cases ho : (tbl o).isSome = true
         · rw [liftE] at hv; simp only [ho, ↓reduceDIte] at hv ⊢
           dsimp only [wireEval, withOpQ, OpQ.postE] at hv
           obtain ⟨va, -, hv⟩ := mem_gsupp_bind hv; obtain ⟨r, -, hv⟩ := mem_gsupp_bind hv
@@ -851,39 +862,35 @@ private theorem suppE_renExpr_eq :
       (f : ∀ {τ}, Var Γ τ → Var Δ τ) (ρ₁ : Env Γ) (ρ₂ : Env Δ)
       (_ : ∀ {τ} (x : Var Γ τ), ρ₂.get (f x) = ρ₁.get x) (v : t.denote),
       SuppE tbl (renExpr f e) ρ₂ v ↔ SuppE tbl e ρ₁ v
-  | _, _, .var x, _, f, _, _, hf, _ => by simp only [renExpr, SuppE, SuppEBy, hf x]
+  | _, _, .var x, _, f, _, _, hf, _ => by
+      change (_ = _) ↔ (_ = _); rw [hf x]
   | _, _, .none, _, _, _, _, _, _ => Iff.rfl
-  | _, _, .pair a b, _, f, ρ₁, ρ₂, hf, _ | _, _, .appendL _ a b, _, f, ρ₁, ρ₂, hf, _ => by
-      dsimp only [renExpr, SuppE, SuppEBy]
-      exact exists_congr fun _ => exists_congr fun _ =>
+  | _, _, .pair a b, _, f, ρ₁, ρ₂, hf, _ | _, _, .appendL _ a b, _, f, ρ₁, ρ₂, hf, _ =>
+      exists_congr fun _ => exists_congr fun _ =>
         and_congr (suppE_renExpr_eq a f ρ₁ ρ₂ hf _) (and_congr (suppE_renExpr_eq b f ρ₁ ρ₂ hf _) Iff.rfl)
   | _, _, .fst a, _, f, ρ₁, ρ₂, hf, _ | _, _, .snd a, _, f, ρ₁, ρ₂, hf, _
   | _, _, .inl a, _, f, ρ₁, ρ₂, hf, _ | _, _, .inr a, _, f, ρ₁, ρ₂, hf, _
-  | _, _, .some a, _, f, ρ₁, ρ₂, hf, _ => by
-      dsimp only [renExpr, SuppE, SuppEBy]
-      exact exists_congr fun _ => and_congr (suppE_renExpr_eq a f ρ₁ ρ₂ hf _) Iff.rfl
-  | _, _, .letE a b, _, f, ρ₁, ρ₂, hf, _ => by
-      dsimp only [renExpr, SuppE, SuppEBy]
-      exact exists_congr fun va => and_congr (suppE_renExpr_eq a f ρ₁ ρ₂ hf va)
+  | _, _, .some a, _, f, ρ₁, ρ₂, hf, _ =>
+      exists_congr fun _ => and_congr (suppE_renExpr_eq a f ρ₁ ρ₂ hf _) Iff.rfl
+  | _, _, .letE a b, _, f, ρ₁, ρ₂, hf, _ =>
+      exists_congr fun va => and_congr (suppE_renExpr_eq a f ρ₁ ρ₂ hf va)
         (suppE_renExpr_eq b _ (.cons va ρ₁) (.cons va ρ₂) (hf_cons hf va) _)
   | _, _, .ite c a b, _, f, ρ₁, ρ₂, hf, v => by
-      dsimp only [renExpr, SuppE, SuppEBy]
       refine exists_congr fun vc => and_congr (suppE_renExpr_eq c f ρ₁ ρ₂ hf vc) ?_
       cases vc <;> [exact suppE_renExpr_eq b f ρ₁ ρ₂ hf v; exact suppE_renExpr_eq a f ρ₁ ρ₂ hf v]
   | _, _, .caseOpt e n s, _, f, ρ₁, ρ₂, hf, v => by
-      dsimp only [renExpr, SuppE, SuppEBy]
       refine exists_congr fun ve => and_congr (suppE_renExpr_eq e f ρ₁ ρ₂ hf ve) ?_
       cases ve with
       | none => exact suppE_renExpr_eq n f ρ₁ ρ₂ hf v
       | some x => exact suppE_renExpr_eq s _ (.cons x ρ₁) (.cons x ρ₂) (hf_cons hf x) v
   | _, _, .caseSum e l r, _, f, ρ₁, ρ₂, hf, v => by
-      dsimp only [renExpr, SuppE, SuppEBy]
       refine exists_congr fun ve => and_congr (suppE_renExpr_eq e f ρ₁ ρ₂ hf ve) ?_
       cases ve with
       | inl x => exact suppE_renExpr_eq l _ (.cons x ρ₁) (.cons x ρ₂) (hf_cons hf x) v
       | inr y => exact suppE_renExpr_eq r _ (.cons y ρ₁) (.cons y ρ₂) (hf_cons hf y) v
   | _, _, .op o a, _, f, ρ₁, ρ₂, hf, v => by
-      dsimp only [renExpr, SuppE, SuppEBy]
+      change (if qFree tbl (.op o (renExpr f a)) then _ else OpPostVal tbl o v) ↔
+        (if qFree tbl (.op o a) then _ else OpPostVal tbl o v)
       have hq : qFree tbl (.op o (renExpr f a)) = qFree tbl (.op o a) := by simp only [qFree, qFree_renExpr]
       split_ifs with h1 h2 h2
       · rw [show (Expr.op o (renExpr f a)).eval ρ₂ = (renExpr f (.op o a)).eval ρ₂ from rfl,
@@ -959,7 +966,7 @@ private theorem qFree_liftE2EExpr :
       rcases o with p | cc | c
       · have ho : (MT (liftE2EOp (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
             (decT := MP.sp.decT) (encT := MP.sp.encT) (.inl p))).isSome = false := rfl
-        simp only [ho, Bool.not_false, Bool.true_and, E2EPureExpr]; exact iha
+        rw [ho]; exact iha
       · cases cc <;> rfl
       · cases c <;> rfl
   | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
@@ -967,10 +974,12 @@ private theorem qFree_liftE2EExpr :
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
   | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
   | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
-  | letE _ _ iha ihb => dsimp only [liftE2EExpr, qFree, E2EPureExpr]; rw [iha, ihb]
+  | letE _ _ iha ihb =>
+      change (qFree MT _ && qFree MT _) = (E2EPureExpr _ && E2EPureExpr _); rw [iha, ihb]
   | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
   | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
-      dsimp only [liftE2EExpr, qFree, E2EPureExpr]; rw [iha, ihb, ihc]
+      change (qFree MT _ && qFree MT _ && qFree MT _) = (E2EPureExpr _ && E2EPureExpr _ && E2EPureExpr _)
+      rw [iha, ihb, ihc]
 
 private theorem suppE_liftE2EExpr_sub :
     ∀ {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (e : Expr EO Γ t) (ρ : Env Γ)
@@ -1037,12 +1046,17 @@ private theorem suppE_liftE2EExpr_sub :
   | op o a _ =>
       intro ρ v hv; by_cases hp : E2EPureExpr (.op o a) = true
       · have hvEq := suppE_eq_eval_of_qFree MT _ _ (by rw [qFree_liftE2EExpr]; exact hp) hv
-        rw [liftE2EExpr_eval] at hvEq; simp only [SuppE2E, SuppEBy, hp, ↓reduceIte, hvEq, unliftVal_liftVal]
-      · simp only [SuppE2E, SuppEBy, hp]; rcases o with _ | _ | c
+        rw [liftE2EExpr_eval] at hvEq
+        change (if E2EPureExpr (.op o a) then _ else _)
+        simp only [hp, ↓reduceIte, hvEq, unliftVal_liftVal]
+      · change (if E2EPureExpr (.op o a) then _ else _)
+        simp only [hp]; rcases o with _ | _ | c
         · trivial
         · trivial
         · cases c <;> first | trivial |
-            (dsimp only [liftE2EExpr, castExpr, liftE2EOp, SuppE, SuppEBy, qFree, modelRawTbl,
+            (dsimp only [liftE2EExpr, castExpr, liftE2EOp] at hv;
+             replace hv := suppE_op_mp MT hv;
+             dsimp only [qFree, modelRawTbl,
               e2eRawTbl, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, OpPostVal,
               Option.isSome_some, ↓reduceDIte, Option.get_some, pqxdhRawEntry, pqxdhRawPost,
               e2ePbTake, Expr.eval, Env.get, any_env_get_zero, atomicE2EOps,
@@ -1141,7 +1155,7 @@ private theorem suppE_appLiftE_sub {a b : Ty (e2eSig ℓ)} {Γ : List (Ty (atomi
     (ρ : Env Γ) {v : (liftTy (Pt := Pt) b).denote} (hv : SuppE MT (appLiftE f argE) ρ v) :
     ∃ vArg : (liftTy (Pt := Pt) a).denote,
       SuppE MT argE ρ vArg ∧ SuppE2E (Pt := Pt) f (.cons (unliftVal vArg) .nil) (unliftVal v) := by
-  dsimp only [appLiftE, wk1Expr, SuppE, SuppEBy] at hv; obtain ⟨vArg, hvArg, hvBody⟩ := hv
+  obtain ⟨vArg, hvArg, hvBody⟩ := suppEBy_letE hv
   refine ⟨vArg, hvArg, ?_⟩; rw [lifter_liftE2EExpr_eq] at hvBody
   have h1 := (suppE_renExpr_eq MT (liftE2EExpr (Pt := Pt) f) wk1Ren (.cons vArg .nil) (.cons vArg ρ)
     (fun {τ} z => by cases z with | zero => rfl | succ y => exact nomatch y) v).mp hvBody
@@ -1307,9 +1321,8 @@ private theorem suppE2E_eFind_some_mem {K0 : ℕ} {τ : Ty (e2eSig ℓ)} {lE : E
 private theorem callPrim_supp_post (op : E2ECryptoOp)
     {argE : E2EE ((CryptoVerification.E2E.Costed.e2eCryptoOps ℓ P C K).dom op)} {ρ : Env Γ} {vOut : _}
     (h : SuppC2E (Pt := Pt) ((stepH).callPrim op argE) ρ vOut) :
-    E2EOpPostVal (P := P) (C := C) (K := K) (Pt := Pt) (decT := decT) (encT := encT) (.inr (.inr op)) vOut := by
-  dsimp only [mkStepAPqxdhHooks, e2eCryptoOp, SuppC2E, SuppCBy, SuppE2E, SuppEBy, E2EPureExpr,
-    Bool.false_eq_true, ↓reduceIte] at h; exact h
+    E2EOpPostVal (P := P) (C := C) (K := K) (Pt := Pt) (decT := decT) (encT := encT) (.inr (.inr op)) vOut :=
+  h
 
 private theorem sBytes32C_supp_len {ρ : Env Γ} {bs : Bytes} (hbs : SuppC2E (Pt := Pt) (sBytes32C stepH) ρ bs) :
     bs.length ≤ 32 := by
@@ -1580,7 +1593,7 @@ private theorem drvSetBitHaltedE_supp_eq {S : Setup} {ℓ : ℕ} {Pt : Type}
     d.1 = (σE.eval ρ).1 ∧ d.2.2.2.1 = (σE.eval ρ).2.2.2.1 ∧
       d.2.2.2.2.1 = (σE.eval ρ).2.2.2.2.1 ∧ d.2.2.2.2.2.1 = (σE.eval ρ).2.2.2.2.2.1 := by
   have hqf : qFree (modelRawTbl ℓ Pt W MP) (drvSetBitHaltedE σE bE) = true := by
-    unfold drvSetBitHaltedE; rw [qFree_lift1Expr]; simp [qFree, hσ, hb, drvSetBitE, E2EPureExpr]
+    unfold drvSetBitHaltedE; rw [qFree_lift1Expr, e2ePureExpr_of_fast _ rfl]; simp only [qFree, hσ, hb, Bool.and_self]
   rw [suppE_eq_eval_of_qFree _ _ ρ hqf hd]
   let argTy : Ty (e2eSig ℓ) := .prod (e2eDrvStateTy S ℓ) .bool
   let xArg := unliftVal (Pt := Pt) (t := argTy) (σE.eval ρ, bE.eval ρ)
@@ -2201,8 +2214,8 @@ private theorem testBFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyIndState
           simp only [eval_v_cons, eval_v_refl, env_get_zero] at hvrsEq
           subst hvstEq hvrsEq; exact delta_map_resp hstEq (fun _ h => h) (fun _ h => h) fun hKi => by
             rw [hrEq]; by_cases hb : (ρ.get stV).1 = true
-            · simp only [hb, ↓reduceIte, E2EKiRespShort]; exact (hKi.2.2.2 rFound hrMem).1
-            · simp only [hb, E2EKiRespShort]; exact (hKi.2.2.2 rFound hrMem).2
+            · simp only [hb, ↓reduceIte]; exact (hKi.2.2.2 rFound hrMem).1
+            · simp only [hb]; exact (hKi.2.2.2 rFound hrMem).2
   | some eFound =>
       have heMem := suppE2E_eFind_some_mem hvo1 rfl; dsimp only [stSess] at heMem; ev_e2e_at heMem
       have hrEq := suppE2E_pure_eq (suppE2E_rsE_fst h2) rfl
@@ -2215,8 +2228,8 @@ private theorem testBFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyIndState
       simp only [eval_v_cons, eval_v_refl, env_get_zero] at hvssEq
       subst hvstEq hvssEq; exact delta_map_sess hstEq (fun _ h => h) (fun _ h => h) fun hKi => by
         rw [hrEq]; by_cases hb : (ρ.get stV).1 = true
-        · simp only [hb, ↓reduceIte, E2EKiRespShort]; exact (hKi.2.2.1 eFound heMem).1
-        · simp only [hb, E2EKiRespShort]; exact (hKi.2.2.1 eFound heMem).2
+        · simp only [hb, ↓reduceIte]; exact (hKi.2.2.1 eFound heMem).1
+        · simp only [hb]; exact (hKi.2.2.1 eFound heMem).2
 
 private theorem ro1KeyRealB_supp_delta {stV : Var Γ (e2eKeyIndStateTy ℓ S)} {secE : E2EE (PB 192)}
     {ρ : Env Γ} {out : _} {kqShort : Prop}
@@ -2225,7 +2238,7 @@ private theorem ro1KeyRealB_supp_delta {stV : Var Γ (e2eKeyIndStateTy ℓ S)} {
   unfold ro1KeyRealB bindV at hout; obtain ⟨_, hdk, hret⟩ := hout
   have hrEq := suppE2E_pure_eq (suppE2E_rsE_fst hret) rfl; dsimp only [rDrKeyE] at hrEq; ev_e2e_at hrEq
   have hstEq : out.2 = ρ.get stV := by
-    have h := suppE2E_rsE_snd hret; simpa only [SuppE2E, SuppEBy, v, Ext.wk, Ext.refl, Ext.step, env_get_succ] using h
+    have h := suppE2E_v_eq (suppE2E_rsE_snd hret); simpa only [eval_v_cons, eval_v_refl] using h
   rw [hrEq, hstEq]; exact ⟨id, id, fun _ _ => callPrim_supp_post .hkdfDerive96 hdk, fun _ _ _ h => h⟩
 
 private theorem revealBFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyIndStateTy ℓ S)}
@@ -2499,7 +2512,7 @@ private theorem extSmStepC_supp_all (qStart nCorr nPrins : ℕ)
     obtain ⟨_, hP, hbody⟩ := suppEBy_letE hd'
     obtain ⟨vσ1, _, hvσ1, hvm1, rfl⟩ := suppEBy_pair hP
     have hvσ1Eq : vσ1 = σE.eval ρ := (suppE2E_eq_eval_of_pure eσ ρ' heσ hvσ1).trans hEq; subst hvσ1Eq
-    have hlen := suppE2E_start_listSetE_len qStart (drvInstMeta eσ) idxE valE ρ' (by simp [drvInstMeta, E2EPureExpr, heσ]) hvm1
+    have hlen := suppE2E_start_listSetE_len qStart (drvInstMeta eσ) idxE valE ρ' heσ hvm1
     rw [suppE2E_eq_eval_of_pure _ _ (e2ePureExpr_of_fast _ rfl) hbody]
     dsimp only [drvBase, drvCorrPrins, drvRevSpks, drvInsts, drvInstMeta] at hlen ⊢; ev_e2e_at hlen; ev_e2e
     rw [hEq] at hlen; exact ⟨rfl, rfl, hlen.trans_le (List.length_take_le' qStart _), fun h => ⟨h.1, h.2.1, h.2.2⟩⟩

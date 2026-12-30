@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64 -- proof-setup: allow-public-import
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.RustStd -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Common.AllocIfaceDefs -- proof-setup: allow-public-import
@@ -18,7 +18,7 @@ public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Protocol.SessionClone0 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.SessionClone1 -- proof-setup: allow-public-import
 public import GeneratedLean.BugInjectionMutantAtoms -- proof-setup: allow-public-import
-import ProofLib.VDec
+import ProofLib.Arm64.VDec
 import VerifiedLibraries.MuslRust
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import BugInjection.Proofs.Computational.SynSkipKey.Bug15MkCloneFullDecomp

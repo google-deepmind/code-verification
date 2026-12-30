@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib.Solvers
-public meta import ProofLib.Solvers
+public import ProofLib.Arm64.Solvers
+public meta import ProofLib.Arm64.Solvers
 public import Computational.Specifications.MainSecurity.OracleWordRAM
 public import Computational.Specifications.MainSecurity.RAMCore
 public import Computational.Proofs.MainSecurity.BitCodecProofs  -- proof-setup: allow-public-import registers @[bound_simp]/@[bit_schema_simp] rules on BitCodec length lemmas

@@ -286,7 +286,7 @@ theorem le_inSecKeyInd1KeyHndlMPrim {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Ze
 /-! ### `keyInd1KeyHndl_advantage_eq_of_deqOnAnsAt` via Counter-Capped HNDL Oracle -/
 
 private def pqxdhKeyIndImpl1KeyHndlCapped (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S × ℕ × ℕ) ProbComp) := fun q =>
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S × ℕ × ℕ) ProbComp) := QueryImpl.mk fun q =>
   StateT.mk fun s =>
     let st := s.1
     let rOn := s.2.1
@@ -1006,7 +1006,7 @@ private theorem supportAnsAt_ramStepWithin_eq_of_not_query {ι : Type} {W : Orac
       supportAnsAt (spec := W) ans₁ (ramStepWithin (spec := W) w RAMMacros.none maxTime p c) := by
   unfold ramStepWithin
   cases hp : p[c.pc]? with
-  | none => rfl
+  | none => simp [supportAnsAt]
   | some ins =>
       dsimp only; split_ifs
       · cases ins with
@@ -1014,16 +1014,17 @@ private theorem supportAnsAt_ramStepWithin_eq_of_not_query {ι : Type} {W : Orac
         | rand dst hi =>
             ext st
             simp only [ramStep, hp, bind_assoc, pure_bind, mem_supportAnsAt_query_inl_bind]
-            constructor <;> (rintro ⟨v, hv⟩; refine ⟨v, ?_⟩; split_ifs at hv ⊢ <;>
-              (try simp only [mem_supportAnsAt_pure] at hv ⊢) <;>
-              (try split_ifs at hv ⊢ <;> simp only [mem_supportAnsAt_pure] at hv ⊢) <;> exact hv)
+            refine exists_congr fun v => ?_
+            split_ifs
+            · dsimp only; split_ifs <;> simp only [mem_supportAnsAt_pure]
+            · simp only [mem_supportAnsAt_pure]
         | «macro» _ _ _ _ _ => ext st; simp [ramStep, hp, RAMMacros.none, mem_supportAnsAt_pure]
         | const _ _ | copy _ _ | bin _ _ _ _ | load _ _ | store _ _ | jump _ | branch _ _
         | halt _ _ =>
             ext st; simp only [ramStep, hp]
             (try split_ifs) <;> simp only [pure_bind, mem_supportAnsAt_pure] <;>
-              (try split_ifs <;> simp only [mem_supportAnsAt_pure])
-      · rfl
+              (split_ifs <;> simp only [mem_supportAnsAt_pure])
+      · simp [supportAnsAt]
 
 private theorem supportAnsAt_ramStepWithin_eq_of_query_ansEq {ι : Type} {W : OracleSpec ι}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
@@ -1044,7 +1045,7 @@ private theorem supportAnsAt_ramStepWithin_eq_of_query_ansEq {ι : Type} {W : Or
       constructor <;>
         (rintro ⟨ans, hSh, hRest⟩; refine ⟨ans, hSh, ?_⟩;
          split_ifs at hRest ⊢ <;>
-           (try simp only [pure_bind] at hRest ⊢; try split_ifs at hRest ⊢) <;>
+           (simp only [pure_bind] at hRest ⊢; try split_ifs at hRest ⊢) <;>
            simpa [mem_supportAnsAt_pure] using hRest)
     · ext st; simp [mem_supportAnsAt_pure]
   · ext st; simp [mem_supportAnsAt_pure]
@@ -1214,7 +1215,9 @@ private theorem isQueryBoundP_zero_restrictAnsAt_liftProbComp {S : Setup}
   | pure _ => simp
   | query_bind u mx ih =>
       rw [liftProbComp_query_bind_keyInd]
-      simp only [simulateQ_bind, simulateQ_oracleSpec_query, restrictAnsAt]
+      have hQ : restrictAnsAt (spec := keyIndSpec S) ansK (.inl u) =
+          query (spec := unifSpec + MainSecurity.specAnsAt (keyIndSpec S) ansK) (.inl u) := rfl
+      simp only [simulateQ_bind, simulateQ_oracleSpec_query, hQ]
       rw [isQueryBoundP_query_bind_iff']
       exact ⟨Or.inl id, fun v => by simpa [badSumPred] using ih v⟩
 
@@ -1225,8 +1228,11 @@ private theorem support_restrictAnsAt_liftProbComp {S : Setup}
   induction pc using OracleComp.inductionOn with
   | pure _ => simp
   | query_bind u mx ih =>
-      rw [liftProbComp_query_bind_keyInd]; ext y
-      simp [simulateQ_bind, restrictAnsAt, ih]
+      rw [liftProbComp_query_bind_keyInd]
+      have hQ : restrictAnsAt (spec := keyIndSpec S) ansK (.inl u) =
+          query (spec := unifSpec + MainSecurity.specAnsAt (keyIndSpec S) ansK) (.inl u) := rfl
+      ext y
+      simp [simulateQ_bind, hQ, ih]
 
 private theorem support_liftProbComp_keyInd {S : Setup} {α : Type} (pc : ProbComp α) :
     support (liftM pc : OracleComp (unifSpec + keyIndSpec S) α) = support pc := by
@@ -1683,7 +1689,7 @@ private theorem ramStepWithin_shiftLift8_next_loc {ι : Type} {W : OracleSpec ι
       | halt _ _ =>
           exfalso
           simp only [shiftLiftInstr8, ramStep, hpc', hIns, Option.map_some] at hst
-          split_ifs at hst <;> (try simp only [pure_bind] at hst; try split_ifs at hst) <;>
+          split_ifs at hst <;> (simp only [pure_bind] at hst; try split_ifs at hst) <;>
             simp [mem_supportAnsAt_pure] at hst
 
 /-- Transfers `ramMPrimCountAt` and `ramMPrimWordsAt` across `shiftLift8` under `CfgLiftRel`
@@ -1791,7 +1797,7 @@ all other queries delegate to `R.impl`. -/
     (R : CostedReduction O I (bhTargetGameSpec S ℓ (BitVec 512)) (e2eTargetGameCodec S ℓ Pt)
       .unit .unit .bool .bool) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT R.σ.denote (OracleComp (unifSpec + keyIndSpec S))) := fun q =>
+      (StateT R.σ.denote (OracleComp (unifSpec + keyIndSpec S))) := QueryImpl.mk fun q =>
   match q with
   | .inr (.inl (.inl .revealDhSecrets)) =>
       StateT.mk fun s => do
@@ -1839,12 +1845,14 @@ theorem deqS_hndlWrapKindRed_reSampR {S : Setup} {ℓ : ℕ} {Pt : Type}
     (R : CostedReduction O I (bhTargetGameSpec S ℓ (BitVec 512)) (e2eTargetGameCodec S ℓ Pt)
       .unit .unit .bool .bool)
     (B_A : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) Bool) :
-    DEqS I.fwdU (hndlWrapKindRed (reSampR f R) B_A) (hndlWrapKindRed R B_A) := by
+    DEqS (QueryImpl.mk fun n => I.fwdU n)
+      (hndlWrapKindRed (reSampR f R) B_A) (hndlWrapKindRed R B_A) := by
   unfold hndlWrapKindRed
   refine (eval_reSampC f hf R.init _).bind fun ⟨_, s⟩ => ?_
   have hSim : ∀ {α : Type} (oa : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) α)
       (s₀ : R.σ.denote),
-      DEqS I.fwdU ((simulateQ (hndlWrapKindImpl (reSampR f R)) oa).run s₀)
+      DEqS (QueryImpl.mk fun n => I.fwdU n)
+        ((simulateQ (hndlWrapKindImpl (reSampR f R)) oa).run s₀)
         ((simulateQ (hndlWrapKindImpl R) oa).run s₀) := by
     intro α oa
     induction oa using OracleComp.inductionOn with
@@ -1852,7 +1860,8 @@ theorem deqS_hndlWrapKindRed_reSampR {S : Setup} {ℓ : ℕ} {Pt : Type}
     | query_bind q mx ih =>
         intro s₀
         simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query]
-        have hStep : DEqS I.fwdU ((hndlWrapKindImpl (reSampR f R) q).run s₀)
+        have hStep : DEqS (QueryImpl.mk fun n => I.fwdU n)
+            ((hndlWrapKindImpl (reSampR f R) q).run s₀)
             ((hndlWrapKindImpl R q).run s₀) := by
           rcases q with _ | ((kq | _) | _)
           · exact DEqS.refl _
@@ -1877,7 +1886,7 @@ theorem deqOnAnsAt_hndlWrapKindRed_reSampR {S : Setup} {ℓ : ℕ} {Pt : Type}
       (hndlWrapKindRed (reSampR f R) B_A) (hndlWrapKindRed R B_A) := by
   have hDeqS := deqS_hndlWrapKindRed_reSampR f hf R B_A
   intro σ impl hCoin s
-  let impl' : QueryImpl (unifSpec + keyIndSpec S) (StateT σ ProbComp) := fun q => match q with
+  let impl' : QueryImpl (unifSpec + keyIndSpec S) (StateT σ ProbComp) := QueryImpl.mk fun q => match q with
     | .inl u => impl (.inl u)
     | .inr kq => StateT.mk fun s0 =>
         (simulateQ impl (restrictAnsAt (spec := keyIndSpec S) ansB (.inr kq))).run s0
@@ -1889,14 +1898,22 @@ theorem deqOnAnsAt_hndlWrapKindRed_reSampR {S : Setup} {ℓ : ℕ} {Pt : Type}
     | pure _ => intro _; simp
     | query_bind q _ ih =>
         intro st
-        rcases q with u | kq <;>
-          simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt,
-            simulateQ_oracleSpec_query, StateT.run_bind, impl'] <;>
+        rcases q with u | kq
+        · have hR : restrictAnsAt (spec := keyIndSpec S) ansB (.inl u) =
+              query (spec := unifSpec + MainSecurity.specAnsAt (keyIndSpec S) ansB) (.inl u) := rfl
+          have hI : impl' (.inl u) = impl (.inl u) := rfl
+          simp only [simulateQ_bind, simulateQ_spec_query, hR, simulateQ_oracleSpec_query,
+            StateT.run_bind, hI]
+          exact bind_congr fun p => ih p.1 p.2
+        · have hI : (impl' (.inr kq)).run st =
+              (simulateQ impl (restrictAnsAt (spec := keyIndSpec S) ansB (.inr kq))).run st := rfl
+          simp only [simulateQ_bind, simulateQ_spec_query, StateT.run_bind, hI]
           exact bind_congr fun p => ih p.1 p.2
   rw [hAux _ s, hAux _ s]
   refine hDeqS σ impl' (fun n st => ?_) s
+  have hI : impl' (.inl n) = impl (.inl n) := rfl
   simpa [e2eKeyIndTargetIface, Computational.Proofs.WordRAM.Session.MapsCongr.advCoin,
-    simulateQ_oracleSpec_query, impl'] using hCoin n st
+    QueryImpl.mk_apply, simulateQ_oracleSpec_query, hI] using hCoin n st
 
 /-- `QueryBounded` invariance for `hndlWrapKindRed` across `reSampR`. -/
 theorem hndlWrapKindRed_reSampR_queryBounded_iff {S : Setup} {ℓ : ℕ} {Pt : Type}

@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64 -- proof-setup: allow-public-import
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
 public import GeneratedLean.BugInjectionMutantAtoms -- proof-setup: allow-public-import
@@ -23,7 +23,7 @@ public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Cli.HandshakeTryDecrypt0 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeTryDecrypt3f1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.RatchetTryDecrypt0 -- proof-setup: allow-public-import
-import ProofLib.VDec
+import ProofLib.Arm64.VDec
 import VerifiedLibraries.RustStd
 import LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures
 import LibsignalBinary.Proofs.Crypto.Aes.CbcDefs

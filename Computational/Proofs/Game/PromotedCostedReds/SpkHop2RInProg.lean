@@ -13,7 +13,7 @@ public import Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs
 import Computational.Proofs.E2E.Dsl.DrSessionSim
 import Computational.Proofs.E2E.Dsl.SpqrSim
 import Computational.Proofs.ReductionDsl.SM.GameCosted
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Promoted `CostedReduction` Witnesses for `hop2PrgRedK` and `hop2PrfRedK`
@@ -217,7 +217,8 @@ private theorem hop2DHC_eval_and_inv (M : HMode (extractPtPrfIface ℓ Pt))
       exact hop2DecryptM_run P g sc msg rc rk' ckR ck.key ⟨none, rc, none⟩ gs aux'
   have hNoneInv : ∀ r ∈ support (pure ((none : Hop2Out Pt ℓ), (gs, aux)) : Hop2Comp Pt _),
       Hop2RecvInv C K gs aux r := by
-    intro r hr; supp_norm; subst hr; exact ⟨rfl, Nat.le_succ _, rfl, fun _ _ _ _ _ h => by cases h⟩
+    intro r hr; simp only [support_pure, Set.mem_singleton_iff] at hr; subst hr
+    exact ⟨rfl, Nat.le_succ _, rfl, fun _ _ _ _ _ h => by cases h⟩
   set dtVal : Option Pt := match decT msg.senderRatchetKey with
     | none => none | some T => if T = 0 ∨ encT T ≠ msg.senderRatchetKey then none else some T
   let t0 : Ty ASig := .prod (.opt PtT) (.prod .bool (.prod (hop2ChallTy ℓ Pt) (.prod (hop2AuxTy ℓ Pt)
@@ -377,7 +378,8 @@ private theorem hop2DHC_eval_and_inv (M : HMode (extractPtPrfIface ℓ Pt))
               · rw [mem_support_bind_iff] at hr; obtain ⟨shOpt, -, hr⟩ := hr
                 rcases shOpt with _ | ⟨idx2, rk2, ckS, pend⟩
                 · exact hNoneInv r hr
-                · supp_norm; subst hr; exact ⟨rfl, Nat.le_succ _, rfl, (hfdOf idx2 rk2 ckS pend).2⟩
+                · simp only [support_pure, Set.mem_singleton_iff] at hr; subst hr
+                  exact ⟨rfl, Nat.le_succ _, rfl, (hfdOf idx2 rk2 ckS pend).2⟩
           · simp only [htk, decide_false, Bool.false_eq_true, ↓reduceIte]
             have hstep := hM.stepC_eval (.fst (.fst (.snd (.snd .v1))))
               (sGrp .ptDh (.pair (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0)) ρT
@@ -469,7 +471,8 @@ private theorem hop2RecvC_eval_and_inv (M : HMode (extractPtPrfIface ℓ Pt))
   cases htry : SignalMessage.tryFrom protoSignalCodec c with
   | error _ =>
     refine ⟨by simp only [comp_eval_ret, StateT.run_pure]; rfl, fun r hr => by
-      supp_norm; subst hr; exact ⟨rfl, Nat.le_succ _, rfl, fun _ _ _ _ _ h => by cases h⟩⟩
+      simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr; subst hr
+      exact ⟨rfl, Nat.le_succ _, rfl, fun _ _ _ _ _ h => by cases h⟩⟩
   | ok msg =>
     dsimp only
     let parsedVal : (ReductionDsl.signalParsedT (ℓ := ℓ) (Pt := Pt)).denote :=
@@ -601,7 +604,8 @@ theorem hop2DlArmC_eval_and_inv (M : HMode (extractPtPrfIface ℓ Pt))
       ∀ r ∈ support (pure ((none : Option (RecvResult (Plain ℓ))), (st, aux)) : Hop2Comp Pt _),
         SmReachBounded C K (qRem + 1) r.2.1 ∧ Hop2AuxBounded (qRem + 1) r.2.2 :=
     ⟨by rw [map_pure]; rfl, fun r hr => by
-      supp_norm; subst hr; exact ⟨hRem.mono (Nat.le_succ _), hAuxRem.mono (Nat.le_succ _)⟩⟩
+      simp only [support_pure, Set.mem_singleton_iff] at hr; subst hr
+      exact ⟨hRem.mono (Nat.le_succ _), hAuxRem.mono (Nat.le_succ _)⟩⟩
   by_cases hwin : st.win
   · simp only [hwin, ↓reduceIte, liftVal, comp_eval_ret, StateT.run_pure]; exact hSkip
   · simp only [hwin, Bool.false_eq_true, ↓reduceIte]
@@ -666,7 +670,8 @@ theorem hop2DlArmC_eval_and_inv (M : HMode (extractPtPrfIface ℓ Pt))
         have hlazyRem : aux2.lazy.length ≤ qRem + 1 := by have := hAuxRem.1; bound_solve
         have hmadeRem : aux2.made.length ≤ qRem + 1 := hmade2.symm ▸ hAuxRem.2
         rcases res with _ | ⟨⟨st', t', i', m'⟩, uOpt⟩
-        · supp_norm; subst hfin; exact ⟨hRem.mono (Nat.le_succ qRem), ⟨hlazyRem, by bound_solve⟩⟩
+        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hfin; subst hfin
+          exact ⟨hRem.mono (Nat.le_succ qRem), ⟨hlazyRem, by bound_solve⟩⟩
         · simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, pure_bind,
             support_pure, Set.mem_singleton_iff] at hfin; subst hfin
           exact ⟨smReachBounded_accept C K hRem party (hstInv st' t' i' m' uOpt rfl) rec_.pos,
@@ -697,7 +702,9 @@ theorem hop2IjArmC_eval_and_inv (M : HMode (extractPtPrfIface ℓ Pt))
   by_cases href : st.win || (st.inTransit party.other c).isSome || !(st.safeInj 3) ||
       !(ratchetKeyAdmissible protoSignalCodec decT encT c)
   · simp only [href, ↓reduceIte, liftVal, comp_eval_ret, StateT.run_pure, map_pure]
-    exact ⟨rfl, fun r hr => by supp_norm; subst hr; exact ⟨hRem.mono (Nat.le_succ _), hAuxRem.mono (Nat.le_succ _)⟩⟩
+    exact ⟨rfl, fun r hr => by
+      simp only [support_pure, Set.mem_singleton_iff] at hr; subst hr
+      exact ⟨hRem.mono (Nat.le_succ _), hAuxRem.mono (Nat.le_succ _)⟩⟩
   · simp only [href, Bool.false_eq_true, ↓reduceIte, liftVal]; rw [StateT.run_bind, StateT.run_lift, bind_assoc]
     let ρ₁ : Env [GhostStT, t0] := .cons (st.st party) ρ₀
     have hunif : (liftM ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) : Hop2Comp Pt (BitVec 256)) = hop2Unif (Pt := Pt) := rfl
@@ -764,7 +771,8 @@ theorem hop2IjArmC_eval_and_inv (M : HMode (extractPtPrfIface ℓ Pt))
       have hlazyRem : aux2.lazy.length ≤ qRem + 1 := by have := hAuxRem.1; bound_solve
       have hmadeRem : aux2.made.length ≤ qRem + 1 := hmade2.symm ▸ hAuxRem.2
       rcases res with _ | ⟨⟨st', t', i', m'⟩, uOpt⟩
-      · supp_norm; subst hfin; exact ⟨hRem.mono (Nat.le_succ qRem), ⟨hlazyRem, by bound_solve⟩⟩
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hfin; subst hfin
+        exact ⟨hRem.mono (Nat.le_succ qRem), ⟨hlazyRem, by bound_solve⟩⟩
       · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hfin
         split_ifs at hfin <;>
           (simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hfin; subst hfin)
@@ -932,7 +940,8 @@ theorem hop2PrgRedK_eval (ℓ q qep k : ℕ) (s : BitVec 256)
   have hk16 : k < 16 := by unfold spkSwapHybridCount at hk; bound_solve
   funext chall; dsimp only [evalSpkSwapPrgHybrid]; unfold hop2PrgRedK
   simp only [hℓ, hk16, and_self, ↓reduceIte, hop2PrgRedKReal]
-  let prfReal : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp := fun I => pure ((extractPRF C.F encPt).tag chall.1 I)
+  let prfReal : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp :=
+    QueryImpl.mk fun I => pure ((extractPRF C.F encPt).tag chall.1 I)
   rw [eval_redCoinToPrf (hop2GameRed (ℓ := ℓ) C K Dh encPt encT decT idA idB lam (prgCoinMode (ℓ := ℓ) (Pt := Pt)) q qep k)
       prfReal (fun _ => A) (s, chall),
     redCoinToPrf_hop2GameRed_prgCoinMode C K Dh encPt encT decT idA idB lam q qep k,

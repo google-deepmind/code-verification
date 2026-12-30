@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
@@ -346,7 +346,9 @@ theorem wire_uuidTryParse_eq (bs : List (BitVec 8)) :
               cases b with | mk arr => rw [ByteArray.toList.eq_1, byteArray_loop_eq arr 0 []]; simp
             unfold urnPrefix CryptoVerification.LibsignalTripleRatchetRepr.utf8
             rw [String.toUTF8_eq_toByteArray, ← String.utf8Encode_toList, List.utf8Encode.eq_1,
-              hba, List.toList_data_toByteArray, String.utf8EncodeChar_eq_utf8EncodeCharFast]
+              hba]
+            dsimp only
+            rw [String.utf8EncodeChar_eq_utf8EncodeCharFast]
             decide
           have hurn_len : urnPrefix.length = 9 := by rw [hurn_eq]; rfl
           have hpfx : (bs.take 9 == uuidUrnPrefix) = true ↔ urnPrefix.isPrefixOf bs = true := by

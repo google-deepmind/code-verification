@@ -517,7 +517,8 @@ variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
 /-- Wire-level clamping map applying `clampTag g x` to `.inr ⟨g, x⟩` answers (coins unchanged). -/
 @[expose] def clampWire
     (clampTag : (g : I.Tag) → (I.dom g).denote → (I.cod g).denote → (I.cod g).denote) :
-    QueryImpl (unifSpec + wireSpec I) (OracleComp (unifSpec + wireSpec I))
+    QueryImpl (unifSpec + wireSpec I) (OracleComp (unifSpec + wireSpec I)) where
+  toFun
   | .inl u => liftM ((unifSpec + wireSpec I).query (.inl u))
   | .inr ⟨g, x⟩ => do
       let a ← liftM ((unifSpec + wireSpec I).query (.inr ⟨g, x⟩))
@@ -526,7 +527,8 @@ variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
 /-- Answer-restricted clamped wire implementation into `specWhere (wireSpec I) P`. -/
 @[expose] def clampImplWhere (P : ∀ q : (wireSpec I).Domain, (wireSpec I).Range q → Prop)
     (clampTag : (g : I.Tag) → (I.dom g).denote → (I.cod g).denote → (I.cod g).denote) :
-    QueryImpl (unifSpec + wireSpec I) (OracleComp (unifSpec + specWhere (wireSpec I) P))
+    QueryImpl (unifSpec + wireSpec I) (OracleComp (unifSpec + specWhere (wireSpec I) P)) where
+  toFun
   | .inl u => liftM ((unifSpec + specWhere (wireSpec I) P).query (.inl u))
   | .inr ⟨g, x⟩ => do
       let sub ← liftM ((unifSpec + specWhere (wireSpec I) P).query (.inr ⟨g, x⟩))
@@ -1006,7 +1008,7 @@ theorem genClamp_ite {A₀ clampTag w enc A B Γ t}
   obtain ⟨hlE, tE, hbE, okE⟩ := hE
   obtain ⟨hlC, tC, hbC, okC⟩ := hC
   obtain ⟨hlD, tD, hbD, okD⟩ := hD
-  refine ⟨fun offs dst o => by simp [codeIte, hlE, hlC, hlD, iteHead_length]; try omega,
+  refine ⟨fun offs dst o => by simp [codeIte, hlE, hlC, hlD, iteHead_length]; omega,
     fun ρ => tE ρ + (if b.eval ρ then tC ρ else tD ρ) + 6,
     fun ρ => by
       have := hbE ρ; have := hbC ρ; have := hbD ρ

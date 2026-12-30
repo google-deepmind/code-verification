@@ -23,7 +23,7 @@ public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr  
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepWalk  -- proof-setup: allow-public-import
 public import Computational.Specifications.Pqxdh.Security.AbstractInSec  -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import Computational.Proofs.E2E.Dsl.HaltedDrSessionSimAux
 import Computational.Proofs.E2E.Dsl.HaltedDrSessionSimDispatch
 import Computational.Proofs.E2E.Dsl.HaltedStartSessionSim

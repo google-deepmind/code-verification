@@ -1310,10 +1310,20 @@ theorem substQueryRed_eval {S : Sig} {O : Ops S}
         refine bind_congr fun u => ?_
         exact ih u s rSt
       | inr t =>
+        have hR' : R'.impl (Sum.inr t) = (StateT.mk fun s => do
+            let p ← R'.handle.eval (Env.cons s (Env.cons (C_game.qenc t) Env.nil))
+            pure (C_game.rdec t p.1, p.2)) := rfl
+        have hR : R.impl (Sum.inr t) = (StateT.mk fun s => do
+            let p ← R.handle.eval (Env.cons s (Env.cons (C_game.qenc t) Env.nil))
+            pure (C_game.rdec t p.1, p.2)) := rfl
+        have hR'h : R'.handle =
+            .bind (substQueryComp mapSamp qImpl envFst2 (.snd (.var .zero)) R.handle)
+              (.ret (.pair (.fst (.fst (.var .zero)))
+                (.pair (.snd (.fst (.var .zero))) (.snd (.var .zero))))) := rfl
         simp only [OracleQuery.input_query, OracleQuery.cont_query,
-          id_map, CostedReduction.impl, ReductionDsl.handlerImpl,
-          simulateQ_bind, StateT.run_bind, StateT.run_mk]
-        dsimp only [R', Comp.eval, Expr.eval, Env.get]
+          id_map, hR', hR, simulateQ_bind, StateT.run_bind, StateT.run_mk]
+        rw [hR'h]
+        dsimp only [Comp.eval, Expr.eval, Env.get]
         rw [bind_assoc, substQueryComp_eval mapSamp qImpl simImpl hSamp hQuery envFst2
           (.snd (.var .zero)) R.handle (.cons (s, rSt) (.cons (C_game.qenc t) .nil))]
         simp only [evalEnvMap, envFst2, Expr.eval, Env.get,

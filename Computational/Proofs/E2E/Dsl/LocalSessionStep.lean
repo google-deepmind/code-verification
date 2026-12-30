@@ -148,8 +148,9 @@ theorem eval_instIkACorrTblE (nPrins : ℕ) {Γ : List (Ty (e2eSig ℓ))}
   have htakePr : σ.prins.take nPrins = σ.prins := List.take_of_length_le hprLen
   unfold instIkACorrTblE
   simp only [eLet, eval_orE, eCaseOpt, eAny, v, ext_refl_wk, ext_step_wk, Expr.eval,
-    eval_initPrinOptVal, env_get_zero, env_get_succ, eval_e2ePureOp, E2EPureOp.eval,
+    eval_initPrinOptVal, env_get_zero, env_get_succ, eval_e2ePureOp,
     hsid, hik, hpr, htakePr, sidOfV_sidV, bhE2EInstIkACorr]
+  dsimp only [E2EPureOp.eval]
   congr 1
   · cases bhDrvSessionInitPrin? d.sid with | none => rfl | some u => exact hct u
   · apply List.any_congr rfl; rintro ⟨u, _⟩; rw [hct u]

@@ -259,7 +259,7 @@ private theorem support_liftP_eq {S : Sig} {ι : Type} {T : OracleSpec.{0, 0} ι
     (hfwd : ∀ n, support (I.fwdU n) = Set.univ) {α : Type} (p : ProbComp α) :
     support (I.liftP p) = support p := by
   induction p using OracleComp.inductionOn with
-  | pure _ => rfl
+  | pure _ => simp only [Iface.liftP, simulateQ_pure, support_pure]
   | query_bind n k ih =>
     change support (I.fwdU n >>= fun u => I.liftP (k u)) = support (query n >>= k)
     ext x; simp only [mem_support_bind_iff, hfwd, Set.mem_univ, true_and]
@@ -296,7 +296,8 @@ private def qSlotRawLocal (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [Sa
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (nf : Bool) (qSim : ℕ) : QueryImpl
       (unifSpec + AEADScheme.otccaSpec (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LCt)
-      (StateT ((Ty.tbl (saltSlotStAtomTy ℓ Pt)).denote) (OracleComp (unifSpec + FsPubSpec ℓ Pt)))
+      (StateT ((Ty.tbl (saltSlotStAtomTy ℓ Pt)).denote) (OracleComp (unifSpec + FsPubSpec ℓ Pt))) where
+  toFun
   | .inl n => StateT.lift ((fsaeadHeaderIface ℓ Pt).fwdU n)
   | .inr (.inl (h, m)) => StateT.mk fun tbl =>
       Prod.map (Option.map (wireSaltCtOfV (ℓ := ℓ) (Pt := Pt))) id <$>
@@ -330,7 +331,7 @@ private theorem support_liftNoQuerySlotComp_subset
   have hfs := fun {Δ u} (e : Expr (atomicFsOps ℓ Pt C encT) Δ u) (ρ' : Env Δ) =>
     liftFsExpr_eval (Dh := Dh) (encPt := encPt) (lam := lam) e ρ'
   induction c with
-  | ret _ => simp only [liftNoQuerySlotComp, Comp.eval, hfs]; exact Set.Subset.rfl
+  | ret _ => simp only [liftNoQuerySlotComp, Comp.eval, hfs, support_pure]; exact Set.Subset.rfl
   | bind _ _ ihc ihk =>
     simp only [hasNoQuery, Bool.and_eq_true] at hno
     exact support_bind_mono (ihc hno.1 ρ) fun x => ihk hno.2 (.cons x ρ)
@@ -348,32 +349,32 @@ private theorem support_liftNoQuerySlotComp_subset
   | iter n e _ ih =>
     simp only [hasNoQuery] at hno; simp only [liftNoQuerySlotComp, Comp.eval, hfs]; generalize e.eval ρ = a
     induction n generalizing a with
-    | zero => exact Set.Subset.rfl
+    | zero => simp [ReductionDsl.iterM]
     | succ _ ihm => exact support_bind_mono (ih hno _) ihm
   | findM K l _ ih | anyM K l _ ih =>
     simp only [hasNoQuery] at hno; simp only [liftNoQuerySlotComp, Comp.eval, hfs]; generalize (l.eval ρ).take K = xs
     induction xs with
-    | nil => exact Set.Subset.rfl
-    | cons _ _ ihs => exact support_bind_mono (ih hno _) fun b => by cases b <;> [exact ihs; exact Set.Subset.rfl]
+    | nil => simp [ReductionDsl.findML, ReductionDsl.anyML]
+    | cons _ _ ihs => exact support_bind_mono (ih hno _) fun b => by cases b <;> [exact ihs; simp]
   | mapM K l _ ih =>
     simp only [hasNoQuery] at hno; simp only [liftNoQuerySlotComp, Comp.eval, hfs]; generalize (l.eval ρ).take K = xs
     induction xs with
-    | nil => exact Set.Subset.rfl
-    | cons _ _ ihs => exact support_bind_mono (ih hno _) fun _ => support_bind_mono ihs fun _ => Set.Subset.rfl
+    | nil => simp [ReductionDsl.mapML]
+    | cons _ _ ihs => exact support_bind_mono (ih hno _) fun _ => support_bind_mono ihs fun _ => by simp
   | consumeFirstM K l _ mk ih =>
     simp only [hasNoQuery] at hno; simp only [liftNoQuerySlotComp, Comp.eval, hfs]; generalize (l.eval ρ).take K = xs
     induction xs with
-    | nil => exact Set.Subset.rfl
+    | nil => simp [ReductionDsl.consumeFirstML]
     | cons _ _ ihs =>
       refine support_bind_mono (ih hno _) fun b => ?_
       cases b
-      · exact support_bind_mono ihs fun _ => Set.Subset.rfl
-      · exact Set.Subset.rfl
+      · exact support_bind_mono ihs fun _ => by simp
+      · simp
   | foldM K l z _ ih =>
     simp only [hasNoQuery] at hno; simp only [liftNoQuerySlotComp, Comp.eval, hfs]
     generalize (l.eval ρ).take K = xs, z.eval ρ = a
     induction xs generalizing a with
-    | nil => exact Set.Subset.rfl
+    | nil => simp [ReductionDsl.foldML]
     | cons _ _ ihs => exact support_bind_mono (ih hno _) ihs
 
 private theorem liftFsSlotComp_eval_local {Γ : List (Ty sSig)} {t : Ty sSig}

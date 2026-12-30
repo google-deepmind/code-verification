@@ -60,6 +60,7 @@ public import Computational.Tests.NonVacuity.PqOomSatisfiable
 public import Computational.Tests.NonVacuity.PrimeOrderX25519Satisfiable
 public import Computational.Tests.NonVacuity.RunLocalFitsNonVac
 public import Computational.Tests.NonVacuity.SpqrOffCorr
+public import Computational.Tests.NonVacuity.UnboundedWins
 public import Computational.Tests.NonVacuity.X25519ModelTest
 public import Computational.Tests.Sanity.BenchmarkWellBehaved
 public import Computational.Tests.Sanity.InOrder

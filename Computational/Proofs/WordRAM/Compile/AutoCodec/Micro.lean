@@ -15,8 +15,8 @@ public import Computational.Proofs.WordRAM.Compile.MacroWord.LoopV -- proof-setu
 public import Computational.Proofs.WordRAM.Compile.MacroWord.Nav -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.MacroWord.Ser -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.RamSymExec.SymExec -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-!
 # Composable `DetB` Word-RAM Micro-Template & Continuation WP Engine (`AutoCodec/Micro`)

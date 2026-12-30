@@ -231,7 +231,7 @@ private theorem honestWiresOf_reverse_findIdx_eq {Pt : Type}
 private def dropSendsImpl (PQ PQC : Type) (ℓ : ℕ) :
     QueryImpl (unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
       (SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))) :=
-  fun t => match t with
+  QueryImpl.mk fun t => match t with
   | .inl u => liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))) (.inl u))
   | .inr (.inl (.inl (.inl (.inl _)))) => pure none
   | .inr (.inl (.inl (.inl (.inr _)))) => pure none
@@ -257,7 +257,7 @@ private theorem isQueryBoundP_dropSendsAdv {PQ PQC α : Type} {ℓ r : ℕ}
     have hlift {β : Type} (m : SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) β) :
         (liftM m : SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) β) = m := rfl
     rcases t with u | (((⟨Q, m, rc⟩ | ⟨Q, m₀, m₁, rc⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q <;>
-      simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl,
+      simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply,
         OracleQuery.input_query, OracleQuery.cont_query, id_eq, liftM_pure, hlift]
     · rw [OracleComp.isQueryBoundP_query_bind_iff]; exact ⟨hq.1, fun ans => ih ans (hq.2 ans)⟩
     · rw [pure_bind]; exact (ih none (hq.2 none)).mono (by split <;> omega)
@@ -483,7 +483,7 @@ private theorem thb_stepRTrack_fst_mem_or_eq {Key St Msg RCoins C : Type} [Decid
                 pure_bind, bind_assoc, hok, hwin, Bool.not_true, Bool.false_eq_true, ite_false,
                 MonadAttach.mem_support_bind]
               refine ⟨(rq, rc.isSome), hsam, ?_⟩
-              simp only [hep, StateT.run_bind, StateT.run_set, StateT.run_pure, support_pure, Set.mem_singleton_iff]; rfl
+              simp only [hep, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff]; rfl
             | some m₁ =>
               have hch' : (!(s₁.safeCh Δ Q) || !(cfg.base.challAllowedIn (s₁.epoch Q))) = false := by
                 cases h1 : s₁.safeCh Δ Q <;> cases h2 : cfg.base.challAllowedIn (s₁.epoch Q) <;> simp [h1, h2] at hch ⊢
@@ -493,7 +493,7 @@ private theorem thb_stepRTrack_fst_mem_or_eq {Key St Msg RCoins C : Type} [Decid
                 MonadAttach.mem_support_bind]
               refine ⟨(rq, rc.isSome), hsam, ?_⟩
               simp only [hep, hch', Bool.false_eq_true, ite_false, StateT.run_bind, StateT.run_set,
-                StateT.run_pure, support_pure, Set.mem_singleton_iff]; rfl
+                StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff]; rfl
   rcases q with ((((⟨Q, m, rc⟩ | ⟨Q, m₀, m₁, rc⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)
   · exact hsend Q m none rc
   · exact hsend Q m₀ (some m₁) rc
@@ -608,7 +608,7 @@ private def stepSimCEagerTrack (c : Ctx PQ Pt ℓ) (k : Option ℕ)
 
 private def simEagerImplCTrack (c : Ctx PQ Pt ℓ) (k : Option ℕ) :
     QueryImpl (SMSpec PQ ℓ) (StateT ((JointC PQ Pt ℓ × c.Tr) × (Party → BitVec 256)) ProbComp) :=
-  fun q => StateT.mk fun ⟨⟨x, tr⟩, ec⟩ => stepSimCEagerTrack c k q x tr ec
+  QueryImpl.mk fun q => StateT.mk fun ⟨⟨x, tr⟩, ec⟩ => stepSimCEagerTrack c k q x tr ec
 
 private def runSimCEagerTrack {α : Type} (c : Ctx PQ Pt ℓ) (k : Option ℕ)
     (oa : SMAdv PQ ℓ α) (x : JointC PQ Pt ℓ) (tr : c.Tr) (ec : Party → BitVec 256) :
@@ -982,17 +982,17 @@ private theorem thb_evalDist_runSimCEagerTrack_win_true {α : Type} (c : Ctx PQ 
   rcases q with ((((⟨Q, m₀, r'⟩ | ⟨Q, m₀, m₁, r'⟩) | ⟨Q, w'⟩) | ⟨Q, w'⟩) | Q)
   · exact hsend Q m₀ none r' w hw
   · exact hsend Q m₀ (some m₁) r' w hw
-  · dsimp only [simEagerImplCTrack, StateT.run_mk, stepSimCEagerTrack, stepSimCEagerDeliverTrack] at hw
+  · simp only [simEagerImplCTrack, QueryImpl.mk_apply, StateT.run_mk, stepSimCEagerTrack, stepSimCEagerDeliverTrack] at hw
     simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hw
     rcases hw with ⟨res, hres, rfl⟩
     exact stepSimCEager_preserve_win_true c.P ℓ c.Dh c.encPt c.encT c.decT c.idOf c.lam c.qep
       (.inl (.inl (.inr (Q, w')))) s.1.1 s.2 hs res hres
-  · dsimp only [simEagerImplCTrack, StateT.run_mk, stepSimCEagerTrack] at hw
+  · simp only [simEagerImplCTrack, QueryImpl.mk_apply, StateT.run_mk, stepSimCEagerTrack] at hw
     simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hw
     rcases hw with ⟨res, hres, rfl⟩
     exact stepSimCEager_preserve_win_true c.P ℓ c.Dh c.encPt c.encT c.decT c.idOf c.lam c.qep
       (.inl (.inr (Q, w'))) s.1.1 s.2 hs res hres
-  · dsimp only [simEagerImplCTrack, StateT.run_mk, stepSimCEagerTrack] at hw
+  · simp only [simEagerImplCTrack, QueryImpl.mk_apply, StateT.run_mk, stepSimCEagerTrack] at hw
     simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hw
     rcases hw with ⟨res, hres, rfl⟩
     exact stepSimCEager_preserve_win_true c.P ℓ c.Dh c.encPt c.encT c.decT c.idOf c.lam c.qep (.inr Q) s.1.1 s.2 hs res hres
@@ -1747,7 +1747,7 @@ private def stepSimCTrackNone (c : Ctx PQ Pt ℓ) (q : (SMSpec PQ ℓ).Domain)
 
 private def simStepImplCTrackNone (c : Ctx PQ Pt ℓ) :
     QueryImpl (SMSpec PQ ℓ) (StateT (JointC PQ Pt ℓ × c.Tr) ProbComp) :=
-  fun q => StateT.mk fun ⟨x, tr⟩ => stepSimCTrackNone c q x tr
+  QueryImpl.mk fun q => StateT.mk fun ⟨x, tr⟩ => stepSimCTrackNone c q x tr
 
 private def runSimCTrackNone {α : Type} (c : Ctx PQ Pt ℓ) (oa : SMAdv PQ ℓ α)
     (x : JointC PQ Pt ℓ) (tr : c.Tr) : ProbComp (α × (JointC PQ Pt ℓ × c.Tr)) :=
@@ -2530,30 +2530,30 @@ private theorem closeByStateCTrack_of_cand_isSome {α : Type} {Inv : ℕ → PQ 
     | pure a => rw [show dropSendsAdv (pure a) = pure a from rfl, runRContTrack_pure, runRCont_pure, pure_bind, pure_bind]
     | query_bind t cont ih =>
       rcases t with u | (((⟨Q, m, rc⟩ | ⟨Q, m₀, m₁, rc⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, hlift, runRContTrack_inl_bind, runRCont_inl_bind, bind_assoc]
         exact evalDist_bind_congr _ _ _ fun y => ih y s_R stTrR hcR
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, liftM_pure, pure_bind, runRContTrack_inr_bind, bind_assoc]
         exact (evalDist_stepRTrackSend_of_cand_isSome c.P.C.F c.K c.sm 3 c.qep cfg Q m none rc s_R stTrR hcR _).trans
           (ih none s_R stTrR hcR)
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, liftM_pure, pure_bind, runRContTrack_inr_bind, bind_assoc]
         exact (evalDist_stepRTrackSend_of_cand_isSome c.P.C.F c.K c.sm 3 c.qep cfg Q m₀ (some m₁) rc s_R stTrR hcR _).trans
           (ih none s_R stTrR hcR)
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, hlift, runRContTrack_inr_bind, runRCont_inr_bind,
           stepRTrack_deliver_eq, bind_assoc, pure_bind]
         refine evalDist_bind_congr _ _ _ fun res_s => ih res_s.1 res_s.2 _ ?_
         dsimp only; split
         · exact (bridge_stepKemFailDeliver_cand c.K stTrR.1 Q _).trans hcR
         · exact hcR
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, hlift, runRContTrack_inr_bind, runRCont_inr_bind, bind_assoc]
         change 𝒟[(stepR c.sm 3 c.qep cfg (.inl (.inr (Q, w))) s_R >>= fun res_s => pure (res_s, stTrR)) >>= _] = _
         simp only [bind_assoc, pure_bind]
         exact evalDist_bind_congr _ _ _ fun res_s => ih res_s.1 res_s.2 stTrR hcR
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, hlift, runRContTrack_inr_bind, runRCont_inr_bind, bind_assoc]
         change 𝒟[(stepR c.sm 3 c.qep cfg (.inr Q) s_R >>= fun res_s => pure (res_s, stTrR)) >>= _] = _
         simp only [bind_assoc, pure_bind]
@@ -2569,16 +2569,16 @@ private theorem closeByStateCTrack_of_cand_isSome {α : Type} {Inv : ℕ → PQ 
     | pure a => rw [show dropSendsAdv (pure a) = pure a from rfl, runSimCEagerTrack_pure, runSimCEager_pure, pure_bind, pure_bind]
     | query_bind t cont ih =>
       rcases t with u | (((⟨Q, m, rc⟩ | ⟨Q, m₀, m₁, rc⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, hlift, runSimCEagerTrack_inl_bind, runSimCEager_inl_bind, bind_assoc]
         exact evalDist_bind_congr _ _ _ fun y => ih y x trC ec hcC'
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, liftM_pure, pure_bind, runSimCEagerTrack_inr_bind, bind_assoc]
         exact (evalDist_stepSimCEagerSendTrack_of_cand_isSome c k Q m none rc x trC ec hcC' _).trans (ih none x trC ec hcC')
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, liftM_pure, pure_bind, runSimCEagerTrack_inr_bind, bind_assoc]
         exact (evalDist_stepSimCEagerSendTrack_of_cand_isSome c k Q m₀ (some m₁) rc x trC ec hcC' _).trans (ih none x trC ec hcC')
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, hlift, runSimCEagerTrack_inr_bind, runSimCEager_inr_bind]
         dsimp only [stepSimCEagerTrack, stepSimCEagerDeliverTrack]; simp only [bind_assoc, pure_bind]
         refine evalDist_bind_congr (stepSimCEager c.P ℓ c.Dh c.encPt c.encT c.decT c.idOf c.lam c.qep k (.inl (.inl (.inr (Q, w)))) x ec)
@@ -2586,12 +2586,12 @@ private theorem closeByStateCTrack_of_cand_isSome {α : Type} {Inv : ℕ → PQ 
         dsimp only [stepDeliverTrC]; split
         · exact (stepKemFailDeliver_cand c.K trC Q _).trans hcC'
         · exact hcC'
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, hlift, runSimCEagerTrack_inr_bind, runSimCEager_inr_bind]
         dsimp only [stepSimCEagerTrack]; simp only [bind_assoc, pure_bind]
         exact evalDist_bind_congr (stepSimCEager c.P ℓ c.Dh c.encPt c.encT c.decT c.idOf c.lam c.qep k (.inl (.inr (Q, w))) x ec)
           _ _ fun res => ih res.1 res.2.1 trC res.2.2 hcC'
-      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, OracleQuery.input_query,
+      · simp only [dropSendsAdv, simulateQ_query_bind, dropSendsImpl, QueryImpl.mk_apply, OracleQuery.input_query,
           OracleQuery.cont_query, id_eq, hlift, runSimCEagerTrack_inr_bind, runSimCEager_inr_bind]
         dsimp only [stepSimCEagerTrack]; simp only [bind_assoc, pure_bind]
         exact evalDist_bind_congr (stepSimCEager c.P ℓ c.Dh c.encPt c.encT c.decT c.idOf c.lam c.qep k (.inr Q) x ec)

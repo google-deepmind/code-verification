@@ -70,7 +70,7 @@ def GdhBounded {α : Type} (oa : OracleComp GdhSimSpec α) (d p : ℕ) : Prop :=
 /-! ## Pure semantics under `gapDhFullImpl` -/
 
 @[expose] def gapDhDdhImpl (isValidDhTriple : Bytes → Bytes → Bytes → Bool) :
-    QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) =>
+    QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) =>
   pure (isValidDhTriple X Y Z)
 
 /-- Full `GdhSimSpec = PrimBaseSpec + gapDhOracleSpec` oracle implementation used by `gapDhExp`. -/
@@ -357,7 +357,7 @@ theorem simulateQ_gapDhFullImpl_runWithGdhStep {ιI : Type} {GSpec : OracleSpec.
 @[expose] def fgKeyIndSimImpl (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool)
     (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ) (S : Setup) (maxLen : ℕ) (U V : Bytes) :
     QueryImpl (keyIndSpec S) (StateT (FgKeyIndSimState S) ProbComp) :=
-  fun gq => StateT.mk (fun st =>
+  QueryImpl.mk fun gq => StateT.mk (fun st =>
     simulateQ (gapDhFullImpl P ddh) (fgKeyIndStep useDh1 targetIdx targetSpkIdx S maxLen U V gq st))
 
 theorem simulateQ_gapDhFullImpl_fgKeyIndGapDhRunAt

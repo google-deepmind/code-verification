@@ -397,7 +397,7 @@ theorem simulateQ_uncurryStateT_run {ι₁ ι₂ : Type}
     {spec₁ : OracleSpec.{0, 0} ι₁} {spec₂ : OracleSpec.{0, 0} ι₂} {S₁ S₂ α : Type}
     (impl : QueryImpl spec₁ (StateT S₁ (StateT S₂ (OracleComp spec₂))))
     (oa : OracleComp spec₁ α) (s₁ : S₁) (s₂ : S₂) :
-    (simulateQ (fun qy => uncurryStateT (impl qy)) oa).run (s₁, s₂) =
+    (simulateQ (QueryImpl.mk fun qy => uncurryStateT (impl qy)) oa).run (s₁, s₂) =
       (fun z => (z.1.1, (z.1.2, z.2))) <$> (((simulateQ impl oa).run s₁).run s₂) :=
   SpkTier2ArmsCommon.simulateQ_uncurryStateT_run impl oa s₁ s₂
 
@@ -735,7 +735,7 @@ theorem spkLeakRedHaltedTier2_eval (ℓ q qep : ℕ) (s : BitVec 256)
     (R := spkLeakRedHaltedRealTier2 (Pt := Pt) C K Dh encPt encT decT lam idA idB ℓ qep)
     (Rel := SpkHaltedTier2SimRel (ℓ := ℓ) (Pt := Pt) C K s)
     (initImpl := spkInitHaltedImpl (ℓ := ℓ) (Pt := Pt) C K Dh idA idB)
-    (so := fun qy => uncurryStateT (spkImpl qy))
+    (so := QueryImpl.mk fun qy => uncurryStateT (spkImpl qy))
     (finishImpl := fun gst b' => pure (gst.1.b == b' || gst.1.win))
     (qAdv := q) (x := s)
     (hinit := spkInitHaltedTier2C_rel C K Dh encPt encT decT lam idA idB q s)
@@ -766,7 +766,7 @@ theorem spkLeakRedHaltedTier2_eval (ℓ q qep : ℕ) (s : BitVec 256)
     { st := fun Q => match Q with | .A => stA | .B => (Pspqr).initB ⟨0, ck0, s, rest.1, rest.2⟩,
       b := b }
   let tr₀ : KemFailSessionTrack C.F Bytes := (initKemFailTrack C.F rest.2, [])
-  change ((simulateQ (fun qy => uncurryStateT (spkImpl qy)) A).run (initSt, tr₀) >>=
+  change ((simulateQ (QueryImpl.mk fun qy => uncurryStateT (spkImpl qy)) A).run (initSt, tr₀) >>=
       fun z => pure (z.2.1.b == z.1 || z.2.1.win)) =
     ((((simulateQ spkImpl A).run initSt).run tr₀) >>= fun z => pure (b == z.1.1 || z.1.2.win))
   rw [simulateQ_uncurryStateT_run spkImpl A initSt tr₀]

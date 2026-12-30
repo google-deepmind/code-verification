@@ -742,7 +742,7 @@ theorem shiftLe_stepL {j : ℕ} (q : (SMS).Domain) {esL : ESL}
     rcases res_vr with _ | (_ | ⟨st', t', i', m'⟩)
     · ssupp hb [abortE]; subst hb; exact ⟨rfl, rfl⟩
     · simp only [pure_bind] at hb; split at hb <;> (ssupp hb; subst hb; exact ⟨rfl, rfl⟩)
-    · ssupp hb; subst hb; exact ⟨rfl, rfl⟩
+    · ssupp hb [run_liftH]; subst hb; exact ⟨rfl, rfl⟩
   · simp only [stepL, stepLFixed, implE, QueryImpl.add_apply, injectE, StateT.run_bind, StateT.run_get, pure_bind]
     split; · srun; exact ShiftLe.pure mo _ hle hinv
     srun [run_liftH, commitE, hooksLocal, hooksLocalFixed]
@@ -753,7 +753,7 @@ theorem shiftLe_stepL {j : ℕ} (q : (SMS).Domain) {esL : ESL}
     · simp only [pure_bind] at hb; split at hb
       · ssupp hb; subst hb; exact ⟨rfl, rfl⟩
       · split at hb
-        · ssupp hb; subst hb; exact ⟨rfl, rfl⟩
+        · ssupp hb [run_liftH]; subst hb; exact ⟨rfl, rfl⟩
         · split at hb <;> (ssupp hb; subst hb; exact ⟨rfl, rfl⟩)
   · simp only [stepL, stepLFixed, implE, QueryImpl.add_apply, corrE, StateT.run_bind,
       StateT.run_get, pure_bind, hooksLocal, hooksLocalFixed, run_liftH]
@@ -885,7 +885,7 @@ private theorem fsOracleImpl_preserves_win (q : (FSpec).Domain)
       FSAEAD.corruptReceiver, FSAEAD.deliver, FSAEAD.inject, support_pure,
       Set.mem_singleton_iff] at hr
      subst hr
-     all_goals (try split) <;> (try split) <;> (try split) <;>
+     split <;> (try split) <;> (try split) <;>
        simp [FSAEAD.State.removeFromTransit, hwin])
 
 theorem simulateQ_implFS_preserves_win {α : Type}
@@ -2514,11 +2514,15 @@ private theorem leComp_transmitE (j : ℕ) (k_fs : K) (q : Party × M × Option 
         · dsimp only [transmitTail, es₁L]
           rw [update_self, vSendTail_update_eq (HkLF j k_fs) P m s₁L vp₁L (fun _ _ => rfl)]
           srun [run_liftH]; congr 1; funext x
-          rcases x.1 with _ | ⟨st', ct⟩ <;> (srun [abortE, GameState.record, GameState.safeCh, update_idem]; try rfl)
+          rcases x.1 with _ | ⟨st', ct⟩
+          · srun [abortE, GameState.record, GameState.safeCh, update_idem]
+          · srun [abortE, GameState.record, GameState.safeCh, update_idem]; rfl
         · dsimp only [transmitTail, es₁F]
           rw [update_self, vSendTail_update_eq (HkFS j) P m s₁F vp₁F (fun _ _ => rfl)]
           srun [run_liftH]; congr 1; funext x
-          rcases x.1.1 with _ | ⟨st', ct⟩ <;> (srun [abortE, GameState.record, GameState.safeCh, update_idem]; try rfl)
+          rcases x.1.1 with _ | ⟨st', ct⟩
+          · srun [abortE, GameState.record, GameState.safeCh, update_idem]
+          · srun [abortE, GameState.record, GameState.safeCh, update_idem]; rfl
   · rw [Bool.not_eq_true] at hsends_next
     by_cases hgt : qep < esL.g.epoch P
     · have hgtF : qep < esF.g.epoch P := by rwa [← hs.hepoch]
@@ -3359,7 +3363,7 @@ theorem leComp_injectTail (j : ℕ) (k_fs : K) (hauth : mo.auth = true)
         have htriv_eq : esF.g.trivial (2 + Δcka) ⟨P.other, c.1.1, i'⟩ = esL.g.trivial (2 + Δcka) ⟨P.other, c.1.1, i'⟩ := by
           unfold GameState.trivial; rw [← hs.hcomp, ← hs.htrans, ← hs.htL]
         rw [htriv_eq]
-        all_goals (try split) <;> (try split) <;> (try split) <;>
+        split <;> (try split) <;> (try split) <;>
           (srun [run_liftH, accept_update_self]
            exact LeComp.pure (Or.inr (Or.inl (by simp [FSAEAD.State.removeFromTransit, hwin_t]))))
 

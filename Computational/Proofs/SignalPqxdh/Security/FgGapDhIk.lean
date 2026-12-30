@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhB -- proof-setup: allow-public-import
 import VCVio.EvalDist.Monad.Basic
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Fiedler–Günther `KeyInd` `GapDH` Reduction, Case B (`DH2 = CDH(ek_U*, ik_V*)`)
@@ -70,7 +70,7 @@ theorem simulateQ_gapDhFullImpl_fgKeyIndStepIk (P : Primitives)
 @[expose] def fgKeyIndSimImplIk (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool)
     (targetIdx targetPrinIdx : ℕ) (S : Setup) (maxLen : ℕ) (U V : Bytes) :
     QueryImpl (keyIndSpec S) (StateT (FgKeyIndSimState S) ProbComp) :=
-  fun gq => StateT.mk (fun st =>
+  QueryImpl.mk fun gq => StateT.mk (fun st =>
     simulateQ (gapDhFullImpl P ddh)
       (fgKeyIndStepIk targetIdx targetPrinIdx S maxLen U V gq st))
 

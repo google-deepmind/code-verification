@@ -80,7 +80,7 @@ theorem capQ_eq_self (ps : Fin k → ι → Bool) (b : Fin k → ℕ) (d : (i : 
 @[expose] def capChal {ι' : Type} {spec' : OracleSpec ι'} (ps : Fin k → ι → Bool)
     (d : (i : ι) → T i) (impl : QueryImpl T (OracleComp spec')) :
     QueryImpl T (StateT (Fin k → ℕ) (OracleComp spec')) :=
-  fun i b =>
+  QueryImpl.mk fun i b =>
     if ∃ j, ps j i = true ∧ b j = 0 then pure (d i, b)
     else (fun u => (u, capDec ps i b)) <$> impl i
 

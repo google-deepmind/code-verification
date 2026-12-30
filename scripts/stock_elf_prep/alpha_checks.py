@@ -83,7 +83,7 @@ PINNED_MUSL_MEMBER_SHAS: dict[str, tuple[str, str]] = {
 }
 
 # Canonical 22-instruction (88-byte) musl `strlen` machine code from
-# `arm64-semantics/ProofLib/StdStartup/Strlen.lean` (`muslStrlenWords`).
+# `asm-verify/ProofLib/StdStartup/Strlen.lean` (`muslStrlenWords`).
 MUSL_STRLEN_WORDS: tuple[int, ...] = (
     0xAA0003E1,
     0xF240083F,

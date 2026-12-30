@@ -28,6 +28,7 @@ import BugInjection.Proofs.Spec.Common443.CompSetupSecrecy
 import BugInjection.Proofs.Spec.Common443.CompSmallSubgroupTrace
 import BugInjection.Proofs.Spec.NaturalRealCommon.InitSend23209Real
 import BugInjection.Proofs.Spec.RealPrims.CryptoEval
+import BugInjection.Proofs.Spec.RealPrims.SpqrEval
 import Symbolic.Proofs.Swarm.COMPOSED.CompInv
 import Symbolic.Proofs.Swarm.UA.ClassicalBridge
 import Symbolic.Proofs.Swarm.UA.Defs
@@ -57,7 +58,7 @@ open DY.Libsignal.HwEvents (CliEvent MachineEvent)
 open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
 open DY.Libsignal.Composed.Refinement
   (Explains Ghost MovesAnchored OpaqueSymbolSemantics PreKeyBundleLayoutMatches ProtocolSetup Step
-   VisEntry ecKey gamma parsePreKeyWire received runMoves setupPublic setupTrace)
+   VisEntry ecKey gamma parsePreKeyWire received runMoves setupPublic setupTrace spqrKeyBytes)
 open DY.Libsignal.Composed.Refinement.Cli
   (ExternContractsHoldCli RealPrimsMatch RealSpqrMatch)
 open Symbolic.BugInjection.Proofs.Common.RealPrimsImplHalf (CliSetupMatchesRealPinned)
@@ -77,12 +78,17 @@ open Symbolic.BugInjection.Proofs.Common443.CompPrefixInvStruct
   (matchedPrefix6_prefix_reachable runMoves_append_fst)
 open Symbolic.BugInjection.Proofs.Common443.CompRX0SS38 (b0Bytes rsT rsT_kind rsT_len)
 open Symbolic.BugInjection.Proofs.Common443.CompSetupSecrecy (setupTrace_eventLoggedAt_cases)
-open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberLits (compKyberPk)
+open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak (forceListBV8 forceListBV8_eq)
+open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberLits (compKyberPk compKyberSs0)
 open Symbolic.BugInjection.Proofs.RealPrims.CryptoEval
-  (x25519PubBytesFast x25519PubBytesFast_length)
+  (aesCbcEncryptFast hkdfBlock1Fast hkdfBlock2Fast hkdfBlock3Fast hmacSha256Fast
+   x25519DhBytesFast x25519PubBytesFast x25519PubBytesFast_length)
+open Symbolic.BugInjection.Proofs.RealPrims.SpqrEval (spqrChainKeyFast)
 open Symbolic.BugInjection.Proofs.NaturalRealCommon.InitSend23209Real
-  (candMatchesInnerMsgGen extract_init_send_gamma_of_split gamma_encOut_candMatchesGen
-   setup_secret_gamma)
+  (candCipherKeyGen candIvGen candMatchesInnerMsgGen candPrefix4Gen candPrk0Gen candPrkMsgGen
+   candSaltGen candSeedGen canonicalPrefix4 extract_init_send_gamma_of_split
+   gamma_encOut_candMatchesGen localWhisperMessageKeysBytes ofByteArray_toUTF8_eq pqxdhLabelBytes
+   rngDhsFast rngEkFast setup_secret_gamma spqrA2BBytes spqrIdx1Bytes whisperRatchetBytes)
 open Symbolic.BugInjection.Proofs.Natural31PqxdhOtpkIdentityKeyDh.ImplTraceReal
   (n31BundleFast n31C0CoinsFast n31C1CoinsFast n31C1Out n31C1PtFast n31Ev0 n31Ev1
    n31Setup n31Trace n31Trace_eq)
@@ -108,17 +114,258 @@ private theorem n31C1Out_head_ne : n31C1Out.head? ≠ some wireWhisperTag := by 
 private theorem n31C1Out_lt : n31C1Out.length < 2 ^ 63 := by decide +kernel
 private theorem n31C1Out_parse_isSome : (parsePreKeyWire n31C1Out).isSome = true := by decide +kernel
 
+private def pqxdhLabelLit : HwBytes :=
+  [0x57#8, 0x68#8, 0x69#8, 0x73#8, 0x70#8, 0x65#8, 0x72#8, 0x54#8, 0x65#8, 0x78#8, 0x74#8,
+   0x5f#8, 0x58#8, 0x32#8, 0x35#8, 0x35#8, 0x31#8, 0x39#8, 0x5f#8, 0x53#8, 0x48#8, 0x41#8,
+   0x2d#8, 0x32#8, 0x35#8, 0x36#8, 0x5f#8, 0x43#8, 0x52#8, 0x59#8, 0x53#8, 0x54#8, 0x41#8,
+   0x4c#8, 0x53#8, 0x2d#8, 0x4b#8, 0x59#8, 0x42#8, 0x45#8, 0x52#8, 0x2d#8, 0x31#8, 0x30#8,
+   0x32#8, 0x34#8]
+
+private def whisperRatchetLit : HwBytes :=
+  [0x57#8, 0x68#8, 0x69#8, 0x73#8, 0x70#8, 0x65#8, 0x72#8, 0x52#8, 0x61#8, 0x74#8, 0x63#8,
+   0x68#8, 0x65#8, 0x74#8]
+
+private def localWhisperMessageKeysLit : HwBytes :=
+  [0x57#8, 0x68#8, 0x69#8, 0x73#8, 0x70#8, 0x65#8, 0x72#8, 0x4d#8, 0x65#8, 0x73#8, 0x73#8,
+   0x61#8, 0x67#8, 0x65#8, 0x4b#8, 0x65#8, 0x79#8, 0x73#8]
+
+private theorem pqxdhLabelBytes_eq_lit : pqxdhLabelBytes = pqxdhLabelLit := by
+  unfold pqxdhLabelBytes; rw [← ofByteArray_toUTF8_eq]; decide +kernel
+
+private theorem whisperRatchetBytes_eq_lit : whisperRatchetBytes = whisperRatchetLit := by
+  unfold whisperRatchetBytes; rw [← ofByteArray_toUTF8_eq]; decide +kernel
+
+private theorem localWhisperMessageKeysBytes_eq_lit :
+    localWhisperMessageKeysBytes = localWhisperMessageKeysLit := by
+  unfold localWhisperMessageKeysBytes; rw [← ofByteArray_toUTF8_eq]; decide +kernel
+
+private def lit_ikBPub : HwBytes :=
+  [0xf7#8, 0x6d#8, 0x50#8, 0xf3#8, 0x76#8, 0x88#8, 0x2c#8, 0x6f#8,
+   0xfb#8, 0xad#8, 0xce#8, 0x58#8, 0x4c#8, 0x24#8, 0x28#8, 0xaa#8,
+   0x82#8, 0xe8#8, 0x85#8, 0xe5#8, 0x15#8, 0xb5#8, 0x32#8, 0xc0#8,
+   0xb0#8, 0x48#8, 0x03#8, 0xff#8, 0x8b#8, 0xac#8, 0x7f#8, 0x62#8]
+
+private def lit_spkBPub : HwBytes :=
+  [0xb6#8, 0xb8#8, 0x88#8, 0x96#8, 0xbc#8, 0xe6#8, 0xc2#8, 0x72#8,
+   0x05#8, 0x3a#8, 0xbf#8, 0x1c#8, 0x77#8, 0x17#8, 0xac#8, 0xa1#8,
+   0x51#8, 0xd4#8, 0x72#8, 0x72#8, 0x83#8, 0x03#8, 0xff#8, 0x4c#8,
+   0xea#8, 0x12#8, 0x49#8, 0x6c#8, 0x9f#8, 0xe3#8, 0x14#8, 0x18#8]
+
+private def lit_opkPub : HwBytes :=
+  [0x1a#8, 0x73#8, 0xa1#8, 0x74#8, 0x2d#8, 0xb3#8, 0xf4#8, 0x7d#8,
+   0x84#8, 0xc5#8, 0x26#8, 0x1d#8, 0x85#8, 0x3b#8, 0xb7#8, 0xac#8,
+   0x5a#8, 0x87#8, 0x60#8, 0xda#8, 0x90#8, 0x63#8, 0xc0#8, 0xeb#8,
+   0x5b#8, 0xe0#8, 0xb2#8, 0x3e#8, 0x46#8, 0x89#8, 0xba#8, 0x6c#8]
+
+private def lit_dhsAPub : HwBytes :=
+  [0x5b#8, 0xfc#8, 0x85#8, 0xa3#8, 0xb0#8, 0x8f#8, 0x59#8, 0x13#8,
+   0x72#8, 0x40#8, 0xd4#8, 0x2f#8, 0xa1#8, 0x30#8, 0x80#8, 0x96#8,
+   0xa3#8, 0x73#8, 0x10#8, 0xc8#8, 0x6b#8, 0x3a#8, 0xe2#8, 0xbc#8,
+   0x82#8, 0x0d#8, 0x6f#8, 0x0a#8, 0x37#8, 0xbf#8, 0xd3#8, 0x3f#8]
+
+private def lit_dh1Alice : HwBytes :=
+  [0x3b#8, 0x37#8, 0x3e#8, 0x68#8, 0x1e#8, 0xd0#8, 0xdf#8, 0x41#8,
+   0x0c#8, 0x7e#8, 0xb2#8, 0x6a#8, 0x60#8, 0xb0#8, 0xe5#8, 0x7e#8,
+   0xea#8, 0x67#8, 0x1b#8, 0x57#8, 0xd3#8, 0xa9#8, 0x3d#8, 0x8a#8,
+   0xf3#8, 0xd4#8, 0xe8#8, 0xf1#8, 0xed#8, 0x07#8, 0x15#8, 0x2b#8]
+
+private def lit_dh1Bob : HwBytes :=
+  [0x40#8, 0xef#8, 0x8f#8, 0x36#8, 0xa9#8, 0x1a#8, 0x7a#8, 0x9e#8,
+   0x99#8, 0x73#8, 0x4c#8, 0x82#8, 0xb0#8, 0x30#8, 0xea#8, 0xb8#8,
+   0xee#8, 0xa3#8, 0x73#8, 0x4c#8, 0x33#8, 0xf8#8, 0x66#8, 0x5f#8,
+   0x19#8, 0x9e#8, 0x2f#8, 0x6f#8, 0x52#8, 0xa6#8, 0x2b#8, 0x34#8]
+
+private def lit_dh2 : HwBytes :=
+  [0xf3#8, 0xcd#8, 0x36#8, 0x04#8, 0xff#8, 0x7c#8, 0x36#8, 0x10#8,
+   0x6f#8, 0xb2#8, 0x67#8, 0x69#8, 0xfc#8, 0x64#8, 0x7e#8, 0xd1#8,
+   0xba#8, 0x06#8, 0x6c#8, 0x9b#8, 0x25#8, 0x4f#8, 0x35#8, 0x8b#8,
+   0xf7#8, 0xd6#8, 0x3d#8, 0xfa#8, 0x71#8, 0x12#8, 0x15#8, 0x54#8]
+
+private def lit_dh3 : HwBytes :=
+  [0xe3#8, 0x90#8, 0xf3#8, 0xf2#8, 0xa4#8, 0xef#8, 0x5b#8, 0x65#8,
+   0xaf#8, 0x37#8, 0x8d#8, 0x08#8, 0x67#8, 0xe1#8, 0x7c#8, 0x01#8,
+   0x9f#8, 0x5f#8, 0x13#8, 0xd8#8, 0x89#8, 0x37#8, 0xce#8, 0xb9#8,
+   0x03#8, 0x66#8, 0x55#8, 0xb6#8, 0x65#8, 0xc7#8, 0x77#8, 0x6b#8]
+
+private def lit_dh4Opk : HwBytes :=
+  [0xc3#8, 0xf9#8, 0x94#8, 0x7a#8, 0x53#8, 0xcb#8, 0x2b#8, 0x3e#8,
+   0xbc#8, 0xd0#8, 0x2c#8, 0x00#8, 0x00#8, 0xe7#8, 0x42#8, 0x8e#8,
+   0x27#8, 0x14#8, 0xfe#8, 0xf4#8, 0x90#8, 0x7c#8, 0x81#8, 0xb7#8,
+   0x2c#8, 0x90#8, 0x23#8, 0xe6#8, 0x62#8, 0x14#8, 0x95#8, 0x2c#8]
+
+private def lit_dhRatchet : HwBytes :=
+  [0xbf#8, 0x24#8, 0xd4#8, 0x24#8, 0x5a#8, 0x79#8, 0xb5#8, 0xb3#8,
+   0xed#8, 0xee#8, 0x5a#8, 0x05#8, 0xc0#8, 0xdb#8, 0x9d#8, 0xd2#8,
+   0xbc#8, 0xc0#8, 0x3b#8, 0xef#8, 0x77#8, 0xd4#8, 0x07#8, 0xa7#8,
+   0xca#8, 0x38#8, 0xa5#8, 0x59#8, 0x7d#8, 0x17#8, 0x63#8, 0x08#8]
+
+private def lit_prk0Alice : HwBytes :=
+  [0x64#8, 0x92#8, 0xb6#8, 0xc0#8, 0x64#8, 0x8b#8, 0xa1#8, 0x14#8,
+   0x75#8, 0xba#8, 0x3a#8, 0x57#8, 0xd6#8, 0x30#8, 0x1e#8, 0x97#8,
+   0xd4#8, 0xfd#8, 0xcc#8, 0x5b#8, 0xff#8, 0xb1#8, 0xeb#8, 0x77#8,
+   0x8c#8, 0xd8#8, 0x16#8, 0x8f#8, 0x6d#8, 0x22#8, 0x8c#8, 0x22#8]
+
+private def lit_rk0Alice : HwBytes :=
+  [0xa2#8, 0x73#8, 0x9a#8, 0x79#8, 0x6b#8, 0xc3#8, 0xe9#8, 0xc9#8,
+   0x0f#8, 0x28#8, 0xce#8, 0x65#8, 0x84#8, 0x09#8, 0x3e#8, 0xde#8,
+   0xec#8, 0xa6#8, 0x5d#8, 0x34#8, 0xdb#8, 0xa4#8, 0xd5#8, 0xc6#8,
+   0xfc#8, 0xfe#8, 0xb3#8, 0xeb#8, 0x7f#8, 0x08#8, 0x81#8, 0x55#8]
+
+private def lit_pqrAlice : HwBytes :=
+  [0xef#8, 0x57#8, 0x66#8, 0x17#8, 0x36#8, 0x4a#8, 0x6d#8, 0xb4#8,
+   0xc2#8, 0xa9#8, 0xc1#8, 0xbc#8, 0x10#8, 0x1a#8, 0xaf#8, 0x29#8,
+   0x4e#8, 0xdc#8, 0xfe#8, 0xa9#8, 0x4a#8, 0x8d#8, 0xc0#8, 0x91#8,
+   0xd8#8, 0xcb#8, 0x6a#8, 0xf2#8, 0x68#8, 0x24#8, 0xc8#8, 0x2c#8]
+
+private def lit_cksAlice : HwBytes :=
+  [0xc6#8, 0x74#8, 0xe1#8, 0x68#8, 0xc2#8, 0xae#8, 0x18#8, 0x0a#8,
+   0x24#8, 0xd4#8, 0xeb#8, 0xf5#8, 0xf2#8, 0x51#8, 0x29#8, 0x1d#8,
+   0xc9#8, 0x5d#8, 0x50#8, 0x52#8, 0x83#8, 0xf9#8, 0x7c#8, 0x5e#8,
+   0x83#8, 0xe9#8, 0x9e#8, 0xc0#8, 0x8d#8, 0x92#8, 0xa4#8, 0x59#8]
+
+private def lit_seedAlice : HwBytes :=
+  [0x91#8, 0x3f#8, 0x0b#8, 0xcb#8, 0xa3#8, 0x14#8, 0xba#8, 0xbf#8,
+   0x79#8, 0x28#8, 0x45#8, 0x1d#8, 0x4e#8, 0x4a#8, 0xee#8, 0xec#8,
+   0xbb#8, 0x79#8, 0x3f#8, 0xfc#8, 0x23#8, 0x20#8, 0x9e#8, 0x15#8,
+   0x29#8, 0xad#8, 0x0d#8, 0x83#8, 0x1c#8, 0x4a#8, 0x36#8, 0x82#8]
+
+private def lit_prk0Bob : HwBytes :=
+  [0xec#8, 0x95#8, 0xb0#8, 0xa7#8, 0x85#8, 0xdf#8, 0xf4#8, 0xdf#8,
+   0x51#8, 0xb2#8, 0xf2#8, 0xa0#8, 0x5a#8, 0xb9#8, 0xc2#8, 0xab#8,
+   0x3b#8, 0xad#8, 0xd2#8, 0x09#8, 0x22#8, 0x24#8, 0x9f#8, 0xab#8,
+   0xfa#8, 0x29#8, 0x47#8, 0x68#8, 0x78#8, 0xe7#8, 0x0e#8, 0xd1#8]
+
+private def lit_rk0Bob : HwBytes :=
+  [0xdc#8, 0x85#8, 0x26#8, 0x4d#8, 0xdf#8, 0x6d#8, 0xb4#8, 0x2f#8,
+   0xff#8, 0x1f#8, 0xc6#8, 0x31#8, 0x96#8, 0x29#8, 0x82#8, 0x71#8,
+   0x65#8, 0x6c#8, 0xa2#8, 0xa4#8, 0x01#8, 0xa5#8, 0x06#8, 0x5e#8,
+   0xbf#8, 0x32#8, 0x0d#8, 0xfc#8, 0xfe#8, 0xc0#8, 0xf6#8, 0x26#8]
+
+private def lit_pqrBob : HwBytes :=
+  [0x24#8, 0xe2#8, 0x72#8, 0x95#8, 0x2e#8, 0xa9#8, 0xd8#8, 0x75#8,
+   0x2b#8, 0x82#8, 0x6c#8, 0x2e#8, 0xc2#8, 0x73#8, 0xd1#8, 0x76#8,
+   0xe4#8, 0xb3#8, 0x14#8, 0xfd#8, 0x21#8, 0x4c#8, 0xf1#8, 0xfe#8,
+   0x76#8, 0xfe#8, 0x3e#8, 0x0c#8, 0xdf#8, 0x08#8, 0x65#8, 0x91#8]
+
+private def lit_cksBob : HwBytes :=
+  [0x4c#8, 0xd3#8, 0xf1#8, 0x92#8, 0xc5#8, 0xaa#8, 0x5c#8, 0x0f#8,
+   0xfe#8, 0x44#8, 0xe1#8, 0xea#8, 0xc9#8, 0x31#8, 0x45#8, 0x96#8,
+   0x38#8, 0xfb#8, 0x0f#8, 0x65#8, 0x4d#8, 0xa6#8, 0x0b#8, 0x6f#8,
+   0x9a#8, 0x53#8, 0x07#8, 0x0a#8, 0x67#8, 0x23#8, 0x29#8, 0x75#8]
+
+private def lit_seedBob : HwBytes :=
+  [0xab#8, 0x2f#8, 0x65#8, 0x05#8, 0xf8#8, 0xb3#8, 0x64#8, 0xd9#8,
+   0x73#8, 0xc0#8, 0xb1#8, 0x2d#8, 0x44#8, 0x9a#8, 0x66#8, 0x80#8,
+   0x7a#8, 0x79#8, 0x71#8, 0x9f#8, 0xd8#8, 0x9b#8, 0x99#8, 0x26#8,
+   0xcb#8, 0x76#8, 0xbc#8, 0x68#8, 0xb1#8, 0x0b#8, 0x15#8, 0x70#8]
+
+private theorem ikBPub_eq_lit : x25519PubBytesFast n31Setup.bobId = lit_ikBPub := by rfl_kernel
+private theorem spkBPub_eq_lit : x25519PubBytesFast n31Setup.spk = lit_spkBPub := by rfl_kernel
+private theorem opkPub_eq_lit : x25519PubBytesFast n31Setup.opk = lit_opkPub := by rfl_kernel
+private theorem dhsAPub_eq_lit : x25519PubBytesFast rngDhsFast = lit_dhsAPub := by rfl_kernel
+private theorem dh1Alice_eq_lit : x25519DhBytesFast n31Setup.aliceId lit_spkBPub = lit_dh1Alice := by
+  rfl_kernel
+private theorem dh1Bob_eq_lit : x25519DhBytesFast n31Setup.bobId lit_spkBPub = lit_dh1Bob := by
+  rfl_kernel
+private theorem dh2_eq_lit : x25519DhBytesFast rngEkFast lit_ikBPub = lit_dh2 := by rfl_kernel
+private theorem dh3_eq_lit : x25519DhBytesFast rngEkFast lit_spkBPub = lit_dh3 := by rfl_kernel
+private theorem dh4Opk_eq_lit : x25519DhBytesFast rngEkFast lit_opkPub = lit_dh4Opk := by rfl_kernel
+private theorem dhRatchet_eq_lit : x25519DhBytesFast rngDhsFast lit_spkBPub = lit_dhRatchet := by
+  rfl_kernel
+
+private theorem prk0Alice_eq_lit :
+    candPrk0Gen n31Setup.bobId n31Setup.spk (some lit_opkPub) n31Setup.aliceId = lit_prk0Alice := by
+  unfold candPrk0Gen; dsimp only
+  rw [ikBPub_eq_lit, spkBPub_eq_lit, dh1Alice_eq_lit, dh2_eq_lit, dh3_eq_lit, dh4Opk_eq_lit]
+  rfl_kernel
+
+private theorem rk0Alice_eq_lit :
+    hkdfBlock1Fast lit_prk0Alice pqxdhLabelLit = lit_rk0Alice := by rfl_kernel
+
+private theorem pqrAlice_eq_lit :
+    hkdfBlock3Fast lit_prk0Alice pqxdhLabelLit = lit_pqrAlice := by rfl_kernel
+
+private theorem cksAlice_eq_lit :
+    hkdfBlock2Fast (hmacSha256Fast lit_rk0Alice lit_dhRatchet) whisperRatchetLit = lit_cksAlice := by
+  rfl_kernel
+
+private theorem seedAlice_eq_lit :
+    candSeedGen n31Setup.bobId n31Setup.spk (some lit_opkPub) n31Setup.aliceId = lit_seedAlice := by
+  unfold candSeedGen; dsimp only
+  rw [spkBPub_eq_lit, prk0Alice_eq_lit, pqxdhLabelBytes_eq_lit, rk0Alice_eq_lit,
+      dhRatchet_eq_lit, whisperRatchetBytes_eq_lit, cksAlice_eq_lit]; rfl_kernel
+
+private theorem prk0Bob_eq_lit :
+    candPrk0Gen n31Setup.bobId n31Setup.spk (some lit_opkPub) n31Setup.bobId = lit_prk0Bob := by
+  unfold candPrk0Gen; dsimp only
+  rw [ikBPub_eq_lit, spkBPub_eq_lit, dh1Bob_eq_lit, dh2_eq_lit, dh3_eq_lit, dh4Opk_eq_lit]
+  rfl_kernel
+
+private theorem rk0Bob_eq_lit :
+    hkdfBlock1Fast lit_prk0Bob pqxdhLabelLit = lit_rk0Bob := by rfl_kernel
+
+private theorem pqrBob_eq_lit :
+    hkdfBlock3Fast lit_prk0Bob pqxdhLabelLit = lit_pqrBob := by rfl_kernel
+
+private theorem cksBob_eq_lit :
+    hkdfBlock2Fast (hmacSha256Fast lit_rk0Bob lit_dhRatchet) whisperRatchetLit = lit_cksBob := by
+  rfl_kernel
+
+private theorem seedBob_eq_lit :
+    candSeedGen n31Setup.bobId n31Setup.spk (some lit_opkPub) n31Setup.bobId = lit_seedBob := by
+  unfold candSeedGen; dsimp only
+  rw [spkBPub_eq_lit, prk0Bob_eq_lit, pqxdhLabelBytes_eq_lit, rk0Bob_eq_lit,
+      dhRatchet_eq_lit, whisperRatchetBytes_eq_lit, cksBob_eq_lit]; rfl_kernel
+
 private theorem candMatches_n31_alice_false :
     candMatchesInnerMsgGen n31Setup.bobId n31Setup.spk n31C1PtFast
       (some (x25519PubBytesFast n31Setup.opk)) n31Setup.aliceId
       (((parsePreKeyWire n31C1Out).map (·.message)).getD []) = false := by
-  rfl_kernel
+  rw [opkPub_eq_lit]
+  unfold candMatchesInnerMsgGen
+  rw [Bool.and_eq_false_iff]
+  left
+  have h :
+      (forceListBV8 (((parsePreKeyWire n31C1Out).map (·.message)).getD []) fun innerMsg =>
+        forceListBV8 (spqrKeyBytes (spqrChainKeyFast lit_pqrAlice spqrA2BBytes spqrIdx1Bytes)) fun salt =>
+        forceListBV8 (hmacSha256Fast salt lit_seedAlice) fun prkMsg =>
+        forceListBV8 (hkdfBlock1Fast prkMsg localWhisperMessageKeysLit) fun ck =>
+        forceListBV8 (hkdfBlock3Fast prkMsg localWhisperMessageKeysLit) fun iv =>
+        forceListBV8 (aesCbcEncryptFast ck iv n31C1PtFast) fun ct =>
+        forceListBV8 (canonicalPrefix4 lit_dhsAPub ct) fun pfx =>
+        innerMsg.take pfx.length == pfx) = false := by
+    rfl_kernel
+  simp only [forceListBV8_eq] at h
+  unfold candPrefix4Gen candCipherKeyGen candIvGen candPrkMsgGen candSaltGen
+  dsimp only
+  rw [dhsAPub_eq_lit, prk0Alice_eq_lit, pqxdhLabelBytes_eq_lit, pqrAlice_eq_lit, seedAlice_eq_lit,
+      localWhisperMessageKeysBytes_eq_lit]
+  exact h
 
 private theorem candMatches_n31_bob_false :
     candMatchesInnerMsgGen n31Setup.bobId n31Setup.spk n31C1PtFast
       (some (x25519PubBytesFast n31Setup.opk)) n31Setup.bobId
       (((parsePreKeyWire n31C1Out).map (·.message)).getD []) = false := by
-  rfl_kernel
+  rw [opkPub_eq_lit]
+  unfold candMatchesInnerMsgGen
+  rw [Bool.and_eq_false_iff]
+  left
+  have h :
+      (forceListBV8 (((parsePreKeyWire n31C1Out).map (·.message)).getD []) fun innerMsg =>
+        forceListBV8 (spqrKeyBytes (spqrChainKeyFast lit_pqrBob spqrA2BBytes spqrIdx1Bytes)) fun salt =>
+        forceListBV8 (hmacSha256Fast salt lit_seedBob) fun prkMsg =>
+        forceListBV8 (hkdfBlock1Fast prkMsg localWhisperMessageKeysLit) fun ck =>
+        forceListBV8 (hkdfBlock3Fast prkMsg localWhisperMessageKeysLit) fun iv =>
+        forceListBV8 (aesCbcEncryptFast ck iv n31C1PtFast) fun ct =>
+        forceListBV8 (canonicalPrefix4 lit_dhsAPub ct) fun pfx =>
+        innerMsg.take pfx.length == pfx) = false := by
+    rfl_kernel
+  simp only [forceListBV8_eq] at h
+  unfold candPrefix4Gen candCipherKeyGen candIvGen candPrkMsgGen candSaltGen
+  dsimp only
+  rw [dhsAPub_eq_lit, prk0Bob_eq_lit, pqxdhLabelBytes_eq_lit, pqrBob_eq_lit, seedBob_eq_lit,
+      localWhisperMessageKeysBytes_eq_lit]
+  exact h
 
 private theorem movesAnchored_append_left :
     ∀ (ms₁ ms₂ : List DY.Libsignal.Composed.Refinement.Move) (tr : ExecTrace),
@@ -162,10 +409,11 @@ theorem not_explains_n31_real
   have hflat : flatEvents [.run n31Ev0, .run n31Ev1] =
       [MachineEvent.recv n31BundleFast, MachineEvent.rng cliCoins0,
        MachineEvent.pt n31C1PtFast, MachineEvent.rng n31C1CoinsFast, MachineEvent.send n31C1Out] := by
-    unfold flatEvents Symbolic.Proofs.Swarm.UA.Defs.flatEvent Symbolic.Proofs.Swarm.UA.Defs.failedSend
+    simp only [flatEvents, List.flatMap_cons, List.flatMap_nil]
+    unfold Symbolic.Proofs.Swarm.UA.Defs.flatEvent Symbolic.Proofs.Swarm.UA.Defs.failedSend
       Symbolic.Proofs.Swarm.UA.Defs.runOk Symbolic.Proofs.Swarm.UA.Defs.flatEntry
       Symbolic.Proofs.Swarm.UA.Defs.flatExit n31Ev0 n31Ev1
-    simp only [List.flatMap_cons, List.flatMap_nil, n31C0CoinsFast_eq_cliCoins0]; rfl
+    simp only [n31C0CoinsFast_eq_cliCoins0]; rfl
   obtain ⟨τ, ms, hex_cli, _, hnb, _, _, _, _⟩ := xlate_inv_with_noBrk hwf hsched hex_cl hnrc
   rw [hflat] at hex_cli
   obtain ⟨blk₂, hτ, hcs₂, hex_moves⟩ :=

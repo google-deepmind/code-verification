@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd.Proofs.Rt.PanicAbort
 public import LibsignalBinary.Proofs.Runtime.Defs
@@ -769,25 +769,25 @@ structure RuntimeSatisfiesModule (pl : LinkPlacement) : Prop where
       AbiCallOk onExit (pl.symAddr "close") ctx (muslCloseSpec fd entry)
   musl_open_rdonly_ok :
     ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (pathPtr : BitVec 64) (dqFs dqPath : Dfrac) (entries : FsPath → Option FsEntry)
+      (pathPtr : BitVec 64) (dqFs dqPath : Dfrac) (tree : FsTree)
       (pathBytes content : List (BitVec 8)),
       (ctx ⊢ RuntimeLoadedCtx pl) →
       AbiCallOk onExit (pl.symAddr "open") ctx
-        (muslOpenRdonlySpec pathPtr dqFs dqPath entries pathBytes content)
+        (muslOpenRdonlySpec pathPtr dqFs dqPath tree pathBytes content)
   musl_open_enoent_ok :
     ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (pathPtr : BitVec 64) (dqFs dqPath : Dfrac) (entries : FsPath → Option FsEntry)
+      (pathPtr : BitVec 64) (dqFs dqPath : Dfrac) (tree : FsTree)
       (pathBytes : List (BitVec 8)),
       (ctx ⊢ RuntimeLoadedCtx pl) →
       AbiCallOk onExit (pl.symAddr "open") ctx
-        (muslOpenEnoentSpec pathPtr dqFs dqPath entries pathBytes)
+        (muslOpenEnoentSpec pathPtr dqFs dqPath tree pathBytes)
   musl_open_wronly_creat_trunc_ok :
     ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (pathPtr : BitVec 64) (dqPath : Dfrac) (entries : FsPath → Option FsEntry)
-      (pathBytes : List (BitVec 8)),
+      (pathPtr : BitVec 64) (dqPath : Dfrac) (tree : FsTree)
+      (pathBytes outBs errBs : List (BitVec 8)),
       (ctx ⊢ RuntimeLoadedCtx pl) →
       AbiCallOk onExit (pl.symAddr "open") ctx
-        (muslOpenWronlyCreatTruncSpec pathPtr dqPath entries pathBytes)
+        (muslOpenWronlyCreatTruncSpec pathPtr dqPath tree pathBytes outBs errBs)
   -- 4. Out-of-line atomics:
   cas8_acq_rel_ok :
     ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]

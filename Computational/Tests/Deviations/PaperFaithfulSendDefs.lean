@@ -41,7 +41,7 @@ local notation "GameM" => StateT (GameState State Msg) ProbComp
 
 /-- Paper-faithful `send-P` oracle (ACD19, Fig. 3), permitted in every ping-pong epoch including
 `t*`. -/
-def sendImplPaper : QueryImpl (Party →ₒ Option (Msg × CKey)) GameM := fun P => do
+def sendImplPaper : QueryImpl (Party →ₒ Option (Msg × CKey)) GameM := QueryImpl.mk fun P => do
   let s ← get
   if !(s.canSend P) then return none
   let r ← ($ᵗ Coins : ProbComp Coins)
@@ -90,7 +90,7 @@ def fromPaperFwd {α : Type} (P : Party) (q : Comp (Option α)) : RedM (Option �
 
 /-- Aborts if `send-P` would succeed in epoch `t*` (where `CKA.game` refuses it); otherwise
 forwards. -/
-def fromPaperSend : QueryImpl (Party →ₒ Option (Msg × CKey)) RedM := fun P => do
+def fromPaperSend : QueryImpl (Party →ₒ Option (Msg × CKey)) RedM := QueryImpl.mk fun P => do
   match (← get) with
   | none => return none
   | some e =>
@@ -101,16 +101,16 @@ def fromPaperSend : QueryImpl (Party →ₒ Option (Msg × CKey)) RedM := fun P 
       fromPaperFwd P (sendQuery (State := State) (Coins := Coins) P)
 
 def fromPaperImpl : QueryImpl (unifSpec + spec State Coins Msg CKey) RedM :=
-  let c : QueryImpl unifSpec RedM := fun n =>
+  let c : QueryImpl unifSpec RedM := QueryImpl.mk fun n =>
     StateT.lift (query (spec := unifSpec + spec State Coins Msg CKey) (.inl n))
   let i₁ : QueryImpl (Party →ₒ Option (Msg × CKey)) RedM := fromPaperSend tStar
-  let i₂ : QueryImpl ((Party × Coins) →ₒ Option (Msg × CKey)) RedM := fun ⟨P, r⟩ =>
+  let i₂ : QueryImpl ((Party × Coins) →ₒ Option (Msg × CKey)) RedM := QueryImpl.mk fun ⟨P, r⟩ =>
     fromPaperFwd P (sendWithAdversaryCoinsQuery (State := State) P r)
-  let i₃ : QueryImpl (Party →ₒ Option (Msg × CKey)) RedM := fun P =>
+  let i₃ : QueryImpl (Party →ₒ Option (Msg × CKey)) RedM := QueryImpl.mk fun P =>
     fromPaperFwd P (challQuery (State := State) (Coins := Coins) P)
-  let i₄ : QueryImpl (Party →ₒ Option Unit) RedM := fun P =>
+  let i₄ : QueryImpl (Party →ₒ Option Unit) RedM := QueryImpl.mk fun P =>
     fromPaperFwd P (receiveQuery (State := State) (Coins := Coins) (Msg := Msg) (CKey := CKey) P)
-  let i₅ : QueryImpl (Party →ₒ Option State) RedM := fun P => do
+  let i₅ : QueryImpl (Party →ₒ Option State) RedM := QueryImpl.mk fun P => do
     if (← get).isNone then return none
     StateT.lift (corrQuery (Coins := Coins) (Msg := Msg) (CKey := CKey) P)
   HAdd.hAdd c (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅)

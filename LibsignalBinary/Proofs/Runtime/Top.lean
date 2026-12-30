@@ -162,8 +162,8 @@ theorem runtime_satisfies {pl : LinkPlacement} (hpl : RuntimePlacement pl) :
     musl_open_rdonly_in_runtime_ctx pathPtr dqFs dqPath entries pathBytes content hpl hctx
   musl_open_enoent_ok := fun pathPtr dqFs dqPath entries pathBytes hctx =>
     musl_open_enoent_in_runtime_ctx pathPtr dqFs dqPath entries pathBytes hpl hctx
-  musl_open_wronly_creat_trunc_ok := fun pathPtr dqPath entries pathBytes hctx =>
-    musl_open_wronly_creat_trunc_in_runtime_ctx pathPtr dqPath entries pathBytes hpl hctx
+  musl_open_wronly_creat_trunc_ok := fun pathPtr dqPath entries pathBytes outBs errBs hctx =>
+    musl_open_wronly_creat_trunc_in_runtime_ctx pathPtr dqPath entries pathBytes outBs errBs hpl hctx
   -- 4. Out-of-line atomics (`0-sorry`):
   cas8_acq_rel_ok := fun dqLse lseFlag old0 hctx =>
     cas8_acq_rel_in_runtime_ctx hpl hctx dqLse lseFlag old0

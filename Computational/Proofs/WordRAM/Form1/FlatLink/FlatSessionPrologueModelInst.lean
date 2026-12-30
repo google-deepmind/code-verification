@@ -31,6 +31,7 @@ public import Computational.Proofs.E2E.Dsl.M4ReductionsIface -- proof-setup: all
 public import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge -- proof-setup: allow-public-import gameRTrackHalted, sampledSessionPqrOf appear in public signatures
 import Computational.Proofs.MainSecurity.BitCodecProofs
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
+import Computational.Proofs.WordRAM.Compile.PmOmega
 import Computational.Proofs.WordRAM.Compile.ReSamp
 import Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain
@@ -41,6 +42,8 @@ import Computational.Proofs.WordRAM.Form1.Composition.PrefixSessLinker
 import Computational.Proofs.WordRAM.Form1.Composition.TrackHaltedHonestAns
 import Computational.Proofs.WordRAM.Form1.CompositionCodecsLawful
 import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkBase
+import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkSessSem
+import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkTwoKind
 import Computational.Proofs.WordRAM.Form1.FlatLink.FlatPrefixBCap
 import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli
 import Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight
@@ -62,7 +65,6 @@ import Computational.Proofs.WordRAM.Session.SessChainGuardBridge
 import Computational.Proofs.WordRAM.Session.SessPrimCapDeadBranch
 import Computational.Proofs.WordRAM.Session.SessionTouchedClose
 import Computational.Proofs.WordRAM.Session.TightAdviceAll
-meta import Lean
 
 /-! # Flat Bank-`0..3` Model → Session Concrete Instantiation (`FlatSessionPrologueModelInst`) -/
 
@@ -71,285 +73,194 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModelInst
 
-private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
-  let h := ty.cleanupAnnotations.getAppFn
-  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
-
-private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
-  let ty := ty.cleanupAnnotations
-  let h := ty.getAppFn
-  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
-     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
-    let args := ty.getAppArgs
-    args.size >= 1 && isNatLikeType args[0]!
-  else if h.isConstOf ``Not then
-    let args := ty.getAppArgs
-    args.size == 1 && isArithProp args[0]!
-  else if h.isConstOf ``And || h.isConstOf ``Or then
-    let args := ty.getAppArgs
-    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
-  else false
-
-private meta def hasRamAccess (e : Lean.Expr) : Bool :=
-  (e.find? fun t => match t with
-    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
-    | _ => false).isSome
-
-private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
-  a.any fun fv => b.contains fv
-
-private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
-  if (← Lean.Meta.withConfig (fun c => { c with zetaDelta := false }) <| Lean.Meta.withReducible do
-      let saved ← Lean.saveState
-      try g.assumption; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  if (← Lean.Meta.withConfig (fun c => { c with zetaDelta := false }) <| Lean.Meta.withReducible do
-      let saved ← Lean.saveState
-      try g.refl; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
-  let g ← if isFalseGoal then pure g else do
-    let some g' ← g.falseOrByContra | return
-    pure g'
-  g.withContext do
-    let type ← g.getType
-    let lctx ← Lean.getLCtx
-    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
-      let saved ← Lean.saveState
-      try
-        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
-        let prf ← Lean.instantiateMVars g'
-        g.assign prf
-        return true
-      catch _ =>
-        Lean.restoreState saved
-        return false
-    let mut negFVar? : Option Lean.FVarId := none
-    if !isFalseGoal then
-      for decl in lctx do
-        if decl.isImplementationDetail then continue
-        negFVar? := some decl.fvarId
-    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      if some decl.fvarId == negFVar? then continue
-      let ty ← if decl.type.hasExprMVar then Lean.instantiateMVars decl.type else pure decl.type
-      if !isArithProp ty then continue
-      let fvs := (Lean.collectFVars {} ty).fvarSet
-      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
-      let isRam := hasRamAccess ty
-      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
-    if let some negFVar := negFVar? then
-      let negExpr := Lean.mkFVar negFVar
-      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
-      if (← tryFacts [negExpr]) then return
-      let goalRam := hasRamAccess negTy
-      let seed0 := (Lean.collectFVars {} negTy).fvarSet
-      let mut fvCounts : Std.HashMap Lean.FVarId Nat := {}
-      for (_, fvs, _, _) in cands do
-        for fv in fvs do
-          if seed0.contains fv then
-            fvCounts := fvCounts.insert fv ((fvCounts.getD fv 0) + 1)
-      let mut rare4 : Lean.FVarIdSet := {}
-      let mut rare8 : Lean.FVarIdSet := {}
-      for fv in seed0 do
-        let c := fvCounts.getD fv 0
-        if c > 0 && c ≤ 4 then rare4 := rare4.insert fv
-        if c > 0 && c ≤ 8 then rare8 := rare8.insert fv
-      if !rare4.isEmpty then
-        let mut t0a : Array Lean.Expr := #[negExpr]
-        for (e, fvs, nonAnd, nonRam) in cands do
-          if (nonRam || goalRam) && nonAnd && fvarsOverlap fvs rare4 then
-            t0a := t0a.push e
-        if t0a.size > 1 && (← tryFacts t0a.toList) then return
-      if !rare8.isEmpty then
-        let mut t0b : Array Lean.Expr := #[negExpr]
-        for (e, fvs, _, nonRam) in cands do
-          if (nonRam || goalRam) && fvarsOverlap fvs rare8 then
-            t0b := t0b.push e
-        if t0b.size > 1 && (← tryFacts t0b.toList) then return
-      let mut t1a : Array Lean.Expr := #[negExpr]
-      let mut t1b : Array Lean.Expr := #[negExpr]
-      let mut fvs1 := seed0
-      for (e, fvs, nonAnd, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
-          t1b := t1b.push e
-          if nonAnd then t1a := t1a.push e
-          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
-      if t1a.size > 1 && (← tryFacts t1a.toList) then return
-      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
-      let mut t2 : Array Lean.Expr := #[negExpr]
-      for (e, fvs, _, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
-          t2 := t2.push e
-      if t2.size > t1b.size && (← tryFacts t2.toList) then return
-      let mut t3 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > t2.size && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if (← tryFacts t4.toList) then return
-    else
-      let mut t3 : Array Lean.Expr := #[]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > 0 && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if t4.size > 0 && (← tryFacts t4.toList) then return
-    let allHyps := (← Lean.getLocalHyps).toList
-    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
-    let prf ← Lean.instantiateMVars g'
-    g.assign prf
-
-local syntax (name := pmOmegaTac) "pm_omega" : tactic
-
-@[local tactic pmOmegaTac]
-private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
-  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
-  | _ => Lean.Elab.throwUnsupportedSyntax
-
 open scoped BigOperators ENNReal
-open OracleComp OracleSpec
-open _root_.MainSecurity (AllGameQueriesFit AllQueriesFit BitCodec Fits GameAdvRAMWithinAt
-  GameWireCodec LawfulBitCodec OracleRAMTransducer OracleRangeCodec RAMCfg RAMData RAMInstr
-  RAMMacros RAMPhaseCanonQueriesWhere RAMPhaseHaltsStepAt RAMProgram RAMSnapshot RAMStep
-  RAMTransducerMid RAMWidthOK RAMWordWindow ShortAnsAt TransducerWireSpec TwoStageRAMTransducer
-  WireCodec ansBudgetSum capDec capImpl capQ decodeOrDefault eqOnAnsAt evalOracleRAM evalRAMPhase
-  linkOverhead natFieldBits packBits packBitsAux ramCanonQueriesWhere ramInstrBits ramInstrPreCost
-  ramKindIO ramLinkFactor ramLoad ramProgramBits ramQueryIOK ramQueryPreOK ramRunHaltsAt ramRunPhase
-  ramRunWithin ramStep ramStepWithin ramTime ramTime0 ramTimeK restrictAnsAt runRAMHandleLoop
-  runRAMStage1Loop runnerIOK specAnsAt stepFuel supportAnsAt unpackWords wordsFor writeWords)
-open _root_.MainSecurity.RAMBound (RAMKindBudget2 nativeWire unifBridge)
-open _root_.CryptoGames.CKA (DHFun)
-open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
-open _root_.CryptoGames.SM (MakesAtMostQueries)
-open _root_.SignalPqxdh (CryptoWellFormedPrimitivesδ Primitives QueryBudget Setup)
-open _root_.SignalPqxdh.Security.Abstract (SetupFits32 SpqrOutBounded)
-open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
-open CryptoVerification.E2E (Bytes SessAdv SessionMaps bhE2ECostBudgetMin bhIdKeyOf
-  bhKindCounts bhModelSmDefault bhQueryKind configRefuseEarlyBobCorr paramsIdsWithSpqr
-  sessionSchemeFixedSpk stageOneAsProbComp v1SessionRedsHaltedClamped)
-open CryptoVerification.E2E.Abstract (BhGA MPrimGA ModelPrimBundle SessGA
-  SessMPrimPrgAdvRAMWithin SessionGroupAndKemOK modelAddrBudget modelAdvKMPrimCap
-  modelGameAnsBudget modelSessMPrimCap modelStepCostMin modelTimeKi modelTimeSess mprimAnsBudget
-  sessionAnsSlack sessionGameAnsBound sessionIOBound sessionPrimCap sessionStepTimeMax
-  sessionTimeH simMPrimAdv)
-open CryptoVerification.E2E.Costed (e2eSessionTargetIface)
-open CryptoVerification.E2E.RAM (BhG MPrimG ModelPrimArgs PrefixCtx SessG SessPrimArgs
-  modelCls modelDflt modelRAMTime modelRAMTimeByKind modelWireMin prefixStage1 prefixStage2
-  prefixWire sessionRAMTimeMax sessionWireMin)
 open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (redsHalted)
 open Computational.Proofs.E2E.Dsl.M4ReductionsIface (BhTargetAdvPerInstanceBounded)
 open Computational.Proofs.MainSecurity.BitCodecProofs (lawfulBitCodec_nat lawfulBitCodec_sum)
-open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (gameRTrackHalted sampledSessionPqrOf)
-open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (mprimTightBudget mprim_shortAnsAt
-  mprim_tightShortAnsAt)
+open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (
+  gameRTrackHalted sampledSessionPqrOf
+)
+open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (
+  mprimTightBudget mprim_shortAnsAt mprim_tightShortAnsAt
+)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampR2)
 open Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic (atomicSampR_deq)
-open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (BhAnsWordWFSat
-  RAMPhaseMPrimWordsAt allGameQueriesFit_mono bhAnsBudgetTight
+open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (
+  BhAnsWordWFSat RAMPhaseMPrimWordsAt allGameQueriesFit_mono bhAnsBudgetTight
   bhAnsBudgetTight_le_modelGameAnsBudget deqOnAnsPred eqOnAnsPred isBhDlOrIj
   modelGameAnsBudget_le_sessionGameAnsBound modelRAMWidthOK_comp_nIO_of_addrBudget
   modelTimeKi_le_comp_part n_le_sessionIOBound restrictAnsAt_eq_restrictAnsPred restrictAnsPred
-  sessMPrimLeafPredsEqOn sessionCostSum_mono specAnsPred)
+  sessMPrimLeafPredsEqOn sessionCostSum_mono specAnsPred
+)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain (RAMPhaseMPrimCountAt)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedModelBound
-  (sessionTracked_bias_le_redsHalted targetAdvPerInstanceBounded_of_bh)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub (shortAnsNonemptyAt_mprim)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixWordsClose
-  (PrefixChainHonestPauseOK PrefixFlatPhasePack PrefixStage1LoopHonestPauseOK
-  flatPrefixQBufOK1 flatPrefixQBufOK2)
-open Computational.Proofs.WordRAM.Form1.Composition.Inst2 (e2eSessionReSampFn
-  isQueryBoundP_eval2_reSampR2_iff support_stageOne_reSampR2)
-open Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink (MPrimSessHonest
-  RAMStage1ChainHonestRespPred RAMStage1LoopHonestRespPred RAMStage2PausedHonestRespPred
-  RAMStage2PostLoopHonestRespPred SessHonestAns SessMixMapsPurePreds deq_bind_of_joint
-  modelSessChalPreds reSampR2_joint_prefixRed sessHonestAnsBudget
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedModelBound (
+  sessionTracked_bias_le_redsHalted targetAdvPerInstanceBounded_of_bh
+)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub (
+  shortAnsNonemptyAt_mprim
+)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixWordsClose (
+  PrefixChainHonestPauseOK PrefixFlatPhasePack PrefixStage1LoopHonestPauseOK flatPrefixQBufOK1
+  flatPrefixQBufOK2
+)
+open Computational.Proofs.WordRAM.Form1.Composition.Inst2 (
+  e2eSessionReSampFn isQueryBoundP_eval2_reSampR2_iff support_stageOne_reSampR2
+)
+open Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink (
+  MPrimSessHonest RAMStage1ChainHonestRespPred RAMStage1LoopHonestRespPred
+  RAMStage2PausedHonestRespPred RAMStage2PostLoopHonestRespPred SessHonestAns SessMixMapsPurePreds
+  deq_bind_of_joint modelSessChalPreds reSampR2_joint_prefixRed sessHonestAnsBudget
   sessHonestAnsBudget_eq_bhAnsBudgetTight sessMPrimLeafPredsEqOn_closedW
-  sessMixMapsInPreds_dsl_of_sessionRAMLinkWAbs)
-open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat
-  (compiledHaltedPrefixFlatForNative_tight28_closed)
-open Computational.Proofs.WordRAM.Form1.Composition.PrefixSessLinker
-  (bhAnsBudgetTight_le_sessionGameAnsBound bhDfltWF bhDfltWF_short_and_wf encode_bhRange_pos
-  sessNoneDflt sessNoneDflt_honest)
-open Computational.Proofs.WordRAM.Form1.Composition.TrackHaltedHonestAns
-  (gameRTrackHaltedHonestAns_holds gameRTrackHalted_deq_of_honestBound
-  prefixStage_runTrack_deq_of_deqOnAnsPred)
+  sessMixMapsInPreds_dsl_of_sessionRAMLinkWAbs
+)
+open Computational.Proofs.WordRAM.Form1.Composition.PrefixSessLinker (
+  bhAnsBudgetTight_le_sessionGameAnsBound bhDfltWF bhDfltWF_short_and_wf encode_bhRange_pos
+  sessNoneDflt sessNoneDflt_honest
+)
+open Computational.Proofs.WordRAM.Form1.Composition.TrackHaltedHonestAns (
+  gameRTrackHaltedHonestAns_holds gameRTrackHalted_deq_of_honestBound
+  prefixStage_runTrack_deq_of_deqOnAnsPred
+)
 open Computational.Proofs.WordRAM.Form1.CompositionCodecsLawful (lawful_mPrimG_domain)
 open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkBase (oracleComp_bind_congr_support)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatPrefixBCap (advGameBounded_of_bhTargetAdvPerInstanceBounded
-  isQueryBoundP_restrictAnsPred_of_deqOnAnsPred mkBCap mkBCap_spec)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatPrefixWrap (evalRAMPhase_liftRegs4
-  liftRegs4 liftRegs4_phaseHaltsFlat_and_canon proj4 proj4_empty wrapHaltCap2
+open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkSessSem (
+  isQueryBoundP_bind_zero_left isQueryBoundP_liftComp_unif_zero isQueryBoundP_ramStepWithin_nonquery
+  pc_isSome_of_noFault ramStepWithin_query_classify simMPrimAdv_inl_eq_liftComp
+  simulateQ_restrictAnsPred_liftComp_unif
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkTwoKind (simulateQ_unifBridge_id)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatPrefixBCap (
+  advGameBounded_of_bhTargetAdvPerInstanceBounded isQueryBoundP_restrictAnsPred_of_deqOnAnsPred
+  mkBCap mkBCap_spec
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatPrefixWrap (
+  evalRAMPhase_liftRegs4 liftRegs4 liftRegs4_phaseHaltsFlat_and_canon proj4 proj4_empty wrapHaltCap2
   wrapHaltCap2_static_bounds wrapHaltCapByTag wrapHaltCapByTag_phaseHaltsFlat_and_honest
-  wrapHaltCapConst_phaseHaltsFlat_and_honest)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueAssembly
-  (FlatSessBaseEnv flatSessChainGlue flatSessMixMapsPurePreds)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli
-  (flatCliSession_baseEnv_on_at flatCliSession_honest_coupling_pred_at)
+  wrapHaltCapConst_phaseHaltsFlat_and_honest
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueAssembly (
+  FlatSessBaseEnv flatSessChainGlue flatSessMixMapsPurePreds
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli (
+  flatCliSession_baseEnv_on_at flatCliSession_honest_coupling_pred_at
+)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli1A (flatCliProlLen)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli2A
-  (flatCliProlSubGlue flatCliSubLen flatCliSubQRetOff)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCliSpec
-  (FlatCliR1WireOK FlatCliSpecAt RemDecN flatCliAdvLim flatCliAdvQCost flatCliDispR1
-  flatCliDispR2 flatCliPrimStepCost2 flatCliR1G1StepCost flatCliR1Sz flatCliRemTime
-  flatCliResumeOverhead flatCliSessStepCost flatCliStage1Fixed flatCliTotalTime flatR1QBufOK)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore
-  (RAMPhaseHaltsFlat flatRShift ramRunHaltsFlat ramRunHaltsFlat_mono
-  relocCallUnit2ALen_le_linear)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel
-  (FlatModelWireOK RAMKindBudgetAt advUnitLenF_le flatModelDispR flatR2QBufOK
-  ramKindBudgetAt_of_isQueryBoundP)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModelSem
-  (FlatModelNoAbortPred eqOnAnsPred_of_eqOnAnsAt isQueryBoundP_bind_zero_left_flat)
-open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight
-  (relocPhaseBitsTight relocTransducer1BitsTight relocTransducer2BitsTight)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli2A (
+  flatCliProlSubGlue flatCliSubLen flatCliSubQRetOff
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCliSpec (
+  FlatCliR1WireOK FlatCliSpecAt RemDecN flatCliAdvLim flatCliAdvQCost flatCliDispR1 flatCliDispR2
+  flatCliPrimStepCost2 flatCliR1G1StepCost flatCliR1Sz flatCliRemTime flatCliResumeOverhead
+  flatCliSessStepCost flatCliStage1Fixed flatCliTotalTime flatR1QBufOK
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (
+  RAMPhaseHaltsFlat flatRShift ramRunHaltsFlat ramRunHaltsFlat_mono relocCallUnit2ALen_le_linear
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel (
+  FlatModelWireOK RAMKindBudgetAt advUnitLenF_le flatModelDispR flatR2QBufOK
+  ramKindBudgetAt_of_isQueryBoundP
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModelSem (
+  FlatModelNoAbortPred eqOnAnsPred_of_eqOnAnsAt isQueryBoundP_bind_zero_left_flat
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (
+  compiledHaltedPrefixFlatForNative_tight28_closed
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight (
+  relocPhaseBitsTight relocTransducer1BitsTight relocTransducer2BitsTight
+)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (AdvGameBounded)
-open Computational.Proofs.WordRAM.Form1.SessionCodecsLawful
-  (lawful_identityKey lawful_party lawful_publicKey lawful_sessG_domain)
-open Computational.Proofs.WordRAM.Link.AutoLinkNativeRamExec
-  (ramExec_straight straightData straightOk straightTouched)
+open Computational.Proofs.WordRAM.Form1.SessionCodecsLawful (
+  lawful_identityKey lawful_party lawful_publicKey lawful_sessG_domain
+)
+open Computational.Proofs.WordRAM.Link.AutoLinkNativeRamExec (
+  ramExec_straight straightData straightOk straightTouched
+)
 open Computational.Proofs.WordRAM.Link.BankedChainExec (BankGeom bankSz immCapC)
-open Computational.Proofs.WordRAM.Link.BankedChainLinkers
-  (isQueryBoundP_mono_pred shortAnsNonemptyAt_sum targetRAMWithin_mono)
-open Computational.Proofs.WordRAM.Link.NativePhaseReloc
-  (ShortAnsNonemptyAt StreamAppendRegs bitCopyLoopCode bitCopyLoop_exec packBits_length
-  packBits_nil ramInstrBits_ge_six ramRunHaltsAt_of_supportAnsAt wordsFor_le_self wordsFor_mono
-  writeWords_cons writeWords_nil writeWords_out)
-open Computational.Proofs.WordRAM.Link.NativeRelocCap (ProgAt liftPred natFieldBits_le_of_lt_pow
-  ramExec ramExec_step ramRunPhase_eq_ramExec ramRunWithin_eq_ramExec)
-open Computational.Proofs.WordRAM.Link.TransducerCompose
-  (shortAnsAt_sum_inl_iff shortAnsAt_sum_inr_iff)
-open Computational.Proofs.WordRAM.Link.TransducerLink2
-  (advDispFuel advDispFuel_le_of_lt_pow advHaltSitesAux advQuerySitesAux
-  np_ramRunHaltsAt_iff unpackWords_writeWords_packBits)
+open Computational.Proofs.WordRAM.Link.BankedChainLinkers (
+  isQueryBoundP_mono_pred shortAnsNonemptyAt_sum targetRAMWithin_mono
+)
+open Computational.Proofs.WordRAM.Link.NativePhaseReloc (
+  ShortAnsNonemptyAt bitCopyLoopCode bitCopyLoop_exec packBits_length packBits_nil
+  ramInstrBits_ge_six ramRunHaltsAt_of_supportAnsAt wordsFor_le_self wordsFor_mono writeWords_cons
+  writeWords_nil writeWords_out
+)
+open Computational.Proofs.WordRAM.Link.NativeRelocCap (
+  ProgAt liftPred natFieldBits_le_of_lt_pow ramExec ramExec_step ramRunPhase_eq_ramExec
+  ramRunWithin_eq_ramExec
+)
+open Computational.Proofs.WordRAM.Link.TransducerCompose (
+  shortAnsAt_sum_inl_iff shortAnsAt_sum_inr_iff
+)
+open Computational.Proofs.WordRAM.Link.TransducerLink2 (
+  advDispFuel advDispFuel_le_of_lt_pow advHaltSitesAux advQuerySitesAux np_ramRunHaltsAt_iff
+  unpackWords_writeWords_packBits
+)
 open Computational.Proofs.WordRAM.Session.AbstractBoundCollapse (SessMixMapsInPreds)
-open Computational.Proofs.WordRAM.Session.BankedSessionChain
-  (sessionChainGeom_of_widthOK sessionChainSlotWords)
-open Computational.Proofs.WordRAM.Session.BankedSessionSpecsAll
-  (dynSessionRAMRedsTight_phaseSpecs_closed_ans)
+open Computational.Proofs.WordRAM.Session.BankedSessionChain (
+  sessionChainGeom_of_widthOK sessionChainSlotWords
+)
+open Computational.Proofs.WordRAM.Session.BankedSessionSpecsAll (
+  dynSessionRAMRedsTight_phaseSpecs_closed_ans
+)
 open Computational.Proofs.WordRAM.Session.DynSessionBounded (dynSessionMapsAt)
-open Computational.Proofs.WordRAM.Session.DynSessionLinkClosed
-  (exists_tightSessionRAMLinkWAbs_slotProps)
-open Computational.Proofs.WordRAM.Session.DynSpkOuterCoinTight
-  (dynSessionRAMFamilyTight dynSessionRAMFamilyTight_toMaps_eq_dynSessionMapsAt
-  dynSessionRAMRedsTight)
+open Computational.Proofs.WordRAM.Session.DynSessionLinkClosed (
+  exists_tightSessionRAMLinkWAbs_slotProps
+)
+open Computational.Proofs.WordRAM.Session.DynSpkOuterCoinTight (
+  dynSessionRAMFamilyTight dynSessionRAMFamilyTight_toMaps_eq_dynSessionMapsAt
+  dynSessionRAMRedsTight
+)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
-open Computational.Proofs.WordRAM.Session.SessChainGuardBridge (compressAdvProg_spec
-  compressRAMProgram compressedRegs compressedRegs_le_four_mul
-  sessionRedsPhaseSpecs_to_allCapBudget)
+open Computational.Proofs.WordRAM.Session.SessChainGuardBridge (
+  compressAdvProg_spec compressRAMProgram compressedRegs compressedRegs_le_four_mul
+  sessionRedsPhaseSpecs_to_allCapBudget
+)
 open Computational.Proofs.WordRAM.Session.SessPrimCapDeadBranch (mprimAnsBudget_le)
 open Computational.Proofs.WordRAM.Session.SessionTouchedClose (shortAnsNonemptyAt_sessGA)
-open Computational.Proofs.WordRAM.Session.TightAdviceAll
-  (dynSessionFlatRelocCaps_tight33 dynSessionFlatRelocCaps_tight33_maxPathReloc_le)
+open Computational.Proofs.WordRAM.Session.TightAdviceAll (
+  dynSessionFlatRelocCaps_tight33 dynSessionFlatRelocCaps_tight33_maxPathReloc_le
+)
+open CryptoVerification.E2E (
+  Bytes SessAdv SessionMaps bhE2ECostBudgetMin bhIdKeyOf bhKindCounts bhModelSmDefault bhQueryKind
+  configRefuseEarlyBobCorr paramsIdsWithSpqr sessionSchemeFixedSpk stageOneAsProbComp
+  v1SessionRedsHaltedClamped
+)
+open CryptoVerification.E2E.Abstract (
+  BhGA MPrimGA ModelPrimBundle SessGA SessionGroupAndKemOK modelAddrBudget modelAdvKMPrimCap
+  modelGameAnsBudget modelSessMPrimCap modelStepCostMin modelTimeKi modelTimeSess mprimAnsBudget
+  sessionAnsSlack sessionGameAnsBound sessionIOBound sessionPrimCap sessionStepTimeMax sessionTimeH
+  simMPrimAdv
+)
+open CryptoVerification.E2E.Costed (e2eSessionTargetIface)
+open CryptoVerification.E2E.RAM (
+  BhG MPrimG ModelPrimArgs PrefixCtx SessG SessPrimArgs modelCls modelDflt modelRAMTime
+  modelRAMTimeByKind modelWireMin prefixStage1 prefixStage2 prefixWire sessionRAMTimeMax
+  sessionWireMin
+)
+open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
+open OracleComp (
+  IsQueryBoundP isQueryBoundP_map_iff isQueryBoundP_pure isQueryBoundP_query_bind_iff
+  isQueryBoundP_query_iff liftComp_eq_liftM liftComp_map support_liftComp support_simulateQ_subset
+)
+open _root_.CryptoGames.CKA (DHFun)
+open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
+open _root_.CryptoGames.SM (MakesAtMostQueries)
+open _root_.MainSecurity (
+  AllGameQueriesFit AllQueriesFit BitCodec Fits GameAdvRAMWithinAt GameWireCodec LawfulBitCodec
+  OracleRAMTransducer OracleRangeCodec RAMCfg RAMData RAMInstr RAMMacros RAMPhaseCanonQueriesWhere
+  RAMPhaseHaltsStepAt RAMProgram RAMSnapshot RAMStep RAMTransducerMid RAMWidthOK RAMWordWindow
+  ShortAnsAt TransducerWireSpec TwoStageRAMTransducer WireCodec ansBudgetSum capDec capImpl capQ
+  decodeOrDefault eqOnAnsAt evalOracleRAM evalRAMPhase linkOverhead natFieldBits packBits
+  packBitsAux ramCanonQueriesWhere ramInstrBits ramInstrPreCost ramKindIO ramLinkFactor ramLoad
+  ramProgramBits ramQueryIOK ramQueryPreOK ramRunHaltsAt ramRunPhase ramRunWithin ramStep
+  ramStepWithin ramTime ramTime0 ramTimeK restrictAnsAt runRAMHandleLoop runRAMStage1Loop runnerIOK
+  specAnsAt stepFuel supportAnsAt unpackWords wordsFor writeWords
+)
+open _root_.MainSecurity.RAMBound (RAMKindBudget2 nativeWire unifBridge)
+open _root_.SessionPrim (sessPrimImpl)
+open _root_.SignalPqxdh (CryptoWellFormedPrimitivesδ Primitives QueryBudget Setup primImpl)
+open _root_.SignalPqxdh.Security.Abstract (SetupFits32 SpqrOutBounded)
 
 /-! ## §1. Basic Shared Codec, Monotonicity, & Geometry Helpers -/
 
@@ -449,17 +360,6 @@ private theorem resPred_inr_bind {ι : Type} {W : OracleSpec ι} {α : Type}
       fun a => simulateQ (restrictAnsPred (spec := W) P) (mx a.1) := by
   simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred,
     map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind]; rfl
-private theorem restrictAnsAt_eq_restrictAnsPred {ι : Type} {W : OracleSpec ι}
-    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)] (ansB : W.Domain → ℕ) :
-    restrictAnsAt (spec := W) ansB = restrictAnsPred (spec := W) (ShortAnsAt W ansB) := by
-  funext q; cases q <;> rfl
-private theorem simulateQ_unifBridge_loc {ι : Type} (W : OracleSpec.{0, 0} ι) {α : Type}
-    (oa : OracleComp (unifSpec + W) α) :
-    simulateQ (unifBridge W).toQueryImpl oa = oa := by
-  induction oa using OracleComp.inductionOn with
-  | pure _ => simp
-  | query_bind q _ ih =>
-      rw [simulateQ_bind, simulateQ_spec_query]; rcases q with _ | _ <;> exact bind_congr ih
 private def capSessQueries {ℓ : ℕ} {α : Type} (dflt : α) :
     ℕ → OracleComp (unifSpec + SessGA ℓ) α → OracleComp (unifSpec + SessGA ℓ) α
   | _, .pure a => pure a
@@ -525,17 +425,6 @@ theorem gameRTrackHalted_deq_of_bothHonest {Pt : Type} (ℓ : ℕ)
       decT encT _ A₁ hQB' hq₁ hEq1).symm.trans
     (gameRTrackHalted_deq_of_honestBound (Pt := Pt) ℓ C K idA idB qep qMax hq32 s
       decT encT _ A₂ hQB' hq₂ (hEq1.trans hDeq))
-private theorem mem_support_liftM_probComp {ι : Type} {W : OracleSpec ι} {α : Type}
-    (c : ProbComp α) : ∀ y ∈ support (liftM c : OracleComp (unifSpec + W) α), y ∈ support c := by
-  induction c using OracleComp.inductionOn with
-  | pure _ => intro _ hy; simpa using hy
-  | query_bind u my ih =>
-      intro y hy
-      change y ∈ support (liftM (OracleSpec.query (spec := unifSpec + W) (.inl u)) >>=
-        fun r => (liftM (my r) : OracleComp (unifSpec + W) α)) at hy
-      rw [mem_support_bind_iff] at hy; obtain ⟨r, _, hr⟩ := hy
-      change y ∈ support (liftM (OracleSpec.query (spec := unifSpec) u) >>= my)
-      rw [mem_support_bind_iff]; exact ⟨r, by simp, ih r y hr⟩
 theorem ramRunHaltsFlat_mono_Q {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {r w maxTime Q₁ Q₂ S : ℕ} {p : RAMProgram r} {ansBudget : spec.Domain → ℕ}
@@ -1410,65 +1299,10 @@ theorem mprim_honestBoth_of_sim {ιW ι₂ : Type} {W : OracleSpec ιW} {W₂ : 
     (pq : (MPrimGA ℓ Pt).Domain) (y : (MPrimGA ℓ Pt).Range pq)
     (hy : y ∈ support (simulateQ impl (simMPrimAdv ℓ Pt MP W (.inr (.inl pq))))) :
     MPrimSessHonestBoth ℓ (.inl pq) y := by
-  have hTight := mprim_tightShortAnsAt ℓ Pt hPt MP hP hSpqr
-  have hShort := mprim_shortAnsAt ℓ Pt hPt MP hP hSpqr
-  cases pq <;>
-    (dsimp only [simMPrimAdv] at hy; rw [simulateQ_liftM_unif impl hInl] at hy;
-     have hS := mem_support_liftM_probComp _ y hy; exact ⟨hTight _ y hS, hShort _ y hS⟩)
-
-private theorem support_simMPrimAdv_restrictAnsPred_subset {ιW : Type} {W : OracleSpec ιW}
-    (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
-    {P_W : (q : W.Domain) → W.Range q → Prop}
-    {P_sum : (q : (MPrimGA ℓ Pt + W).Domain) → (MPrimGA ℓ Pt + W).Range q → Prop}
-    (hInl : ∀ pq y, MPrimSessHonestBoth ℓ (.inl pq) y → P_sum (.inl pq) y)
-    (hInr : ∀ wq y, P_W wq y → P_sum (.inr wq) y)
-    {α : Type} (c : OracleComp (unifSpec + (MPrimGA ℓ Pt + W)) α) :
-    ∀ x ∈ support (simulateQ (restrictAnsPred (spec := W) P_W) (simulateQ (simMPrimAdv ℓ Pt MP W) c)),
-      x ∈ support (simulateQ (restrictAnsPred (spec := MPrimGA ℓ Pt + W) P_sum) c) := by
-  induction c using OracleComp.inductionOn with
-  | pure _ => intro _ hx; simpa using hx
-  | query_bind q _ ih =>
-      intro x hx; rcases q with u | (pq | wq)
-      · rw [simulateQ_bind, simulateQ_spec_query] at hx
-        change x ∈ support (simulateQ (restrictAnsPred P_W)
-          (liftM (OracleSpec.query (spec := unifSpec + W) (.inl u)) >>= _)) at hx
-        rw [resPred_inl_bind, mem_support_bind_iff] at hx; rw [resPred_inl_bind, mem_support_bind_iff]
-        obtain ⟨v, _, hv⟩ := hx; exact ⟨v, by simp, ih v x hv⟩
-      · simp only [simulateQ_bind, simulateQ_spec_query, mem_support_bind_iff] at hx
-        obtain ⟨y, hy, hx'⟩ := hx
-        rw [resPred_inr_bind, mem_support_bind_iff]
-        exact ⟨⟨y, hInl pq y (mprim_honestBoth_of_sim MP hPt hP hSpqr _ (fun _ => rfl) pq y hy)⟩,
-          by simp, ih y x hx'⟩
-      · rw [simulateQ_bind, simulateQ_spec_query] at hx
-        change x ∈ support (simulateQ (restrictAnsPred P_W)
-          (liftM (OracleSpec.query (spec := unifSpec + W) (.inr wq)) >>= _)) at hx
-        rw [resPred_inr_bind, mem_support_bind_iff] at hx; rw [resPred_inr_bind, mem_support_bind_iff]
-        obtain ⟨y, _, hx'⟩ := hx; exact ⟨⟨y.1, hInr wq y.1 y.2⟩, by simp, ih y.1 x hx'⟩
-
-theorem support_simMPrimAdv_restrictAnsPred_subset_supportAnsAt {ιW : Type} {W : OracleSpec ιW}
-    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
-    (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
-    {P_W : (q : W.Domain) → W.Range q → Prop} {ansW : W.Domain → ℕ}
-    (hShort : ∀ q a, P_W q a → ShortAnsAt W ansW q a)
-    {α : Type} (c : OracleComp (unifSpec + (MPrimGA ℓ Pt + W)) α) :
-    ∀ x ∈ support (simulateQ (restrictAnsPred (spec := W) P_W) (simulateQ (simMPrimAdv ℓ Pt MP W) c)),
-      x ∈ supportAnsAt (spec := MPrimGA ℓ Pt + W) (ansBudgetSum (mprimAnsBudget ℓ) ansW) c := by
-  unfold supportAnsAt; rw [restrictAnsAt_eq_restrictAnsPred]
-  exact support_simMPrimAdv_restrictAnsPred_subset MP hPt hP hSpqr
-    (fun pq y hy => (shortAnsAt_sum_inl_iff (W₁ := MPrimGA ℓ Pt) (W₂ := W) (mprimAnsBudget ℓ) ansW pq y).2 hy.2)
-    (fun wq y hy => (shortAnsAt_sum_inr_iff (W₁ := MPrimGA ℓ Pt) (W₂ := W) (mprimAnsBudget ℓ) ansW wq y).2 (hShort wq y hy)) c
-
-theorem support_simMPrimAdv_restrictAnsPred_subset_supportHonest
-    (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
-    (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
-    {α : Type} (X : OracleComp (unifSpec + (MPrimGA ℓ Pt + SessGA ℓ)) α) :
-    ∀ a ∈ support (simulateQ (restrictAnsPred (spec := SessGA ℓ) (SessHonestAns ℓ))
-      (simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ)) X)),
-      a ∈ support (simulateQ
-        (restrictAnsPred (spec := MPrimGA ℓ Pt + SessGA ℓ) (MPrimSessHonestBoth ℓ)) X) :=
-  support_simMPrimAdv_restrictAnsPred_subset MP hPt hP hSpqr (fun _ _ h => h) (fun _ _ h => h) X
+  rw [simMPrimAdv_inl_eq_liftComp, liftComp_eq_liftM, simulateQ_liftM_unif impl hInl,
+    ← liftComp_eq_liftM, support_liftComp] at hy
+  exact ⟨mprim_tightShortAnsAt ℓ Pt hPt MP hP hSpqr pq y hy,
+    mprim_shortAnsAt ℓ Pt hPt MP hP hSpqr pq y hy⟩
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] in
 private theorem support_restrictAnsPred_subset_supportAnsAt {ι : Type} {W : OracleSpec ι}
@@ -1477,7 +1311,9 @@ private theorem support_restrictAnsPred_subset_supportAnsAt {ι : Type} {W : Ora
     (hSub : ∀ q a, P q a → ShortAnsAt W ansB q a) {α : Type} (c : OracleComp (unifSpec + W) α) :
     ∀ x ∈ support (simulateQ (restrictAnsPred (spec := W) P) c),
       x ∈ supportAnsAt (spec := W) ansB c := by
-  unfold supportAnsAt; rw [restrictAnsAt_eq_restrictAnsPred]; exact support_restrictAnsPred_mono hSub c
+  unfold supportAnsAt
+  rw [restrictAnsAt_eq_restrictAnsPred]
+  exact support_restrictAnsPred_mono hSub c
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] in
 private def attachProbComp {β : Type} {P : β → Prop} (c : ProbComp β)
@@ -1488,7 +1324,144 @@ private def attachProbComp {β : Type} {P : β → Prop} (c : ProbComp β)
       liftM (OracleSpec.query (spec := unifSpec) u) >>= fun r =>
         attachProbComp (my r) (fun y hy => hP y (by
           change y ∈ support (liftM (OracleSpec.query (spec := unifSpec) u) >>= my)
-          rw [mem_support_bind_iff]; exact ⟨r, by simp, hy⟩))
+          rw [mem_support_bind_iff]
+          exact ⟨r, by simp, hy⟩))
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] in
+private theorem map_attachProbComp {β : Type} {P : β → Prop} (c : ProbComp β)
+    (hc : ∀ y ∈ support c, P y) : Subtype.val <$> attachProbComp c hc = c := by
+  induction c using OracleComp.inductionOn with
+  | pure y =>
+      change Subtype.val <$> pure ⟨y, hc y (by simp)⟩ = pure y
+      simp
+  | query_bind u' my ihy =>
+      change Subtype.val <$> (liftM (OracleSpec.query (spec := unifSpec) u') >>=
+        fun r => attachProbComp (my r) _) = _
+      rw [map_bind]
+      exact bind_congr fun r => ihy r _
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] in
+private theorem restrictAnsPred_inr {ι : Type} {spec : OracleSpec ι}
+    (P : (q : spec.Domain) → spec.Range q → Prop) (q : spec.Domain) :
+    restrictAnsPred (spec := spec) P (.inr q) =
+      Subtype.val <$> (HasQuery.query (spec := unifSpec + specAnsPred spec P) (.inr q) :
+        OracleComp (unifSpec + specAnsPred spec P) { a : spec.Range q // P q a }) := rfl
+
+omit [BitCodec Pt] in
+private theorem simMPrimAdv_inr_inr {ιW : Type} (MP : ModelPrimBundle ℓ Pt) (W : OracleSpec ιW)
+    (t : W.Domain) :
+    simMPrimAdv ℓ Pt MP W (.inr (.inr t)) =
+      (HasQuery.query (spec := unifSpec + W) (.inr t) : OracleComp (unifSpec + W) (W.Range t)) := rfl
+
+private def simMPrimLiftImpl {ιW : Type} {W : OracleSpec ιW}
+    (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
+    {P_W : (q : W.Domain) → W.Range q → Prop}
+    {P_sum : (q : (MPrimGA ℓ Pt + W).Domain) → (MPrimGA ℓ Pt + W).Range q → Prop}
+    (hInl : ∀ pq y, MPrimSessHonestBoth ℓ (.inl pq) y → P_sum (.inl pq) y)
+    (hInr : ∀ wq y, P_W wq y → P_sum (.inr wq) y) :
+    QueryImpl (unifSpec + specAnsPred (MPrimGA ℓ Pt + W) P_sum)
+      (OracleComp (unifSpec + specAnsPred W P_W)) where
+  toFun
+  | .inl u =>
+      liftM (OracleSpec.query (spec := unifSpec + specAnsPred W P_W) (.inl u))
+  | .inr (.inl pq) =>
+      liftM (attachProbComp (P := fun y => P_sum (.inl pq) y)
+        ((primImpl MP.P + sessPrimImpl ℓ Pt
+          MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt MP.sP.encT MP.sP.decT MP.sP.lam) pq)
+        (fun y hy => hInl pq y
+          ⟨mprim_tightShortAnsAt ℓ Pt hPt MP hP hSpqr pq y hy,
+           mprim_shortAnsAt ℓ Pt hPt MP hP hSpqr pq y hy⟩))
+  | .inr (.inr wq) =>
+      (fun a => ⟨a.1, hInr wq a.1 a.2⟩) <$>
+        liftM (OracleSpec.query (spec := unifSpec + specAnsPred W P_W) (.inr wq))
+
+private theorem simMPrimLiftImpl_inl {ιW : Type} {W : OracleSpec ιW}
+    (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
+    {P_W : (q : W.Domain) → W.Range q → Prop}
+    {P_sum : (q : (MPrimGA ℓ Pt + W).Domain) → (MPrimGA ℓ Pt + W).Range q → Prop}
+    (hInl : ∀ pq y, MPrimSessHonestBoth ℓ (.inl pq) y → P_sum (.inl pq) y)
+    (hInr : ∀ wq y, P_W wq y → P_sum (.inr wq) y) (u : unifSpec.Domain) :
+    simMPrimLiftImpl MP hPt hP hSpqr hInl hInr (.inl u) =
+      liftM (OracleSpec.query (spec := unifSpec + specAnsPred W P_W) (.inl u)) := rfl
+
+private theorem simMPrimLiftImpl_inr_inl {ιW : Type} {W : OracleSpec ιW}
+    (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
+    {P_W : (q : W.Domain) → W.Range q → Prop}
+    {P_sum : (q : (MPrimGA ℓ Pt + W).Domain) → (MPrimGA ℓ Pt + W).Range q → Prop}
+    (hInl : ∀ pq y, MPrimSessHonestBoth ℓ (.inl pq) y → P_sum (.inl pq) y)
+    (hInr : ∀ wq y, P_W wq y → P_sum (.inr wq) y) (pq : (MPrimGA ℓ Pt).Domain) :
+    simMPrimLiftImpl MP hPt hP hSpqr hInl hInr (.inr (.inl pq)) =
+      liftM (attachProbComp (P := fun y => P_sum (.inl pq) y)
+        ((primImpl MP.P + sessPrimImpl ℓ Pt
+          MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt MP.sP.encT MP.sP.decT MP.sP.lam) pq)
+        (fun y hy => hInl pq y
+          ⟨mprim_tightShortAnsAt ℓ Pt hPt MP hP hSpqr pq y hy,
+           mprim_shortAnsAt ℓ Pt hPt MP hP hSpqr pq y hy⟩)) := rfl
+
+private theorem simMPrimLiftImpl_inr_inr {ιW : Type} {W : OracleSpec ιW}
+    (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
+    {P_W : (q : W.Domain) → W.Range q → Prop}
+    {P_sum : (q : (MPrimGA ℓ Pt + W).Domain) → (MPrimGA ℓ Pt + W).Range q → Prop}
+    (hInl : ∀ pq y, MPrimSessHonestBoth ℓ (.inl pq) y → P_sum (.inl pq) y)
+    (hInr : ∀ wq y, P_W wq y → P_sum (.inr wq) y) (wq : W.Domain) :
+    simMPrimLiftImpl MP hPt hP hSpqr hInl hInr (.inr (.inr wq)) =
+      (fun a => ⟨a.1, hInr wq a.1 a.2⟩) <$>
+        liftM (OracleSpec.query (spec := unifSpec + specAnsPred W P_W) (.inr wq)) := rfl
+
+private theorem simulateQ_simMPrimAdv_factor {ιW : Type} {W : OracleSpec ιW}
+    (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
+    {P_W : (q : W.Domain) → W.Range q → Prop}
+    {P_sum : (q : (MPrimGA ℓ Pt + W).Domain) → (MPrimGA ℓ Pt + W).Range q → Prop}
+    (hInl : ∀ pq y, MPrimSessHonestBoth ℓ (.inl pq) y → P_sum (.inl pq) y)
+    (hInr : ∀ wq y, P_W wq y → P_sum (.inr wq) y)
+    {α : Type} (Z : OracleComp (unifSpec + (MPrimGA ℓ Pt + W)) α) :
+    simulateQ (restrictAnsPred (spec := W) P_W) (simulateQ (simMPrimAdv ℓ Pt MP W) Z) =
+    simulateQ (simMPrimLiftImpl MP hPt hP hSpqr hInl hInr)
+      (simulateQ (restrictAnsPred (spec := MPrimGA ℓ Pt + W) P_sum) Z) := by
+  rw [← QueryImpl.simulateQ_compose, ← QueryImpl.simulateQ_compose]
+  refine congrArg (simulateQ · Z) (QueryImpl.ext fun q => ?_)
+  rcases q with u | (pq | wq)
+  · rfl
+  · simp only [QueryImpl.apply_compose, restrictAnsPred_inr, simulateQ_map, simulateQ_HasQuery_query,
+      simMPrimLiftImpl_inr_inl, simMPrimAdv_inl_eq_liftComp, simulateQ_restrictAnsPred_liftComp_unif,
+      ← liftComp_eq_liftM, ← liftComp_map, map_attachProbComp]
+  · simp only [QueryImpl.apply_compose, simMPrimAdv_inr_inr, restrictAnsPred_inr, simulateQ_map,
+      simulateQ_HasQuery_query, simMPrimLiftImpl_inr_inr, Functor.map_map]
+    rfl
+
+theorem support_simMPrimAdv_restrictAnsPred_subset_supportAnsAt {ιW : Type} {W : OracleSpec ιW}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
+    {P_W : (q : W.Domain) → W.Range q → Prop} {ansW : W.Domain → ℕ}
+    (hShort : ∀ q a, P_W q a → ShortAnsAt W ansW q a)
+    {α : Type} (c : OracleComp (unifSpec + (MPrimGA ℓ Pt + W)) α) :
+    ∀ x ∈ support (simulateQ (restrictAnsPred (spec := W) P_W) (simulateQ (simMPrimAdv ℓ Pt MP W) c)),
+      x ∈ supportAnsAt (spec := MPrimGA ℓ Pt + W) (ansBudgetSum (mprimAnsBudget ℓ) ansW) c := by
+  unfold supportAnsAt
+  rw [restrictAnsAt_eq_restrictAnsPred,
+    simulateQ_simMPrimAdv_factor MP hPt hP hSpqr
+      (fun pq y hy => (shortAnsAt_sum_inl_iff (W₁ := MPrimGA ℓ Pt) (W₂ := W) (mprimAnsBudget ℓ) ansW pq y).2 hy.2)
+      (fun wq y hy => (shortAnsAt_sum_inr_iff (W₁ := MPrimGA ℓ Pt) (W₂ := W) (mprimAnsBudget ℓ) ansW wq y).2
+        (hShort wq y hy)) c]
+  exact fun _ hx => support_simulateQ_subset _ _ hx
+
+theorem support_simMPrimAdv_restrictAnsPred_subset_supportHonest
+    (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
+    {α : Type} (X : OracleComp (unifSpec + (MPrimGA ℓ Pt + SessGA ℓ)) α) :
+    ∀ a ∈ support (simulateQ (restrictAnsPred (spec := SessGA ℓ) (SessHonestAns ℓ))
+      (simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ)) X)),
+      a ∈ support (simulateQ
+        (restrictAnsPred (spec := MPrimGA ℓ Pt + SessGA ℓ) (MPrimSessHonestBoth ℓ)) X) := by
+  rw [simulateQ_simMPrimAdv_factor MP hPt hP hSpqr (P_W := SessHonestAns ℓ)
+    (fun _ _ h => h) (fun _ _ h => h) X]
+  exact fun _ hx => support_simulateQ_subset _ _ hx
 
 private theorem simulateQ_simMPrimAdv_eq_of_restrictAnsPred_eq
     (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
@@ -1499,53 +1472,11 @@ private theorem simulateQ_simMPrimAdv_eq_of_restrictAnsPred_eq
     eqOnAnsPred (spec := SessGA ℓ) (SessHonestAns ℓ)
       (simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ)) X)
       (simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ)) Y) := by
-  have hTight := mprim_tightShortAnsAt ℓ Pt hPt MP hP hSpqr
-  have hShort := mprim_shortAnsAt ℓ Pt hPt MP hP hSpqr
-  let mpImpl : (pq : (MPrimGA ℓ Pt).Domain) → ProbComp ((MPrimGA ℓ Pt).Range pq) :=
-    SignalPqxdh.primImpl MP.P + _root_.SessionPrim.sessPrimImpl ℓ Pt
-      MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt MP.sP.encT MP.sP.decT MP.sP.lam
-  let liftImpl : QueryImpl (unifSpec + specAnsPred (MPrimGA ℓ Pt + SessGA ℓ) (MPrimSessHonestBoth ℓ))
-      (OracleComp (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)))
-    | .inl u => liftM (OracleSpec.query (spec := unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) (.inl u))
-    | .inr (.inl pq) => liftM (attachProbComp (P := fun y => MPrimSessHonestBoth ℓ (.inl pq) y)
-        (mpImpl pq) (fun y hy => ⟨hTight pq y hy, hShort pq y hy⟩))
-    | .inr (.inr sq) => liftM (OracleSpec.query (spec := unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) (.inr sq))
-  have hLift : ∀ {β : Type} {P : β → Prop} (c : ProbComp β) (hc : ∀ y ∈ support c, P y)
-      (f : β → OracleComp (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) α),
-      (simulateQ (restrictAnsPred (spec := SessGA ℓ) (SessHonestAns ℓ))
-        (liftM c : OracleComp (unifSpec + SessGA ℓ) β) >>= f) =
-      ((liftM (attachProbComp c hc) :
-        OracleComp (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) _) >>= fun y => f y.1) := by
-    intro β P c hc f; induction c using OracleComp.inductionOn with
-    | pure _ => change (simulateQ _ (pure _) >>= f) = (pure _ >>= _); simp
-    | query_bind u' my ihy =>
-        change (simulateQ (restrictAnsPred (SessHonestAns ℓ))
-          (liftM (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inl u')) >>=
-            fun r => (liftM (my r) : OracleComp (unifSpec + SessGA ℓ) β)) >>= f) =
-          ((liftM (OracleSpec.query (spec := unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) (.inl u')) >>=
-            fun r => (liftM (attachProbComp (my r) _) : OracleComp _ _)) >>= fun y => f y.1)
-        rw [simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictAnsPred]; rw [bind_assoc, bind_assoc]
-        exact bind_congr fun r => ihy r _
-  have hFactor : ∀ (Z : OracleComp (unifSpec + (MPrimGA ℓ Pt + SessGA ℓ)) α),
-      simulateQ (restrictAnsPred (spec := SessGA ℓ) (SessHonestAns ℓ))
-        (simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ)) Z) =
-      simulateQ liftImpl
-        (simulateQ (restrictAnsPred (spec := MPrimGA ℓ Pt + SessGA ℓ) (MPrimSessHonestBoth ℓ)) Z) := fun Z => by
-    induction Z using OracleComp.inductionOn with
-    | pure _ => simp
-    | query_bind q _ ih =>
-        rcases q with u | (pq | sq)
-        · simp only [simulateQ_bind, simulateQ_spec_query, simMPrimAdv, restrictAnsPred, liftImpl]; exact bind_congr ih
-        · rw [resPred_inr_bind, simulateQ_bind, simulateQ_spec_query, simulateQ_bind, simulateQ_bind, simulateQ_spec_query]
-          dsimp only [liftImpl]
-          rw [show simMPrimAdv ℓ Pt MP (SessGA ℓ) (.inr (.inl pq)) = liftM (mpImpl pq) by cases pq <;> rfl, hLift]
-          exact bind_congr fun y => ih y.1
-        · rw [resPred_inr_bind, simulateQ_bind, simulateQ_spec_query]
-          change simulateQ (restrictAnsPred (SessHonestAns ℓ))
-            (liftM (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inr sq)) >>= _) = _
-          rw [resPred_inr_bind, simulateQ_bind, simulateQ_spec_query]; dsimp only [liftImpl]
-          exact bind_congr fun a => ih a.1
-  unfold eqOnAnsPred; rw [hFactor X, hFactor Y, hEq]
+  unfold eqOnAnsPred
+  rw [simulateQ_simMPrimAdv_factor MP hPt hP hSpqr (P_W := SessHonestAns ℓ)
+      (fun _ _ h => h) (fun _ _ h => h) X,
+    simulateQ_simMPrimAdv_factor MP hPt hP hSpqr (P_W := SessHonestAns ℓ)
+      (fun _ _ h => h) (fun _ _ h => h) Y, hEq]
 
 theorem evalRAMPhase_noInr_support_subset_honest {r w T S : ℕ}
     (MP : ModelPrimBundle ℓ Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
@@ -1567,123 +1498,113 @@ theorem evalRAMPhase_noInr_support_subset_honest {r w T S : ℕ}
         (restrictAnsPred (spec := MPrimGA ℓ Pt + SessGA ℓ) (MPrimSessHonestBoth ℓ))
         (evalRAMPhase (spec := MPrimGA ℓ Pt + SessGA ℓ) w RAMMacros.none p T snap bs)) := by
   let ansW := ansBudgetSum (W₁ := MPrimGA ℓ Pt) (W₂ := SessGA ℓ) (mprimAnsBudget ℓ) ansSess
-  let noQ {α : Type} (M : OracleComp (unifSpec + (MPrimGA ℓ Pt + SessGA ℓ)) α) :=
-    IsQueryBoundP M (fun q => q.isRight = true) 0
-  have hNoQ : ∀ {α : Type} (M : OracleComp (unifSpec + (MPrimGA ℓ Pt + SessGA ℓ)) α) {a}, noQ M →
-      a ∈ support (simulateQ (restrictAnsAt (spec := SessGA ℓ) ansSess)
-        (simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ)) M)) →
-      a ∈ support (simulateQ (restrictAnsPred (MPrimSessHonestBoth ℓ)) M) ∧
-      a ∈ supportAnsAt (spec := MPrimGA ℓ Pt + SessGA ℓ) ansW M := fun M => by
+  let isSess : (unifSpec + specAnsAt (MPrimGA ℓ Pt + SessGA ℓ) ansW).Domain → Prop :=
+    fun q => q matches .inr (.inr _)
+  have hZeroRun : ∀ fuel qP qG wP c,
+      ramRunHaltsFlat (MPrimGA ℓ Pt + SessGA ℓ) w p T T S ansW memOK post fuel qP qG wP c →
+      ramCanonQueriesWhere (MPrimGA ℓ Pt + SessGA ℓ) w qBufOK p T ansW fuel c →
+      IsQueryBoundP (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + SessGA ℓ) ansW)
+        (ramRunWithin (spec := MPrimGA ℓ Pt + SessGA ℓ) w RAMMacros.none p T fuel c)) isSess 0 := by
+    intro fuel
+    induction fuel with
+    | zero =>
+        intro _ _ _ _ h _
+        exact False.elim h
+    | succ f ih =>
+        intro qP qG wP c hH ⟨hHd, hStC⟩
+        obtain ⟨instr, hp⟩ := pc_isSome_of_noFault (MPrimGA ℓ Pt + SessGA ℓ) (hH.2.2.2.2.2 .fault)
+        unfold ramRunWithin
+        rw [simulateQ_bind]
+        refine isQueryBoundP_bind_zero_left ?_ fun st hst => ?_
+        · cases instr with
+          | query ptr len out outLen =>
+              obtain ⟨hPre, hFit, q, rem, hDec, hNext⟩ :=
+                ramStepWithin_query_classify (MPrimGA ℓ Pt + SessGA ℓ) hp (hH.2.2.2.2.2 .fault)
+              rw [hp] at hHd
+              have hHeadF := hHead _ _ (hHd hPre)
+              cases q with
+              | inr _ =>
+                  cases hu : unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len) with
+                  | nil => simp [hu] at hHeadF
+                  | cons hd tl =>
+                      rw [hu] at hHeadF hDec
+                      cases Option.some.inj hHeadF
+                      simp [BitCodec.decode] at hDec
+              | inl pq =>
+                  unfold ramStepWithin ramStep
+                  rw [hp]
+                  have hPre' : c.time + (1 + wordsFor w (c.data.regs len)) ≤ T := by pm_omega
+                  simp only [ramInstrPreCost, hPre', ↓reduceIte, hFit, hDec, bind_assoc,
+                    simulateQ_bind]
+                  change IsQueryBoundP ((Subtype.val <$> liftM (OracleSpec.query
+                    (spec := unifSpec + specAnsAt (MPrimGA ℓ Pt + SessGA ℓ) ansW)
+                    (.inr (.inl pq)))) >>= _) isSess 0
+                  simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
+                  rw [isQueryBoundP_query_bind_iff]
+                  refine ⟨Or.inl (by simp [isSess]), fun a => ?_⟩
+                  obtain ⟨hF1, hF2, hT1, _⟩ := hNext a.1 a.2
+                  simp only [isSess, Bool.false_eq_true, ↓reduceIte, hF1, hF2, hT1, and_self,
+                    simulateQ_pure, pure_bind]
+                  exact isQueryBoundP_pure _ _ _
+          | _ =>
+              exact isQueryBoundP_ramStepWithin_nonquery isSess (fun _ h => by simp [isSess] at h)
+                (fun _ _ _ _ h => by
+                  rw [hp] at h
+                  cases h)
+        · cases st with
+          | fault => exact False.elim (hH.2.2.2.2.2 .fault hst)
+          | halt _ _ =>
+              rw [simulateQ_pure]
+              exact isQueryBoundP_pure _ _ _
+          | next c' => exact ih _ _ _ c' (hH.2.2.2.2.2 (.next c') hst) (hStC (.next c') hst)
+  let P_tmp : (q : (MPrimGA ℓ Pt + SessGA ℓ).Domain) → (MPrimGA ℓ Pt + SessGA ℓ).Range q → Prop :=
+    fun q y => match q with
+      | .inl pq => MPrimSessHonestBoth ℓ (.inl pq) y
+      | .inr sq => ShortAnsAt (SessGA ℓ) ansSess sq y
+  have hOfZero : ∀ {α : Type} (M : OracleComp (unifSpec + (MPrimGA ℓ Pt + SessGA ℓ)) α),
+      IsQueryBoundP (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + SessGA ℓ) ansW) M) isSess 0 →
+      ∀ a ∈ support (simulateQ (restrictAnsPred (spec := MPrimGA ℓ Pt + SessGA ℓ) P_tmp) M),
+        a ∈ support (simulateQ (restrictAnsPred (MPrimSessHonestBoth ℓ)) M) := fun M => by
     induction M using OracleComp.inductionOn with
-    | pure _ => intro _ _ ha; simp [supportAnsAt] at ha ⊢; exact ha
+    | pure _ =>
+        intro _ _ ha
+        simpa using ha
     | query_bind q _ ih =>
-        intro a h0 ha; dsimp only [noQ] at h0; rw [isQueryBoundP_query_bind_iff] at h0; rcases q with u | _
-        · rw [simulateQ_bind, simulateQ_spec_query] at ha
-          change a ∈ support (simulateQ (restrictAnsAt (spec := SessGA ℓ) ansSess)
-            (liftM (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inl u)) >>= _)) at ha
-          rw [simulateQ_bind, simulateQ_spec_query] at ha
-          simp only [restrictAnsAt, mem_support_bind_iff] at ha
-          obtain ⟨v, _, hv⟩ := ha; have hI := ih v (by simpa using h0.2 v) hv
-          unfold supportAnsAt; rw [restrictAnsAt_eq_restrictAnsPred]
-          exact ⟨by rw [resPred_inl_bind, mem_support_bind_iff]; exact ⟨v, by simp, hI.1⟩,
-                 by rw [resPred_inl_bind, mem_support_bind_iff]; exact ⟨v, by simp, hI.2⟩⟩
-        · have := h0.1; simp at this
-  have hNoQ_step : ∀ c, (∀ a b d e, p[c.pc]? ≠ some (.query a b d e)) →
-      noQ (ramStepWithin (spec := MPrimGA ℓ Pt + SessGA ℓ) w RAMMacros.none T p c) := fun c hNQ => by
-    unfold ramStepWithin; cases hp : p[c.pc]? with
-    | none => exact isQueryBoundP_pure _ _ _
-    | some instr =>
-        dsimp only; split_ifs
-        · refine isQueryBoundP_bind_zero_left_flat ?_ fun s _ => by
-            cases s <;> (dsimp only; (try split_ifs) <;> exact isQueryBoundP_pure _ _ _)
-          unfold ramStep; rw [hp]; cases instr with
-          | query => exact absurd hp (hNQ _ _ _ _)
-          | rand => exact (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inl (by simp), fun _ => by
-              simp only [Sum.isRight, Bool.false_eq_true, ↓reduceIte]
-              split_ifs <;> exact isQueryBoundP_pure _ _ _⟩
-          | branch cnd _ => cases cnd <;> (dsimp only; split_ifs <;> exact isQueryBoundP_pure _ _ _)
-          | «macro» => simp [RAMMacros.none]
-          | _ => dsimp only; (try split_ifs) <;> exact isQueryBoundP_pure _ _ _
-        · exact isQueryBoundP_pure _ _ _
-  let rec go : ∀ fuel c, ramCanonQueriesWhere (MPrimGA ℓ Pt + SessGA ℓ) w qBufOK p T ansW fuel c →
-      ∀ o ∈ support (simulateQ (restrictAnsAt (spec := SessGA ℓ) ansSess)
-          (simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ))
-            (ramRunWithin (spec := MPrimGA ℓ Pt + SessGA ℓ) w RAMMacros.none p T fuel c))),
-        o ∈ support (simulateQ (restrictAnsPred (MPrimSessHonestBoth ℓ))
-          (ramRunWithin (spec := MPrimGA ℓ Pt + SessGA ℓ) w RAMMacros.none p T fuel c))
-    | 0, _, _, _, ho => by simpa [ramRunWithin] using ho
-    | _ + 1, c, ⟨hHd, hSt⟩, o, ho => by
-        unfold ramRunWithin at ho ⊢; rw [simulateQ_bind, simulateQ_bind, mem_support_bind_iff] at ho
-        obtain ⟨st, hStMem, hContMem⟩ := ho
-        have hStep :
-            st ∈ support (simulateQ (restrictAnsPred (MPrimSessHonestBoth ℓ))
-              (ramStepWithin (spec := MPrimGA ℓ Pt + SessGA ℓ) w RAMMacros.none T p c)) ∧
-            st ∈ supportAnsAt (spec := MPrimGA ℓ Pt + SessGA ℓ) ansW
-              (ramStepWithin (spec := MPrimGA ℓ Pt + SessGA ℓ) w RAMMacros.none T p c) := by
-          cases hp : p[c.pc]? with
-          | none => exact hNoQ _ (hNoQ_step c (by simp [hp])) hStMem
-          | some instr =>
-              cases instr with
-              | query ptr len out outLen =>
-                  unfold ramStepWithin ramStep at hStMem ⊢; rw [hp] at hStMem hHd ⊢; dsimp only at hStMem ⊢
-                  by_cases hPre :
-                      c.time + ramInstrPreCost w RAMMacros.none (.query ptr len out outLen) c.data.regs ≤ T
-                  · simp only [hPre, ↓reduceIte] at hStMem ⊢
-                    by_cases hFit : Fits w (c.data.regs ptr + wordsFor w (c.data.regs len))
-                    · simp only [hFit, ↓reduceIte] at hStMem ⊢
-                      cases hDec : BitCodec.decode (α := (MPrimGA ℓ Pt + SessGA ℓ).Domain)
-                          (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) with
-                      | none =>
-                          exact hNoQ _ (by simp only [pure_bind]; exact isQueryBoundP_pure _ _ _)
-                            (by rwa [hDec] at hStMem)
-                      | some pr =>
-                          rw [hDec] at hStMem; rcases pr with ⟨q, _⟩
-                          have hHeadF := hHead _ _ (hHd (by simp [ramInstrPreCost] at hPre; pm_omega))
-                          cases q with
-                          | inr _ =>
-                              cases hu : unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len) with
-                              | nil => rw [hu] at hHeadF; cases hHeadF
-                              | cons _ tl =>
-                                  rw [hu] at hHeadF hDec; cases hHeadF; simp only [BitCodec.decode] at hDec
-                                  cases BitCodec.decode (α := (MPrimGA ℓ Pt).Domain) tl <;> simp at hDec
-                          | inl pq =>
-                              dsimp only at hStMem ⊢
-                              rw [bind_assoc, simulateQ_bind, simulateQ_bind,
-                                show simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ))
-                                  (query (spec := unifSpec + (MPrimGA ℓ Pt + SessGA ℓ)) (.inr (.inl pq))) =
-                                  simMPrimAdv ℓ Pt MP (SessGA ℓ) (.inr (.inl pq)) from simulateQ_spec_query _ _,
-                                mem_support_bind_iff] at hStMem
-                              obtain ⟨y, hy, hEqSt⟩ := hStMem
-                              have hHy := mprim_honestBoth_of_sim MP hPt hP hSpqr
-                                (restrictAnsAt (spec := SessGA ℓ) ansSess) (fun _ => rfl) pq y hy
-                              have hCB := hNoQ _ (by split_ifs <;> simp only [pure_bind] <;>
-                                (try split_ifs) <;> exact isQueryBoundP_pure _ _ _) hEqSt
-                              unfold supportAnsAt; rw [restrictAnsAt_eq_restrictAnsPred]
-                              refine ⟨?_, ?_⟩ <;>
-                                (rw [bind_assoc, simulateQ_bind,
-                                   show ∀ impl, simulateQ impl
-                                     (query (spec := unifSpec + (MPrimGA ℓ Pt + SessGA ℓ)) (.inr (.inl pq))) =
-                                     impl (.inr (.inl pq)) from fun impl => simulateQ_spec_query impl _]
-                                 simp only [restrictAnsPred, map_eq_bind_pure_comp, bind_assoc,
-                                   Function.comp_apply, pure_bind, mem_support_bind_iff])
-                              · exact ⟨⟨y, hHy⟩, by simp, hCB.1⟩
-                              · exact ⟨⟨y, (shortAnsAt_sum_inl_iff (W₁ := MPrimGA ℓ Pt)
-                                  (W₂ := SessGA ℓ) (mprimAnsBudget ℓ) ansSess pq y).2 hHy.2⟩,
-                                  by simp, hCB.2⟩
-                    · simp only [hFit, ↓reduceIte, pure_bind] at hStMem ⊢
-                      exact hNoQ _ (isQueryBoundP_pure _ _ _) hStMem
-                  · simp only [hPre, ↓reduceIte] at hStMem ⊢
-                    exact hNoQ _ (isQueryBoundP_pure _ _ _) hStMem
-              | _ => exact hNoQ _ (hNoQ_step c (by simp [hp])) hStMem
-        rw [simulateQ_bind, mem_support_bind_iff]; refine ⟨st, hStep.1, ?_⟩
-        cases st with
-        | fault | halt _ _ => simpa using hContMem
-        | next c' => exact go _ c' (hSt (.next c') hStep.2) o hContMem
-  obtain ⟨c₀, hLoad, _⟩ := hNoG
-  intro x hx; unfold evalRAMPhase ramRunPhase at hx ⊢; rw [hLoad] at hx ⊢; dsimp only at hx ⊢
-  rw [simulateQ_bind, simulateQ_bind, mem_support_bind_iff] at hx
-  obtain ⟨o, ho, hx'⟩ := hx; rw [simulateQ_bind, mem_support_bind_iff]
-  exact ⟨o, go T c₀ (hCan c₀ hLoad) o ho, by cases o <;> simpa using hx'⟩
+        intro h0 a ha
+        rcases q with u | (pq | sq)
+        · rw [restrictAnsAt_eq_restrictAnsPred, resPred_inl_bind, isQueryBoundP_query_bind_iff] at h0
+          rw [resPred_inl_bind, mem_support_bind_iff] at ha ⊢
+          obtain ⟨v, _, hv⟩ := ha
+          exact ⟨v, by simp, ih v (by
+            rw [restrictAnsAt_eq_restrictAnsPred]
+            simpa [isSess] using h0.2 v) a hv⟩
+        · rw [restrictAnsAt_eq_restrictAnsPred, resPred_inr_bind, isQueryBoundP_query_bind_iff] at h0
+          rw [resPred_inr_bind, mem_support_bind_iff] at ha ⊢
+          obtain ⟨⟨y, hy⟩, _, ha'⟩ := ha
+          have hSh := (shortAnsAt_sum_inl_iff (W₁ := MPrimGA ℓ Pt) (W₂ := SessGA ℓ)
+            (mprimAnsBudget ℓ) ansSess pq y).2 hy.2
+          exact ⟨⟨y, hy⟩, by simp, ih y (by
+            rw [restrictAnsAt_eq_restrictAnsPred]
+            simpa [isSess] using h0.2 ⟨y, hSh⟩) a ha'⟩
+        · rw [restrictAnsAt_eq_restrictAnsPred, resPred_inr_bind, isQueryBoundP_query_bind_iff] at h0
+          exact absurd (h0.1.resolve_left (by simp [isSess])) (Nat.lt_irrefl 0)
+  intro x hx
+  rw [restrictAnsAt_eq_restrictAnsPred,
+    simulateQ_simMPrimAdv_factor MP hPt hP hSpqr (P_W := ShortAnsAt (SessGA ℓ) ansSess)
+      (P_sum := P_tmp) (fun _ _ h => h) (fun _ _ h => h)] at hx
+  obtain ⟨c₀, hLoad, hRun⟩ := hNoG
+  refine hOfZero _ ?_ x (support_simulateQ_subset _ _ hx)
+  unfold evalRAMPhase ramRunPhase
+  rw [hLoad, simulateQ_bind]
+  exact isQueryBoundP_bind_zero_left (hZeroRun T 0 0 0 c₀ hRun (hCan c₀ hLoad)) fun o _ => by
+    cases o with
+    | none =>
+        rw [simulateQ_pure]
+        exact isQueryBoundP_pure _ _ _
+    | some p =>
+        rcases p with ⟨out, c⟩
+        rw [simulateQ_pure]
+        exact isQueryBoundP_pure _ _ _
 
 end SharedMPHelpers
 
@@ -1872,28 +1793,22 @@ private noncomputable def runStage1Res
                 | [] => pure ((wsP).cCh.decodeOut [], .done false pr.2))
     X fuel snap
 
-private noncomputable abbrev runHR
-    (X : OracleComp (unifSpec + specAnsPred (BhG S ℓ) (Pbh w S ℓ)) Bool) (fuel : ℕ)
-    (snap : RAMSnapshot R.r) :
-    OracleComp (unifSpec + specAnsPred WS (MPrimSessHonestBoth ℓ)) (Bool × RAMSnapshot R.r) :=
-  runHandleLoopRes (Pbh w S ℓ)
-    (fun gq s => simBoth (evMS R.handlePostP (stepFuel w R.tPost R.tPostK (wsP).game gq)
-      s (BitCodec.encode gq)))
-    (wsP).game.decR X fuel snap
-
 local notation "runS1R" => runStage1Res (Pt := Pt) (S := S) (ℓ := ℓ) (w := w) (R := R)
 local notation "AdvRes" => AdvPredBoundedRes (Pbh w S ℓ) bhQueryKind nIO
 
-omit [BitCodec Pt] in
-private theorem advRes_of_advGameBounded (oa : OracleComp (unifSpec + BhG S ℓ) Bool)
-    {fuel : ℕ} {rem : Fin 2 → ℕ} (h : AdvGameBounded (wsP).game fuel rem nIO oa) :
-    AdvRes (resBh oa) fuel rem :=
-  advPredBoundedRes_of_counts (Pbh w S ℓ) bhQueryKind nIO oa fuel rem
-    (isQueryBoundP_mono_pred h.1 (by rintro (_ | _) hq <;> exact hq) le_rfl)
-    (fun k => isQueryBoundP_mono_pred (h.2.1 k) (fun q hq => by
-      rcases q with _ | gq
-      · simp at hq
-      · exact decide_eq_true (congrArg Fin.val (of_decide_eq_true hq))) le_rfl) h.2.2
+private theorem advRes_mono_fuel
+    (X : OracleComp (unifSpec + specAnsPred (BhG S ℓ) (Pbh w S ℓ)) Bool) :
+    ∀ {f₁ f₂ : ℕ} {rem : Fin 2 → ℕ}, f₁ ≤ f₂ → AdvRes X f₁ rem → AdvRes X f₂ rem := by
+  induction X using OracleComp.inductionOn with
+  | pure _ =>
+      intro _ _ _ _ _
+      trivial
+  | query_bind q _ ih =>
+      intro f₁ f₂ rem hLe hAdv
+      rcases q with u | gq
+      · exact fun v => ih v hLe (hAdv v)
+      · obtain ⟨hF, hLen, hRem, hNext⟩ := hAdv
+        exact ⟨lt_of_lt_of_le hF hLe, hLen, hRem, fun a => ih a (by pm_omega) (hNext a)⟩
 
 private theorem runRAMStage1Loop_factor_res_gen {r' : ℕ}
     (proj : RAMSnapshot r' → RAMSnapshot R.r) (preP chDoneP : RAMProgram r') (tPre : ℕ)
@@ -1908,62 +1823,114 @@ private theorem runRAMStage1Loop_factor_res_gen {r' : ℕ}
       simBoth (evMS R.chDoneP R.tCD (proj snap) [b]))
     (oa : OracleComp (unifSpec + BhG S ℓ) Bool) :
     ∀ (fuel : ℕ) (rem : Fin 2 → ℕ) (snap : RAMSnapshot r'),
-      AdvRes (resBh oa) fuel rem → pack.Inv1 fuel (proj snap) → LoopHon1 fuel rem (proj snap) →
+      fuel ≤ qTot → AdvRes (resBh oa) fuel rem → pack.Inv1 fuel (proj snap) → LoopHon1 fuel rem (proj snap) →
       PrefixStage1LoopHonestPauseOK (Pt := Pt) S ℓ w nIO R fuel (proj snap) →
       simBoth (Prod.map id (midToRes (Pbh w S ℓ) proj) <$>
           runRAMStage1Loop (W_chal₁ := WS) w RAMMacros.none preP
             (stepFuel w tPre tPreK (wsP).game) chDoneP tCD (wsP).game (wsP).cCh (wsP).cAOut oa fuel snap) =
-        runS1R (resBh oa) fuel (proj snap) := by
+        runS1R (resBh oa) fuel (proj snap) ∧
+      ∀ p ∈ support (runS1R (resBh oa) fuel (proj snap)),
+        match p.2 with
+        | .done _ sn => pack.Inv2 qTot sn
+        | .paused gq sn cont => pack.InvPau gq sn ∧ bhAnsBudgetTight S ℓ gq = 2 ^ 17 ∧
+            (∃ rem', PauHon2 rem' gq sn ∧ ∀ a, AdvRes (cont a) qTot rem') := by
   have hHonSub : ∀ q a, MPrimSessHonestBoth ℓ q a →
       ShortAnsAt WS (ansBudgetSum (mprimAnsBudget ℓ) (fun _ => nAns)) q a :=
     hAnsEq ▸ mprimSessHonestBoth_imp_short S
   induction oa using OracleComp.inductionOn with
   | pure b =>
-      intro _ _ snap _ _ _ _
-      simp only [runRAMStage1Loop, runStage1Res, OracleComp.construct_pure, map_bind, simulateQ_bind,
-        map_pure, simulateQ_pure]
-      rw [← hCDEq snap b, simulateQ_map, bind_map_left]; rfl
+      intro fuel _ snap _ _ hInv1 _ _
+      refine ⟨by
+        simp only [runRAMStage1Loop, runStage1Res, OracleComp.construct_pure, map_bind, simulateQ_bind,
+          map_pure, simulateQ_pure]
+        rw [← hCDEq snap b, simulateQ_map, bind_map_left]
+        rfl, fun p hp => by
+        simp only [simulateQ_pure, runStage1Res, OracleComp.construct_pure, mem_support_bind_iff,
+          support_pure, Set.mem_singleton_iff] at hp
+        obtain ⟨pr, hpr, rfl⟩ := hp
+        exact (post_of_stepAt_evalRAMPhase (pack.hCD fuel (proj snap) b hInv1).1.choose_spec.2
+          (support_restrictAnsPred_subset_supportAnsAt hHonSub _ _ hpr)).2.2⟩
   | query_bind q mx ih =>
-      intro fuel rem snap hAdv hInv1 hHon hPau; rcases q with u | gq
+      intro fuel rem snap hFuelLe hAdv hInv1 hHon hPau
+      rcases q with u | gq
       · rw [resPred_inl_bind] at hAdv ⊢
-        simp only [runRAMStage1Loop, runStage1Res, OracleComp.construct_query_bind, map_bind,
-          simulateQ_bind]
-        exact bind_congr fun v => ih v fuel rem snap (hAdv v) hInv1 hHon hPau
-      · rw [resPred_inr_bind] at hAdv ⊢; obtain ⟨_, hLen, hRemPos, hAdvNext⟩ := hAdv
+        refine ⟨by
+          simp only [runRAMStage1Loop, runStage1Res, OracleComp.construct_query_bind, map_bind,
+            simulateQ_bind]
+          exact bind_congr fun v => (ih v fuel rem snap hFuelLe (hAdv v) hInv1 hHon hPau).1, fun p hp => by
+          change p ∈ support (liftM (OracleSpec.query (spec := unifSpec + specAnsPred WS (MPrimSessHonestBoth ℓ))
+            (.inl u)) >>= fun v => runS1R (resBh (mx v)) fuel (proj snap)) at hp
+          rw [mem_support_bind_iff] at hp
+          obtain ⟨v, _, hv⟩ := hp
+          exact (ih v fuel rem snap hFuelLe (hAdv v) hInv1 hHon hPau).2 p hv⟩
+      · rw [resPred_inr_bind] at hAdv ⊢
+        obtain ⟨_, hLen, hRemPos, hAdvNext⟩ := hAdv
         cases fuel with
         | zero => pm_omega
         | succ f' =>
             have hEq := hPreEq f' rem snap gq hInv1 hHon hPau hRemPos hLen
             obtain ⟨⟨_, _, hH⟩, _, _, _⟩ := pack.hPre f' (proj snap) gq hInv1 hLen
-            simp only [runRAMStage1Loop, runStage1Res, OracleComp.construct_query_bind,
-              map_bind, simulateQ_bind]
-            rw [← hEq, simulateQ_map, bind_map_left]
-            refine oracleComp_bind_congr_support _ _ _ fun pr hpr => ?_
-            have hpr' : (pr.1, proj pr.2) ∈ support (simBoth (evMS R.handlePreP
-                (stepFuel w R.tPre R.tPreK (wsP).game gq) (proj snap) (BitCodec.encode gq))) := by
-              rw [← hEq, simulateQ_map, support_map]; exact Set.mem_image_of_mem _ hpr
-            have hprH := support_restrictAnsPred_mono mprimSessHonestBoth_imp_honest _ _ hpr'
-            have hH1 := hHon.2 gq (bhQueryKind gq) rfl hRemPos hLen _ hprH
-            have hP1 := hPau gq hLen _ hprH
-            have hPost := (post_of_stepAt_evalRAMPhase hH
-              (support_restrictAnsPred_subset_supportAnsAt hHonSub _ _ hpr')).2
-            dsimp only [Prod.map, id]
-            rcases hp1 : pr.1 with _ | ⟨_ | _, tlOut⟩
-            · rw [hp1] at hH1; exact False.elim hH1
-            · rw [hp1] at hH1 hP1 hPost; simp only [hH1.2.1, ↓reduceDIte]
-              exact ih ((wsP).game.decR gq tlOut) f' _ pr.2 (hAdvNext ⟨_, hH1.2.1⟩) hPost.2.1 hH1.2.2 hP1
-            · simp [midToRes]
-
-private theorem advRes_mono_fuel
-    (X : OracleComp (unifSpec + specAnsPred (BhG S ℓ) (Pbh w S ℓ)) Bool) :
-    ∀ {f₁ f₂ : ℕ} {rem : Fin 2 → ℕ}, f₁ ≤ f₂ → AdvRes X f₁ rem → AdvRes X f₂ rem := by
-  induction X using OracleComp.inductionOn with
-  | pure _ => intro _ _ _ _ _; trivial
-  | query_bind q _ ih =>
-      intro f₁ f₂ rem hLe hAdv; rcases q with u | gq
-      · exact fun v => ih v hLe (hAdv v)
-      · obtain ⟨hF, hLen, hRem, hNext⟩ := hAdv
-        exact ⟨lt_of_lt_of_le hF hLe, hLen, hRem, fun a => ih a (by pm_omega) (hNext a)⟩
+            have hPrInfo : ∀ pr ∈ support (simBoth (evMS preP
+                (stepFuel w tPre tPreK (wsP).game gq) snap (BitCodec.encode gq))),
+                match pr.1 with
+                | [] => False
+                | false :: tlOut => Pbh w S ℓ gq ((wsP).game.decR gq tlOut) ∧
+                    pack.Inv1 f' (proj pr.2) ∧
+                    LoopHon1 f' (Function.update rem (bhQueryKind gq) (rem (bhQueryKind gq) - 1))
+                      (proj pr.2) ∧
+                    PrefixStage1LoopHonestPauseOK (Pt := Pt) S ℓ w nIO R f' (proj pr.2)
+                | true :: _ => pack.InvPau gq (proj pr.2) ∧ bhAnsBudgetTight S ℓ gq = 2 ^ 17 ∧
+                    PauHon2 (Function.update rem (bhQueryKind gq) (rem (bhQueryKind gq) - 1)) gq
+                      (proj pr.2) := fun pr hpr => by
+              have hpr' : (pr.1, proj pr.2) ∈ support (simBoth (evMS R.handlePreP
+                  (stepFuel w R.tPre R.tPreK (wsP).game gq) (proj snap) (BitCodec.encode gq))) := by
+                rw [← hEq, simulateQ_map, support_map]
+                exact Set.mem_image_of_mem _ hpr
+              have hprH := support_restrictAnsPred_mono mprimSessHonestBoth_imp_honest _ _ hpr'
+              have hH1 := hHon.2 gq (bhQueryKind gq) rfl hRemPos hLen _ hprH
+              have hP1 := hPau gq hLen _ hprH
+              have hPost := (post_of_stepAt_evalRAMPhase hH
+                (support_restrictAnsPred_subset_supportAnsAt hHonSub _ _ hpr')).2
+              rcases hp1 : pr.1 with _ | ⟨_ | _, tlOut⟩
+              · rw [hp1] at hH1
+                exact hH1
+              · rw [hp1] at hH1 hP1 hPost
+                exact ⟨hH1.2.1, hPost.2.1, hH1.2.2, hP1⟩
+              · rw [hp1] at hH1 hP1 hPost
+                exact ⟨hPost.2, hP1.1, fun x₂ _ p₁ hp₁ => hH1.2 x₂ trivial p₁ hp₁⟩
+            refine ⟨by
+              simp only [runRAMStage1Loop, runStage1Res, OracleComp.construct_query_bind,
+                map_bind, simulateQ_bind]
+              rw [← hEq, simulateQ_map, bind_map_left]
+              refine oracleComp_bind_congr_support _ _ _ fun pr hpr => ?_
+              have hInfo := hPrInfo pr hpr
+              dsimp only [Prod.map, id]
+              rcases hp1 : pr.1 with _ | ⟨_ | _, tlOut⟩
+              · rw [hp1] at hInfo
+                exact False.elim hInfo
+              · rw [hp1] at hInfo
+                simp only [hInfo.1, ↓reduceDIte]
+                exact (ih ((wsP).game.decR gq tlOut) f' _ pr.2 (by pm_omega)
+                  (hAdvNext ⟨_, hInfo.1⟩) hInfo.2.1 hInfo.2.2.1 hInfo.2.2.2).1
+              · simp [midToRes], fun p hp => by
+              change p ∈ support (simBoth (evMS R.handlePreP
+                (stepFuel w R.tPre R.tPreK (wsP).game gq) (proj snap) (BitCodec.encode gq)) >>= _) at hp
+              rw [← hEq, simulateQ_map, bind_map_left, mem_support_bind_iff] at hp
+              obtain ⟨pr, hpr, hCont⟩ := hp
+              have hInfo := hPrInfo pr hpr
+              dsimp only [Prod.map, id] at hCont
+              rcases hp1 : pr.1 with _ | ⟨_ | _, tlOut⟩
+              · rw [hp1] at hInfo
+                exact False.elim hInfo
+              · rw [hp1] at hInfo hCont
+                simp only [hInfo.1, ↓reduceDIte] at hCont
+                exact (ih ((wsP).game.decR gq tlOut) f' _ pr.2 (by pm_omega)
+                  (hAdvNext ⟨_, hInfo.1⟩) hInfo.2.1 hInfo.2.2.1 hInfo.2.2.2).2 p hCont
+              · rw [hp1] at hInfo hCont
+                simp only [support_pure, Set.mem_singleton_iff] at hCont
+                subst hCont
+                exact ⟨hInfo.1, hInfo.2.1, _, hInfo.2.2,
+                  fun a => advRes_mono_fuel _ (by pm_omega) (hAdvNext a)⟩⟩
 
 private theorem deq_bind_of_pushEq {α β γ : Type}
     (oa₁ : ProbComp α) (oa₂ : ProbComp β) (f₁ : α → γ) (f₂ : β → γ)
@@ -2001,9 +1968,11 @@ private theorem stageOne_zero_eq_and_supp :
     (∀ {α : Type} (Z : OracleComp (unifSpec + SessGA ℓ) α),
       IsQueryBoundP (simSess Z) (fun q => q.isRight = true) 0 →
       ∀ a ∈ support (stageOneAsProbComp Z), a ∈ support (simSess Z)) := by
-  let dropSess : QueryImpl (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) ProbComp
-    | .inl u => liftM (OracleSpec.query (spec := unifSpec) u)
-    | .inr sq => pure ⟨sessNoneDflt ℓ sq, sessNoneDflt_honest ℓ sq⟩
+  let dropSess : QueryImpl (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) ProbComp :=
+    QueryImpl.mk fun
+      | .inl u => liftM (OracleSpec.query (spec := unifSpec) u)
+      | .inr sq => pure ⟨sessNoneDflt ℓ sq, sessNoneDflt_honest ℓ sq⟩
+  have hDropInl : ∀ u, dropSess (.inl u) = liftM (OracleSpec.query (spec := unifSpec) u) := fun _ => rfl
   have hDrop : ∀ {α : Type} (Z : OracleComp (unifSpec + SessGA ℓ) α),
       IsQueryBoundP (simSess Z) (fun q => q.isRight = true) 0 →
       stageOneAsProbComp Z = simulateQ dropSess (simSess Z) ∧
@@ -2013,8 +1982,9 @@ private theorem stageOne_zero_eq_and_supp :
     | query_bind q _ ih =>
         intro hZ; rcases q with u | sq
         · rw [resPred_inl_bind, isQueryBoundP_query_bind_iff] at hZ
-          refine ⟨by simp only [stageOneAsProbComp, simulateQ_bind, simulateQ_spec_query,
-              QueryImpl.add_apply, QueryImpl.ofLift_apply, restrictAnsPred, dropSess]
+          refine ⟨by rw [resPred_inl_bind]
+                     simp only [stageOneAsProbComp, simulateQ_bind, simulateQ_spec_query,
+                       QueryImpl.add_apply, QueryImpl.ofLift_apply, hDropInl]
                      exact bind_congr fun r => (ih r (by simpa using hZ.2 r)).1,
             fun a ha => by
               simp only [stageOneAsProbComp, simulateQ_bind, simulateQ_spec_query,
@@ -2031,12 +2001,6 @@ variable [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt]
 variable (MP : ModelPrimBundle ℓ Pt)
 
 local notation "simMP" => simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ))
-
-omit [BitCodec Pt] [Inhabited Pt] in
-private theorem mpArgs_sim_eq_simMPrimAdv {ιW : Type} (W : OracleSpec ιW) :
-    (ModelPrimArgs.mk MP.P ⟨MP.sP.C, MP.sP.K, MP.sP.Dh, MP.sP.encPt, MP.sP.encT, MP.sP.decT,
-      MP.sP.lam⟩).sim W = simMPrimAdv ℓ Pt MP W := by
-  funext q; rcases q with _ | ((_ | _) | _) <;> rfl
 
 variable (hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
 variable (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
@@ -2098,59 +2062,69 @@ private theorem capQ_modelCls_eq_of_isQueryBoundP {α : Type} (X : OracleComp (u
       (simMP (capQ (modelCls ℓ Pt (SessGA ℓ).Domain) ![qS, c]
         (modelDflt ℓ Pt (SessGA ℓ) bhModelSmDefault) X))
       (simMP X) := by
-  let cls := modelCls ℓ Pt (SessGA ℓ).Domain; let dflt := modelDflt ℓ Pt (SessGA ℓ) bhModelSmDefault
+  let cls := modelCls ℓ Pt (SessGA ℓ).Domain
+  let dflt := modelDflt ℓ Pt (SessGA ℓ) bhModelSmDefault
+  have hClsEq : ∀ (j : Fin 2) (x : (WS).Domain), cls j (.inr x) = modelSessChalPreds ℓ Pt j x := by
+    intro j x
+    fin_cases j
+    · exact Sum.casesOn x (fun _ => rfl) (fun _ => rfl)
+    · exact Sum.casesOn x (fun _ => rfl) (fun _ => rfl)
   have hUnfStep : ∀ q (mx : _ → OracleComp (unifSpec + WS) α) (b : Fin 2 → ℕ),
       (¬ ∃ j : Fin 2, cls j q = true ∧ b j = 0) →
       (simulateQ (capImpl cls dflt) (liftM (OracleSpec.query (spec := unifSpec + WS) q) >>= mx)).run' b =
         (liftM (OracleSpec.query (spec := unifSpec + WS) q) >>=
           fun r => (simulateQ (capImpl cls dflt) (mx r)).run' (capDec cls q b)) := fun q mx b hNo => by
-    unfold StateT.run'; rw [simulateQ_bind, simulateQ_spec_query]
+    unfold StateT.run'
+    rw [simulateQ_bind, simulateQ_spec_query]
     change Prod.fst <$> (capImpl cls dflt q b >>= fun x =>
       (simulateQ (capImpl cls dflt) (mx x.1)).run x.2) = _
-    simp only [capImpl, hNo, ↓reduceIte, bind_map_left, map_bind]; rfl
+    simp only [capImpl, hNo, ↓reduceIte, bind_map_left, map_bind]
+    rfl
+  refine simulateQ_simMPrimAdv_eq_of_restrictAnsPred_eq MP hPtLe hP hSpqr _ _ ?_
   have hCapRun : ∀ (Z : OracleComp (unifSpec + WS) α) (b : Fin 2 → ℕ),
       (∀ j : Fin 2, IsQueryBoundP (simHon Z)
         (fun q => (match q with | .inl _ => false | .inr t => modelSessChalPreds ℓ Pt j t) = true) (b j)) →
-      simSess (simMP ((simulateQ (capImpl cls dflt) Z).run' b)) = simSess (simMP Z) := fun Z => by
+      simBoth ((simulateQ (capImpl cls dflt) Z).run' b) = simBoth Z := fun Z => by
     induction Z using OracleComp.inductionOn with
-    | pure a => intro b _; change simSess (simMP (Prod.fst <$> pure (a, b))) = _; simp
+    | pure a =>
+        intro b _
+        change simBoth (Prod.fst <$> pure (a, b)) = _
+        simp
     | query_bind q mx ih =>
-        intro b hQB; let b' := capDec cls q b
+        intro b hQB
+        let b' := capDec cls q b
         rcases q with u | x
-        · have hDecEq : b' = b := by funext j; fin_cases j <;> simp [b', capDec, cls, modelCls]
-          rw [hUnfStep (.inl u) mx b (by rintro ⟨j, hj, _⟩; fin_cases j <;> simp [cls, modelCls] at hj),
-            show capDec cls (.inl u) b = b from hDecEq]
-          simp only [simulateQ_bind, simulateQ_spec_query, simMPrimAdv]
+        · have hDecEq : b' = b := funext fun j => by
+            fin_cases j
+            · simp [b', capDec, cls, modelCls]
+            · simp [b', capDec, cls, modelCls]
+          rw [hUnfStep (.inl u) mx b (by
+              rintro ⟨j, hj, _⟩
+              fin_cases j
+              · simp [cls, modelCls] at hj
+              · simp [cls, modelCls] at hj),
+            show capDec cls (.inl u) b = b from hDecEq, resPred_inl_bind, resPred_inl_bind]
           exact bind_congr fun r => ih r b fun j => by
-            have hj := hQB j; rw [resPred_inl_bind, isQueryBoundP_query_bind_iff] at hj; simpa using hj.2 r
+            have hj := hQB j
+            rw [resPred_inl_bind, isQueryBoundP_query_bind_iff] at hj
+            simpa using hj.2 r
         · have hSt : ∀ j, (¬ (modelSessChalPreds ℓ Pt j x = true) ∨ 0 < b j) ∧
               ∀ a : { y // MPrimSessHonest ℓ x y }, IsQueryBoundP (simHon (mx a.1))
                 (fun q => (match q with | .inl _ => false | .inr t => modelSessChalPreds ℓ Pt j t) = true)
                 (if modelSessChalPreds ℓ Pt j x = true then b j - 1 else b j) := fun j => by
-            have hj := hQB j; rw [resPred_inr_bind, isQueryBoundP_query_bind_iff] at hj; exact hj
-          rcases x with pq | sq
-          · have hPos : 0 < b 1 := (hSt 1).1.resolve_left (by simp [modelSessChalPreds])
-            rw [hUnfStep (.inr (.inl pq)) mx b (by
-              rintro ⟨j, hj, hb0⟩; fin_cases j; simp [cls, modelCls] at hj; exact Nat.ne_of_gt hPos hb0)]
-            simp only [simulateQ_bind, simulateQ_spec_query]
-            refine oracleComp_bind_congr_support _ _ _ fun y hy => ih y b' fun j => ?_
-            have hHy := (mprim_honestBoth_of_sim MP hPtLe hP hSpqr
-              (restrictAnsPred (SessHonestAns ℓ)) (fun _ => rfl) pq y hy).1
-            rw [show b' j = if modelSessChalPreds ℓ Pt j (.inl pq) = true then b j - 1 else b j by
-              fin_cases j <;> simp [b', capDec, cls, modelCls, modelSessChalPreds]]
-            exact (hSt j).2 ⟨y, hHy⟩
-          · have hPos : 0 < b 0 := (hSt 0).1.resolve_left (by simp [modelSessChalPreds])
-            rw [hUnfStep (.inr (.inr sq)) mx b (by
-              rintro ⟨j, hj, hb0⟩; fin_cases j; exact Nat.ne_of_gt hPos hb0; simp [cls, modelCls] at hj)]
-            simp only [simulateQ_bind, simulateQ_spec_query]
-            change (simSess (liftM (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inr sq))) >>= _) =
-              (simSess (liftM (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inr sq))) >>= _)
-            simp only [simulateQ_spec_query, restrictAnsPred, map_eq_bind_pure_comp, bind_assoc,
-              Function.comp, pure_bind]
-            exact bind_congr fun a => ih a.1 b' fun j => by
-              rw [show b' j = if modelSessChalPreds ℓ Pt j (.inr sq) = true then b j - 1 else b j by
-                fin_cases j <;> simp [b', capDec, cls, modelCls, modelSessChalPreds]]
-              exact (hSt j).2 a
+            have hj := hQB j
+            rw [resPred_inr_bind, isQueryBoundP_query_bind_iff] at hj
+            exact hj
+          rw [hUnfStep (.inr x) mx b (by
+              rintro ⟨j, hj, hb0⟩
+              rw [hClsEq] at hj
+              exact Nat.ne_of_gt ((hSt j).1.resolve_left (by simp [hj])) hb0),
+            resPred_inr_bind, resPred_inr_bind]
+          exact bind_congr fun a => ih a.1 b' fun j => by
+            rw [show b' j = if modelSessChalPreds ℓ Pt j x = true then b j - 1 else b j by
+              dsimp only [b', capDec]
+              rw [hClsEq]]
+            exact (hSt j).2 ⟨a.1, mprimSessHonestBoth_imp_honest x a.1 a.2⟩
   exact hCapRun X ![qS, c] hQB0
 
 omit [Inhabited Pt] in
@@ -2160,37 +2134,37 @@ private theorem isQueryBoundP_simMPrimAdv_restrictAnsPred {α : Type}
       IsQueryBoundP (simBoth X)
         (fun q => (match q with | .inl _ => false | .inr t => modelSessChalPreds ℓ Pt 0 t) = true) qMax →
       IsQueryBoundP (simSess (simMP X)) (fun q => q.isRight = true) qMax := by
-  have hLiftZero : ∀ {β : Type} (c0 : ProbComp β),
-      IsQueryBoundP (liftM c0 : OracleComp (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) β)
-        (fun q => q.isRight = true) 0 := fun c0 => by
-    induction c0 using OracleComp.inductionOn with
-    | pure _ => simp
-    | query_bind u' my ihy =>
-        change IsQueryBoundP (liftM (OracleSpec.query (spec := unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ))
-          (.inl u')) >>= fun r => (liftM (my r) : OracleComp _ _)) _ 0
-        rw [isQueryBoundP_query_bind_iff]; exact ⟨Or.inl (by simp), ihy⟩
-  induction X using OracleComp.inductionOn with
-  | pure _ => intro _ _; simp
+  have hInl : ∀ (pq : (MPrimGA ℓ Pt).Domain) y,
+      MPrimSessHonestBoth ℓ (.inl pq) y → MPrimSessHonestBoth ℓ (.inl pq) y := fun _ _ h => h
+  have hInr : ∀ (wq : (SessGA ℓ).Domain) y,
+      SessHonestAns ℓ wq y → MPrimSessHonestBoth (Pt := Pt) ℓ (.inr wq) y := fun _ _ h => h
+  rw [simulateQ_simMPrimAdv_factor MP hPtLe hP hSpqr (P_W := SessHonestAns ℓ) hInl hInr X]
+  generalize simBoth X = Y
+  induction Y using OracleComp.inductionOn with
+  | pure _ =>
+      intro _ _
+      simp
   | query_bind q _ ih =>
-      intro qMax hX; rcases q with u | (pq | sq)
-      · rw [resPred_inl_bind, isQueryBoundP_query_bind_iff] at hX
-        rw [simulateQ_bind, simulateQ_spec_query]
-        change IsQueryBoundP (simSess (liftM (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inl u)) >>= _)) _ _
-        rw [resPred_inl_bind, isQueryBoundP_query_bind_iff]
-        exact ⟨Or.inl (by simp), fun r => ih r (by simpa using hX.2 r)⟩
-      · rw [resPred_inr_bind, isQueryBoundP_query_bind_iff] at hX; simp only [simulateQ_bind, simulateQ_spec_query]
+      intro qMax hY
+      rw [isQueryBoundP_query_bind_iff] at hY
+      rcases q with u | (pq | sq)
+      · rw [simulateQ_bind, simulateQ_spec_query, simMPrimLiftImpl_inl, isQueryBoundP_query_bind_iff]
+        exact ⟨Or.inl (by simp), fun r => ih r (by simpa using hY.2 r)⟩
+      · rw [simulateQ_bind, simulateQ_spec_query, simMPrimLiftImpl_inr_inl]
         refine isQueryBoundP_bind_zero_left_flat
-          (by cases pq <;> (dsimp [simMPrimAdv]; rw [simulateQ_liftM_unif _ (fun _ => rfl)]; exact hLiftZero _))
-          fun y hy => ih y (by
-            have h2 := hX.2 ⟨y, mprim_honestBoth_of_sim MP hPtLe hP hSpqr
-              (restrictAnsPred (SessHonestAns ℓ)) (fun _ => rfl) pq y hy⟩
-            simpa [show modelSessChalPreds ℓ Pt 0 (.inl pq) = false from rfl] using h2)
-      · rw [resPred_inr_bind, isQueryBoundP_query_bind_iff] at hX
-        rw [simulateQ_bind, simulateQ_spec_query]
-        change IsQueryBoundP (simSess (liftM (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inr sq)) >>= _)) _ _
-        rw [resPred_inr_bind, isQueryBoundP_query_bind_iff]
-        exact ⟨Or.inr (hX.1.resolve_left (by simp [modelSessChalPreds])),
-          fun a => by simpa [modelSessChalPreds] using ih a.1 (hX.2 a)⟩
+          (by
+            rw [← liftComp_eq_liftM]
+            exact isQueryBoundP_liftComp_unif_zero _)
+          fun y _ => by
+            have h2 := hY.2 y
+            rw [ite_eq_right (by simp [modelSessChalPreds])] at h2
+            exact ih y h2
+      · rw [simulateQ_bind, simulateQ_spec_query, simMPrimLiftImpl_inr_inr]
+        simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind,
+          isQueryBoundP_query_bind_iff]
+        exact ⟨Or.inr (hY.1.resolve_left (by simp [modelSessChalPreds])),
+          fun ⟨a, ha⟩ => by
+            simpa [modelSessChalPreds] using ih ⟨a, ha⟩ (hY.2 ⟨a, ha⟩)⟩
 
 private theorem flatPrefixWrap_kernel_coupling (qMax c : ℕ) (flip : Bool)
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -2230,7 +2204,12 @@ private theorem flatPrefixWrap_kernel_coupling (qMax c : ℕ) (flip : Bool)
   have hHonSub : ∀ q a, MPrimSessHonestBoth ℓ q a →
       ShortAnsAt WS (ansBudgetSum (mprimAnsBudget ℓ) (fun _ => nAns)) q a :=
     hAnsEq ▸ mprimSessHonestBoth_imp_short S
-  have hAdvResCap := advRes_of_advGameBounded (w := w) B_cap hAdvCap
+  have hAdvResCap : AdvRes (resBh B_cap) qTot counts :=
+    advPredBoundedRes_of_counts (Pbh w S ℓ) bhQueryKind nIO B_cap qTot counts
+      (isQueryBoundP_mono_pred hAdvCap.1 (fun q => Sum.casesOn q (fun _ h => h) (fun _ h => h)) le_rfl)
+      (fun k => isQueryBoundP_mono_pred (hAdvCap.2.1 k)
+        (fun q => Sum.casesOn q (fun _ h => by simp at h)
+          (fun _ h => decide_eq_true (congrArg Fin.val (of_decide_eq_true h)))) le_rfl) hAdvCap.2.2
   have hAdvResRaw : AdvRes (resBh B_raw) qTot counts := hEqCapRaw ▸ hAdvResCap
   have hSupAt := fun {α : Type} (c0 : OracleComp (unifSpec + WS) α) =>
     support_restrictAnsPred_subset_supportAnsAt hHonSub c0
@@ -2244,7 +2223,9 @@ private theorem flatPrefixWrap_kernel_coupling (qMax c : ℕ) (flip : Bool)
       AdvRes (resBh oa) fuel rem → pack.Inv2 fuel (proj snap) → PostHon2 fuel rem (proj snap) →
       simBoth (Prod.map id proj <$> runRAMHandleLoop (W_chal := WS) w RAMMacros.none postP
         (stepFuel w tPost tPostK (wsP).game) (wsP).game (wsP).cAOut oa fuel snap) =
-      runHR (resBh oa) fuel (proj snap) := fun proj postP tPost tPostK hEq oa fuel rem snap hAdv hI hH =>
+      runHandleLoopRes (Pbh w S ℓ)
+        (fun gq s => simBoth (evMS R.handlePostP (stepFuel w R.tPost R.tPostK (wsP).game gq) s (BitCodec.encode gq)))
+        (wsP).game.decR (resBh oa) fuel (proj snap) := fun proj postP tPost tPostK hEq oa fuel rem snap hAdv hI hH =>
     runRAMHandleLoop_factor_res (sim := fun c => simBoth c) (fun _ => by simp) (fun _ _ => by rw [simulateQ_bind])
       (fun _ _ => by rw [simulateQ_map]) (fun _ => by simp [restrictAnsPred]) proj postP _ (wsP).game
       (fun _ => rfl) (wsP).cAOut _ (fun f rm sn => pack.Inv2 f sn ∧ PostHon2 f rm sn)
@@ -2272,17 +2253,20 @@ private theorem flatPrefixWrap_kernel_coupling (qMax c : ℕ) (flip : Bool)
       simBoth (Prod.map id (midToRes (Pbh w S ℓ) proj) <$>
         (hRr ▸ R'.eval1Kernel w RAMMacros.none wsP (fun _ => oa) () qTot)) = eval1Res := by
     rintro _ proj R' rfl oa hAdv hEqOa hInitEq hPreEq hCDEq
-    unfold TwoStageRAMTransducer.eval1Kernel; dsimp only [eval1Res]
+    unfold TwoStageRAMTransducer.eval1Kernel
+    dsimp only [eval1Res]
     rw [simulateQ_map] at hInitEq
     rw [map_bind, simulateQ_bind, ← hInitEq, bind_map_left]
     refine oracleComp_bind_congr_support _ _ _ fun pr hpr => ?_
     have hpr' : (pr.1, proj pr.2) ∈ support (simBoth (evMS R.initP R.tInit (RAMSnapshot.empty R.r) [])) := by
-      rw [← hInitEq, support_map]; exact Set.mem_image_of_mem _ hpr
+      rw [← hInitEq, support_map]
+      exact Set.mem_image_of_mem _ hpr
     have hprH := mHon _ _ hpr'
-    rw [runRAMStage1Loop_factor_res_gen proj R'.handlePreP R'.chDoneP R'.tPre R'.tPreK R'.tCD hAnsEq pack
-      hPreEq hCDEq oa qTot counts pr.2 hAdv
+    rw [(runRAMStage1Loop_factor_res_gen proj R'.handlePreP R'.chDoneP R'.tPre R'.tPreK R'.tCD hAnsEq pack
+      hPreEq hCDEq oa qTot counts pr.2 le_rfl hAdv
       (post_of_stepAt_evalRAMPhase pack.hInit.1.choose_spec.2 (hSupAt _ _ hpr')).2
-      (hHonest () trivial _ hprH) (hPauseOK _ hprH), hEqOa]; rfl
+      (hHonest () trivial _ hprH) (hPauseOK _ hprH)).1, hEqOa]
+    rfl
   have hEv1Rw : simBoth (Prod.map id (midToRes (Pbh w S ℓ) proj4) <$>
       Rw.eval1Kernel w RAMMacros.none wsP (fun _ => B_raw) () qTot) = eval1Res :=
     hEv1Factor proj4 Rw rfl B_raw hAdvResRaw hEqCapRaw.symm
@@ -2293,59 +2277,19 @@ private theorem flatPrefixWrap_kernel_coupling (qMax c : ℕ) (flip : Bool)
   have hEv1R : simBoth (Prod.map id (midToRes (Pbh w S ℓ) id) <$>
       R.eval1Kernel w RAMMacros.none wsP (fun _ => B_cap) () qTot) = eval1Res :=
     hEv1Factor id R rfl B_cap hAdvResCap rfl (by simp) (fun _ _ _ _ _ _ _ _ _ => by simp) (fun _ _ => by simp)
-  have hMidInvLoop : ∀ (oa : OracleComp (unifSpec + BhG S ℓ) Bool) (fuel : ℕ) (rem : Fin 2 → ℕ)
-      (snap : RAMSnapshot R.r), fuel ≤ qTot → AdvRes (resBh oa) fuel rem →
-      pack.Inv1 fuel snap → LoopHon1 fuel rem snap →
-      PrefixStage1LoopHonestPauseOK (Pt := Pt) S ℓ w nIO R fuel snap →
-      ∀ p ∈ support (runS1R (resBh oa) fuel snap),
-        match p.2 with
-        | .done _ sn => pack.Inv2 qTot sn
-        | .paused gq sn cont => pack.InvPau gq sn ∧ bhAnsBudgetTight S ℓ gq = 2 ^ 17 ∧
-            (∃ rem', PauHon2 rem' gq sn ∧ ∀ a, AdvRes (cont a) qTot rem') := fun oa => by
-    induction oa using OracleComp.inductionOn with
-    | pure b =>
-        intro fuel _ snap _ _ hInv1 _ _ p hp
-        simp only [simulateQ_pure, runStage1Res, OracleComp.construct_pure, mem_support_bind_iff,
-          support_pure, Set.mem_singleton_iff] at hp
-        obtain ⟨pr, hpr, rfl⟩ := hp
-        exact (post_of_stepAt_evalRAMPhase (pack.hCD fuel snap b hInv1).1.choose_spec.2 (hSupAt _ _ hpr)).2.2
-    | query_bind q mx ih =>
-        intro fuel rem snap hFuelLe hAdv hInv1 hHon hPau p hp; rcases q with u | gq
-        · rw [resPred_inl_bind] at hAdv hp
-          change p ∈ support (liftM (OracleSpec.query (spec := unifSpec + specAnsPred WS (MPrimSessHonestBoth ℓ)) (.inl u)) >>=
-            fun v => runS1R (resBh (mx v)) fuel snap) at hp
-          rw [mem_support_bind_iff] at hp; obtain ⟨v, _, hv⟩ := hp
-          exact ih v fuel rem snap hFuelLe (hAdv v) hInv1 hHon hPau p hv
-        · rw [resPred_inr_bind] at hAdv hp; obtain ⟨_, hLen, hRemPos, hAdvNext⟩ := hAdv
-          cases fuel with
-          | zero => pm_omega
-          | succ f' =>
-              change p ∈ support (simBoth (evMS R.handlePreP (stepFuel w R.tPre R.tPreK (wsP).game gq)
-                snap (BitCodec.encode gq)) >>= _) at hp
-              rw [mem_support_bind_iff] at hp; obtain ⟨pr, hpr, hCont⟩ := hp
-              have hprH := mHon _ _ hpr
-              have hH1 := hHon.2 gq (bhQueryKind gq) rfl hRemPos hLen pr hprH
-              have hP1 := hPau gq hLen pr hprH
-              have hPost := (post_of_stepAt_evalRAMPhase
-                (pack.hPre f' snap gq hInv1 hLen).1.choose_spec.2 (hSupAt _ _ hpr)).2
-              rcases hp1 : pr.1 with _ | ⟨_ | _, tlOut⟩
-              · rw [hp1] at hH1; exact False.elim hH1
-              · rw [hp1] at hH1 hP1 hPost hCont; simp only [hH1.2.1, ↓reduceDIte] at hCont
-                exact ih ((wsP).game.decR gq tlOut) f' _ pr.2 (by pm_omega) (hAdvNext ⟨_, hH1.2.1⟩)
-                  hPost.2.1 hH1.2.2 hP1 p hCont
-              · rw [hp1] at hH1 hP1 hPost hCont
-                simp only [support_pure, Set.mem_singleton_iff] at hCont; subst hCont
-                exact ⟨hPost.2, hP1.1, _, fun x₂ _ p₁ hp₁ => hH1.2 x₂ trivial p₁ hp₁,
-                  fun a => advRes_mono_fuel _ (by pm_omega) (hAdvNext a)⟩
   have hEval1ResInv : ∀ p ∈ support eval1Res,
       match p.2 with
       | .done _ sn => pack.Inv2 qTot sn
       | .paused gq sn cont => pack.InvPau gq sn ∧ bhAnsBudgetTight S ℓ gq = 2 ^ 17 ∧
           (∃ rem', PauHon2 rem' gq sn ∧ ∀ a, AdvRes (cont a) qTot rem') := by
-    intro p hp; dsimp [eval1Res] at hp; rw [mem_support_bind_iff] at hp; obtain ⟨pr, hpr, hp'⟩ := hp
-    exact hMidInvLoop B_cap qTot counts pr.2 le_rfl hAdvResCap
+    intro p hp
+    dsimp [eval1Res] at hp
+    rw [mem_support_bind_iff] at hp
+    obtain ⟨pr, hpr, hp'⟩ := hp
+    exact (runRAMStage1Loop_factor_res_gen id R.handlePreP R.chDoneP R.tPre R.tPreK R.tCD hAnsEq pack
+      (fun _ _ _ _ _ _ _ _ _ => by simp) (fun _ _ => by simp) B_cap qTot counts pr.2 le_rfl hAdvResCap
       (post_of_stepAt_evalRAMPhase pack.hInit.1.choose_spec.2 (hSupAt _ _ hpr)).2
-      (hHonest () trivial _ (mHon _ _ hpr)) (hPauseOK _ (mHon _ _ hpr)) p hp'
+      (hHonest () trivial _ (mHon _ _ hpr)) (hPauseOK _ (mHon _ _ hpr))).2 p hp'
   have hFinLift : ∀ (sn₁ : RAMSnapshot Rw.r) (sn₂ : RAMSnapshot R.r) (b : Bool), proj4 sn₁ = sn₂ →
       simBoth (evMS (liftRegs4 R.finishP) R.tFin sn₁ [b, flip] >>= fun p => pure ((wsP).cOut.decodeOut p.1)) =
       simBoth (evMS R.finishP R.tFin sn₂ [b, flip] >>= fun p => pure ((wsP).cOut.decodeOut p.1)) := by
@@ -2431,7 +2375,10 @@ private theorem flatPrefixWrap_kernel_coupling (qMax c : ℕ) (flip : Bool)
             (modelDflt ℓ Pt (SessGA ℓ) bhModelSmDefault)
             (simulateQ (unifBridge (MPrimG ℓ Pt + SessG ℓ)).toQueryImpl Z)))
         (simMP Z) := fun Z qS hQB => by
-    rw [simulateQ_unifBridge_loc, mpArgs_sim_eq_simMPrimAdv MP (SessGA ℓ)]
+    rw [simulateQ_unifBridge_id,
+      show ModelPrimArgs.sim MP_args (SessGA ℓ) = simMPrimAdv ℓ Pt MP (SessGA ℓ) from QueryImpl.ext fun q =>
+        Sum.casesOn q (fun _ => rfl) fun x =>
+          Sum.casesOn x (fun pq => Sum.casesOn pq (fun _ => rfl) (fun _ => rfl)) (fun _ => rfl)]
     exact capQ_modelCls_eq_of_isQueryBoundP MP hPtLe hP hSpqr Z qS c hQB
   have hOaCapEq : oa_cap =
       stageOneAsProbComp (simMP (R.eval1Kernel w RAMMacros.none wsP (fun _ => B_cap) () qTot)) :=
@@ -3058,14 +3005,17 @@ theorem ramStepWithin_next_queries {ι : Type} {W : OracleSpec ι}
               have hP := fun {x : RAMStep r} (h : RAMStep.next c' ∈ support (simulateQ (restrictAnsAt (spec := W) ansW) (pure x))) => by
                 simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at h; exact h
               cases instr with
-              | const _ _ | copy _ _ | jump _ | load _ _ | store _ _ | halt _ _ | bin _ _ _ _ =>
-                  dsimp only at hs0; try split_ifs at hs0
-                  all_goals (have := hP hs0; try cases this; try exact ⟨rfl, rfl⟩)
+              | copy _ _ | jump _ | load _ _ | store _ _ =>
+                  dsimp only at hs0; cases hP hs0; exact ⟨rfl, rfl⟩
+              | halt _ _ =>
+                  dsimp only at hs0; split_ifs at hs0 <;> cases hP hs0
+              | const _ _ | bin _ _ _ _ =>
+                  dsimp only at hs0; split_ifs at hs0 <;> cases hP hs0; exact ⟨rfl, rfl⟩
               | branch cnd _ =>
                   cases cnd <;> (dsimp only at hs0; split_ifs at hs0 <;> (cases hP hs0; exact ⟨rfl, by simp⟩))
               | rand _ _ =>
                   rw [simulateQ_bind, mem_support_bind_iff] at hs0; obtain ⟨_, _, hy⟩ := hs0
-                  split_ifs at hy <;> (have := hP hy; try cases this; try exact ⟨rfl, rfl⟩)
+                  split_ifs at hy <;> cases hP hy; exact ⟨rfl, rfl⟩
               | «macro» _ _ _ _ _ => unfold RAMMacros.none at hs0; dsimp only at hs0; split_ifs at hs0 <;> simp at hs0
               | query ptr len _ _ =>
                   dsimp only at hs0; split_ifs at hs0
@@ -3074,7 +3024,7 @@ theorem ramStepWithin_next_queries {ι : Type} {W : OracleSpec ι}
                     | none => rw [hD] at hs0; simp at hs0
                     | some _ =>
                         rw [hD, simulateQ_bind, mem_support_bind_iff] at hs0; obtain ⟨_, _, hy⟩ := hs0
-                        split_ifs at hy <;> (have := hP hy; try cases this; try exact ⟨rfl, rfl⟩)
+                        split_ifs at hy <;> cases hP hy; exact ⟨rfl, rfl⟩
                   · simp at hs0
             · simp at hs1
       · simp only [hT, ↓reduceIte] at hst; simp at hst
@@ -3120,7 +3070,7 @@ theorem ramPhaseHaltsFlat_of_stepAt_inrOnly_at {ιG1 : Type} {G₁ : OracleSpec 
               obtain ⟨instr, hpc, hPreT, hQStep, _⟩ := ramStepWithin_next_queries hst
               rw [hpc] at hCanPre ⊢; cases instr with
               | query ptr len _ _ =>
-                  obtain ⟨g1q, hQbs⟩ := hInrOnly _ _ (hCanPre (by unfold ramInstrPreCost at hPreT; dsimp at hPreT; pm_omega))
+                  obtain ⟨g1q, hQbs⟩ := hInrOnly _ _ (hCanPre (by unfold ramInstrPreCost at hPreT; pm_omega))
                   have hIsP : ((unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)).head? ==
                       some false) = false := by rw [hQbs]; rfl
                   dsimp only; simp only [hIsP, Bool.not_false, Bool.and_true, ↓reduceIte]
@@ -3289,8 +3239,6 @@ private def idBhTransducer (w slotWords nIO nAns : ℕ) : OracleRAMTransducer wh
 
 private theorem idBhHandleP_length (w slotWords : ℕ) : (idBhHandleP w slotWords).length = 60 := by
   simp [idBhHandleP, idBhBlk1, idBhLoop1, idBhBlk2, idBhLoop2]
-
-private theorem idBhSAR : StreamAppendRegs (r := 14) 3 4 5 6 0 1 2 7 8 9 10 := ⟨by decide, by decide⟩
 
 private def idBhSmall256 : RAMInstr 14 → Bool
   | .const _ v => decide (v < 256)
@@ -3631,7 +3579,7 @@ private theorem idBhBitCopy_exec {p : RAMProgram 14} {pc0 srcBase srcLen dstBase
       ∀ r : Fin 14, r ∉ ([6, 7, 8, 9, 10] : List (Fin 14)) → c'.data.regs r = c.data.regs r := by
   obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩ := hRegs
   obtain ⟨c', hE, hpc', h6', hM', hQ', hT', hTm', hFr⟩ :=
-    bitCopyLoop_exec (spec := spId) (w := w) (maxTime := TId) hw0 idBhSAR hPL
+    bitCopyLoop_exec (spec := spId) (w := w) (maxTime := TId) hw0 ⟨by decide, by decide⟩ hPL
       mem0 c.data.regs t0 i0 pfx (by pm_omega) h0 h1 h2 (Or.inl (by rw [h3, h4, h5]; exact hDisj))
       (by rw [h4]; unfold Fits at hFitIO ⊢; pm_omega) (by rw [h3, h4]; unfold Fits; pm_omega)
       (by rw [h4]; unfold Fits at hFitIO ⊢; pm_omega) (by rw [h5, h4]; unfold Fits; pm_omega)
@@ -3654,12 +3602,14 @@ private theorem idBhHandleP_exec_and_spec
     (∃ fSn : (BhGA S ℓ).Range gq → RAMSnapshot 14,
       (∀ a, ShortAnsAt (BhGA S ℓ) (bhAnsBudgetTight S ℓ) gq a →
         ∀ x ∈ (fSn a).touched, x < 4 * slotWords) ∧
-      simulateQ (restrictAnsAt (spec := spId) ansId)
-          (evalRAMPhase (spec := spId) w RAMMacros.none (idBhHandleP w slotWords) TId snap
+      ∀ {ιO : Type} {W_out : OracleSpec ιO}
+        (impl : QueryImpl (unifSpec + spId) (OracleComp (unifSpec + W_out))),
+        (∀ a ∈ support (impl (.inr (.inr gq))),
+          ShortAnsAt (BhGA S ℓ) (bhAnsBudgetTight S ℓ) gq a) →
+        simulateQ impl (evalRAMPhase (spec := spId) w RAMMacros.none (idBhHandleP w slotWords) TId snap
             (BitCodec.encode gq)) =
-        ((liftM (OracleSpec.query (spec := unifSpec + specAnsAt spId ansId) (.inr (.inr gq))) :
-            OracleComp _ _) >>= fun a =>
-          pure (BitCodec.encode (α := (BhGA S ℓ).Range gq) a.1, fSn a.1))) ∧
+          (impl (.inr (.inr gq)) >>= fun a =>
+            pure (BitCodec.encode (α := (BhGA S ℓ).Range gq) a, fSn a))) ∧
     RAMPhaseHaltsStepAt spId w (idBhHandleP w slotWords) TId 1 (4 * slotWords) ansId
       (fun s => ∀ a ∈ s, a < 4 * slotWords)
       (fun out sn' => out.length ≤ bhAnsBudgetTight S ℓ gq ∧
@@ -3811,56 +3761,75 @@ private theorem idBhHandleP_exec_and_spec
       by rw [hS2, hE5, hHalt, hR5_5, hR6_5', hM5', unpackWords_writeWords_packBits hw0 _ (3 * slotWords) _],
       by dsimp [c₄, c₃, mkC3] at hTm5 ⊢; have := wordsFor_le_self w (BitCodec.encode a).length; pm_omega,
       hQ5, fun x hx => by rcases Finset.mem_union.1 hx with h | h; exact hT5 x h; simp only [Finset.mem_Ico] at h; pm_omega⟩
-  have hExecRes : simulateQ (restrictAnsAt (spec := spId) ansId) (ramExec (spec := spId) w (idBhHandleP w slotWords) TId c₀) =
-      ((liftM (OracleSpec.query (spec := unifSpec + specAnsAt spId ansId) (.inr (.inr gq))) : OracleComp _ _) >>= fun a =>
-        pure (some (BitCodec.encode (α := (BhGA S ℓ).Range gq) a.1,
-          (hPostQ a.1 ((shortAnsAt_sum_inr_iff _ _ _ _).1 a.2)).choose))) := by
+  let fCfg (a : (BhGA S ℓ).Range gq) : RAMCfg 14 :=
+    letI := Classical.propDecidable
+    if h : ShortAnsAt (BhGA S ℓ) (bhAnsBudgetTight S ℓ) gq a then (hPostQ a h).choose else c₀
+  let fSn (a : (BhGA S ℓ).Range gq) : RAMSnapshot 14 := ⟨(fCfg a).data, (fCfg a).touched⟩
+  have hExecImpl : ∀ {ιO : Type} {W_out : OracleSpec ιO}
+      (impl : QueryImpl (unifSpec + spId) (OracleComp (unifSpec + W_out))),
+      (∀ a ∈ support (impl (.inr (.inr gq))),
+        ShortAnsAt (BhGA S ℓ) (bhAnsBudgetTight S ℓ) gq a) →
+      simulateQ impl (ramExec (spec := spId) w (idBhHandleP w slotWords) TId c₀) =
+        (impl (.inr (.inr gq)) >>= fun a =>
+          pure (some (BitCodec.encode (α := (BhGA S ℓ).Range gq) a, fCfg a))) := by
+    intro ιO W_out impl hSupp
     have hPreQ : c₂.time + (1 + wordsFor w (1 + qbs.length)) ≤ TId := by
-      have := wordsFor_le_self w (1 + qbs.length); pm_omega
-    have hFitQ : Fits w (slotWords + wordsFor w (1 + qbs.length)) := by unfold Fits; pm_omega
-    rw [hE_c2, ramExec_step w (idBhHandleP w slotWords) TId c₂ (by pm_omega)]; unfold ramStepWithin ramStep
+      have := wordsFor_le_self w (1 + qbs.length)
+      pm_omega
+    have hFitQ : Fits w (slotWords + wordsFor w (1 + qbs.length)) := by
+      unfold Fits
+      pm_omega
+    rw [hE_c2, ramExec_step w (idBhHandleP w slotWords) TId c₂ (by pm_omega)]
+    unfold ramStepWithin ramStep
     rw [hpc2, show (idBhHandleP w slotWords)[32]? = some (.query 11 6 12 13) by
       simpa [idBhBlk1, idBhLoop1] using hP2 0 (by simp)]
     dsimp only [ramInstrPreCost]
-    simp only [hR11_2, hR6_2, hPreQ, hFitQ, hDecQ, ↓reduceIte, bind_assoc, simulateQ_bind]
-    change ((Subtype.val <$> (liftM (OracleSpec.query (spec := unifSpec + specAnsAt spId ansId)
-        (.inr (.inr gq))) : OracleComp (unifSpec + specAnsAt spId ansId) _)) >>= _) = _
-    simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
-    refine bind_congr fun a => ?_
-    have hSh := (shortAnsAt_sum_inr_iff (mprimAnsBudget ℓ) (bhAnsBudgetTight S ℓ) gq a.1).1 a.2
-    obtain ⟨_, hALen, _, _, _, hFL, hFO, hTm3⟩ := hAnsBounds a.1 hSh
-    have hTQ : c₂.time + 1 + wordsFor w (1 + qbs.length) + (packBits w (sig a.1)).length ≤ TId := by
-      have := hALen.trans (hAnsLe gq); pm_omega
+    simp only [hR11_2, hR6_2, hPreQ, hFitQ, hDecQ, ↓reduceIte, bind_assoc, simulateQ_bind,
+      simulateQ_HasQuery_query]
+    refine oracleComp_bind_congr_support _ _ _ fun a ha => ?_
+    have hSh := hSupp a ha
+    obtain ⟨_, hALen, _, _, _, hFL, hFO, hTm3⟩ := hAnsBounds a hSh
+    have hTQ : c₂.time + 1 + wordsFor w (1 + qbs.length) + (packBits w (sig a)).length ≤ TId := by
+      have := hALen.trans (hAnsLe gq)
+      pm_omega
     simp only [hR12_2, hQ2, Nat.zero_add]
-    change simulateQ _ (if Fits w (sig a.1).length ∧ Fits w (2 * slotWords + (packBits w (sig a.1)).length) then _ else _) >>= _ = _
+    change simulateQ impl (if Fits w (sig a).length ∧ Fits w (2 * slotWords + (packBits w (sig a)).length)
+      then _ else _) >>= _ = _
     simp only [hFL, hFO, and_self, ↓reduceIte, simulateQ_pure, pure_bind]
-    dsimp only [sig] at hTQ; simp only [hTQ, ↓reduceIte, simulateQ_pure, pure_bind]
-    exact (congrArg (simulateQ (restrictAnsAt (spec := spId) ansId)) (hPostQ a.1 hSh).choose_spec.1).trans (simulateQ_pure _ _)
+    dsimp only [sig] at hTQ
+    simp only [hTQ, ↓reduceIte, simulateQ_pure, pure_bind, fCfg, hSh, ↓reduceDIte]
+    exact (congrArg (simulateQ impl) (hPostQ a hSh).choose_spec.1).trans (simulateQ_pure _ _)
   have hNE_sp := shortAnsNonemptyAt_sum hNE_mp (shortAnsNonemptyAt_bh (S := S) (ℓ := ℓ) (fun _ => le_rfl))
-  let fSn : (BhGA S ℓ).Range gq → RAMSnapshot 14 := fun a =>
-    letI := Classical.propDecidable
-    if h : ShortAnsAt (BhGA S ℓ) (bhAnsBudgetTight S ℓ) gq a then
-      let ce := (hPostQ a h).choose; ⟨ce.data, ce.touched⟩
-    else RAMSnapshot.empty 14
-  refine ⟨⟨fSn, fun a hSh => by simp only [fSn, hSh, ↓reduceDIte]; exact (hPostQ a hSh).choose_spec.2.2.2, ?_⟩, ?_, ?_⟩
-  · unfold evalRAMPhase; rw [ramRunPhase_eq_ramExec, hLoad, simulateQ_bind, hExecRes, bind_assoc]
-    exact bind_congr fun a => by
-      simp only [pure_bind, simulateQ_pure, fSn,
-        (shortAnsAt_sum_inr_iff (mprimAnsBudget ℓ) (bhAnsBudgetTight S ℓ) gq a.1).1 a.2, ↓reduceDIte]
+  refine ⟨⟨fSn, fun a hSh => by
+      simp only [fSn, fCfg, hSh, ↓reduceDIte]
+      exact (hPostQ a hSh).choose_spec.2.2.2,
+    fun impl hSupp => by
+      unfold evalRAMPhase
+      rw [ramRunPhase_eq_ramExec, hLoad, simulateQ_bind, hExecImpl impl hSupp, bind_assoc]
+      exact bind_congr fun a => by simp [pure_bind, simulateQ_pure, fSn]⟩, ?_, ?_⟩
   · refine ⟨c₀, hLoad, (np_ramRunHaltsAt_iff spId _ _ _ _ _ _ _ _ _ _).1
       (ramRunHaltsAt_of_supportAnsAt spId hNE_sp (fun hSub hm x hx => hm x (hSub hx)) fun o ho => ?_)⟩
     unfold Link.NativePhaseReloc.supportAnsAt at ho
     rw [ramRunWithin_eq_ramExec w (idBhHandleP w slotWords) TId TId c₀ (by pm_omega)] at ho
     change o ∈ support (simulateQ (restrictAnsAt (spec := spId) ansId)
       (ramExec (spec := spId) w (idBhHandleP w slotWords) TId c₀)) at ho
-    rw [hExecRes, mem_support_bind_iff] at ho
-    obtain ⟨a, _, ho'⟩ := ho; simp only [support_pure, Set.mem_singleton_iff] at ho'; subst ho'
-    have hSh := (shortAnsAt_sum_inr_iff (mprimAnsBudget ℓ) (bhAnsBudgetTight S ℓ) gq a.1).1 a.2
-    obtain ⟨_, hTmE, _, hTE⟩ := (hPostQ a.1 hSh).choose_spec
-    exact ⟨BitCodec.encode (α := (BhGA S ℓ).Range gq) a.1, _, rfl, hTmE, by pm_omega,
+    have hSuppAt : ∀ a ∈ support (restrictAnsAt (spec := spId) ansId (.inr (.inr gq))),
+        ShortAnsAt (BhGA S ℓ) (bhAnsBudgetTight S ℓ) gq a := fun a ha => by
+      simp only [restrictAnsAt, support_map, Set.mem_image] at ha
+      obtain ⟨sub, _, rfl⟩ := ha
+      exact (shortAnsAt_sum_inr_iff (mprimAnsBudget ℓ) (bhAnsBudgetTight S ℓ) gq sub.1).1 sub.2
+    rw [hExecImpl (restrictAnsAt (spec := spId) ansId) hSuppAt, mem_support_bind_iff] at ho
+    obtain ⟨a, ha, ho'⟩ := ho
+    simp only [support_pure, Set.mem_singleton_iff] at ho'
+    subst ho'
+    have hSh := hSuppAt a ha
+    have hCfgEq : fCfg a = (hPostQ a hSh).choose := by simp [fCfg, hSh]
+    rw [hCfgEq]
+    obtain ⟨_, hTmE, _, hTE⟩ := (hPostQ a hSh).choose_spec
+    exact ⟨BitCodec.encode (α := (BhGA S ℓ).Range gq) a, _, rfl, hTmE, by pm_omega,
       (Finset.card_le_card fun x hx => Finset.mem_range.mpr (hTE x hx)).trans (by simp),
-      ⟨(hAnsBounds a.1 hSh).2.1,
-       by rw [idBhWire_decR_encode S ℓ Pt gq a.1, bhGA_encode_sigma_eq S ℓ gq a.1], hTE⟩, hTE⟩
+      ⟨(hAnsBounds a hSh).2.1,
+       by rw [idBhWire_decR_encode S ℓ Pt gq a, bhGA_encode_sigma_eq S ℓ gq a], hTE⟩, hTE⟩
   · intro c₀' hLoad'; rw [hLoad] at hLoad'; cases Option.some.inj hLoad'
     obtain ⟨hPP01, hPPH⟩ := ProgAt.split_append
       (show ProgAt (idBhPreP w slotWords) 0 (idBhPreP w slotWords) from
@@ -3875,40 +3844,6 @@ private theorem idBhHandleP_exec_and_spec
     exact idBhHandleP_canon_of_preHalt
       ⟨gq, rfl, hLen, by change c₂p.data.regs 6 = (true :: qbs).length; rw [hR6p, List.length_cons]; pm_omega, rfl⟩
       TId c₀ (by rw [ramRunWithin_eq_ramExec w (idBhPreP w slotWords) TId TId c₀ (by pm_omega), hEp, hHaltP, hUnpPre])
-
-private theorem idBhHandleP_sim_eq [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt]
-    (MP : ModelPrimBundle ℓ Pt) {gq : (BhGA S ℓ).Domain} {α : Type} {F : (BhGA S ℓ).Range gq → α}
-    {X : OracleComp (unifSpec + spId) α}
-    (hEq : simulateQ (restrictAnsAt (spec := spId) ansId) X =
-      ((liftM (OracleSpec.query (spec := unifSpec + specAnsAt spId ansId) (.inr (.inr gq))) :
-          OracleComp _ _) >>= fun a => pure (F a.1))) :
-    simulateQ (restrictAnsPred (spec := BhGA S ℓ) (Pbh w S ℓ))
-        (simulateQ (simMPrimAdv ℓ Pt MP (BhGA S ℓ)) X) =
-      ((liftM (OracleSpec.query (spec := unifSpec + specAnsPred (BhGA S ℓ) (Pbh w S ℓ)) (.inr gq)) :
-          OracleComp _ _) >>= fun a => pure (F a.1)) := by
-  cases X with
-  | pure _ => cases hEq
-  | queryBind q mx =>
-      rcases q with _ | (_ | gq')
-      · cases hEq
-      · cases hEq
-      · change OracleComp.queryBind (spec := unifSpec + specAnsAt spId ansId) (.inr (.inr gq'))
-            (fun a => simulateQ (restrictAnsAt (spec := spId) ansId) (mx a.1)) =
-          OracleComp.queryBind (spec := unifSpec + specAnsAt spId ansId) (.inr (.inr gq)) (fun a => pure (F a.1)) at hEq
-        injection hEq with hQ hK; injection hQ with hQ; injection hQ with hQ; subst gq'
-        have hKe := eq_of_heq hK
-        rw [show OracleComp.queryBind (spec := unifSpec + spId) (.inr (.inr gq)) mx =
-          liftM (OracleSpec.query (spec := unifSpec + spId) (.inr (.inr gq))) >>= mx from rfl,
-          simulateQ_bind, simulateQ_spec_query]; dsimp only [simMPrimAdv]
-        change simulateQ (restrictAnsPred (Pbh w S ℓ))
-          (liftM (OracleSpec.query (spec := unifSpec + BhGA S ℓ) (.inr gq)) >>= _) = _
-        rw [resPred_inr_bind]
-        refine bind_congr fun a => ?_
-        have hSub : simulateQ (restrictAnsAt (spec := spId) ansId) (mx a.1) = pure (F a.1) :=
-          congrFun hKe ⟨a.1, (shortAnsAt_sum_inr_iff (mprimAnsBudget ℓ) (bhAnsBudgetTight S ℓ) gq a.1).2 a.2.1⟩
-        cases hM : mx a.1 with
-        | pure _ => rw [hM] at hSub; rw [pure_eq_imp hSub]; simp
-        | queryBind q' _ => rw [hM] at hSub; rcases q' with _ | _ <;> cases hSub
 
 private theorem idBhTransducer_evalKernel_eq
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] {qTot : ℕ} {counts : Fin 2 → ℕ}
@@ -3955,14 +3890,21 @@ private theorem idBhTransducer_evalKernel_eq
           cases q with
           | zero => pm_omega
           | succ q' =>
-              obtain ⟨⟨fSn, hFSn, hEqRes⟩, _, _⟩ := idBhHandleP_exec_and_spec (Pt := Pt) hLaw hw hSlotPos
+              obtain ⟨⟨fSn, hFSn, hEqImpl⟩, _, _⟩ := idBhHandleP_exec_and_spec (Pt := Pt) hLaw hw hSlotPos
                 hSlotFit hSlotW hSlot1 hFitIO hAnsLe hNE_mp snap hSn gq hLen
               simp only [runRAMHandleLoop, OracleComp.construct_query_bind, bind_assoc, sim, resP, simulateQ_bind]
-              rw [show (idBhWire S ℓ Pt).game.encQ gq = BitCodec.encode gq from rfl,
-                idBhHandleP_sim_eq (w := w) MP (F := fun a => (BitCodec.encode a, fSn a)) hEqRes, bind_assoc]
+              rw [show (idBhWire S ℓ Pt).game.encQ gq = BitCodec.encode gq from rfl]
+              rw [← QueryImpl.simulateQ_compose, hEqImpl _ fun a ha => by
+                simp only [QueryImpl.apply_compose, simMPrimAdv_inr_inr, simulateQ_HasQuery_query, restrictAnsPred_inr,
+                  support_map, Set.mem_image] at ha
+                obtain ⟨sub, _, rfl⟩ := ha
+                exact sub.2.1]
+              simp only [QueryImpl.apply_compose, simMPrimAdv_inr_inr, simulateQ_HasQuery_query, restrictAnsPred_inr,
+                map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
               exact bind_congr fun a => by
-                rw [pure_bind]; dsimp only; rw [idBhWire_decR_encode S ℓ Pt gq a.1]
-                simpa only [runRAMHandleLoop, sim, resP, simulateQ_bind, bind_assoc] using ih a.1 q' _ (fSn a.1) (hFSn a.1 a.2.1) (hCont a)
+                rw [idBhWire_decR_encode S ℓ Pt gq a.1]
+                simpa only [runRAMHandleLoop, sim, resP, simulateQ_bind, bind_assoc] using
+                  ih a.1 q' _ (fSn a.1) (hFSn a.1 a.2.1) (hCont a)
   unfold eqOnAnsPred OracleRAMTransducer.evalKernel idBhTransducer; dsimp only [stepFuel, List.foldl]
   change resP oa = sim (evalRAMPhase (spec := spId) w RAMMacros.none idBhInitP 4 (RAMSnapshot.empty 14) [] >>= _)
   rw [hInit, pure_bind]; exact (hLoop oa qTot counts sn₀ hSn₀ hAdvRes).symm

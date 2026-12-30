@@ -971,11 +971,14 @@ theorem lPubOfExpr_fits_and_x {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Z
       · exact hbTake ad
     · trivial
   have hioLit : (atomicPureOps ℓ Pt).ioW (.bytesLit 8 (List.replicate 8 0#8)) () ≤ 4 := by
-    unfold Ops.ioW; simp [AtomicPureOp.eval, Ty.io, AtomicSort.io]
+    unfold Ops.ioW
+    dsimp only [atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod, AtomicPureOp.eval]
+    simp [Ty.io, AtomicSort.io]
   have hioApp : (atomicPureOps ℓ Pt).ioW .bytesAppend8 (c.2.1.1, List.replicate 8 0#8) ≤
       2 * (c.2.1.1.length / 32) + 12 := by
     unfold Ops.ioW
-    simp only [AtomicPureOp.eval, B, Ty.io, atomicSig, AtomicSort.io, List.take_replicate,
+    dsimp only [atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod, AtomicPureOp.eval]
+    simp only [B, Ty.io, atomicSig, AtomicSort.io, List.take_replicate,
       List.length_replicate, min_self]
     omega
   have hioParse : (atomicPureOps ℓ Pt).ioW .signalMsgParse (c.2.1.1 ++ List.replicate 8 0#8) ≤

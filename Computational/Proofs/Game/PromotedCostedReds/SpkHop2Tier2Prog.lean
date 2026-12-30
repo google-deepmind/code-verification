@@ -2111,7 +2111,7 @@ theorem hop2PrgRedKTier2_eval_of_dec (ℓ q qep k : ℕ) (s : BitVec 256)
   dsimp only [evalSpkSwapPrgHybrid, hop2PrgRedK]
   simp only [hop2PrgRedKTier2, hℓ, hk16, and_self, ↓reduceIte, hop2PrgRedKTier2Real]
   let prfReal : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp :=
-    fun I => (pure ((extractPRF (Pspqr).C.F encPt).tag chall.1 I) : ProbComp (BitVec 256))
+    QueryImpl.mk fun I => (pure ((extractPRF (Pspqr).C.F encPt).tag chall.1 I) : ProbComp (BitVec 256))
   rw [eval_redCoinToPrf _ prfReal, redCoinToPrf_hop2GameRedTier2_prgCoinMode,
     hop2GameRedTier2_eval C K Dh encPt encT decT idA idB lam (hop2_inj_of_dec hdec) hℓ
       (prgLiftedMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)

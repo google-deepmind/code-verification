@@ -1,0 +1,75 @@
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+public import ProofLib.Arm64
+public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
+public import LibsignalBinary.Proofs.Spqr.ProtoPBDefs
+public import LibsignalBinary.Proofs.Spqr.ProtoMergeBase
+public import LibsignalBinary.Proofs.Spqr.ProtoMergeStep -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Spqr.ProtoMergeAuthEpoch -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Spqr.ProtoMergePolyEnc -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateBase
+public import LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Base
+public import LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs
+public import LibsignalBinary.Proofs.Spqr.AutoProtoChunkedEngine -- proof-setup: allow-public-import
+public import GeneratedLean.SpqrAtoms -- proof-setup: allow-public-import
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.IPM
+import LibsignalBinary.Proofs.Spqr.ProtoMergeChunkedBase
+import GeneratedLean.VDec.SpqrV5MergeChCt2SampDecomp
+
+/-!
+# SPQR v1.6.0 Chunked Merge Contracts: Ct2Sampled (`ProtoMergeChunkedV3`)
+-/
+
+set_option autoImplicit false
+
+namespace LibsignalBinary.Proofs.Spqr.ProtoMergeChunkedV3
+
+open LibsignalBinary.Proofs.Spqr.ProtoMergeChunkedBase (
+  ucEkSentFlexOwn_of_v5_stps ucHdrRecvFlexOwn_of_v5_stps
+  ucCt1SentEkRecvFlexOwn_of_v5_stps_20_30 ucHdrSentFlexOwn_of_v5_stps)
+open CryptoVerification.LibsignalSpqrV1 (V1State)
+open CryptoVerification.SpqrV1.Prost.MessageMerge (
+  protoPrefixStep_chunked_headerSent_mergeField protoPrefixStep_unchunked_ekSent_mergeField
+  protoPrefixStep_chunked_ekReceivedCt1Sampled_mergeField protoPrefixStep_unchunked_ct1SentEkReceived_mergeField
+  protoPrefixStep_chunked_keysSampled_mergeField protoPrefixStep_unchunked_headerSent_mergeField
+  protoPrefixStep_chunked_headerReceived_mergeField protoPrefixStep_unchunked_headerReceived_mergeField
+  protoPrefixStep_chunked_keysUnsampled_mergeField protoPrefixStep_unchunked_keysUnsampled_mergeField
+  protoPrefixStep_chunked_noHeaderReceived_mergeField protoPrefixStep_unchunked_noHeaderReceived_mergeField
+  protoPrefixStep_chunked_ct2Sampled_mergeField protoPrefixStep_unchunked_ct2Sent_mergeField
+  protoPrefixStep_chunked_ct1Received_mergeField protoPrefixStep_unchunked_ekSentCt1Received_mergeField
+  protoPrefixStep_chunked_ekSentCt1Received_mergeField protoPrefixStep_unchunked_ct1Sent_mergeField
+  protoPrefixStep_chunked_ct1Acknowledged_mergeField protoPrefixStep_chunked_ct1Sampled_mergeField)
+open LibsignalBinary.Proofs.Spqr.ProtoPBDefs (
+  ChunkedHeaderSentPBOwn UnchunkedEkSentPBOwn OptUnchunkedEkSentPBOwn
+  ChunkedEkReceivedCt1SampledPBOwn UnchunkedCt1SentEkReceivedPBOwn OptUnchunkedCt1SentEkReceivedPBOwn
+  ChunkedKeysSampledPBOwn UnchunkedHeaderSentPBOwn OptUnchunkedHeaderSentPBOwn
+  ChunkedHeaderReceivedPBOwn UnchunkedHeaderReceivedPBOwn OptUnchunkedHeaderReceivedPBOwn
+  ChunkedKeysUnsampledPBOwn UnchunkedKeysUnsampledPBOwn OptUnchunkedKeysUnsampledPBOwn
+  ChunkedNoHeaderReceivedPBOwn UnchunkedNoHeaderReceivedPBOwn OptUnchunkedNoHeaderReceivedPBOwn
+  ChunkedCt2SampledPBOwn UnchunkedCt2SentPBOwn OptUnchunkedCt2SentPBOwn
+  ChunkedCt1ReceivedPBOwn UnchunkedEkSentCt1ReceivedPBOwn OptUnchunkedEkSentCt1ReceivedPBOwn
+  ChunkedEkSentCt1ReceivedPBOwn UnchunkedCt1SentPBOwn OptUnchunkedCt1SentPBOwn
+  ChunkedCt1AcknowledgedPBOwn ChunkedCt1SampledPBOwn)
+open LibsignalBinary.Proofs.Spqr.ProtoMergeBase (mergeChunkedCt2SampledAtom)
+open LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs (
+  ucEkSentStepCanon chunkedHSStepCanon ucCt1SentEkRecvStepCanon chunkedERCSStepCanon
+  ucHeaderSentStepCanon chunkedKSStepCanon ucHeaderRecvStepCanon chunkedHRStepCanon
+  ucKeysUnsampledStepCanon chunkedKUStepCanon ucNoHeaderRecvStepCanon chunkedNHRStepCanon
+  ucCt2SentStepCanon chunkedC2SStepCanon ucEkSentCt1RecvStepCanon ucCt1SentStepCanon
+  chunkedCRStepCanon chunkedESCRStepCanon chunkedCAStepCanon chunkedCSStepCanon)
+open LibsignalBinary.Proofs.Spqr.AutoProtoChunkedEngine (chunkedCt2SampledCallOffs)
+open GeneratedLean.VDec.SpqrV5MergeChCt2SampDecomp (spqrMergeChCt2Samp_l2 spqrMergeChCt2Samp_hints spqrMergeChCt2Samp_ccTable spqrMergeChCt2Samp_lowerSoundWith)
+
+def_v5_variant 6 merge_chunked_ct2_sampled_unified_atom_ok spqrMergeChCt2Samp_l2 spqrMergeChCt2Samp_hints spqrMergeChCt2Samp_ccTable mergeChunkedCt2SampledAtom chunkedCt2SampledCallOffs spqrMergeChCt2Samp_lowerSoundWith
+
+end LibsignalBinary.Proofs.Spqr.ProtoMergeChunkedV3

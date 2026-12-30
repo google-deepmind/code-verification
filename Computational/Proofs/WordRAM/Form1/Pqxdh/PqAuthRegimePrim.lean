@@ -28,7 +28,7 @@ import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
 import Computational.Proofs.WordRAM.Compile.InlineFixedLitOps
 import Computational.Proofs.WordRAM.Compile.InlineWordConvExtra
 import Computational.Proofs.WordRAM.Compile.InlineWordOps2
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Shared `pqAuthPrimIface` / `pqPrfHmacIface` / `pqPrfMkIface` Regime Hooks (`PqAuthRegimePrim`)

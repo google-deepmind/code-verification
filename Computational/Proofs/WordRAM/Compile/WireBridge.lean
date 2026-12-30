@@ -91,7 +91,8 @@ theorem simulateQ_wireCoins {α : Type} (p : ProbComp α) :
   rw [← QueryImpl.simulateQ_compose]
   unfold Iface.liftP
   congr 1
-  funext n
+  apply QueryImpl.ext
+  intro n
   simp [QueryImpl.compose, wireCoins, wireBridge]
 
 /-- **The wire bridge is sound.** -/

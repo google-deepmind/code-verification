@@ -110,7 +110,7 @@ open LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout (
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr (CliStoresSpqrOps coinsTapePad)
 open LibsignalBinary.Proofs.Cli.SpqrSendPureBridge (bytesToVector?_eq_some_of_length)
-open LibsignalBinary.Proofs.Cli.MainExecDefs (CommitStoresValid commitStoresEntries)
+open LibsignalBinary.Proofs.Cli.MainExecDefs (CommitStoresValid commitStoresTree)
 open LibsignalBinary.Proofs.Cli.MainRunDefs (resolveOwnAddress?)
 open LibsignalBinary.Proofs.Cli.Spec (BundleFilesFlatRaw SessMatchesPm noMatchRecordBytes pkToE? pkVecTag? pqSessionOf)
 open LibsignalBinary.Proofs.Cli.AddressParamDefs (
@@ -143,10 +143,13 @@ private theorem ext_dirEffectivePath_eq (d n : List (BitVec 8)) :
     ExtDepsStoresLayout.dirEffectivePath d n = StoresDefs.dirEffectivePath d n := by
   unfold ExtDepsStoresLayout.dirEffectivePath StoresDefs.dirEffectivePath; rw [ext_pathBytes_eq]
 
-theorem ext_dirValidRead_nil (entries : FsPath → Option FsEntry) (d n : List (BitVec 8)) :
-    ExtDepsStoresLayout.DirValidRead entries d [] n = StoresDefs.DirValidRead entries d [] n := by
+theorem ext_dirValidRead_nil (tree : FsTree) (d n : List (BitVec 8)) :
+    ExtDepsStoresLayout.DirValidRead tree d [] n = StoresDefs.DirValidRead tree d [] n := by
   unfold ExtDepsStoresLayout.DirValidRead StoresDefs.DirValidRead ExtDepsStoresLayout.dirLookup StoresDefs.dirLookup
-  rw [ext_dirEffectivePath_eq]
+  dsimp only; rw [ext_dirEffectivePath_eq]
+  cases tree.entries (normalizePath (cStringOfBytes (StoresDefs.dirEffectivePath d n))) with
+  | none => rfl
+  | some e => cases e <;> rfl
 
 theorem ext_dirGetOpt_nil (entries : FsPath → Option FsEntry) (d n : List (BitVec 8)) :
     ExtDepsStoresLayout.dirGetOpt entries d [] n = StoresDefs.dirGetOpt entries d [] n := by
@@ -409,12 +412,12 @@ private theorem commit_stores_core_for {pi : ProcessInputs}
       { identityOwn := [], signed := [], pubDir := [], identityPeers := [(bytesOfString peerAddr.name, idA.publicKey.serialize)],
         kyberOneTime := cOt, kyberLastResort := cLr, oneTime := cOpk, sessions := [(addressTextBytes (bytesOfString peerAddr.name) (BitVec.ofNat 8 peerAddr.device), serBs)] }
     let st_new : PqParty := { st_mid with peerId := some idA, session := some (x', g') }
-    CommitStoresValid (initFsState pi).entries stStores ∧
-    fsView { initFsState pi with entries := commitStoresEntries (initFsState pi).entries stStores } (sessionFile peerAddr) = some serBs ∧
+    CommitStoresValid (initFsState pi).tree stStores ∧
+    fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } (sessionFile peerAddr) = some serBs ∧
     (∀ q, normalizePath q ≠ normalizePath (sessionFile peerAddr) →
-      fsView { initFsState pi with entries := commitStoresEntries (initFsState pi).entries stStores } q = filesOf (pi.files ++ encodeDirFor W aA aB st_new) q) ∧
+      fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } q = filesOf (pi.files ++ encodeDirFor W aA aB st_new) q) ∧
     (serBs = encodeRecordUnderExtras (fun _ => x') g' →
-      fsView { initFsState pi with entries := commitStoresEntries (initFsState pi).entries stStores } = filesOf (pi.files ++ encodeDirFor W aA aB st_new)) := by
+      fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } = filesOf (pi.files ++ encodeDirFor W aA aB st_new)) := by
   dsimp only; set peerAddr := addrOfParty aA aB st.party.other
   set stStores : StoresState :=
     { identityOwn := [], signed := [], pubDir := [], identityPeers := [(bytesOfString peerAddr.name, idA.publicKey.serialize)],
@@ -427,7 +430,7 @@ private theorem commit_stores_core_for {pi : ProcessInputs}
     fun kv hkv => by rw [List.mem_singleton] at hkv; subst hkv; exact ⟨validStoreKey_validCliName hpeer, by unfold PublicKey.serialize FS_SAFE_MAX_FILESIZE; simp⟩,
     hkot_bnd.2, hklr_bnd.2, hopk_bnd.2,
     fun kv hkv => by rw [List.mem_singleton] at hkv; subst hkv; exact ⟨validStoreKey_validCliAddr hpeer, hser_len⟩⟩
-  obtain ⟨hcv, hflat_ch, hfs⟩ := commitStoresValid_and_fsView hdirs hextra_d hflat hbnd
+  obtain ⟨hcv, _, hflat_ch, hfs⟩ := commitStoresValid_and_fsView hdirs hextra_d hflat hbnd
   have hflat_rhs := MainBridge1.flatTwoTierFiles_append hflat (flatTwoTierFiles_encodeDirFor W hpair st_new)
   have hflat_lhs := MainBridge1.flatTwoTierFiles_append hflat hflat_ch
   obtain ⟨hn_id, hn_se, _, _, _⟩ := norm_store_paths_for hpeer 0#32
@@ -447,14 +450,14 @@ private theorem commit_stores_core_for {pi : ProcessInputs}
     · obtain ⟨sub, h⟩ := hklr_sec f hf3; exact ⟨"last-resort-kyber-pre-keys", by decide, sub, h⟩
     · obtain ⟨sub, h⟩ := hopk_sec f hf4; exact ⟨"one-time-pre-keys", by decide, sub, h⟩
     · simp at hf5; subst hf5; exact ⟨"sessions", by decide, _, hn_se⟩
-  have hse_at : fsView { initFsState pi with entries := commitStoresEntries (initFsState pi).entries stStores } (sessionFile peerAddr) = some serBs := by
+  have hse_at : fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } (sessionFile peerAddr) = some serBs := by
     rw [hfs, filesOf_eq_of_flat hflat_lhs (sessionFile peerAddr), hp0.2.2.2.2.2.1]
     have hns : ["sessions", peerAddr.text] ∉ stdioPaths.map normalizePath := fun hm => (by decide : ∀ q ∈ stdioPaths.map normalizePath, q.head? ≠ some "sessions") _ hm rfl
     have hfq : isFileQueryPathB ["sessions", peerAddr.text] = true := (MainBridge1.isFileQueryPathB_iff _).mpr ⟨by simp, fun _ _ he => by simp at he, fun _ he => by injection he with h1 _; revert h1; decide⟩
     simp only [hns, ↓reduceIte, hfq, revLookup_append]; unfold storesChangesToFiles; dsimp only [stStores]
     simp [revLookup_append, MainBridge1.dirChangesToFiles, revLookup, hn_se]
   have hpointwise : ∀ p : String, (normalizePath p ≠ ["sessions", peerAddr.text] ∨ serBs = encodeRecordUnderExtras (fun _ => x') g') →
-      fsView { initFsState pi with entries := commitStoresEntries (initFsState pi).entries stStores } p = filesOf (pi.files ++ encodeDirFor W aA aB st_new) p := fun p hcond => by
+      fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } p = filesOf (pi.files ++ encodeDirFor W aA aB st_new) p := fun p hcond => by
     rw [hfs, filesOf_eq_of_flat hflat_lhs p, filesOf_eq_of_flat hflat_rhs p]
     by_cases hstd : normalizePath p ∈ stdioPaths.map normalizePath
     · simp [hstd]
@@ -538,8 +541,8 @@ theorem commit_peer_session_fsView_for {W : PEParams} {aA aB : Address} {st : Pq
         identityPeers := [(bytesOfString peerAddr.name, idA.publicKey.serialize)],
         sessions := [(addressTextBytes (bytesOfString peerAddr.name) (BitVec.ofNat 8 peerAddr.device), encodeRecordUnderExtras (fun _ => x') g')] }
     let st_new : PqParty := { st with peerId := some idA, session := some (x', g') }
-    CommitStoresValid (initFsState pi).entries stStores ∧
-    fsView { initFsState pi with entries := commitStoresEntries (initFsState pi).entries stStores } = filesOf (inp.files ++ encodeDirFor W aA aB st_new) := by
+    CommitStoresValid (initFsState pi).tree stStores ∧
+    fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } = filesOf (inp.files ++ encodeDirFor W aA aB st_new) := by
   have hc := commit_stores_core_for (pi := cliProcessInputs (pqInputsFor W aA aB st cmd extra coins stdin))
     (W := W) (aA := aA) (aB := aB) (st := st) (st_mid := st) (cmd := cmd) (extra := extra) (coins := coins)
     (cOt := []) (cLr := []) (cOpk := []) (idA := idA) (x' := x') (g' := g')
@@ -633,12 +636,12 @@ theorem commit_prekey_recv_fsView_for {W : PEParams} {aA aB : Address} {st st1 :
         kyberOneTime := cOt, kyberLastResort := cLr, oneTime := cOpk,
         sessions := [(addressTextBytes (bytesOfString peerAddr.name) (BitVec.ofNat 8 peerAddr.device), serBs)] }
     let st_new : PqParty := { removeOpk st1 m with peerId := some idA, session := some (x', g') }
-    CommitStoresValid (initFsState pi).entries stStores ∧
-    fsView { initFsState pi with entries := commitStoresEntries (initFsState pi).entries stStores } (sessionFile peerAddr) = some serBs ∧
+    CommitStoresValid (initFsState pi).tree stStores ∧
+    fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } (sessionFile peerAddr) = some serBs ∧
     (∀ q, normalizePath q ≠ normalizePath (sessionFile peerAddr) →
-      fsView { initFsState pi with entries := commitStoresEntries (initFsState pi).entries stStores } q = filesOf (inp.files ++ encodeDirFor W aA aB st_new) q) ∧
+      fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } q = filesOf (inp.files ++ encodeDirFor W aA aB st_new) q) ∧
     (serBs = encodeRecordUnderExtras (fun _ => x') g' →
-      fsView { initFsState pi with entries := commitStoresEntries (initFsState pi).entries stStores } = filesOf (inp.files ++ encodeDirFor W aA aB st_new)) := by
+      fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores } = filesOf (inp.files ++ encodeDirFor W aA aB st_new)) := by
   have hpeer := validCliAddress_of_pair hpair st.party.other
   set cOpk0 : List (List (BitVec 8) × List (BitVec 8)) := match m.opkId with | some j => [(decimalBytes j.toNat, [])] | none => []
   have hlr_step (h : (match List.lookup m.kpkId st.kyberLastResort with
@@ -743,7 +746,11 @@ theorem commit_prekey_recv_fsView_for {W : PEParams} {aA aB : Address} {st st1 :
 
 theorem mut_exec_bind {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) :
     Mut.exec (m >>= f) s = match Mut.exec m s with | (.ok a, s') => Mut.exec (f a) s' | (.error e, s') => (.error e, s') := by
-  cases h : m s with | mk r s' => cases r <;> (simp [Mut.exec, h, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont, StateT.run, ExceptT.run]; try rfl)
+  cases h : m s with
+  | mk r s' =>
+    cases r with
+    | error _ => simp [Mut.exec, h, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont, StateT.run, ExceptT.run]; rfl
+    | ok _ => simp [Mut.exec, h, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont, StateT.run, ExceptT.run]
 
 theorem mut_exec_liftE {σ α : Type} (r : Except SignalProtocolError α) (s : σ) :
     Mut.exec (liftE r : Mut σ α) s = (r, s) := by cases r <;> rfl
@@ -861,23 +868,23 @@ theorem send_fst_coinsTapePad_64 (F : ShaCompress) (K : MlKem) (stBs tape : List
       | keysUnsampled s =>
         have hsh : (s.uc.send_header K (coinsTapePad tape)).map (fun (u, h, m, _) => (u, h, m)) = (s.uc.send_header K tape).map (fun (u, h, m, _) => (u, h, m)) := by
           unfold CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.KeysUnsampled.send_header; dsimp only [bind, Except.bind, liftM, monadLift, MonadLift.monadLift]
-          rcases hg1 : generate K (coinsTapePad tape) with _ | ⟨k1, _⟩ <;> rcases hg2 : generate K tape with _ | ⟨k2, _⟩ <;> (rw [hg1, hg2] at hgen; dsimp only [Except.map] at hgen; try cases hgen)
+          rcases hg1 : generate K (coinsTapePad tape) with _ | ⟨k1, _⟩ <;> rcases hg2 : generate K tape with _ | ⟨k2, _⟩ <;> (rw [hg1, hg2] at hgen; dsimp only [Except.map] at hgen; cases hgen)
           · rfl
           · dsimp only; cases (spqrAuthApi F).mac_hdr s.uc.auth s.uc.epoch k1.hdr <;> rfl
         unfold States.send CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.KeysUnsampled.send_hdr_chunk
         dsimp only [bind, Except.bind, liftM, monadLift, MonadLift.monadLift, CryptoVerification.LibsignalSpqrV1.StatesResult.ofPanic]
-        rcases hu1 : s.uc.send_header K (coinsTapePad tape) with _ | ⟨_, _, _, _⟩ <;> rcases hu2 : s.uc.send_header K tape with _ | ⟨_, _, _, _⟩ <;> (rw [hu1, hu2] at hsh; dsimp only [Except.map] at hsh; try cases hsh)
+        rcases hu1 : s.uc.send_header K (coinsTapePad tape) with _ | ⟨_, _, _, _⟩ <;> rcases hu2 : s.uc.send_header K tape with _ | ⟨_, _, _, _⟩ <;> (rw [hu1, hu2] at hsh; dsimp only [Except.map] at hsh; cases hsh)
         · rfl
         · dsimp only; cases expectEncodeBytes spqrPolyApi "v1/chunked/send_ek.rs:63" _ <;> [rfl; dsimp only]; cases spqrPolyApi.next_chunk _ <;> rfl
       | headerReceived s =>
         have hsc : (s.uc.send_ct1 K (coinsTapePad tape)).map (fun (u, c, e, _) => (u, c, e)) = (s.uc.send_ct1 K tape).map (fun (u, c, e, _) => (u, c, e)) := by
           unfold CryptoVerification.LibsignalSpqrV1.Unchunked.SendCt.HeaderReceived.send_ct1; dsimp only [bind, Except.bind, liftM, monadLift, MonadLift.monadLift]; have he := henc1 s.uc.hdr
-          rcases hc1 : encaps1 K s.uc.hdr (coinsTapePad tape) with _ | ⟨⟨_, _, _⟩, _⟩ <;> rcases hc2 : encaps1 K s.uc.hdr tape with _ | ⟨⟨_, _, _⟩, _⟩ <;> (rw [hc1, hc2] at he; dsimp only [Except.map] at he; try cases he)
+          rcases hc1 : encaps1 K s.uc.hdr (coinsTapePad tape) with _ | ⟨⟨_, _, _⟩, _⟩ <;> rcases hc2 : encaps1 K s.uc.hdr tape with _ | ⟨⟨_, _, _⟩, _⟩ <;> (rw [hc1, hc2] at he; dsimp only [Except.map] at he; cases he)
           · rfl
           · dsimp only; split <;> [rfl; (split <;> rfl)]
         unfold States.send CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.HeaderReceived.send_ct1_chunk
         dsimp only [bind, Except.bind, liftM, monadLift, MonadLift.monadLift, CryptoVerification.LibsignalSpqrV1.StatesResult.ofPanic]
-        rcases hu1 : s.uc.send_ct1 K (coinsTapePad tape) with _ | ⟨_, _, _, _⟩ <;> rcases hu2 : s.uc.send_ct1 K tape with _ | ⟨_, _, _, _⟩ <;> (rw [hu1, hu2] at hsc; dsimp only [Except.map] at hsc; try cases hsc)
+        rcases hu1 : s.uc.send_ct1 K (coinsTapePad tape) with _ | ⟨_, _, _, _⟩ <;> rcases hu2 : s.uc.send_ct1 K tape with _ | ⟨_, _, _, _⟩ <;> (rw [hu1, hu2] at hsc; dsimp only [Except.map] at hsc; cases hsc)
         · rfl
         · dsimp only; cases expectEncodeBytes spqrPolyApi "v1/chunked/send_ct.rs:131" _ <;> [rfl; dsimp only]; cases spqrPolyApi.next_chunk _ <;> rfl
       | _ => unfold States.send; dsimp only [bind, Except.bind, CryptoVerification.LibsignalSpqrV1.StatesResult.ofPanic]; first | rfl | (split <;> rfl)

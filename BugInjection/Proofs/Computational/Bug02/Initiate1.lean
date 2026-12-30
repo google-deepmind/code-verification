@@ -13,7 +13,6 @@ public import GeneratedLean.BugInjectionMutantAtoms -- proof-setup: allow-public
 public import BugInjection.Proofs.Computational.Tier1b.Bug02Witness
 public import BugInjection.Proofs.Computational.Bug02.Carve
 public import LibsignalBinary.Proofs.Cli.HandshakeInitiate0 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.HandshakeInitiate1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.RatchetDrop1 -- proof-setup: allow-public-import
 import BugInjection.Proofs.Computational.Bug02.InitiateKit
 public import LibsignalBinary.Proofs.Runtime.Defs
@@ -24,11 +23,12 @@ import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Protocol.DropGlue
 import LibsignalBinary.Proofs.Common.RflKernel
 import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b
-import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2
 import LibsignalBinary.Proofs.Cli.RatchetClone0
-import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
+import LibsignalBinary.Proofs.Cli.RatchetDecrypt1
+public import LibsignalBinary.Proofs.Cli.RatchetEncrypt1 -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
+import LibsignalBinary.Proofs.Cli.RatchetEncrypt4
 
 /-!
 # Mutated `libsignal_cli_handshake::initiate` Env & Stages 1–2 (`+0x0000..+0x0b64`) (`Bug02.Initiate1`)
@@ -52,7 +52,7 @@ open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk
   CodeAtomLoaded RODataAtomLoaded StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32
-  ptsToU64 ptsToU128 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_comm
+  ptsToU64 ptsToU128 ptsToUninit fdCredit fsTreeOwn emp_sepConj sepConj_emp sepConj_comm
   sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right sepExists sepExists_intro
   sepExists_elim sepExists_mono sepExists_sepConj_left pure_sepConj_intro_left
   pure_sepConj_elim_left sepImp sepImp_intro sepImp_mp pers_dup ptsTo_append ptsToUninit_add
@@ -160,19 +160,15 @@ open LibsignalBinary.Proofs.Cli.RatchetEncrypt3 (
   readSlice_zero_leBytes128_pair word128OfBytesLE_leBytes128_pair_0
   word128OfBytesLE_leBytes128_pair_16 ptsToU128_pair_eq reaches_apply_sub
 )
+open LibsignalBinary.Proofs.Cli.RatchetDecrypt1 (sepImp_mp_swap)
+open LibsignalBinary.Proofs.Cli.RatchetEncrypt4 (reaches_pers_extract cliAddressOwn_as_ref)
 open LibsignalBinary.Proofs.Cli.HandshakeInitiate0 (
   initKeyPairFromRaw32 coinsFillUninitDropSpec coinsFillUninitDropSpec_frameX16
-  coinsFillUninitDropSpec_frameX30 reaches_forget_boxed16Self
-)
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate1 (
-  regs_eq_of_fields simdCsEq_of_cs reaches_pers_extract cliAddressOwn_as_ref
-  preKeyBundleOwn_as_ik word64_truncate8_cons sepImp_mp_swap publicKeyAt_as_wwq
-  split_ptsTo_word64_dq split_ptsTo_40_5x64 split_ptsTo_48_6x64 rustVecU8Own_as_slice
+  coinsFillUninitDropSpec_frameX30
 )
 open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b (
   drop_min_length_eq clampScalarBytes_split32
 )
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2 (mk_lens sub_step le_sub_of_le)
 open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (shiftAtomPl_atomAddr_ne)
 open BugInjection.Proofs.Computational.Bug02.Carve (bug02InitiateAtom)
 open BugInjection.Proofs.Computational.Bug02.InitiateKit
@@ -810,7 +806,7 @@ private theorem curveAgr_ok_open (heap : Nat → Nat → SepProp) (block : BitVe
 
 private theorem bug02_verify_load_150_to_3a8 {Frame Out : SepProp} {rb0 rb : MachineRegs} {rem pa sa : Nat}
     (sretPtr remotePtr localPtr sessPtr idPtr bundlePtr : BitVec 64)
-    {dqR dqB dqFs : Dfrac} {entries : FsPath → Option FsEntry} {rName : List (BitVec 8)}
+    {dqR dqB dqFs : Dfrac} {tree : FsTree} {rName : List (BitVec 8)}
     {rDev : BitVec 8} {chSess : DirChanges} {bundle : PreKeyBundleData}
     (env : Bug02InitiateEnv onExit pl ctx m F K pops sops abortPre)
     (hsp0 : rb0.sp.toNat % 16 = 0) (hf_le : 7392 ≤ rb0.sp.toNat)
@@ -819,14 +815,14 @@ private theorem bug02_verify_load_150_to_3a8 {Frame Out : SepProp} {rb0 rb : Mac
     (hspk_sig : bundle.signedPreKeySig.length < 2 ^ 61)
     (hkpk_sig : bundle.kyberPreKeySig.length < 2 ^ 61)
     (hkpk_len : bundle.kyberPreKeyPublicRaw.length = 1568)
-    (hv_sess : DirValidRead entries sessionsDirBytes chSess (addressTextBytes rName rDev))
-    (hsdb : ∀ bs, dirGetOpt entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
+    (hv_sess : DirValidRead tree sessionsDirBytes chSess (addressTextBytes rName rDev))
+    (hsdb : ∀ bs, dirGetOpt tree.entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
       bs ≠ [] → sops.sessDeserBounded bs)
     (hspk : pops.sigVerify bundle.identityKey.publicKey bundle.signedPreKeyPublic.serialize
       bundle.signedPreKeySig = true)
     (hkpk : pops.sigVerify bundle.identityKey.publicKey (8#8 :: bundle.kyberPreKeyPublicRaw)
       bundle.kyberPreKeySig = true)
-    (hsess : evalLoadSession sops.sessDec entries chSess rName rDev = some none)
+    (hsess : evalLoadSession sops.sessDec tree.entries chSess rName rDev = some none)
     (hpa : 500000 + sops.sessPollPhys ≤ pa) (hsa : 96 + sops.sessPollSlots ≤ sa)
     (hsp : rb.sp = rb0.sp - 7392#64) (hx19 : rb.x19 = sretPtr)
     (hx29 : rb.x29 = (rb0.sp - 7392#64) + 0x1c80#64) (hsimd : SimdCsEq rb0 rb)
@@ -846,7 +842,7 @@ private theorem bug02_verify_load_150_to_3a8 {Frame Out : SepProp} {rb0 rb : Mac
           CliAddressOwn m.Block remotePtr dqR rName rDev ∗
           DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
           PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame)
+          openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa' sa' ∗ Frame)
         (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
           regsOwn rb' ∗ StackBelow rb0.sp (rem + 7392) ∗ Out)) :
     let spF := rb0.sp - 7392#64
@@ -858,7 +854,7 @@ private theorem bug02_verify_load_150_to_3a8 {Frame Out : SepProp} {rb0 rb : Mac
         CliAddressOwn m.Block remotePtr dqR rName rDev ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Frame)
+        openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa ∗ Frame)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp (rem + 7392) ∗ Out) := by
   intro spF
@@ -990,7 +986,7 @@ private theorem bug02_verify_load_150_to_3a8 {Frame Out : SepProp} {rb0 rb : Mac
   refine b02_blr (rb := rCall2) (cap := rem) (nextPc := _ + 0x34#64)
     (AbiCallOk.mono_ctx (AtomSep.sepConj_elim_right _ _)
       (env.hs.poll_load_session_ok ((rb0.sp - 7392#64) + 0x15f0#64) r1.x0 sessPtr remotePtr .full dqR dqFs
-        entries chSess rName rDev (paS - mallocPhysCost 24) (saS - mallocSlotsCost 24)))
+        tree chSess rName rDev (paS - mallocPhysCost 24) (saS - mallocSlotsCost 24)))
     hspF_al rfl (by dsimp [loadSessionPollSpec]; omega)
     (by dsimp only [loadSessionPollSpec]
         rw [show rCall2.sp = rb0.sp - 7392#64 from rfl,
@@ -1082,13 +1078,13 @@ private theorem bug02_verify_load_150_to_3a8 {Frame Out : SepProp} {rb0 rb : Mac
 private theorem bug02_stage2a_3a8_to_5e4 {Keep : SepProp} {rb0 r1 : MachineRegs} {rem pa1 sa1 : Nat}
     {post : BitVec 64 → SepProp}
     (sretPtr remotePtr localPtr sessPtr idPtr bundlePtr nextPtr : BitVec 64)
-    {dqB dqOwn dqFs dqTape : Dfrac} {entries : FsPath → Option FsEntry} {chIdOwn : DirChanges}
+    {dqB dqOwn dqFs dqTape : Dfrac} {tree : FsTree} {chIdOwn : DirChanges}
     (bundle : PreKeyBundleData) (tape0 : List (BitVec 8)) (ourIk : IdentityKey) (ourIdSk : PrivateKey)
     (env : Bug02InitiateEnv onExit pl ctx m F K pops sops abortPre)
     (hsp0 : rb0.sp.toNat % 16 = 0) (hf_le : 7392 ≤ rb0.sp.toNat)
     (hrem : 128 + m.mallocStackNeed + m.freeStackNeed + pops.callStack + sops.pollStack ≤ rem)
-    (hv_idkp : DirValidRead entries [] chIdOwn idKeyPairFileBytes)
-    (hidkp : evalGetIdentityKeyPair entries chIdOwn = some (ourIk, ourIdSk))
+    (hv_idkp : DirValidRead tree [] chIdOwn idKeyPairFileBytes)
+    (hidkp : evalGetIdentityKeyPair tree.entries chIdOwn = some (ourIk, ourIdSk))
     (hpa1 : 132608 + sops.keyPollPhys ≤ pa1) (hsa1 : 32 + sops.keyPollSlots ≤ sa1)
     (hsp : r1.sp = rb0.sp - 7392#64) (hx0 : r1.x0 = (rb0.sp - 7392#64) + 0x15f0#64) (hx1 : r1.x1 = 32#64)
     (hx19 : r1.x19 = sretPtr) (hx21 : r1.x21 = (rb0.sp - 7392#64) + 0x288#64)
@@ -1110,7 +1106,7 @@ private theorem bug02_stage2a_3a8_to_5e4 {Keep : SepProp} {rb0 r1 : MachineRegs}
           IdentityKeyPairAt (spF + 0x2f8#64) .full ourIk ourIdSk ∗ ptsToUninit (spF + 0x338#64) 0x290 ∗
           Bug02WakerSlots pl spF ∗ ptsToUninit (spF + 0x5e0#64) 0x16a0 ∗
           PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗
-          openatCap ∗ fsEntries dqFs entries ∗
+          openatCap ∗ fsTreeOwn dqFs tree ∗
           CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 (min tape0.length 32)) (tape0.drop 32) ∗
           m.Heap pa2 sa2 ∗ Keep) post) :
     let spF := rb0.sp - 7392#64
@@ -1119,7 +1115,7 @@ private theorem bug02_stage2a_3a8_to_5e4 {Keep : SepProp} {rb0 r1 : MachineRegs}
         Bug02InitiateLocals pl spF remotePtr localPtr sessPtr idPtr bundlePtr ∗
         ptsToUninit (spF + 0x288#64) 0x340 ∗ Bug02WakerSlots pl spF ∗ ptsToUninit (spF + 0x5e0#64) 0x16a0 ∗
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗
-        openatCap ∗ fsEntries dqFs entries ∗ CoinsState pl dqTape nextPtr tape0 ∗ m.Heap pa1 sa1 ∗ Keep) post := by
+        openatCap ∗ fsTreeOwn dqFs tree ∗ CoinsState pl dqTape nextPtr tape0 ∗ m.Heap pa1 sa1 ∗ Keep) post := by
   intro spF
   have hbnds : spF.toNat % 16 = 0 ∧ (spF + 0x288#64).toNat + 64 ≤ 2 ^ 64 ∧
       (spF + 0x2c8#64).toNat + 32 ≤ 2 ^ 64 ∧ (spF + 0x2f0#64).toNat + 8 ≤ 2 ^ 64 ∧
@@ -1232,7 +1228,7 @@ private theorem bug02_stage2a_3a8_to_5e4 {Keep : SepProp} {rb0 r1 : MachineRegs}
   sym_steps to 0x20; sym_step; sym_bind_regs rPoll
   refine b02_blr (rb := rPoll) (cap := rem) (nextPc := _ + 0x24#64)
     (AbiCallOk.mono_ctx (AtomSep.sepConj_elim_right _ _)
-      (env.hs.poll_get_id_kp_ok ((rb0.sp - 7392#64) + 0x15f0#64) rF.x0 idPtr dqOwn dqFs entries chIdOwn
+      (env.hs.poll_get_id_kp_ok ((rb0.sp - 7392#64) + 0x15f0#64) rF.x0 idPtr dqOwn dqFs tree chIdOwn
         (pa1 - mallocPhysCost 16) (sa1 - mallocSlotsCost 16)))
     hspF_al rfl (by dsimp [getIdentityKeyPairPollSpec]; omega)
     (by dsimp only [getIdentityKeyPairPollSpec]
@@ -1751,7 +1747,7 @@ theorem bug02_initiate_to_b64 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
     {abortPre Out : SepProp} {rb0 : MachineRegs} {rem pa0 sa0 : Nat}
     (sretPtr remotePtr localPtr sessPtr idPtr bundlePtr nextPtr : BitVec 64)
-    {dqR dqL dqB dqFs dqTape dqSp : Dfrac} {entries : FsPath → Option FsEntry}
+    {dqR dqL dqB dqFs dqTape dqSp : Dfrac} {tree : FsTree}
     {rName lName : List (BitVec 8)} {rDev lDev : BitVec 8}
     {chIdOwn chIdPeers chSess : DirChanges}
     (bundle : PreKeyBundleData) (tape : List (BitVec 8))
@@ -1768,18 +1764,18 @@ theorem bug02_initiate_to_b64 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (hkpk_sig : bundle.kyberPreKeySig.length < 2 ^ 61)
     (hkpk_len : bundle.kyberPreKeyPublicRaw.length = 1568)
     (hopk_none : bundle.preKeyPublic = none)
-    (hv_idkp : DirValidRead entries [] chIdOwn idKeyPairFileBytes)
-    (hv_peers : DirValidRead entries identitiesDirBytes chIdPeers rName)
-    (hv_sess : DirValidRead entries sessionsDirBytes chSess (addressTextBytes rName rDev))
-    (hsdb : ∀ bs, dirGetOpt entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
+    (hv_idkp : DirValidRead tree [] chIdOwn idKeyPairFileBytes)
+    (hv_peers : DirValidRead tree identitiesDirBytes chIdPeers rName)
+    (hv_sess : DirValidRead tree sessionsDirBytes chSess (addressTextBytes rName rDev))
+    (hsdb : ∀ bs, dirGetOpt tree.entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
       bs ≠ [] → sops.sessDeserBounded bs)
-    (hpeer : evalPeerIdentity entries chIdPeers rName = some none)
+    (hpeer : evalPeerIdentity tree.entries chIdPeers rName = some none)
     (hspk : pops.sigVerify bundle.identityKey.publicKey bundle.signedPreKeyPublic.serialize
       bundle.signedPreKeySig = true)
     (hkpk : pops.sigVerify bundle.identityKey.publicKey (8#8 :: bundle.kyberPreKeyPublicRaw)
       bundle.kyberPreKeySig = true)
-    (hsess : evalLoadSession sops.sessDec entries chSess rName rDev = some none)
-    (hidkp : evalGetIdentityKeyPair entries chIdOwn = some (ourIk, ourIdSk))
+    (hsess : evalLoadSession sops.sessDec tree.entries chSess rName rDev = some none)
+    (hidkp : evalGetIdentityKeyPair tree.entries chIdOwn = some (ourIk, ourIdSk))
     (hdh1 : (x25519Ref ourIdSk.bytes bundle.signedPreKeyPublic.bytes).toList ≠ List.replicate 32 0#8)
     (hdh2 : let baseKp := initKeyPairFromRaw32 (coinsDraw tape 32).1 (coinsDraw_fst_length tape 32)
       (x25519Ref baseKp.privateKey.bytes bundle.identityKey.publicKey.bytes).toList ≠ List.replicate 32 0#8)
@@ -1818,7 +1814,7 @@ theorem bug02_initiate_to_b64 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
           DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
           PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-          openatCap ∗ fsEntries dqFs entries ∗ CoinsState pl dqTape np1 tape1 ∗ m.Heap pa3 sa3)
+          openatCap ∗ fsTreeOwn dqFs tree ∗ CoinsState pl dqTape np1 tape1 ∗ m.Heap pa3 sa3)
         (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
           regsOwn rb' ∗ StackBelow rb0.sp (rem + 7392) ∗ Out)) :
     Reaches onExit (pl.atomAddr bug02InitiateAtom.id)
@@ -1828,7 +1824,7 @@ theorem bug02_initiate_to_b64 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-        openatCap ∗ fsEntries dqFs entries ∗ CoinsState pl dqTape nextPtr tape ∗ m.Heap pa0 sa0)
+        openatCap ∗ fsTreeOwn dqFs tree ∗ CoinsState pl dqTape nextPtr tape ∗ m.Heap pa0 sa0)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb0.sp (rem + 7392) ∗ Out) := by
   apply Reaches.assert_pure (φ := 7392 ≤ rb0.sp.toNat) (by dsimp only [StackBelow]; sep_frame)
@@ -1875,7 +1871,7 @@ theorem bug02_initiate_to_b64 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   refine b02_blr (rb := rPoll0) (cap := rem) (nextPc := _ + 0xb4#64)
     (AbiCallOk.mono_ctx (AtomSep.sepConj_elim_right _ _)
       (env.hs.poll_is_trusted_id_ok ((rb0.sp - 7392#64) + 0x15f0#64) r1.x0 idPtr remotePtr
-        (bundlePtr + 0x78#64) 0#8 .full dqR dqB dqFs entries chIdPeers rName rDev
+        (bundlePtr + 0x78#64) 0#8 .full dqR dqB dqFs tree chIdPeers rName rDev
         bundle.identityKey (pa0 - mallocPhysCost 32) (sa0 - mallocSlotsCost 32)))
     hspF_al rfl (by dsimp [isTrustedIdentityPollSpec]; omega)
     (by dsimp only [isTrustedIdentityPollSpec]
@@ -1965,7 +1961,7 @@ theorem bug02_initiate_to_b64 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   have hsaT' : sa0 - (32 + sops.pollSlots) ≤ saT := by omega
   refine Reaches.mono_pre (by sep_perm)
     (bug02_verify_load_150_to_3a8 (rb0 := rb0) (rb := rSig) (rem := rem) (pa := paT) (sa := saT)
-      (dqR := dqR) (dqB := dqB) (dqFs := dqFs) (entries := entries) (rName := rName) (rDev := rDev)
+      (dqR := dqR) (dqB := dqB) (dqFs := dqFs) (tree := tree) (rName := rName) (rDev := rDev)
       (chSess := chSess) (bundle := bundle)
       (Frame := ptsToU32 rb0.sp dqSp 0#32 ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
@@ -2000,7 +1996,7 @@ theorem bug02_initiate_to_b64 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         Bug02WakerSlots pl (rb0.sp - 7392#64) ∗ SavedRegs96 ((rb0.sp - 7392#64) + 0x1c80#64) rb0 ∗
         ptsToU32 rb0.sp dqSp 0#32 ∗ DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
-        DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ openatCap ∗ fsEntries dqFs entries ∗
+        DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ openatCap ∗ fsTreeOwn dqFs tree ∗
         CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 (min tape.length 32)) (tape.drop 32))
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr
       (initKeyPairFromRaw32 (coinsDraw tape 32).1 (coinsDraw_fst_length tape 32))

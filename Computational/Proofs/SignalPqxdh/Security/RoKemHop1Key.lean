@@ -15,7 +15,7 @@ import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 public import Computational.Proofs.SignalPqxdh.Security.ReductionsKeyInd1KeySigKem -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.SigHop1KeyA -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # One-Key `KeyInd` Hop `G2 -> G3` (`KemShCr`) and Combined `G0 -> G3` Bound
@@ -40,12 +40,14 @@ attribute [local supp_simp] StateT.run_bind StateT.run_get StateT.run_set StateT
 /-! ## One-key `KeyIndShCrState` implementations -/
 
 @[expose] def pqxdhKeyInd1KeyShCrImpl (checkG2 : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp) where
+  toFun
   | .initPrin u => liftKeyIndShCrBase (pqxdhKeyIndImpl1KeyRo S P (.initPrin u))
   | q           => pqxdhKeyIndShCrImpl checkG2 S P q
 
 @[expose] def pqxdhKeyInd1KeyShCrCachedImpl (checkG2 : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp) where
+  toFun
   | .initPrin u => liftKeyIndShCrBase (pqxdhKeyIndImpl1KeyRo S P (.initPrin u))
   | q           => pqxdhKeyIndShCrCachedImpl checkG2 S P q
 

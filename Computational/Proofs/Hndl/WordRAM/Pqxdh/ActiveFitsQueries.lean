@@ -1169,13 +1169,69 @@ private theorem hndlFinishC_sampLe {C : ChallengerOracle} (S : Setup) (b : Query
     compSampLe (hndlMaxConst S b) (hndlFinishC (C := C) S b hybridCheck) :=
   compSampLe_of_noIdx _ _ (by cases hybridCheck <;> (as_aux_lemma => kernel_rfl))
 
+private theorem compNoIdxB_rename {C : ChallengerOracle} {Γ Δ : PCtx} {t : PTy}
+    (ξ : ∀ {u}, Var Γ u → Var Δ u) (c : HComp C Γ t) :
+    compNoIdxB (compRename ξ c) = compNoIdxB c := by
+  induction c generalizing Δ with
+  | sample s _ => cases s <;> rfl
+  | _ => simp only [compRename, compNoIdxB, *]
+
+private theorem compNoIdxB_dispatchKeyIndQ {C : ChallengerOracle} (S : Setup)
+    {Γ : PCtx} {R : PTy} {qE : HExpr Γ (pqKeyIndCodec S).Q}
+    {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14}
+    (h1 : compNoIdxB a1 = true) (h2 : compNoIdxB a2 = true) (h3 : compNoIdxB a3 = true)
+    (h4 : compNoIdxB a4 = true) (h5 : compNoIdxB a5 = true) (h6 : compNoIdxB a6 = true)
+    (h7 : compNoIdxB a7 = true) (h8 : compNoIdxB a8 = true) (h9 : compNoIdxB a9 = true)
+    (h10 : compNoIdxB a10 = true) (h11 : compNoIdxB a11 = true) (h12 : compNoIdxB a12 = true)
+    (h13 : compNoIdxB a13 = true) (h14 : compNoIdxB a14 = true) :
+    compNoIdxB (dispatchKeyIndQ (I := pqAuthChalIface C) (R := R) S qE
+      a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14) = true := by
+  simp only [dispatchKeyIndQ, compNoIdxB, compNoIdxB_rename, h1, h2, h3, h4, h5, h6, h7, h8, h9,
+    h10, h11, h12, h13, h14, Bool.and_self]
+
+private theorem noIdxB_sharedArms {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
+    (useChal roMode allowRevealDh : Bool) :
+    compNoIdxB (initPrinArm (C := C) S b) = true ∧ compNoIdxB (corruptIKArm (C := C) S b) = true ∧
+    compNoIdxB (genSpkArm (C := C) S b useChal) = true ∧ compNoIdxB (genOPKArm (C := C) S b) = true ∧
+    compNoIdxB (testSessionArm (C := C) S b) = true ∧ compNoIdxB (roQueryArm (C := C) S roMode) = true ∧
+    compNoIdxB (revealDhSecretsArm (C := C) S b allowRevealDh) = true ∧
+    compNoIdxB (revealSessionKeyArm (C := C) S b) = true ∧ compNoIdxB (registerKeyArm (C := C) S b) = true ∧
+    compNoIdxB (revealSpkSkArm (C := C) S b) = true :=
+  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
+   by cases useChal <;> as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl, by cases roMode <;> as_aux_lemma => kernel_rfl,
+   by cases allowRevealDh <;> as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
+
+private theorem noIdxB_kem_core (S : Setup) (b : QueryBudget) :
+    compNoIdxB (activeInitOpkC S b (kemCcaInitPlug S b)) = true ∧
+    compNoIdxB (activeInitNoOpkC S b (kemCcaInitPlug S b)) = true ∧
+    compNoIdxB (activeAcceptOpkC S b (kemCcaDecPlug S b)) = true ∧
+    compNoIdxB (activeAcceptNoOpkC S b (kemCcaDecPlug S b)) = true :=
+  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
+
+private theorem noIdxB_hkdf_core (S : Setup) (b : QueryBudget) :
+    compNoIdxB (activeInitOpkC S b (hkdfPrfInitPlug S b)) = true ∧
+    compNoIdxB (activeInitNoOpkC S b (hkdfPrfInitPlug S b)) = true ∧
+    compNoIdxB (activeAcceptOpkC S b (hkdfPrfDecPlug S b)) = true ∧
+    compNoIdxB (activeAcceptNoOpkC S b (hkdfPrfDecPlug S b)) = true :=
+  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
+
 private theorem hndlKemCcaHandleC_sampLe (S : Setup) (b : QueryBudget) (roMode allowRevealDh : Bool) :
     compSampLe (hndlMaxConst S b) (hndlKemCcaHandleC S b roMode allowRevealDh) :=
-  compSampLe_of_noIdx _ _ (by cases roMode <;> cases allowRevealDh <;> (as_aux_lemma => kernel_rfl))
+  let ⟨s0, s1, s2, s3, s8, s9, s10, s11, s12, s13⟩ :=
+    noIdxB_sharedArms S b true roMode allowRevealDh
+  let ⟨c4, c5, c6, c7⟩ := noIdxB_kem_core S b
+  compSampLe_of_noIdx _ _ (compNoIdxB_dispatchKeyIndQ S s0 s1 s2 s3 c4 c5 c6 c7 s8 s9 s10 s11 s12 s13)
 
 private theorem hndlHkdfPrfHandleC_sampLe (S : Setup) (b : QueryBudget) (roMode allowRevealDh : Bool) :
     compSampLe (hndlMaxConst S b) (hndlHkdfPrfHandleC S b roMode allowRevealDh) :=
-  compSampLe_of_noIdx _ _ (by cases roMode <;> cases allowRevealDh <;> (as_aux_lemma => kernel_rfl))
+  let ⟨s0, s1, s2, s3, s8, s9, s10, s11, s12, s13⟩ :=
+    noIdxB_sharedArms S b false roMode allowRevealDh
+  let ⟨c4, c5, c6, c7⟩ := noIdxB_hkdf_core S b
+  compSampLe_of_noIdx _ _ (compNoIdxB_dispatchKeyIndQ S s0 s1 s2 s3 c4 c5 c6 c7 s8 s9 s10 s11 s12 s13)
 
 private theorem genericHandleC_safeLe {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (useChal roMode allowRevealDh : Bool) {initPlug decPlug}
@@ -1795,7 +1851,7 @@ theorem hndlHkdfPrfActiveRed_eval_qPrim_bound (S : Setup) (b : QueryBudget)
 /-! ### 3.1. Unconditional `vRemChal` Potential Bounds (`q_dec` & `q_prf`) -/
 
 private abbrev RComp (C : ChallengerOracle) := OracleComp (SignalPqxdh.PrimBaseSpec + C.spec)
-private abbrev QB {C : ChallengerOracle} {α : Type} (m : RComp C α) (n : ℕ) : Prop :=
+private def QB {C : ChallengerOracle} {α : Type} (m : RComp C α) (n : ℕ) : Prop :=
   m.IsQueryBoundP (fun q => q.isRight = true) n
 
 private def isRightW {C : ChallengerOracle} : (pqAuthChalIface C).Tag → ℕ
@@ -1805,71 +1861,86 @@ private def isRightW {C : ChallengerOracle} : (pqAuthChalIface C).Tag → ℕ
 private theorem bind_zero_right_pot {C : ChallengerOracle} {α β : Type}
     {oa : RComp C α} {k : α → RComp C β} {m : ℕ}
     (hoa : QB oa 0) (hk : ∀ a ∈ support oa, QB (k a) m) : QB (oa >>= k) m := by
-  simpa using isQueryBoundP_bind hoa hk
+  unfold QB at *; simpa using isQueryBoundP_bind hoa hk
 
 private theorem comp_right_zero {C : ChallengerOracle} {Γ : PCtx} {t : PTy}
     (c : HComp C Γ t) (h0 : c.queries isRightW (fun _ => 0) = 0) (ρ : Env Γ) : QB (c.eval ρ) 0 := by
+  unfold QB
   have h := Comp.queryBound_eval (I := pqAuthChalIface C) (fun q => q.isRight = true)
     isRightW (fun _ => 0) (fun g _ hg => by cases g <;> simp [isRightW] at hg ⊢)
     (fun n => isQueryBoundP_query_zero_loc (SignalPqxdh.PrimBaseSpec + C.spec)
       (fun q => q.isRight = true) (.inl (.inl n)) (by simp)) c ρ
   rwa [h0] at h
 
--- Head-only CPS `QB` combinators (zero `Comp.eval` unfolding)
+-- Head-only CPS `QBC` combinators (zero `Comp.eval` / `PFunctor.FreeM.bind` unfolding)
+private def QBC {C : ChallengerOracle} {Γ : PCtx} {τ : PTy} {β : Type}
+    (c : HComp C Γ τ) (ρ : Env Γ) (k : τ.denote → RComp C β) (m : ℕ) : Prop :=
+  QB (c.eval ρ >>= k) m
+
+private theorem QBC.toQB {C : ChallengerOracle} {Γ : PCtx} {τ : PTy} {β : Type}
+    {c : HComp C Γ τ} {ρ : Env Γ} {k : τ.denote → RComp C β} {m : ℕ}
+    (h : QBC c ρ k m) : QB (c.eval ρ >>= k) m := h
+
+private theorem QBC.ofQB {C : ChallengerOracle} {Γ : PCtx} {τ : PTy} {β : Type}
+    {c : HComp C Γ τ} {ρ : Env Γ} {k : τ.denote → RComp C β} {m : ℕ}
+    (h : QB (c.eval ρ >>= k) m) : QBC c ρ k m := h
+
 private theorem ret_rem_pot {C : ChallengerOracle} {Γ : PCtx} {τ : PTy} {β : Type}
     {e : HExpr Γ τ} {ρ : Env Γ} {k : τ.denote → RComp C β} {m : ℕ}
-    (h : QB (k (e.eval ρ)) m) : QB ((Comp.ret (I := pqAuthChalIface C) e).eval ρ >>= k) m := by
-  simpa [Comp.eval] using h
+    (h : QB (k (e.eval ρ)) m) : QBC (Comp.ret (I := pqAuthChalIface C) e) ρ k m := by
+  dsimp only [QBC]; simpa [Comp.eval] using h
 
 private theorem letV_rem_pot_eq {C : ChallengerOracle} {Γ : PCtx} {τ₁ τ₂ : PTy} {β : Type}
     {e : HExpr Γ τ₁} {f : Var (τ₁ :: Γ) τ₁ → HComp C (τ₁ :: Γ) τ₂}
     {ρ : Env Γ} {k : τ₂.denote → RComp C β} {m : ℕ}
-    (h : ∀ x, x = e.eval ρ → QB ((f .zero).eval (.cons x ρ) >>= k) m) :
-    QB ((letV e f).eval ρ >>= k) m := by
-  dsimp only [letV, Comp.eval]; simpa [pure_bind] using h (e.eval ρ) rfl
+    (h : ∀ x, x = e.eval ρ → QBC (f .zero) (.cons x ρ) k m) :
+    QBC (letV e f) ρ k m := by
+  dsimp only [QBC, letV, Comp.eval] at *; simpa [pure_bind] using h (e.eval ρ) rfl
 
 private theorem letV_rem_pot {C : ChallengerOracle} {Γ : PCtx} {τ₁ τ₂ : PTy} {β : Type}
     {e : HExpr Γ τ₁} {f : Var (τ₁ :: Γ) τ₁ → HComp C (τ₁ :: Γ) τ₂}
     {ρ : Env Γ} {k : τ₂.denote → RComp C β} {m : ℕ}
-    (h : ∀ x, QB ((f .zero).eval (.cons x ρ) >>= k) m) : QB ((letV e f).eval ρ >>= k) m :=
+    (h : ∀ x, QBC (f .zero) (.cons x ρ) k m) : QBC (letV e f) ρ k m :=
   letV_rem_pot_eq fun x _ => h x
 
 private theorem bindV_rem_pot {C : ChallengerOracle} {Γ : PCtx} {τ₁ τ₂ : PTy} {β : Type}
     {c : HComp C Γ τ₁} {f : Var (τ₁ :: Γ) τ₁ → HComp C (τ₁ :: Γ) τ₂}
     {ρ : Env Γ} {k : τ₂.denote → RComp C β} {m : ℕ}
-    (h : QB (c.eval ρ >>= fun x => (f .zero).eval (.cons x ρ) >>= k) m) :
-    QB ((bindV c f).eval ρ >>= k) m := by
-  dsimp only [bindV, Comp.eval]; rwa [bind_assoc]
+    (h : QBC c ρ (fun x => (f .zero).eval (.cons x ρ) >>= k) m) :
+    QBC (bindV c f) ρ k m := by
+  dsimp only [QBC, bindV, Comp.eval] at *; rwa [bind_assoc]
 
 private theorem bindZ {C : ChallengerOracle} {Γ : PCtx} {τ₁ τ₂ : PTy} {β : Type}
     {c : HComp C Γ τ₁} {f : Var (τ₁ :: Γ) τ₁ → HComp C (τ₁ :: Γ) τ₂}
     {ρ : Env Γ} {k : τ₂.denote → RComp C β} {m : ℕ}
-    (h : ∀ x, QB ((f .zero).eval (.cons x ρ) >>= k) m)
-    (h0 : c.queries isRightW (fun _ => 0) = 0 := by rfl) : QB ((bindV c f).eval ρ >>= k) m :=
+    (h : ∀ x, QBC (f .zero) (.cons x ρ) k m)
+    (h0 : c.queries isRightW (fun _ => 0) = 0 := by rfl) : QBC (bindV c f) ρ k m :=
   bindV_rem_pot (bind_zero_right_pot (comp_right_zero c h0 ρ) fun x _ => h x)
 
 private theorem ite_rem_pot {C : ChallengerOracle} {Γ : PCtx} {τ : PTy} {β : Type}
     {b : HExpr Γ .bool} {c d : HComp C Γ τ} {ρ : Env Γ} {k : τ.denote → RComp C β} {m : ℕ}
-    (ht : b.eval ρ = true → QB (c.eval ρ >>= k) m)
-    (hf : b.eval ρ = false → QB (d.eval ρ >>= k) m) :
-    QB ((Comp.ite b c d).eval ρ >>= k) m := by
-  dsimp only [Comp.eval]; cases hb : b.eval ρ <;> [simpa using hf hb; simpa using ht hb]
+    (ht : b.eval ρ = true → QBC c ρ k m)
+    (hf : b.eval ρ = false → QBC d ρ k m) :
+    QBC (Comp.ite b c d) ρ k m := by
+  dsimp only [QBC, Comp.eval] at *; cases hb : b.eval ρ <;> [simpa using hf hb; simpa using ht hb]
 
 private theorem caseOptV_rem_pot {C : ChallengerOracle} {Γ : PCtx} {τ₁ τ₂ : PTy} {β : Type}
     {o : HExpr Γ (.opt τ₁)} {kn : HComp C Γ τ₂} {ks : Var (τ₁ :: Γ) τ₁ → HComp C (τ₁ :: Γ) τ₂}
     {ρ : Env Γ} {k : τ₂.denote → RComp C β} {m : ℕ}
-    (hn : o.eval ρ = none → QB (kn.eval ρ >>= k) m)
-    (hs : ∀ x, o.eval ρ = some x → QB ((ks .zero).eval (.cons x ρ) >>= k) m) :
-    QB ((caseOptV o kn ks).eval ρ >>= k) m := by
-  dsimp only [caseOptV, Comp.eval]; cases ho : o.eval ρ <;> [exact hn ho; exact hs _ ho]
+    (hn : o.eval ρ = none → QBC kn ρ k m)
+    (hs : ∀ x, o.eval ρ = some x → QBC (ks .zero) (.cons x ρ) k m) :
+    QBC (caseOptV o kn ks) ρ k m := by
+  dsimp only [QBC, caseOptV, Comp.eval] at *; cases ho : o.eval ρ <;> [exact hn ho; exact hs _ ho]
+
+attribute [local irreducible] QBC
 
 private theorem guardOnline_rem_pot {C : ChallengerOracle} {S : Setup} {b : QueryBudget} {qT : PTy}
     {body : Var [qT, hndlStateT S, keyIndQT S] qT → Var [qT, hndlStateT S, keyIndQT S] (hndlStateT S) →
       HComp C [qT, hndlStateT S, keyIndQT S] (.prod keyIndRT (hndlStateT S))}
     {q : qT.denote} {st : St S} {qRaw : (keyIndQT S).denote} {β : Type}
     {k : CResp S → RComp C β} (hk : ∀ v, QB (k v) (vRemChal v.2))
-    (hBody : QB ((body .zero (.succ .zero)).eval (.cons q (.cons st (.cons qRaw .nil))) >>= k) (vRemChal st)) :
-    QB ((guardOnline S b body).eval (.cons q (.cons st (.cons qRaw .nil))) >>= k) (vRemChal st) :=
+    (hBody : QBC (body .zero (.succ .zero)) (.cons q (.cons st (.cons qRaw .nil))) k (vRemChal st)) :
+    QBC (guardOnline S b body) (.cons q (.cons st (.cons qRaw .nil))) k (vRemChal st) :=
   ite_rem_pot (fun _ => hBody) (fun _ => ret_rem_pot (hk _))
 
 private def varEq : {Γ : PCtx} → {a b : PTy} → Var Γ a → Var Γ b → Bool
@@ -2128,7 +2199,7 @@ private theorem compRemPresB_sound {C : ChallengerOracle} {S : Setup} :
   | ret e =>
       intro ht ρ β k h hk; subst ht
       rw [← exprRetPresRemB_sound stv e rfl ρ h]
-      exact ret_rem_pot (hk (e.eval ρ))
+      exact (ret_rem_pot (hk (e.eval ρ))).toQB
   | bind c body _ ihb =>
       intro ht ρ β k h hk; subst ht
       simp only [compRemPresB, Bool.and_eq_true, beq_iff_eq] at h
@@ -2138,7 +2209,8 @@ private theorem compRemPresB_sound {C : ChallengerOracle} {S : Setup} :
   | ite _ _ _ iha ihb =>
       intro ht ρ β k h hk; subst ht
       simp only [compRemPresB, Bool.and_eq_true] at h
-      exact ite_rem_pot (fun _ => iha stv rfl ρ k h.1 hk) (fun _ => ihb stv rfl ρ k h.2 hk)
+      exact (ite_rem_pot (fun _ => QBC.ofQB (iha stv rfl ρ k h.1 hk))
+        (fun _ => QBC.ofQB (ihb stv rfl ρ k h.2 hk))).toQB
   | caseOpt o _ _ ihn ihs =>
       intro ht ρ β k h hk; subst ht
       simp only [compRemPresB, Bool.and_eq_true] at h; dsimp only [Comp.eval]
@@ -2157,7 +2229,7 @@ private theorem ret_incOn_rem_pot {C : ChallengerOracle} {S : Setup} {Γ : PCtx}
     {r : HExpr Γ keyIndRT} {stv : Var Γ (hndlStateT S)} {ρ : Env Γ}
     {st : St S} (hEq : ρ.get stv = st) {β : Type}
     {k : CResp S → RComp C β} (hk : ∀ v, QB (k v) (vRemChal v.2)) :
-    QB ((Comp.ret (I := pqAuthChalIface C) (.pair r (incOnState (vE stv)))).eval ρ >>= k) (vRemChal st) := by
+    QBC (Comp.ret (I := pqAuthChalIface C) (.pair r (incOnState (vE stv)))) ρ k (vRemChal st) := by
   refine ret_rem_pot ?_; convert hk _ using 1
   simp only [vRemChal, Expr.eval, Env.get, incOnState, incOnCtrl, stCtrl, vE, ActiveProgs.hv, HExt.wk, hEq]
 
@@ -2165,17 +2237,18 @@ private theorem query_inr_rem_pot {C : ChallengerOracle} {Γ : PCtx}
     (c : C.Tag) (e : HExpr Γ (C.dom c)) (ρ : Env Γ) {β : Type}
     (k : (C.cod c).denote → RComp C β) {m : ℕ} (hm : 0 < m)
     (hk : ∀ y, QB (k ((pqAuthChalIface C).dec (.inr c) (e.eval ρ) y)) (m - 1)) :
-    QB ((Comp.query (I := pqAuthChalIface C) (.inr c) e).eval ρ >>= k) m := by
-  dsimp only [QB, Comp.eval]; rw [bind_map_left, isQueryBoundP_query_bind_iff]
-  exact ⟨Or.inr hm, fun y => hk y⟩
+    QBC (Comp.query (I := pqAuthChalIface C) (.inr c) e) ρ k m :=
+  QBC.ofQB (by
+    dsimp only [QB, Comp.eval]; rw [bind_map_left, isQueryBoundP_query_bind_iff]
+    exact ⟨Or.inr hm, fun y => hk y⟩)
 
 private theorem ret_rem_st_pot {C : ChallengerOracle} {S : Setup} {Γ : PCtx}
     {τ₁ τ₂ : PTy} {β : Type} {e₁ : HExpr Γ τ₁} {e₂ : HExpr Γ τ₂}
     {stv : Var Γ (hndlStateT S)} {ρ : Env Γ} {st : St S}
     {k : τ₁.denote × ℕ × τ₂.denote → RComp C β}
     (hEq : ρ.get stv = st) (hk : ∀ res, QB (k res) res.2.1) :
-    QB ((Comp.ret (I := pqAuthChalIface C)
-      (.pair e₁ (.pair (stRemChal (vE stv)) e₂))).eval ρ >>= k) (vRemChal st) :=
+    QBC (Comp.ret (I := pqAuthChalIface C)
+      (.pair e₁ (.pair (stRemChal (vE stv)) e₂))) ρ k (vRemChal st) :=
   ret_rem_pot (by
     simpa [Expr.eval, Env.get, stRemChal, stCtrs, stCtrl, vE, ActiveProgs.hv, HExt.wk, hEq, vRemChal]
       using hk _)
@@ -2185,8 +2258,8 @@ private theorem decRem_rem_pot {C : ChallengerOracle} {S : Setup} {Γ : PCtx} {�
     {ρ : Env Γ} {st : St S} {k : τ.denote → RComp C β}
     (hEq : ρ.get stv = st)
     (hPos : (Expr.lt (.nat 0) (stRemChal (vE stv))).eval ρ = true)
-    (hBody : 0 < vRemChal st → QB ((f .zero).eval (.cons (vRemChal st - 1) ρ) >>= k) (vRemChal st)) :
-    QB ((letV (.sub (stRemChal (vE stv)) (.nat 1)) f).eval ρ >>= k) (vRemChal st) := by
+    (hBody : 0 < vRemChal st → QBC (f .zero) (.cons (vRemChal st - 1) ρ) k (vRemChal st)) :
+    QBC (letV (.sub (stRemChal (vE stv)) (.nat 1)) f) ρ k (vRemChal st) := by
   have hLt : 0 < vRemChal st := by
     simpa [Expr.eval, stRemChal, stCtrs, stCtrl, vE, ActiveProgs.hv, HExt.wk, hEq, vRemChal] using hPos
   refine letV_rem_pot_eq fun rem' hRem => ?_
@@ -2199,13 +2272,13 @@ private abbrev InitPlugPot {C : ChallengerOracle} {S : Setup} (plug : InitPlugT 
     (k : Option (Bytes × drKeyT.denote × ℕ × List prfCacheEntryT.denote) → RComp C β),
     ρ.get stv = st →
     (∀ res?, QB (k res?) (match res? with | none => vRemChal st | some (_, _, rem', _) => rem')) →
-    QB ((plug stv buv d1 d2 d3 d4?).eval ρ >>= k) (vRemChal st)
+    QBC (plug stv buv d1 d2 d3 d4?) ρ k (vRemChal st)
 
 private abbrev DecPlugPot {C : ChallengerOracle} {S : Setup} (plug : DecPlugT C S) (st : St S) : Prop :=
   ∀ {Δ} (stv : Var Δ (hndlStateT S)) bv hv0 d1 d2 d3 d4? (ρ : Env Δ) {β : Type}
     (k : Option drKeyT.denote × ℕ × List prfCacheEntryT.denote → RComp C β),
     ρ.get stv = st → (∀ res, QB (k res) res.2.1) →
-    QB ((plug stv bv hv0 d1 d2 d3 d4?).eval ρ >>= k) (vRemChal st)
+    QBC (plug stv bv hv0 d1 d2 d3 d4?) ρ k (vRemChal st)
 
 /-- Generic `initiateCoreC` right-query potential step. -/
 private theorem initiateCoreC_rem_pot {C : ChallengerOracle} {S : Setup} {b : QueryBudget}
@@ -2216,11 +2289,11 @@ private theorem initiateCoreC_rem_pot {C : ChallengerOracle} {S : Setup} {b : Qu
     {plug : InitPlugT C S} (st : St S) (hPlug : InitPlugPot plug st)
     (q : qT.denote) (qRaw : (keyIndQT S).denote) {β : Type}
     (k : CResp S → RComp C β) (hk : ∀ v, QB (k v) (vRemChal v.2)) :
-    QB ((initiateCoreC S b isOpk mkSid getU getBu plug).eval (.cons q (.cons st (.cons qRaw .nil))) >>= k)
+    QBC (initiateCoreC S b isOpk mkSid getU getBu plug) (.cons q (.cons st (.cons qRaw .nil))) k
       (vRemChal st) := by
   let hN {Δ} {stv : Var Δ (hndlStateT S)} {ρ : Env Δ} {P : Prop}
       (hEq : ρ.get stv = st := by rfl) (_ : P) :
-      QB ((Comp.ret (I := pqAuthChalIface C) (.pair rNone (incOnState (vE stv)))).eval ρ >>= k)
+      QBC (Comp.ret (I := pqAuthChalIface C) (.pair rNone (incOnState (vE stv)))) ρ k
         (vRemChal st) := ret_incOn_rem_pot hEq hk
   dsimp only [initiateCoreC]
   refine guardOnline_rem_pot hk (letV_rem_pot fun _ => letV_rem_pot fun _ => ite_rem_pot (fun _ => ?_) hN)
@@ -2229,7 +2302,7 @@ private theorem initiateCoreC_rem_pot {C : ChallengerOracle} {S : Setup} {b : Qu
       ite_rem_pot (fun _ =>
         bindZ fun _ => bindZ fun _ => bindZ fun _ => bindZ fun _ => bindZ fun _ => bindZ fun _ =>
         bindV_rem_pot (hPlug _ _ _ _ _ _ _ _ rfl fun res? =>
-          caseOptV_rem_pot (fun h => by cases res? <;> [exact ret_incOn_rem_pot rfl hk; cases h]) fun r h => by
+          QBC.toQB (caseOptV_rem_pot (fun h => by cases res? <;> [exact ret_incOn_rem_pot rfl hk; cases h]) fun r h => by
             cases res? with
             | none => cases h
             | some _ =>
@@ -2237,7 +2310,7 @@ private theorem initiateCoreC_rem_pot {C : ChallengerOracle} {S : Setup} {b : Qu
                 refine letV_rem_pot fun _ => letV_rem_pot fun _ => letV_rem_pot_eq fun rem' hRem =>
                   letV_rem_pot fun _ => letV_rem_pot fun _ => bindZ fun _ =>
                   letV_rem_pot fun _ => letV_rem_pot fun _ => ret_rem_pot ?_
-                have hR : rem' = r.2.2.1 := hRem; subst hR; exact hk _)) hN) hN
+                have hR : rem' = r.2.2.1 := hRem; subst hR; exact hk _))) hN) hN
 
 /-- Generic `acceptCoreC` right-query potential step. -/
 private theorem acceptCoreC_rem_pot {C : ChallengerOracle} {S : Setup} {b : QueryBudget}
@@ -2250,31 +2323,30 @@ private theorem acceptCoreC_rem_pot {C : ChallengerOracle} {S : Setup} {b : Quer
     {plug : DecPlugT C S} (st : St S) (hPlug : DecPlugPot plug st)
     (q : qT.denote) (qRaw : (keyIndQT S).denote) {β : Type}
     (k : CResp S → RComp C β) (hk : ∀ v, QB (k v) (vRemChal v.2)) :
-    QB ((acceptCoreC S b isOpk mkSid getK getJ getOL getHdr plug).eval (.cons q (.cons st (.cons qRaw .nil))) >>= k)
+    QBC (acceptCoreC S b isOpk mkSid getK getJ getOL getHdr plug) (.cons q (.cons st (.cons qRaw .nil))) k
       (vRemChal st) := by
   let hN {Δ} {stv : Var Δ (hndlStateT S)} {ρ : Env Δ} {P : Prop}
       (hEq : ρ.get stv = st := by rfl) (_ : P) :
-      QB ((Comp.ret (I := pqAuthChalIface C) (.pair rNone (incOnState (vE stv)))).eval ρ >>= k)
+      QBC (Comp.ret (I := pqAuthChalIface C) (.pair rNone (incOnState (vE stv)))) ρ k
         (vRemChal st) := ret_incOn_rem_pot hEq hk
   dsimp only [acceptCoreC]
   refine guardOnline_rem_pot hk (letV_rem_pot fun _ => letV_rem_pot fun _ => letV_rem_pot fun _ =>
     letV_rem_pot fun _ => letV_rem_pot fun _ =>
     ite_rem_pot (fun _ => bindZ fun _ =>
-      ite_rem_pot (fun _ =>
-        caseOptV_rem_pot hN fun _ _ => caseOptV_rem_pot hN fun _ _ =>
-        letV_rem_pot fun _ => caseOptV_rem_pot hN fun _ _ =>
-        ite_rem_pot (fun _ => bindZ fun _ =>
-          ite_rem_pot (fun _ =>
-            bindZ fun _ => bindZ fun _ => bindZ fun _ =>
-            bindZ (h0 := by cases isOpk <;> rfl) fun _ =>
-            ite_rem_pot (fun _ =>
-              bindV_rem_pot (hPlug _ _ _ _ _ _ _ _ _ rfl fun decRes =>
-                letV_rem_pot_eq fun rem' hRem => letV_rem_pot fun _ =>
-                  caseOptV_rem_pot
-                    (fun _ => by have hR : rem' = decRes.2.1 := hRem; subst hR; exact ret_rem_pot (hk _))
-                    (fun _ _ => letV_rem_pot fun _ => bindZ fun _ => letV_rem_pot fun _ => by
-                      have hR : rem' = decRes.2.1 := hRem; subst hR; exact ret_rem_pot (hk _))))
-              hN) hN) hN) hN) hN)
+      ite_rem_pot (fun _ => ?_) hN) hN)
+  refine caseOptV_rem_pot hN fun _ _ => caseOptV_rem_pot hN fun _ _ =>
+    letV_rem_pot fun _ => caseOptV_rem_pot hN fun _ _ =>
+    ite_rem_pot (fun _ => bindZ fun _ =>
+      ite_rem_pot (fun _ => ?_) hN) hN
+  refine bindZ fun _ => bindZ fun _ => bindZ fun _ =>
+    bindZ (h0 := by cases isOpk <;> rfl) fun _ =>
+    ite_rem_pot (fun _ => ?_) hN
+  refine bindV_rem_pot (hPlug _ _ _ _ _ _ _ _ _ rfl fun decRes =>
+    QBC.toQB (letV_rem_pot_eq fun rem' hRem => letV_rem_pot fun _ =>
+      caseOptV_rem_pot
+        (fun _ => by have hR : rem' = decRes.2.1 := hRem; subst hR; exact ret_rem_pot (hk _))
+        (fun _ _ => letV_rem_pot fun _ => bindZ fun _ => letV_rem_pot fun _ => by
+          have hR : rem' = decRes.2.1 := hRem; subst hR; exact ret_rem_pot (hk _))))
 
 private theorem initPlug_none_rem_pot {C : ChallengerOracle} {S : Setup} {Δ : PCtx}
     (st : St S) (stv : Var Δ (hndlStateT S)) (buv : Var Δ bundleT)
@@ -2282,13 +2354,13 @@ private theorem initPlug_none_rem_pot {C : ChallengerOracle} {S : Setup} {Δ : P
     (k : Option (Bytes × drKeyT.denote × ℕ × List prfCacheEntryT.denote) → RComp C β)
     (hEq : ρ.get stv = st)
     (hk : ∀ res?, QB (k res?) (match res? with | none => vRemChal st | some (_, _, rem', _) => rem')) :
-    QB ((bindV (C := C) sampBytes32 fun coins =>
+    QBC (bindV (C := C) sampBytes32 fun coins =>
       bindV (qPrim .kemEncaps (.pair (buPqspkB (vE buv)) (vE coins))) fun enc? =>
       caseOptV (vE enc?) (.ret .none) fun p =>
       letV (.fst (vE p)) fun ss =>
       bindV (deriveRealHkdfC (wkV d1) (wkV d2) (wkV d3) ss (wkV d4?)) fun dk =>
       .ret (.some (.pair (.snd (vE p)) (.pair (vE dk)
-        (.pair (stRemChal (vE stv)) (stPrfCache (vE stv))))))).eval ρ >>= k) (vRemChal st) :=
+        (.pair (stRemChal (vE stv)) (stPrfCache (vE stv))))))) ρ k (vRemChal st) :=
   bindZ fun _ => bindZ fun _ => caseOptV_rem_pot (fun _ => ret_rem_pot (hk none)) fun _ _ =>
   letV_rem_pot fun _ => bindZ fun _ =>
     ret_rem_pot (by simpa [Expr.eval, Env.get, stRemChal, stCtrs, stCtrl, vE, ActiveProgs.hv,
@@ -2299,10 +2371,10 @@ private theorem decPlug_kemDecaps_rem_pot {C : ChallengerOracle} {S : Setup} {Δ
     (hv0 : Var Δ hdrT) (d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) (ρ : Env Δ) {β : Type}
     (k : Option drKeyT.denote × ℕ × List prfCacheEntryT.denote → RComp C β)
     (hEq : ρ.get stv = st) (hk : ∀ res, QB (k res) res.2.1) :
-    QB ((bindV (C := C) (qPrim .kemDecaps (.pair (sePqSk (vE bv)) (hdKemCt (vE hv0)))) fun ss? =>
+    QBC (bindV (C := C) (qPrim .kemDecaps (.pair (sePqSk (vE bv)) (hdKemCt (vE hv0)))) fun ss? =>
       caseOptV (vE ss?) (.ret (.pair .none (.pair (stRemChal (vE stv)) (stPrfCache (vE stv))))) fun ss =>
       bindV (deriveRealHkdfC (wkV d1) (wkV d2) (wkV d3) ss (wkV d4?)) fun dk =>
-      .ret (.pair (.some (vE dk)) (.pair (stRemChal (vE stv)) (stPrfCache (vE stv))))).eval ρ >>= k) (vRemChal st) :=
+      .ret (.pair (.some (vE dk)) (.pair (stRemChal (vE stv)) (stPrfCache (vE stv))))) ρ k (vRemChal st) :=
   bindZ fun _ => caseOptV_rem_pot (fun _ => ret_rem_st_pot hEq hk)
     (fun _ _ => bindZ fun _ => ret_rem_st_pot hEq hk)
 
@@ -2321,7 +2393,7 @@ private theorem kemCcaDecPlug_rem_pot {S : Setup} {b : QueryBudget} (st : St S) 
   refine caseOptV_rem_pot (fun _ => ite_rem_pot (fun _ => ite_rem_pot (fun hPos =>
     decRem_rem_pot hEq hPos fun hLt =>
       bindV_rem_pot (query_inr_rem_pot (C := Wire.kemCcaOracle) () _ _ _ hLt fun _ =>
-        caseOptV_rem_pot (fun _ => ret_rem_pot (hk _)) (fun _ _ => bindZ fun _ => ret_rem_pot (hk _))))
+        QBC.toQB (caseOptV_rem_pot (fun _ => ret_rem_pot (hk _)) (fun _ _ => bindZ fun _ => ret_rem_pot (hk _)))))
     (fun _ => ret_rem_st_pot hEq hk))
     (fun _ => decPlug_kemDecaps_rem_pot st stv bv hv0 d1 d2 d3 d4? ρ k hEq hk))
     (fun _ _ => letV_rem_pot fun _ => bindZ fun _ => ret_rem_st_pot hEq hk)
@@ -2331,16 +2403,16 @@ private theorem evalSlotKdfPrfC_rem_pot {S : Setup} {b : QueryBudget} {Δ : PCtx
     (randSs d1 d2 d3 : Var Δ (PB 32)) (d4? : Var Δ (.opt (PB 32))) (ρ : Env Δ) {β : Type}
     (k : drKeyT.denote × ℕ × List prfCacheEntryT.denote → RComp Wire.hkdfPrfOracle β)
     (hEq : ρ.get stv = st) (hk : ∀ res, QB (k res) res.2.1) :
-    QB ((evalSlotKdfPrfC S b stv bIdx sMin randSs d1 d2 d3 d4? :
-      HComp Wire.hkdfPrfOracle _ _).eval ρ >>= k) (vRemChal st) := by
+    QBC (evalSlotKdfPrfC S b stv bIdx sMin randSs d1 d2 d3 d4? :
+      HComp Wire.hkdfPrfOracle _ _) ρ k (vRemChal st) := by
   dsimp only [evalSlotKdfPrfC]
   refine ite_rem_pot (fun _ => caseOptV_rem_pot (fun _ => bindZ fun _ => ret_rem_st_pot hEq hk)
     (fun _ _ => ret_rem_st_pot hEq hk))
     (fun _ => ite_rem_pot (fun _ => ite_rem_pot (fun hPos =>
       decRem_rem_pot hEq hPos fun hLt =>
         bindV_rem_pot (caseOptV_rem_pot
-          (fun _ => query_inr_rem_pot (C := Wire.hkdfPrfOracle) false _ _ _ hLt fun _ => ret_rem_pot (hk _))
-          (fun _ _ => query_inr_rem_pot (C := Wire.hkdfPrfOracle) true _ _ _ hLt fun _ => ret_rem_pot (hk _))))
+          (fun _ => query_inr_rem_pot (C := Wire.hkdfPrfOracle) false _ _ _ hLt fun _ => QBC.toQB (ret_rem_pot (hk _)))
+          (fun _ _ => query_inr_rem_pot (C := Wire.hkdfPrfOracle) true _ _ _ hLt fun _ => QBC.toQB (ret_rem_pot (hk _)))))
       (fun _ => bindZ fun _ => ret_rem_st_pot hEq hk))
       (fun _ => bindZ fun _ => ret_rem_st_pot hEq hk))
 
@@ -2350,15 +2422,15 @@ private theorem hkdfPrfInitPlug_rem_pot {S : Setup} {b : QueryBudget} (st : St S
   refine caseOptV_rem_pot (fun _ => initPlug_none_rem_pot st stv buv d1 d2 d3 d4? ρ k hEq hk)
     (fun _ _ => letV_rem_pot fun _ => caseOptV_rem_pot (fun _ => ret_rem_pot (hk none)) fun _ _ =>
       letV_rem_pot fun _ => caseOptV_rem_pot (fun _ => ret_rem_pot (hk none)) fun _ _ =>
-      letV_rem_pot fun _ => letV_rem_pot fun _ => letV_rem_pot fun _ =>
-      bindV_rem_pot (evalSlotKdfPrfC_rem_pot st _ _ _ _ _ _ _ _ _ _ hEq fun _ => ret_rem_pot (hk (some _))))
+      letV_rem_pot fun _ => letV_rem_pot fun _ => letV_rem_pot fun _ => ?_)
+  exact bindV_rem_pot (evalSlotKdfPrfC_rem_pot st _ _ _ _ _ _ _ _ _ _ hEq fun _ => QBC.toQB (ret_rem_pot (hk (some _))))
 
 private theorem hkdfPrfDecPlug_rem_pot {S : Setup} {b : QueryBudget} (st : St S) :
     DecPlugPot (hkdfPrfDecPlug S b) st := fun stv bv hv0 d1 d2 d3 d4? ρ _ k hEq hk => by
   dsimp only [hkdfPrfDecPlug]
   refine caseOptV_rem_pot (fun _ => decPlug_kemDecaps_rem_pot st stv bv hv0 d1 d2 d3 d4? ρ k hEq hk)
-    (fun _ _ => letV_rem_pot fun _ => letV_rem_pot fun _ => letV_rem_pot fun _ =>
-      bindV_rem_pot (evalSlotKdfPrfC_rem_pot st _ _ _ _ _ _ _ _ _ _ hEq fun _ => ret_rem_pot (hk _)))
+    (fun _ _ => letV_rem_pot fun _ => letV_rem_pot fun _ => letV_rem_pot fun _ => ?_)
+  exact bindV_rem_pot (evalSlotKdfPrfC_rem_pot st _ _ _ _ _ _ _ _ _ _ hEq fun _ => QBC.toQB (ret_rem_pot (hk _)))
 
 private theorem simulateQ_rem_pot {C : ChallengerOracle} {S : Setup}
     (handle : HComp C [hndlStateT S, keyIndQT S] (.prod keyIndRT (hndlStateT S)))
@@ -2404,7 +2476,7 @@ private theorem genericRed_eval_right_bound {C : ChallengerOracle} {In : PTy}
         CostedReduction pqAtomicOps (pqAuthChalIface C) (keyIndSpec S) (pqKeyIndCodec S) In .unit .bool .bool).eval A x) Q := by
   have hFin0 : ∀ p : Bool × St S,
       QB ((hndlFinishC (C := C) S b hybridCheck).eval (.cons p.2 (.cons p.1 .nil))) (vRemChal p.2) := fun p =>
-    (comp_right_zero (hndlFinishC (C := C) S b hybridCheck) rfl _).mono (Nat.zero_le _)
+    OracleComp.IsQueryBoundP.mono (comp_right_zero (hndlFinishC (C := C) S b hybridCheck) rfl _) (Nat.zero_le _)
   unfold CostedReduction.eval CostedReduction.impl
   refine bind_zero_right_pot (comp_right_zero initC hInit0 _) fun p₀ hp₀ => ?_
   rw [← hRem0 p₀ hp₀]
@@ -2423,10 +2495,10 @@ private theorem genericRed_eval_right_bound {C : ChallengerOracle} {In : PTy}
   | genSPK _ _ => exact compRemPresB_sound (.succ .zero) _ rfl _ k (by cases useChal <;> rfl) hk
   | roQuery _ => exact compRemPresB_sound (.succ .zero) _ rfl _ k (by cases roMode <;> rfl) hk
   | revealDhSecrets => exact compRemPresB_sound (.succ .zero) _ rfl _ k (by cases allowRevealDh <;> rfl) hk
-  | initiateOPK _ _ _ => exact initiateCoreC_rem_pot true st (hInitPot st) _ _ k hk
-  | initiateNoOPK _ _ _ => exact initiateCoreC_rem_pot false st (hInitPot st) _ _ k hk
-  | acceptOPK _ _ _ _ => exact acceptCoreC_rem_pot true st (hDecPot st) _ _ k hk
-  | acceptNoOPK _ _ _ _ => exact acceptCoreC_rem_pot false st (hDecPot st) _ _ k hk
+  | initiateOPK _ _ _ => exact (initiateCoreC_rem_pot true st (hInitPot st) _ _ k hk).toQB
+  | initiateNoOPK _ _ _ => exact (initiateCoreC_rem_pot false st (hInitPot st) _ _ k hk).toQB
+  | acceptOPK _ _ _ _ => exact (acceptCoreC_rem_pot true st (hDecPot st) _ _ k hk).toQB
+  | acceptNoOPK _ _ _ _ => exact (acceptCoreC_rem_pot false st (hDecPot st) _ _ k hk).toQB
 
 theorem hndlKemCcaClampedRed_eval_qDec_bound (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool)

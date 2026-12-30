@@ -773,7 +773,7 @@ private theorem support_simulateQ_liftM_probComp_dyn {ιW : Type} {W : OracleSpe
       ∀ q ∈ support ((simulateQ impl (liftM oa : OracleComp (unifSpec + W) α)).run s),
         q.1 ∈ support (liftM oa : OracleComp (unifSpec + W) α) ∧ Inv q.2 := by
   have hL : ∀ {β : Type} (p : ProbComp β),
-      simulateQ (fun n => (liftM ((unifSpec + W).query (.inl n)) :
+      simulateQ (QueryImpl.mk fun n => (liftM ((unifSpec + W).query (.inl n)) :
         OracleComp (unifSpec + W) (unifSpec.Range n)) : QueryImpl unifSpec _) p =
       (liftM p : OracleComp (unifSpec + W) β) := by
     intro β p; induction p using OracleComp.inductionOn with

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
 public import GeneratedLean.BugInjectionMutantAtoms -- proof-setup: allow-public-import

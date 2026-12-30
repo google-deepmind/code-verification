@@ -233,10 +233,7 @@ theorem after_bob_exit1_mkTurn_real {r : ProtocolSetup}
 
 theorem inputsEquiv_of_eq {i j j' : Inputs}
     (hj : j = j') (h : InputsEquiv i j') : InputsEquiv i j :=
-  ⟨h.1.trans (congrArg Inputs.argv hj.symm),
-   h.2.1.trans (congrArg Inputs.dirs hj.symm),
-   h.2.2.1.trans (congrArg Inputs.stdin hj.symm),
-   fun p => (h.2.2.2 p).trans (congrArg (fun x => filesOf x.files p) hj.symm)⟩
+  hj ▸ h
 
 theorem sentWireFast_head_ne_whisper :
     Common443.CompRPlantWire.sentWireFast.head? ≠ some wireWhisperTag := by

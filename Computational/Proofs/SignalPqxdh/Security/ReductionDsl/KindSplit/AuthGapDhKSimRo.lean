@@ -209,6 +209,25 @@ private def roParsedPrePosAtom (sec : Bytes) :
     OracleComp AuthSigDdhSpec (Option (embedTy patchKeyTy).denote) :=
   (mapComp tlAuthSigDdh (liftGdhComp roParsedPrePosC)).eval (.cons (t := PB 192) sec .nil)
 
+private theorem atomicPureOp_eval_pbytesLit (w : ℕ+) (v : Bytes) (u : Unit) :
+    ReductionDsl.AtomicPureOp.eval 0 Empty (.pbytesLit w v) u = v := rfl
+
+private theorem atomicPureOp_eval_pbytesTakeK (w k : ℕ+) (x : Bytes) :
+    ReductionDsl.AtomicPureOp.eval 0 Empty (.pbytesTakeK w k) x = x.take k := rfl
+
+private theorem atomicPureOp_eval_pbytesDrop (w : ℕ+) (x : ℕ × Bytes) :
+    ReductionDsl.AtomicPureOp.eval 0 Empty (.pbytesDrop w) x = x.2.drop x.1 := rfl
+
+private theorem atomicPureOp_eval_pbytesLen (w : ℕ+) (x : Bytes) :
+    ReductionDsl.AtomicPureOp.eval 0 Empty (.pbytesLen w) x = x.length := rfl
+
+private theorem atomicPureOp_eval_pbytesEq (m n : ℕ+) (x : Bytes × Bytes) :
+    ReductionDsl.AtomicPureOp.eval 0 Empty (.pbytesEq m n) x = (x.1 == x.2) := rfl
+
+private theorem atomicPureOp_eval_pbytesToBytes (w : ℕ+) (x : Bytes) :
+    ReductionDsl.AtomicPureOp.eval 0 Empty (.pbytesToBytes w) x =
+      CryptoVerification.E2E.ofU8 x := rfl
+
 private theorem roParsedPrePosAtom_eq (sec : Bytes) :
     roParsedPrePosAtom sec =
       if roParsedGuardVal sec = true then
@@ -230,7 +249,9 @@ private theorem roParsedPrePosAtom_eq (sec : Bytes) :
     Comp.iteC, letV, bindV, v, Comp.letC, Var.vs,
     SignalPqxdh.Security.ReductionDsl.AuthHs.Ext.wk, Var.vz, AtomicLift.embedVar,
     liftGdhComp, mapComp, mapExpr, AtomicLift.mapOpExpr,
-    Comp.eval, Expr.eval, pqAtomicOps, ReductionDsl.AtomicPureOp.eval, Env.get,
+    Comp.eval, Expr.eval, pqAtomicOps,
+    atomicPureOp_eval_pbytesLit, atomicPureOp_eval_pbytesTakeK, atomicPureOp_eval_pbytesDrop,
+    atomicPureOp_eval_pbytesLen, atomicPureOp_eval_pbytesEq, Env.get,
     pure_bind, bind_assoc]
   rfl
 
@@ -748,7 +769,7 @@ theorem fgArmSim_roQuery (S : Setup) (b : QueryBudget) :
                               (auxFgRootSess aux, (auxFgRootCtr aux,
                                 (auxFgRootRoAvl aux, auxRawAvl aux))))))))) := by
     simp only [armEval_roQuery, fgCoreArm_roQuery, Comp.eval, Expr.eval, Env.get,
-      pqAtomicOps, ReductionDsl.AtomicPureOp.eval, pure_bind]
+      pqAtomicOps, atomicPureOp_eval_pbytesToBytes, pure_bind]
     rw [liftGdh1_eval]
     refine congrArg (Bind.bind (roParsedPrePosAtom sec)) (funext fun pk? => ?_)
     cases pk? with

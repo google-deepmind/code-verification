@@ -62,7 +62,10 @@ variable {ιW : Type} {W : OracleSpec ιW}
 
 /-- Coin-forwarding implementation into the left `.inl` summand of `unifSpec + W`. -/
 @[expose] def inlCoins : QueryImpl unifSpec (OracleComp (unifSpec + W)) :=
-  fun n => liftM ((unifSpec + W).query (.inl n))
+  QueryImpl.mk fun n => liftM ((unifSpec + W).query (.inl n))
+
+private theorem inlCoins_apply (n : ℕ) :
+    inlCoins (W := W) n = liftM ((unifSpec + W).query (.inl n)) := rfl
 
 private theorem isQueryBoundP_inlCoins {α : Type} {P : (unifSpec + W).Domain → Prop}
     [DecidablePred P] (hP : ∀ n, ¬ P (.inl n)) (p : ProbComp α) :
@@ -70,7 +73,7 @@ private theorem isQueryBoundP_inlCoins {α : Type} {P : (unifSpec + W).Domain �
   induction p using OracleComp.inductionOn with
   | pure _ => simp
   | query_bind n _ ih =>
-    simp only [simulateQ_bind, simulateQ_spec_query, inlCoins]
+    simp only [simulateQ_bind, simulateQ_spec_query, inlCoins_apply]
     rw [isQueryBoundP_query_bind_iff]
     exact ⟨Or.inl (hP n), fun u => by simp [hP n, ih u]⟩
 
@@ -80,7 +83,7 @@ private theorem support_inlCoins {α : Type} (p : ProbComp α) :
   | pure _ => simp
   | query_bind n _ ih =>
     ext a
-    simp only [simulateQ_bind, simulateQ_spec_query, inlCoins, mem_support_bind_iff,
+    simp only [simulateQ_bind, simulateQ_spec_query, inlCoins_apply, mem_support_bind_iff,
       mem_support_query, true_and, ih]
 
 /-- Tree-level coupling on `OracleComp (unifSpec + W)` allowing coin-only `.inl` subcomputations

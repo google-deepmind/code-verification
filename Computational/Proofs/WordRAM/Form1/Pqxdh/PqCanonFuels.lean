@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.GenOKCAt  -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import Computational.Proofs.WordRAM.Compile.QueriesInTac
 import Computational.Proofs.WordRAM.Compile.PqQueriesInLift
 import Computational.Proofs.WordRAM.Compile.PqQueriesInLiftAuth

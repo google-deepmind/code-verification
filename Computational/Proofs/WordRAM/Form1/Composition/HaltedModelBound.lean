@@ -118,8 +118,8 @@ private theorem injectRM_smSchemeTrackState_eq {Key St Msg Coins RCoins C τ : T
     [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     injectRM (smSchemeTrackState (τ := τ) sm) Δ qep cfg =
-      fun q => liftStateT (injectR sm Δ qep cfg q) := by
-  funext ⟨P, c⟩; ext s tr
+      QueryImpl.mk fun q => liftStateT (injectR sm Δ qep cfg q) := by
+  apply QueryImpl.ext; rintro ⟨P, c⟩; ext s tr
   rw [liftStateT_run_state]
   unfold injectRM injectR smSchemeTrackState
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
@@ -159,7 +159,7 @@ private theorem isQueryBoundP_or_add {ι : Type} {spec : OracleSpec ι} {α : Ty
     (h₁ : oa.IsQueryBoundP p₁ n₁) (h₂ : oa.IsQueryBoundP p₂ n₂) :
     oa.IsQueryBoundP p (n₁ + n₂) := by
   induction oa using OracleComp.inductionOn generalizing n₁ n₂ with
-  | pure _ => trivial
+  | pure _ => exact isQueryBoundP_pure _ _ _
   | query_bind t mx ih =>
     rw [isQueryBoundP_query_bind_iff] at h₁ h₂ ⊢
     by_cases hp : p t
@@ -232,7 +232,7 @@ theorem gameRSessionTracked_kemFailCoreTracker_eq
       gameRTrackHalted sampledSessionPqrOf F K sm Δ qep cfg A := by
   have hTr : transmitRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K)
       sm Δ qep cfg = transmitRTrackHalted F K sm Δ qep cfg := by
-    funext ⟨P, m, r⟩ s ⟨tr, hw⟩
+    apply QueryImpl.ext; rintro ⟨P, m, r⟩; funext s ⟨tr, hw⟩
     unfold transmitRSessionTracked transmitRTrackHalted kemFailCoreTracker
     dsimp only
     change StateT.run (StateT.run _ s) (tr, hw) = StateT.run (StateT.run _ s) (tr, hw)
@@ -250,7 +250,7 @@ theorem gameRSessionTracked_kemFailCoreTracker_eq
           StateT.run_lift, StateT.run_set, StateT.run_pure, map_eq_bind_pure_comp, bind_assoc])
   have hCh : challRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K)
       sm Δ qep cfg = challRTrackHalted F K sm Δ qep cfg := by
-    funext ⟨P, m₀, m₁, r⟩ s ⟨tr, hw⟩
+    apply QueryImpl.ext; rintro ⟨P, m₀, m₁, r⟩; funext s ⟨tr, hw⟩
     unfold challRSessionTracked challRTrackHalted kemFailCoreTracker
     dsimp only
     change StateT.run (StateT.run _ s) (tr, hw) = StateT.run (StateT.run _ s) (tr, hw)
@@ -270,7 +270,7 @@ theorem gameRSessionTracked_kemFailCoreTracker_eq
           StateT.run_lift, StateT.run_set, StateT.run_pure, map_eq_bind_pure_comp, bind_assoc])
   have hDl : deliverRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K)
       sm cfg = deliverRTrackHalted F K sm cfg := by
-    funext ⟨Q, w⟩
+    apply QueryImpl.ext; rintro ⟨Q, w⟩
     unfold deliverRSessionTracked deliverRTrackHalted kemFailCoreTracker
     simp only [deliverRM_smSchemeTrackState_eq]
     funext s ⟨tr, hw⟩

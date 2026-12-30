@@ -96,7 +96,7 @@ theorem cliRoCoinDrAdv_bounded (S : SignalPqxdh.Setup) (ℓ : ℕ) (PQC : Type) 
     rw [OracleComp.isQueryBoundP_query_bind_iff]
     refine ⟨h23.1, fun _ => ?_⟩
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨h23.2, fun _ => trivial⟩
+    exact ⟨h23.2, fun _ => isQueryBoundP_pure _ _ _⟩
   refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
   · exact hStep _ _ (Or.inl (by simp)) ⟨Or.inr Nat.one_pos, Or.inl (by simp)⟩
   · exact hStep _ _ (Or.inl (by simp)) ⟨Or.inl (by simp), Or.inl (by simp)⟩
@@ -130,7 +130,7 @@ theorem cliInitPrinAdv_bounded (S : SignalPqxdh.Setup) (ℓ : ℕ) (PQC : Type) 
     intro P _ n h1
     simp only [cliInitPrinAdv]
     rw [OracleComp.isQueryBoundP_query_bind_iff]
-    exact ⟨h1, fun _ => trivial⟩
+    exact ⟨h1, fun _ => isQueryBoundP_pure _ _ _⟩
   refine ⟨⟨hStep _ _ (Or.inl (by simp)), hStep _ _ (Or.inl (by simp)),
     hStep _ _ (Or.inl (by simp)), hStep _ _ (Or.inr Nat.one_pos),
     hStep _ _ (Or.inr Nat.one_pos), hStep _ _ (Or.inl (by simp)),
@@ -262,7 +262,9 @@ theorem libsignalCliPqSecure_instantiable_of_cli
   let b1 : SignalPqxdh.QueryBudget := ⟨1, 1, 1, 1⟩
   let A0 : CliGameAdversary S ℓ (BitVec 512) := ⟨pure false⟩
   have hA0 : CliGameAdversaryPerInstanceBounded A0 b1 1 (fun _ => 1) :=
-    ⟨⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩, trivial, fun _ _ => trivial⟩
+    ⟨⟨isQueryBoundP_pure _ _ _, isQueryBoundP_pure _ _ _, isQueryBoundP_pure _ _ _,
+      isQueryBoundP_pure _ _ _, isQueryBoundP_pure _ _ _, isQueryBoundP_pure _ _ _,
+      isQueryBoundP_pure _ _ _⟩, isQueryBoundP_pure _ _ _, fun _ _ => isQueryBoundP_pure _ _ _⟩
   rcases hMain (pqModelRun X255 W255) X255 W255 (hCliModel X255 W255)
       bhEncaps1Total_W255 c255_D_E modelPrims_X255_cwfδ 0 modelPrims_X255_kemCorrectWith_zero
       dh255 encPt255 encT255 decT255 1 hℓ

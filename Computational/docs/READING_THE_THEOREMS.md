@@ -1,6 +1,6 @@
 # Reading the Theorems as a Cryptographer
 
-This guide translates the nine computational theorems in
+This guide translates the ten computational theorems in
 [`Computational/Theorems/Lemmas.lean`](../Theorems/Lemmas.lean) and
 [`Computational/Theorems/Main.lean`](../Theorems/Main.lean) into standard Katz–Lindell and
 Bellare–Rogaway concrete-security notation.
@@ -12,9 +12,9 @@ parameters, side-conditions, and Curve25519 numerical regimes see
 the full trusted base and deviation list see [`TRUSTED_BASE.md`](TRUSTED_BASE.md) and
 [`DEVIATIONS.md`](DEVIATIONS.md).
 
-## 1. The Nine Computational Theorems
+## 1. The Ten Computational Theorems
 
-All nine theorems are proved from standard Lean 4 axioms (`propext`, `Classical.choice`,
+All ten theorems are proved from standard Lean 4 axioms (`propext`, `Classical.choice`,
 `Quot.sound`) with no `sorry`, in a reduction-free Word-RAM style: each security theorem bounds a
 protocol adversary's advantage directly by explicit primitive insecurity suprema (`InSec*`) and
 statistical terms.
@@ -35,6 +35,7 @@ statistical terms.
 | **Lemma 4** | `CryptoVerification.SignalSession.libsignal_cli_pq_binary_correct` | [`CliBinaryPq.lean`](../../LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean) | Whole-process refinement of the SHA-256-pinned AArch64 `libsignal-cli` ELF under hook-free `Program.pureMem` execution, up to `SampleNTT` divergence ([DEV-CLI22](DEVIATIONS.md#dev-cli22)) |
 | **Theorem 2a** | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_standard_model` | [`LibsignalCli/ReadableHeadlines.lean`](../Specifications/LibsignalCli/ReadableHeadlines.lean) | End-to-end `keygen`-backed CLI security in the **standard model** (no ROM, no wire-bit ceiling), conjoined with process well-behavedness (`CliProcessWellBehaved`) |
 | **Theorem 2b** | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_random_oracle_hkdf` | [`LibsignalCli/ReadableHeadlines.lean`](../Specifications/LibsignalCli/ReadableHeadlines.lean) | End-to-end `keygen`-backed CLI security under **shared lazy RO HKDF** ([DEV-CLI16](DEVIATIONS.md#dev-cli16)), reducing the handshake to `GapSig`, `KemShCr`, and `GapDh`, conjoined with `CliProcessWellBehaved` |
+| **Theorem 2c** | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_post_quantum_hndl` | [`LibsignalCli/ReadableHeadlines.lean`](../Specifications/LibsignalCli/ReadableHeadlines.lean) | End-to-end `keygen`-backed CLI **post-quantum HNDL** security (`-D KEM`, standard model, zero ROM, zero X25519/XEdDSA/CKA hardness assumptions, `.revealDhSecrets` enabled; **Forward Secrecy only** — post-compromise non-`corr` SM queries refused once `gs.tL.isSome`, no PCS), reducing directly to Kyber-1024 `KemIndCca`, standard-model `HkdfPrf`, and 7 symmetric/KDF/multi-wire-AEAD primitives, conjoined with `CliProcessWellBehaved` |
 | **Benchmark 1** | `CryptoVerification.LibsignalCli.libsignal_cli_pq_benchmark_clause1` | [`LibsignalCli/ConcreteBenchmark.lean`](../Specifications/LibsignalCli/ConcreteBenchmark.lean) | Concrete `T_A = 2^64` standard-model `Assumptions → ConcreteCliGuarantee` corollary (`N_id = 1024`, `w = 128`, `D_A = 2^32`, `∀ ℓ ≤ 1024`, advantage `≤ 1/4`) |
 | **Benchmark 2** | `CryptoVerification.LibsignalCli.libsignal_cli_pq_benchmark_clause2` | [`LibsignalCli/ConcreteBenchmark.lean`](../Specifications/LibsignalCli/ConcreteBenchmark.lean) | Concrete `T_A = 2^64` shared-RO `Assumptions → ConcreteCliGuarantee` corollary (`N_id = 1024`, `w = 128`, `D_A = 2^32`, `∀ ℓ ≤ 1024`, advantage `≤ 1/4`) |
 
@@ -50,7 +51,9 @@ $$\mathsf{Adv}_{\mathrm{proto}}(A) \;\le\;
 
 Here each $\mathsf{InSec}_{X_i}(T_i, D_i, Q_i)$ is the supremum advantage over all Word-RAM
 adversaries breaking primitive $X_i$ within derived step budget $T_i$, description length
-$D_i = 2^{10} \cdot D_A + D_{\text{red}}$, and oracle-query budget $Q_i$. The exact Word-RAM
+$D_i = 2^{10} \cdot D_A + D_{\text{red}}$ (except Theorem 2c's two-hop handshake primitive advice
+budget $D_{\mathrm{prim}} = 2^{20} \cdot D_A + 2^{39} + 2^{27} + 2^{20}$, see §4), and
+oracle-query budget $Q_i$. The exact Word-RAM
 semantics, address-bank partitioning, and overhead formulas ($T_i, D_i$) are documented in
 [`Specifications/Complexity/README.md`](../Specifications/Complexity/README.md).
 
@@ -133,7 +136,7 @@ first messages) under seven primitive `InSec*` terms (`GapSig`, `KemShCr`, `GapD
 forgery floor $2 N_{\mathrm{recv\_tot}} / 2^{64}$, and static
 $2 N_{\mathrm{send\_tot}} N_{\mathrm{spk\_tot}} \delta_{\mathrm{kem}}$.
 
-## 4. Lemmas 2–4, Theorems 2a–2b, and the Benchmarks
+## 4. Lemmas 2–4, Theorems 2a–2c, and the Benchmarks
 
 - **Lemma 2 (`session_secure`, [`Session/ReadableHeadline.lean`](../Specifications/Session/ReadableHeadline.lean)):**
   Bounds single-session Double Ratchet + SPQR V1 distinguishing/forgery bias (`SM.gameR` on fixed
@@ -165,6 +168,34 @@ $2 N_{\mathrm{send\_tot}} N_{\mathrm{spk\_tot}} \delta_{\mathrm{kem}}$.
   5-call honest plaintext roundtrip liveness) and add $2 \cdot \mathsf{SampleNttDivergenceProb}$
   ([DEV-CLI22](DEVIATIONS.md#dev-cli22)) alongside the CLI-to-model Kyber-1024 and ML-KEM-768
   decapsulation-failure terms.
+- **Theorem 2c (`libsignal_cli_pq_secure_post_quantum_hndl`, [`LibsignalCli/ReadableHeadlines.lean`](../Specifications/LibsignalCli/ReadableHeadlines.lean)):**
+  Standard-model post-quantum harvest-now-decrypt-later (`-D KEM`) counterpart of Theorems 2a–2b on
+  the same `keygen`-backed `libsignal-cli` ELF binary. Grants the adversary `.revealDhSecrets`
+  (all Curve25519 identity, signed pre-key, one-time pre-key, and ephemeral scalars), uses no
+  random-oracle idealization and no wire-bit ceiling, and bounds `CliHndlAdvantage` solely by
+  Kyber-1024 IND-CCA2 (`InSec_Kyber1024_KemIndCca_MPrim`), standard-model HKDF-SHA256 PRF
+  (`InSec_HKDF_Prf_MPrim`), seven symmetric/KDF/multi-wire-AEAD primitives (`AllSessionsHndlBound`,
+  zero CKA/DDH terms), Kyber-1024 / ML-KEM-768 decapsulation failure terms, and
+  $2 \cdot \mathsf{SampleNttDivergenceProbHndl}$, conjoined with `CliProcessWellBehaved`. Four
+  scope and tightness differences relative to Theorems 2a–2b apply:
+  1. **Forward Secrecy only (no PCS / post-compromise continuation):** `cliDrvSMKeygenHndlM`
+     ([`Game/StatementPqKeygenHndl.lean`](../Specifications/Game/StatementPqKeygenHndl.lean)) refuses
+     all non-`corr` SM queries (`transmit`, `chall`, `deliver`, `inject`) once `gs.tL.isSome`.
+  2. **Two-hop handshake primitive advice budget:** $D_{\mathrm{prim}} =
+     \mathrm{cliKeygenHndlPrimDesc}(D_A) = 2^{20} \cdot D_A + 2^{39} + 2^{27} + 2^{20}$ (two-hop
+     $\mathrm{ramLinkFactor}^2 = 2^{20}$), whereas $D_{\mathrm{sess}} = 2^{10} \cdot D_A + 2^{33}$
+     remains flat (exponent $1$).
+  3. **Uniform per-query answer floor:** `KeygenHndlWordRAMAdversary` uses the uniform per-query
+     answer allowance `sessionGameAnsBound d.msgLen d.maxEpochs budget.n` ($\ge n + 2^{28}$ bits on
+     every oracle query, charging $\ge 2^{22}$ Word-RAM steps/query at $w = 64$), rather than
+     Theorems 2a–2b's per-query `cliKeygenGameAnsBudget`.
+  4. **Static + active KEM decapsulation-failure term:** `pqxdhHndlKeyIndAdvantageBoundActiveδ`
+     ([`Pqxdh/Security/HndlInSec.lean`](../Specifications/Pqxdh/Security/HndlInSec.lean)) adds
+     static `kemDecapsFailureTerm S δ` ($= 2 \cdot N_{\mathrm{send\_tot}} \cdot
+     N_{\mathrm{spk\_tot}} \cdot \delta$, so the outer factor $2$ contributes
+     $4 \cdot N_{\mathrm{send\_tot}} \cdot N_{\mathrm{spk\_tot}} \cdot \delta_{\mathrm{kem}}$) in
+     addition to active $2 \cdot \mathrm{kemDecapsFailureTermActive}$, making Theorem 2c's
+     KEM-failure term looser than Theorem 2b's active-only term.
 - **Concrete Benchmarks (`libsignal_cli_pq_benchmark_clause{1,2}`, [`LibsignalCli/ConcreteBenchmark.lean`](../Specifications/LibsignalCli/ConcreteBenchmark.lean)):**
   Instantiate Theorems 2a–2b in `Assumptions → ConcreteCliGuarantee` form at `N_id = 1024`,
   `16` sessions, `64` queries and `16` epochs per session, `w = 128`, `n = 2^16`, `T_A = 2^64`,
@@ -204,8 +235,10 @@ human audit obligations (detailed in [`TRUSTED_BASE.md`](TRUSTED_BASE.md) and
   honest SPQR send coins [DEV-KFF1](DEVIATIONS.md#dev-kff1), early-epoch corruption restrictions
   [DEV-LS4](DEVIATIONS.md#dev-ls4)/[DEV-LS34](DEVIATIONS.md#dev-ls34), partnered pre-key scope
   [DEV-C11](DEVIATIONS.md#dev-c11)), the Word-RAM machine model, and the ARM64 ELF/syscall model.
-- **Classical scope:** all nine theorems in `Computational/Theorems/` assume X25519 hardness
-  ([DEV-PQ19](DEVIATIONS.md#dev-pq19)).
+- **Classical vs. post-quantum HNDL scope:** Lemmas 1–3, Theorems 2a–2b, and the benchmarks assume
+  X25519 hardness (`-D DH`), while Theorem 2c (`libsignal_cli_pq_secure_post_quantum_hndl`) proves
+  standard-model post-quantum HNDL (`-D KEM`) security against classical Word-RAM adversaries given
+  all X25519 secrets ([DEV-PQ19](DEVIATIONS.md#dev-pq19)).
 - **Explicit cryptographic/statistical caveats:** `KeyIndRoSoundMPrimAt` (`ε_ro`) in Clause 2
   ([DEV-CLI16](DEVIATIONS.md#dev-cli16)), `SampleNTT` seed non-termination on the ELF
   ([DEV-CLI22](DEVIATIONS.md#dev-cli22)), `KyberNoiseGap ε` and the `≤ 2^-255` Kyber public-key

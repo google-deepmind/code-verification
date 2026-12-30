@@ -1,0 +1,84 @@
+# Lake package for the trusted x86-64 ISA model, decoder, floating-point,
+# Linux syscalls, ELF64 process loader, and object relocation vocabulary
+# (`X86/Trusted/**` and `X86.lean`). Depends only on `AsmCore`, keeping
+# `ProofLib` and `CaseStudies` off `LEAN_PATH`.
+# Module paths are resolved from the repository root (`srcDir = ".."`), so
+# `X86.Trusted.ISA.Syntax` is `../X86/Trusted/ISA/Syntax.lean`.
+name = "x86"
+version = "0.1.0"
+srcDir = ".."
+defaultTargets = ["X86"]
+weakLeanArgs = ["-M", "12288", "-j4"]
+moreGlobalServerArgs = ["-M", "12288", "-j4"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "asm-core"
+path = "../AsmCore"
+
+[[lean_lib]]
+name = "X86"
+roots = ["X86.Trusted"]
+globs = [
+  "X86.Trusted.ISA.Syntax",
+  "X86.Trusted.ISA.CpuProfile",
+  "X86.Trusted.ISA.VecState",
+  "X86.Trusted.ISA.State",
+  "X86.Trusted.ISA.Memory",
+  "X86.Trusted.ISA.Float",
+  "X86.Trusted.ISA.DecodePrefix",
+  "X86.Trusted.ISA.DecodeSseExt",
+  "X86.Trusted.ISA.DecodeSse",
+  "X86.Trusted.ISA.DecodeAvx",
+  "X86.Trusted.ISA.DecodeVex",
+  "X86.Trusted.ISA.DecodeEvex",
+  "X86.Trusted.ISA.DecodeEvexOps",
+  "X86.Trusted.ISA.Decode",
+  "X86.Trusted.ISA.EvalAlu",
+  "X86.Trusted.ISA.EvalSse",
+  "X86.Trusted.ISA.EvalSseExt",
+  "X86.Trusted.ISA.EvalSseFp",
+  "X86.Trusted.ISA.EvalBmi",
+  "X86.Trusted.ISA.EvalAvx",
+  "X86.Trusted.ISA.EvalAvxFp",
+  "X86.Trusted.ISA.EvalCrypto",
+  "X86.Trusted.ISA.EvalOpmask",
+  "X86.Trusted.ISA.EvalEvex",
+  "X86.Trusted.ISA.EvalEvexPerm",
+  "X86.Trusted.ISA.EvalEvexInt",
+  "X86.Trusted.ISA.Eval",
+  "X86.Trusted.ISA.Semantics",
+  "X86.Trusted.ISA",
+  "X86.Trusted.Linux.State",
+  "X86.Trusted.Syscalls.Include.Uapi",
+  "X86.Trusted.Syscalls",
+  "X86.Trusted.Linux.Program",
+  "X86.Trusted.Linux.Effects",
+  "X86.Trusted.Process.Loader",
+  "X86.Trusted.Process.Semantics",
+  "X86.Trusted.Process.Effects",
+  "X86.Trusted.Process",
+  "X86.Trusted.Object.Reloc",
+  "X86.Trusted",
+  "X86",
+]
+libName = "x86_X86_Trusted"
+precompileModules = true
+
+[[lean_lib]]
+name = "SpecsX86"
+roots = ["SpecsX86"]
+globs = [
+  "SpecsX86.SepLogic",
+  "SpecsX86.Core",
+  "SpecsX86.Linux",
+  "SpecsX86.Ct",
+  "SpecsX86",
+  "SpecsX86.*",
+]
+libName = "x86_SpecsX86"
+precompileModules = true

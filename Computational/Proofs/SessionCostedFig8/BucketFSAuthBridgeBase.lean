@@ -711,7 +711,8 @@ public theorem redFSAuthMultiBucketAtomic_decQueries
     ((redFSAuthMultiBucketShallow_decQueries ℓ Pt C Dh encPt encT idOf lam (q + 1) B0 qep
         gMain la tL par idx q A hq).of_imp fun t ht => by
       rcases t with _ | ⟨_, ((((_ | _) | _) | _) | _) | _⟩ <;>
-        · simp [CryptoGames.FSAEAD.isDecQuery] at ht ⊢; try exact ht)).of_imp fun t ht => by
+        simp [CryptoGames.FSAEAD.isDecQuery] at ht ⊢
+      all_goals exact ht)).of_imp fun t ht => by
     cases t with | inl _ => simp [CryptoGames.FSAEAD.isDecQuery] at ht | inr _ => exact ht
 
 public theorem redFSAuthMultiBucketAtomic_oneADClass
@@ -844,6 +845,7 @@ public theorem redFSAuthMultiBucketProg_twoModeMultiSessBounds
           all_goals simp only [onSess, fsOutsideClass, CryptoGames.FSAEAD.queryADOutsideClass] at hx; exact hx)⟩
   }
 
+attribute [local irreducible] redFSAuthMultiBucketShallow in
 /-- `RouterAdvCompat` for `redFSAuthMultiBucketAtomic` across any prefix distribution `oa`. -/
 public theorem redFSAuthMultiBucketAtomic_routerAdvCompat
     {α : Type} (oa : ProbComp α)

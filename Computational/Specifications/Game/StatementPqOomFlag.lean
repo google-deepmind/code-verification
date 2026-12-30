@@ -42,7 +42,7 @@ def liftStateT {σ : Type} {m n : Type → Type} [MonadLiftT m n] {α : Type}
 def liftQueryImplStateT2 {ι σ₁ σ₂ : Type} {spec : OracleSpec ι} {m n : Type → Type}
     [MonadLiftT m n] (h : QueryImpl spec (StateT σ₁ (StateT σ₂ m))) :
     QueryImpl spec (StateT σ₁ (StateT σ₂ n)) :=
-  fun q s₁ s₂ => liftM (h q s₁ s₂)
+  QueryImpl.mk fun q s₁ s₂ => liftM (h q s₁ s₂)
 
 /-- Secure-messaging scheme with receive coins (`SMSchemeR`, DEV-LS1) whose `send` and `receive`
 run in a monad `M`. -/
@@ -72,7 +72,7 @@ def transmitRM (sm : SMSchemeRM M Key St Msg Coins RCoins C) (Δ qep : ℕ)
     (cfg : SM.ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C)
       (StateT (SM.GameState St Msg C) M) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -89,7 +89,7 @@ def challRM (sm : SMSchemeRM M Key St Msg Coins RCoins C) (Δ qep : ℕ)
     (cfg : SM.ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C)
       (StateT (SM.GameState St Msg C) M) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -108,7 +108,7 @@ def deliverRM (sm : SMSchemeRM M Key St Msg Coins RCoins C)
     (cfg : SM.ConfigR St Msg C) :
     QueryImpl ((Party × C) →ₒ Option (SM.RecvResult Msg))
       (StateT (SM.GameState St Msg C) M) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s ← get
     if s.win then return none
     match s.inTransit P.other c with
@@ -133,7 +133,7 @@ def injectRM (sm : SMSchemeRM M Key St Msg Coins RCoins C) (Δ qep : ℕ)
     (cfg : SM.ConfigR St Msg C) :
     QueryImpl ((Party × C) →ₒ Option (SM.RecvResult Msg))
       (StateT (SM.GameState St Msg C) M) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let s ← get
     if s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) || !(cfg.injOK c) then
       return none
@@ -156,7 +156,7 @@ def oracleImplRM (sm : SMSchemeRM M Key St Msg Coins RCoins C) (Δ qep : ℕ)
     QueryImpl (SM.spec St Msg Coins C) (StateT (SM.GameState St Msg C) M) :=
   transmitRM sm Δ qep cfg + challRM sm Δ qep cfg + deliverRM sm cfg +
     injectRM sm Δ qep cfg +
-    ((fun P => liftStateT (SM.corrR cfg P)) :
+    ((QueryImpl.mk fun P => liftStateT (SM.corrR cfg P)) :
       QueryImpl (Party →ₒ Option St) (StateT (SM.GameState St Msg C) M))
 
 end Oracles
@@ -171,7 +171,7 @@ def cliOracleImplRM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     QueryImpl (SM.spec St Msg Coins C) (StateT (SM.GameState St' Msg C) M) :=
   transmitRM sm Δ qep cfg + challRM sm Δ qep cfg + deliverRM sm cfg +
     injectRM sm Δ qep cfg +
-    ((fun P => liftStateT (Option.map proj <$> SM.corrR cfg P)) :
+    ((QueryImpl.mk fun P => liftStateT (Option.map proj <$> SM.corrR cfg P)) :
       QueryImpl (Party →ₒ Option St) (StateT (SM.GameState St' Msg C) M))
 
 end CryptoVerification.E2E

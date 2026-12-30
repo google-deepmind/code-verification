@@ -51,7 +51,7 @@ public structure FSMultiBucketAuthState (T RSt K I E : Type) where
     (x : AdversaryComp SS RS (Header T) M E α) :
     HM (FSMultiSpec SS RS T M E) (FSMultiBucketAuthState T RSt K I E) α :=
   let liftImpl : QueryImpl (unifSpec + _root_.CryptoGames.FSAEAD.spec SS RS (Header T) M E)
-      (TComp (FSMultiSpec SS RS T M E)) := fun
+      (TComp (FSMultiSpec SS RS T M E)) := QueryImpl.mk fun
     | .inl n => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n)
     | .inr q => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inr ⟨sIdx, q⟩)
   StateT.lift (simulateQ liftImpl x)
@@ -313,9 +313,9 @@ public abbrev FSMultiBucketAuthEState (Γ T RSt SS RS M E K I : Type) :=
   let M' := StateT (FSMultiBucketAuthEState Γ T RSt SS RS M E K I)
     (OracleComp (unifSpec + FSMultiSpec SS RS T M E))
   let i₀ : QueryImpl unifSpec M' :=
-    fun n => StateT.lift (query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n))
+    QueryImpl.mk fun n => StateT.lift (query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n))
   let i₁ : QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E)) M' :=
-    fun ⟨P, m, r⟩ => do
+    QueryImpl.mk fun ⟨P, m, r⟩ => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win then return none
       match es0.g.epMgmt (2 + Δcka) qep P r.isSome with
@@ -330,14 +330,14 @@ public abbrev FSMultiBucketAuthEState (Γ T RSt SS RS M E K I : Type) :=
           set ({ es0 with g := s₁.record (2 + Δcka) P st' recE false, h := h' }, winEp0)
           return some ct
   let i₂ : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E)) M' :=
-    fun _ => pure none
+    QueryImpl.mk fun _ => pure none
   let i₃ : QueryImpl ((Party × (Header T × E)) →ₒ Option (_root_.CryptoGames.SM.RecvResult M)) M' :=
-    fun x => do
+    QueryImpl.mk fun x => do
       let (es0, winEp0) ← get
       let (out, es') ← StateT.lift ((deliverE hk maxSkip cfg x).run es0)
       set (es', winEp0); return out
   let i₄ : QueryImpl ((Party × (Header T × E)) →ₒ Option (_root_.CryptoGames.SM.RecvResult M)) M' :=
-    fun x => do
+    QueryImpl.mk fun x => do
       let (es0, winEp0) ← get
       let wasWin := es0.g.win
       let isNewForged :=
@@ -347,7 +347,7 @@ public abbrev FSMultiBucketAuthEState (Γ T RSt SS RS M E K I : Type) :=
         if !wasWin && es'.g.win && (gMain || isNewForged) then some x.2.1.1 else winEp0
       set (es', winEp'); return out
   let i₅ : QueryImpl (Party →ₒ Option (PartyState Γ T RSt SS RS)) M' :=
-    fun P => do
+    QueryImpl.mk fun P => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win || !(es0.g.corrAllowed P) then return none
       let s₁ := es0.g.afterCorr P

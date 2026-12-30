@@ -684,7 +684,7 @@ theorem eqDist_keySlot_fresh {K HS₁ HS₂ : Type} [SampleableType K]
 @[expose] def keySlotFixedImpl {K : Type} (ks : ℕ → K) :
     QueryImpl (unifSpec + multiSessSpec (keySlotSpec K)) ProbComp :=
   QueryImpl.ofLift unifSpec ProbComp +
-    (fun q : (multiSessSpec (keySlotSpec K)).Domain => pure (ks q.1) :
+    (QueryImpl.mk fun q : (multiSessSpec (keySlotSpec K)).Domain => pure (ks q.1) :
       QueryImpl (multiSessSpec (keySlotSpec K)) ProbComp)
 
 theorem simulateQ_sessLift_keySlotImpl_run {K α : Type} (ks : ℕ → K)

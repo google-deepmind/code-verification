@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhCouplingB -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure
 
@@ -38,7 +38,7 @@ attribute [local supp_simp] StateT.run_bind StateT.run_get StateT.run_set StateT
 /-- Build a `KeyInd` `QueryImpl` on `KeyIndLazyState S` from a view-level step function. -/
 @[expose] def mkLazyKeyIndImpl (eagerRoHonest eagerRand : Bool) (S : Setup)
     (stepView : KeyIndQuery S → KeyIndAdvCutoffState S → ProbComp (LazyPost × KeyIndAdvCutoffState S)) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndLazyState S) ProbComp) := fun q =>
+    QueryImpl (keyIndSpec S) (StateT (KeyIndLazyState S) ProbComp) := QueryImpl.mk fun q =>
   StateT.mk fun lst => do
     let (post, lst1) ← liftTagView (stepView q) lst
     runLazyPost eagerRoHonest eagerRand S post lst1

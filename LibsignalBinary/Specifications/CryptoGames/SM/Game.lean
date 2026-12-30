@@ -292,7 +292,7 @@ def samIfNec (r : Option Coins) : ProbComp (Coins × Bool) :=
 
 /-- ACD19 Fig. 2 `transmit-P(m, r)`. -/
 def transmitImpl : QueryImpl ((Party × Msg × Option Coins) →ₒ Option C) GameM :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     if s.win then return none
     let (coins, bad) ← (samIfNec r : ProbComp _)
@@ -310,7 +310,7 @@ def transmitImpl : QueryImpl ((Party × Msg × Option Coins) →ₒ Option C) Ga
 `|m₀| = |m₁|` check; fixed-length message types suffer no gap, while variable-length leakage must be
 reflected in `Msg`. -/
 def challImpl : QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C) GameM :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     if s.win then return none
     let (coins, bad) ← (samIfNec r : ProbComp _)

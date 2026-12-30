@@ -63,7 +63,7 @@ open SignalPqxdh (
     single-scalar X25519/XEdDSA identities as in `pqxdhKeyIndImpl1KeyReal`, `.roQuery` disabled,
     and `.revealDhSecrets` returning all honestly generated X25519 secret scalars. -/
 @[expose] def pqxdhHndlKeyIndImpl1Key (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .initPrin u => do
     let st ← get
@@ -152,7 +152,7 @@ structure KemIndCcaAdv where
   let some (ss0, ctStar) := P.kemEncaps pk r | do let coin ← $ᵗ Bool; return coin
   let ss1 ← sampleBytes32
   let ssStar := if b then ss0 else ss1
-  let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
+  let decImpl : QueryImpl kemCcaSpec ProbComp := QueryImpl.mk fun (.decaps ct) =>
     if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps sk ct)
   let b' ← simulateQ (primBaseImpl P + decImpl) (A.run pk ctStar ssStar)
   return (b' == b)
@@ -198,7 +198,7 @@ structure HkdfPrfAdv where
 @[expose] noncomputable def hkdfPrfExp (P : Primitives) (A : HkdfPrfAdv) : ProbComp Bool := do
   let b ← $ᵗ Bool
   let ss ← sampleBytes32
-  let prfImpl : QueryImpl hkdfPrfSpec (StateT (List (Bytes × DRKey)) ProbComp) := fun (.eval pfx) => do
+  let prfImpl : QueryImpl hkdfPrfSpec (StateT (List (Bytes × DRKey)) ProbComp) := QueryImpl.mk fun (.eval pfx) => do
     if b then
       return P.hkdfDerive96 (pfx ++ ss)
     else
@@ -610,7 +610,7 @@ theorem kemIndCca_const_eq_zero (P : Primitives) (b₀ : Bool) :
     let some (ss0, ctStar) := P.kemEncaps pk r | do let coin ← $ᵗ Bool; return coin
     let ss1 ← sampleBytes32
     let _ssStar := if b then ss0 else ss1
-    let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
+    let decImpl : QueryImpl kemCcaSpec ProbComp := QueryImpl.mk fun (.decaps ct) =>
       if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps sk ct)
     let b' ← simulateQ (primBaseImpl P + decImpl) (pure b₀)
     return (b' == b)

@@ -1172,6 +1172,250 @@ private theorem threadRel_iter_else_aux {w : ℕ} {enc : (b : S.Base) → S.den 
       exact ⟨a, ha, by rw [← hm]; simp only [exprWork]; exact congrArg (0 + (n + 1) * ·) (congrArg sSup (iter_dynX_set_eq bodyR bodyL n ρ (evalEnvMap σS ρ) a (rS.eval ρ) (hIterEval ρ a (rS.eval ρ)) (hbDyn ρ)).symm)⟩
     · exact ⟨(a, rS.eval ρ), mem_gsupp_bind_pair_iff.mpr ⟨ha, rfl⟩, by rw [← hm]; simp only [exprWork]; exact congrArg (0 + (n + 1) * ·) (congrArg sSup (iter_dynX_set_eq bodyR bodyL n ρ (evalEnvMap σS ρ) a (rS.eval ρ) (hIterEval ρ a (rS.eval ρ)) (hbDyn ρ)))⟩
 
+private theorem threadRel_bind_pair_aux {w : ℕ} {enc : (b : S.Base) → S.den b → List Bool} {Af : AnsPred I} {Wdf : SiteD O I}
+    {Γ Δ : List (Ty S)} {t rStTy : Ty S} (σS : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (hσS : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (σS v) = true)
+    (rS : Expr O Δ rStTy) (rW : Expr O (t :: Δ) rStTy) (hrW : isWireOnly rW = true)
+    (hrEval : ∀ (ρ : Env Δ) (x : t.denote), rW.eval (.cons x ρ) = rS.eval ρ)
+    (cL : Comp O I Γ t) :
+    ThreadRel w enc Af Wdf σS rS cL (.bind (substComp σS cL) (.ret (.pair (.var .zero) rW))) := by
+  refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
+  · simp only [wireEval, wireEval_substComp σS]; exact bind_congr fun x => by simp [Expr.eval, hrEval]
+  · have hfMid := (compFitsW_substComp_of_wire w enc Af σS cL ρ hσS).mpr hfL
+    exact ⟨hfMid, fun x hx => ⟨compFitsW_val w enc Af _ ρ hρ hfMid x hx, trivial, exprFitsW_of_isWireOnly w enc rW hrW (.cons x ρ)⟩⟩
+  · dsimp only [dynX]
+    have hs0 : sSup ((fun x => exprWork Wdf.f (.pair (.var (t := t) .zero) rW) (.cons x ρ)) '' gsupp _ Af (wireEval (substComp σS cL) ρ)) = 0 :=
+      Nat.eq_zero_of_le_zero (csSup_le' fun _ ⟨x, _, hx⟩ => hx ▸ (by change 0 + exprWork Wdf.f rW (.cons x ρ) ≤ 0; rw [Nat.zero_add, exprWork_of_noOpExpr Wdf.f rW (noOpExpr_of_isWireOnly rW hrW)]))
+    rw [hs0, Nat.add_zero, dynX_substComp_of_wire Af Wdf σS cL ρ hσS]
+
+private theorem threadRel_ret_pair_aux {w : ℕ} {enc : (b : S.Base) → S.den b → List Bool} {Af : AnsPred I} {Wdf : SiteD O I}
+    {Γ Δ : List (Ty S)} {t rStTy : Ty S} (σS : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (hσS : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (σS v) = true)
+    (rS : Expr O Δ rStTy) (hrS : isWireOnly rS = true) (eS : Expr O Δ t) (cL : Comp O I Γ t)
+    (hSub : Comp.ret eS = substComp σS cL) :
+    ThreadRel w enc Af Wdf σS rS cL (.ret (.pair eS rS)) := by
+  refine ⟨fun ρ => ?_, fun ρ _ hfL => ?_, fun ρ => ?_⟩
+  · have hwE := (congrArg (fun c => wireEval c ρ) hSub).trans (wireEval_substComp σS cL ρ)
+    simp only [wireEval, Expr.eval] at hwE ⊢; rw [← hwE]; rfl
+  · have hfE : compFitsW w enc Af (.ret eS) ρ := by rw [hSub]; exact (compFitsW_substComp_of_wire w enc Af σS cL ρ hσS).mpr hfL
+    exact ⟨hfE, exprFitsW_of_isWireOnly w enc rS hrS ρ⟩
+  · have hdE := (congrArg (fun c => dynX Af Wdf c ρ) hSub).trans (dynX_substComp_of_wire Af Wdf σS cL ρ hσS)
+    dsimp only [dynX, exprWork]; rw [exprWork_of_noOpExpr Wdf.f rS (noOpExpr_of_isWireOnly rS hrS), Nat.add_zero]; exact hdE
+
+private theorem threadRel_bind_ret_pair_aux {w : ℕ} {enc : (b : S.Base) → S.den b → List Bool} {Af : AnsPred I} {Wdf : SiteD O I}
+    {Γ Δ : List (Ty S)} {t rStTy : Ty S} (σS : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (hσS : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (σS v) = true)
+    (rS : Expr O Δ rStTy) (hrS : isWireOnly rS = true) (cL : Comp O I Γ t) :
+    ThreadRel w enc Af Wdf σS rS cL (.bind (substComp σS cL) (.bind (.ret (exprWk1 (a := t) rS)) (.ret (.pair (.var (.succ .zero)) (.var .zero))))) := by
+  let rSW := exprWk1 (a := t) rS
+  have hrWk : isWireOnly rSW = true := by dsimp only [rSW, exprWk1]; rw [isWireOnly_renameM]; exact hrS
+  refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
+  · simp only [wireEval, wireEval_substComp σS]; exact bind_congr fun x => by simp [Expr.eval, exprWk1_eval]
+  · have hfMid := (compFitsW_substComp_of_wire w enc Af σS cL ρ hσS).mpr hfL
+    refine ⟨hfMid, fun x hx => ⟨compFitsW_val w enc Af _ ρ hρ hfMid x hx, exprFitsW_of_isWireOnly w enc rSW hrWk (.cons x ρ), fun y hy => ?_⟩⟩
+    cases mem_gsupp_pure hy
+    exact ⟨exprFitsW_val w enc rSW (.cons x ρ) ⟨compFitsW_val w enc Af _ ρ hρ hfMid x hx, hρ⟩ (exprFitsW_of_isWireOnly w enc rSW hrWk (.cons x ρ)), trivial, trivial⟩
+  · dsimp only [dynX]
+    have hs0 : sSup ((fun x : t.denote => exprWork Wdf.f rSW (.cons x ρ) +
+          sSup ((fun y => exprWork Wdf.f (.pair (.var (t := t) (.succ .zero)) (.var (t := rStTy) .zero)) (.cons y (.cons x ρ))) ''
+            gsupp _ Af (wireEval (.ret rSW : Comp O I (t :: Δ) rStTy) (.cons x ρ)))) '' gsupp _ Af (wireEval (substComp σS cL) ρ)) = 0 :=
+      Nat.eq_zero_of_le_zero (csSup_le' fun _ ⟨x, _, h⟩ => by
+        dsimp only at h
+        rw [← h, exprWork_of_noOpExpr Wdf.f rSW (noOpExpr_of_isWireOnly _ hrWk), Nat.zero_add]
+        exact csSup_le' fun _ ⟨_, _, h'⟩ => h' ▸ le_rfl)
+    rw [hs0, Nat.add_zero, dynX_substComp_of_wire Af Wdf σS cL ρ hσS]
+
+private theorem threadRel_ite_then_aux {w : ℕ} {enc : (b : S.Base) → S.den b → List Bool} {Af : AnsPred I} {Wdf : SiteD O I}
+    {Γ Δ : List (Ty S)} {t rStTy : Ty S} (σS : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (hσS : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (σS v) = true)
+    (rS : Expr O Δ rStTy) (bL : Expr O Γ .bool) (bR : Expr O Δ .bool) (hbSub : bR = substExpr σS bL)
+    (cL dL : Comp O I Γ t) (cR dR : Comp O I Δ (.prod t rStTy))
+    (hc : ThreadRel w enc Af Wdf σS rS cL cR) (hd : ThreadRel w enc Af Wdf σS rS dL dR) :
+    ThreadRel w enc Af Wdf σS rS (.ite bL cL dL) (.ite bR cR dR) := by
+  refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
+  · simp only [wireEval, hbSub, substExpr_eval]; cases bL.eval (evalEnvMap σS ρ) <;> [exact hd.eval ρ; exact hc.eval ρ]
+  · simp only [compFitsW, hbSub, substExpr_eval, exprFitsW_substExpr_iff_of_wire w enc σS bL ρ hσS]; refine ⟨hfL.1, ?_⟩
+    cases hb : bL.eval (evalEnvMap σS ρ) <;> simp only [compFitsW, hb] at hfL
+    · exact hd.fits ρ hρ hfL.2
+    · exact hc.fits ρ hρ hfL.2
+  · simp only [dynX, hbSub, substExpr_eval, exprWork_substExpr_of_wire Wdf.f σS bL ρ hσS]
+    cases bL.eval (evalEnvMap σS ρ) <;> simp [hc.dyn ρ, hd.dyn ρ]
+
+private theorem threadRel_caseOpt_then_aux {w : ℕ} {enc : (b : S.Base) → S.den b → List Bool} {Af : AnsPred I} {Wdf : SiteD O I}
+    {Γ Δ : List (Ty S)} {a t rStTy : Ty S}
+    (σS : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (hσS : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (σS v) = true)
+    (σS1 : ∀ ⦃u⦄, Var (a :: Γ) u → Expr O (a :: Δ) u)
+    (hev1 : ∀ (x : a.denote) (ρ : Env Δ), evalEnvMap σS1 (.cons x ρ) = .cons x (evalEnvMap σS ρ))
+    (rS : Expr O Δ rStTy) (rS1 : Expr O (a :: Δ) rStTy)
+    (hrWk : ∀ (x : a.denote) (ρ : Env Δ), rS1.eval (.cons x ρ) = rS.eval ρ)
+    (eL : Expr O Γ (.opt a)) (eR : Expr O Δ (.opt a)) (heSub : eR = substExpr σS eL)
+    (nL : Comp O I Γ t) (nR : Comp O I Δ (.prod t rStTy))
+    (sL : Comp O I (a :: Γ) t) (sR : Comp O I (a :: Δ) (.prod t rStTy))
+    (hn : ThreadRel w enc Af Wdf σS rS nL nR) (hs : ThreadRel w enc Af Wdf σS1 rS1 sL sR) :
+    ThreadRel w enc Af Wdf σS rS (.caseOpt eL nL sL) (.caseOpt eR nR sR) := by
+  refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
+  · simp only [wireEval, heSub, substExpr_eval]
+    cases eL.eval (evalEnvMap σS ρ) with | none => exact hn.eval ρ | some x => dsimp only; rw [hs.eval (.cons x ρ), hev1, hrWk]
+  · simp only [compFitsW, heSub, substExpr_eval, exprFitsW_substExpr_iff_of_wire w enc σS eL ρ hσS]; refine ⟨hfL.1, ?_⟩
+    have hfx := exprFitsW_val w enc eL (evalEnvMap σS ρ) (envFitsW_evalEnvMap_of_wire w enc σS ρ hσS hρ) hfL.1
+    cases he : eL.eval (evalEnvMap σS ρ) with
+    | none => simp only [compFitsW, he] at hfL; exact hn.fits ρ hρ hfL.2
+    | some x => simp only [compFitsW, he] at hfL; rw [he] at hfx; exact hs.fits (.cons x ρ) ⟨hfx, hρ⟩ (by rw [hev1]; exact hfL.2)
+  · simp only [dynX, heSub, substExpr_eval, exprWork_substExpr_of_wire Wdf.f σS eL ρ hσS]
+    cases eL.eval (evalEnvMap σS ρ) with | none => simp [hn.dyn ρ] | some x => simp [hs.dyn (.cons x ρ), hev1]
+
+private theorem threadRel_caseOpt_else_aux {w : ℕ} {enc : (b : S.Base) → S.den b → List Bool} {Af : AnsPred I} {Wdf : SiteD O I}
+    {Γ Δ : List (Ty S)} {a t rStTy : Ty S}
+    (σS : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (hσS : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (σS v) = true)
+    (σS1 : ∀ ⦃u⦄, Var (a :: Γ) u → Expr O (a :: Δ) u)
+    (hev1 : ∀ (x : a.denote) (ρ : Env Δ), evalEnvMap σS1 (.cons x ρ) = .cons x (evalEnvMap σS ρ))
+    (rS : Expr O Δ rStTy) (rS1 : Expr O (a :: Δ) rStTy)
+    (hrWk : ∀ (x : a.denote) (ρ : Env Δ), rS1.eval (.cons x ρ) = rS.eval ρ)
+    (eC : Comp O I Γ (.opt a))
+    (nL : Comp O I Γ t) (nR : Comp O I Δ (.prod t rStTy))
+    (sL : Comp O I (a :: Γ) t) (sR : Comp O I (a :: Δ) (.prod t rStTy))
+    (hn : ThreadRel w enc Af Wdf σS rS nL nR) (hs : ThreadRel w enc Af Wdf σS1 rS1 sL sR) :
+    ThreadRel w enc Af Wdf σS rS
+      (.bind eC (.caseOpt (.var .zero) nL.wk1 (sL.renameM (liftRen (fun ⦃_⦄ v => .succ v)))))
+      (.bind (substComp σS eC) (.caseOpt (.var .zero) nR.wk1 (sR.renameM (liftRen (fun ⦃_⦄ v => .succ v))))) := by
+  refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
+  · simp only [wireEval, wireEval_substComp σS, bind_assoc]
+    exact bind_congr fun v => by cases v with | none => simp only [Expr.eval, Env.get, wireEval_wk1]; exact hn.eval ρ | some x => simp only [Expr.eval, Env.get, wireEval_renLift1]; rw [hs.eval (.cons x ρ), hev1, hrWk]
+  · obtain ⟨hfe, hfk⟩ := hfL; have hfeR := (compFitsW_substComp_of_wire w enc Af σS eC ρ hσS).mpr hfe
+    refine ⟨hfeR, fun v hv => ?_⟩; rw [wireEval_substComp σS] at hv
+    have hfv := compFitsW_val w enc Af _ ρ hρ hfeR v (by rwa [wireEval_substComp σS])
+    refine ⟨hfv, trivial, ?_⟩; have hk0 := (hfk v hv).2.2
+    cases v with
+    | none => simp only [Expr.eval, Env.get, compFitsW_wk1] at hk0 ⊢; exact hn.fits ρ hρ hk0
+    | some x => simp only [Expr.eval, Env.get, compFitsW_renLift1] at hk0 ⊢; exact hs.fits (.cons x ρ) ⟨hfv, hρ⟩ (by rw [hev1]; exact hk0)
+  · simp only [dynX, wireEval_substComp σS, dynX_substComp_of_wire Af Wdf σS eC ρ hσS]
+    refine congrArg (_ + ·) (congrArg sSup (congrArg (· '' _) (funext fun v => ?_)))
+    cases v with | none => simp only [exprWork, Nat.zero_add, Expr.eval, Env.get, Option.elim, dynX_wk1]; exact hn.dyn ρ | some x => simp only [exprWork, Nat.zero_add, Expr.eval, Env.get, Option.elim, dynX_renLift1]; rw [hs.dyn (.cons x ρ), hev1]
+
+private theorem threadRel_caseSum_then_aux {w : ℕ} {enc : (b : S.Base) → S.den b → List Bool} {Af : AnsPred I} {Wdf : SiteD O I}
+    {Γ Δ : List (Ty S)} {a b t rStTy : Ty S}
+    (σS : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (hσS : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (σS v) = true)
+    (σSa : ∀ ⦃u⦄, Var (a :: Γ) u → Expr O (a :: Δ) u) (σSb : ∀ ⦃u⦄, Var (b :: Γ) u → Expr O (b :: Δ) u)
+    (heva : ∀ (x : a.denote) (ρ : Env Δ), evalEnvMap σSa (.cons x ρ) = .cons x (evalEnvMap σS ρ))
+    (hevb : ∀ (y : b.denote) (ρ : Env Δ), evalEnvMap σSb (.cons y ρ) = .cons y (evalEnvMap σS ρ))
+    (rS : Expr O Δ rStTy) (rSa : Expr O (a :: Δ) rStTy) (rSb : Expr O (b :: Δ) rStTy)
+    (hrWka : ∀ (x : a.denote) (ρ : Env Δ), rSa.eval (.cons x ρ) = rS.eval ρ)
+    (hrWkb : ∀ (y : b.denote) (ρ : Env Δ), rSb.eval (.cons y ρ) = rS.eval ρ)
+    (eL : Expr O Γ (.sum a b)) (eR : Expr O Δ (.sum a b)) (heSub : eR = substExpr σS eL)
+    (lL : Comp O I (a :: Γ) t) (lR : Comp O I (a :: Δ) (.prod t rStTy))
+    (rL : Comp O I (b :: Γ) t) (rR : Comp O I (b :: Δ) (.prod t rStTy))
+    (hl : ThreadRel w enc Af Wdf σSa rSa lL lR) (hr' : ThreadRel w enc Af Wdf σSb rSb rL rR) :
+    ThreadRel w enc Af Wdf σS rS (.caseSum eL lL rL) (.caseSum eR lR rR) := by
+  refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
+  · simp only [wireEval, heSub, substExpr_eval]
+    cases eL.eval (evalEnvMap σS ρ) with | inl x => dsimp only; rw [hl.eval (.cons x ρ), heva, hrWka] | inr y => dsimp only; rw [hr'.eval (.cons y ρ), hevb, hrWkb]
+  · simp only [compFitsW, heSub, substExpr_eval, exprFitsW_substExpr_iff_of_wire w enc σS eL ρ hσS]; refine ⟨hfL.1, ?_⟩
+    have hfx := exprFitsW_val w enc eL (evalEnvMap σS ρ) (envFitsW_evalEnvMap_of_wire w enc σS ρ hσS hρ) hfL.1
+    cases he : eL.eval (evalEnvMap σS ρ) with
+    | inl x => simp only [compFitsW, he] at hfL; rw [he] at hfx; exact hl.fits (.cons x ρ) ⟨hfx, hρ⟩ (by rw [heva]; exact hfL.2)
+    | inr y => simp only [compFitsW, he] at hfL; rw [he] at hfx; exact hr'.fits (.cons y ρ) ⟨hfx, hρ⟩ (by rw [hevb]; exact hfL.2)
+  · simp only [dynX, heSub, substExpr_eval, exprWork_substExpr_of_wire Wdf.f σS eL ρ hσS]
+    cases eL.eval (evalEnvMap σS ρ) with | inl x => simp [hl.dyn (.cons x ρ), heva] | inr y => simp [hr'.dyn (.cons y ρ), hevb]
+
+private theorem threadRel_caseSum_else_aux {w : ℕ} {enc : (b : S.Base) → S.den b → List Bool} {Af : AnsPred I} {Wdf : SiteD O I}
+    {Γ Δ : List (Ty S)} {a b t rStTy : Ty S}
+    (σS : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (hσS : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (σS v) = true)
+    (σSa : ∀ ⦃u⦄, Var (a :: Γ) u → Expr O (a :: Δ) u) (σSb : ∀ ⦃u⦄, Var (b :: Γ) u → Expr O (b :: Δ) u)
+    (heva : ∀ (x : a.denote) (ρ : Env Δ), evalEnvMap σSa (.cons x ρ) = .cons x (evalEnvMap σS ρ))
+    (hevb : ∀ (y : b.denote) (ρ : Env Δ), evalEnvMap σSb (.cons y ρ) = .cons y (evalEnvMap σS ρ))
+    (rS : Expr O Δ rStTy) (rSa : Expr O (a :: Δ) rStTy) (rSb : Expr O (b :: Δ) rStTy)
+    (hrWka : ∀ (x : a.denote) (ρ : Env Δ), rSa.eval (.cons x ρ) = rS.eval ρ)
+    (hrWkb : ∀ (y : b.denote) (ρ : Env Δ), rSb.eval (.cons y ρ) = rS.eval ρ)
+    (eC : Comp O I Γ (.sum a b))
+    (lL : Comp O I (a :: Γ) t) (lR : Comp O I (a :: Δ) (.prod t rStTy))
+    (rL : Comp O I (b :: Γ) t) (rR : Comp O I (b :: Δ) (.prod t rStTy))
+    (hl : ThreadRel w enc Af Wdf σSa rSa lL lR) (hr' : ThreadRel w enc Af Wdf σSb rSb rL rR) :
+    ThreadRel w enc Af Wdf σS rS
+      (.bind eC (.caseSum (.var .zero) (lL.renameM (liftRen (fun ⦃_⦄ v => .succ v))) (rL.renameM (liftRen (fun ⦃_⦄ v => .succ v)))))
+      (.bind (substComp σS eC) (.caseSum (.var .zero) (lR.renameM (liftRen (fun ⦃_⦄ v => .succ v))) (rR.renameM (liftRen (fun ⦃_⦄ v => .succ v))))) := by
+  refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
+  · simp only [wireEval, wireEval_substComp σS, bind_assoc]
+    exact bind_congr fun v => by cases v with | inl x => simp only [Expr.eval, Env.get, wireEval_renLift1]; rw [hl.eval (.cons x ρ), heva, hrWka] | inr y => simp only [Expr.eval, Env.get, wireEval_renLift1]; rw [hr'.eval (.cons y ρ), hevb, hrWkb]
+  · obtain ⟨hfe, hfk⟩ := hfL; have hfeR := (compFitsW_substComp_of_wire w enc Af σS eC ρ hσS).mpr hfe
+    refine ⟨hfeR, fun v hv => ?_⟩; rw [wireEval_substComp σS] at hv
+    have hfv := compFitsW_val w enc Af _ ρ hρ hfeR v (by rwa [wireEval_substComp σS])
+    refine ⟨hfv, trivial, ?_⟩; have hk0 := (hfk v hv).2.2
+    cases v with
+    | inl x => simp only [Expr.eval, Env.get, compFitsW_renLift1] at hk0 ⊢; exact hl.fits (.cons x ρ) ⟨hfv, hρ⟩ (by rw [heva]; exact hk0)
+    | inr y => simp only [Expr.eval, Env.get, compFitsW_renLift1] at hk0 ⊢; exact hr'.fits (.cons y ρ) ⟨hfv, hρ⟩ (by rw [hevb]; exact hk0)
+  · simp only [dynX, wireEval_substComp σS, dynX_substComp_of_wire Af Wdf σS eC ρ hσS]
+    refine congrArg (_ + ·) (congrArg sSup (congrArg (· '' _) (funext fun v => ?_)))
+    cases v with | inl x => simp only [exprWork, Nat.zero_add, Expr.eval, Env.get, Sum.elim, dynX_renLift1]; rw [hl.dyn (.cons x ρ), heva] | inr y => simp only [exprWork, Nat.zero_add, Expr.eval, Env.get, Sum.elim, dynX_renLift1]; rw [hr'.dyn (.cons y ρ), hevb]
+
+private theorem threadRel_iter_then_aux {w : ℕ} {enc : (b : S.Base) → S.den b → List Bool} {Af : AnsPred I} {Wdf : SiteD O I}
+    {Γ Δ : List (Ty S)} {t rStTy : Ty S}
+    (σS : ∀ ⦃v⦄, Var Γ v → Expr O Δ v) (hσS : ∀ ⦃v⦄ (x : Var Γ v), isWireOnly (σS x) = true)
+    (rS : Expr O Δ rStTy) (hrS : isWireOnly rS = true) (n : ℕ)
+    (eL : Expr O Γ t) (eR : Expr O Δ t) (heSub : eR = substExpr σS eL)
+    (bodyL : Comp O I (t :: Γ) t) (bodyR : Comp O I (.prod t rStTy :: Δ) (.prod t rStTy))
+    (hIterEval : ∀ ρ a (rv : rStTy.denote) (k : ℕ), iterM (fun p => wireEval bodyR (.cons p ρ)) k (a, rv) =
+      iterM (fun x => wireEval bodyL (.cons x (evalEnvMap σS ρ))) k a >>= fun a' => pure (a', rv))
+    (hbFits : ∀ ρ (p : t.denote × rStTy.denote), EnvFitsW w enc (.cons (t := .prod t rStTy) p ρ) →
+      compFitsW w enc Af bodyL (.cons p.1 (evalEnvMap σS ρ)) → compFitsW w enc Af bodyR (.cons (t := .prod t rStTy) p ρ))
+    (hbDyn : ∀ ρ (p : t.denote × rStTy.denote), dynX Af Wdf bodyR (.cons p ρ) = dynX Af Wdf bodyL (.cons p.1 (evalEnvMap σS ρ))) :
+    ThreadRel w enc Af Wdf σS rS (.iter (n + 1) eL bodyL) (.iter (n + 1) (.pair eR rS) bodyR) := by
+  refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
+  · simp only [wireEval, Expr.eval, heSub, substExpr_eval]; exact hIterEval ρ (eL.eval (evalEnvMap σS ρ)) (rS.eval ρ) (n + 1)
+  · obtain ⟨hfn, hfe, hfIter⟩ := hfL
+    refine ⟨hfn, ⟨heSub ▸ (exprFitsW_substExpr_iff_of_wire w enc σS eL ρ hσS).mpr hfe, exprFitsW_of_isWireOnly w enc rS hrS ρ⟩, fun j hj p hp => ?_⟩
+    simp only [Expr.eval, heSub, substExpr_eval, hIterEval, mem_gsupp_bind_pair_iff] at hp; obtain ⟨hxa, hpr⟩ := hp
+    have hfp : ValFitsW w enc (.prod _ rStTy) p := ⟨(hfIter j hj p.1 hxa).1, hpr ▸ exprFitsW_val w enc rS ρ hρ (exprFitsW_of_isWireOnly w enc rS hrS ρ)⟩
+    exact ⟨hfp, hbFits ρ p ⟨hfp, hρ⟩ (hfIter j hj p.1 hxa).2⟩
+  · simp only [dynX, exprWork, heSub, exprWork_substExpr_of_wire Wdf.f σS eL ρ hσS, exprWork_of_noOpExpr Wdf.f rS (noOpExpr_of_isWireOnly rS hrS), Nat.add_zero, Expr.eval, substExpr_eval]
+    congr 1; congr 1; congr 1; ext m
+    refine ⟨fun ⟨j, hj, p, hp, hm⟩ => ?_, fun ⟨j, hj, x, hx, hm⟩ => ?_⟩
+    · rw [hIterEval, mem_gsupp_bind_pair_iff] at hp; exact ⟨j, hj, p.1, hp.1, hm ▸ hbDyn ρ p⟩
+    · exact ⟨j, hj, (x, rS.eval ρ), by rw [hIterEval, mem_gsupp_bind_pair_iff]; exact ⟨hx, rfl⟩, hm ▸ (hbDyn ρ (x, rS.eval ρ)).symm⟩
+
+private theorem threadRel_foldM_then_aux {w : ℕ} {enc : (b : S.Base) → S.den b → List Bool} {Af : AnsPred I} {Wdf : SiteD O I}
+    {Γ Δ : List (Ty S)} {a u rStTy : Ty S}
+    (σS : ∀ ⦃v⦄, Var Γ v → Expr O Δ v) (hσS : ∀ ⦃v⦄ (x : Var Γ v), isWireOnly (σS x) = true)
+    (rS : Expr O Δ rStTy) (hrS : isWireOnly rS = true) (Kc : ℕ)
+    (lL : Expr O Γ (.list a)) (lR : Expr O Δ (.list a)) (hlSub : lR = substExpr σS lL)
+    (zL : Expr O Γ u) (zR : Expr O Δ u) (hzSub : zR = substExpr σS zL)
+    (fL : Comp O I (a :: u :: Γ) u) (fR : Comp O I (a :: .prod u rStTy :: Δ) (.prod u rStTy))
+    (hFoldEval : ∀ ρ xs b (rv : rStTy.denote), foldML (fun x p => wireEval fR (.cons x (.cons p ρ))) (b, rv) xs =
+      foldML (fun x acc => wireEval fL (.cons x (.cons acc (evalEnvMap σS ρ)))) b xs >>= fun b' => pure (b', rv))
+    (hfFits : ∀ ρ (x : a.denote) (p : u.denote × rStTy.denote), EnvFitsW w enc (.cons x (.cons (t := .prod u rStTy) p ρ)) →
+      compFitsW w enc Af fL (.cons x (.cons p.1 (evalEnvMap σS ρ))) → compFitsW w enc Af fR (.cons x (.cons (t := .prod u rStTy) p ρ)))
+    (hfDyn : ∀ ρ (x : a.denote) (p : u.denote × rStTy.denote), dynX Af Wdf fR (.cons x (.cons p ρ)) = dynX Af Wdf fL (.cons x (.cons p.1 (evalEnvMap σS ρ)))) :
+    ThreadRel w enc Af Wdf σS rS (.foldM (Kc + 1) lL zL fL) (.foldM (Kc + 1) lR (.pair zR rS) fR) := by
+  refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
+  · simp only [wireEval, Expr.eval, hlSub, hzSub, substExpr_eval]; exact hFoldEval ρ ((lL.eval (evalEnvMap σS ρ)).take (Kc + 1)) (zL.eval (evalEnvMap σS ρ)) (rS.eval ρ)
+  · obtain ⟨hfK, hfl, hfz, hfStep⟩ := hfL
+    refine ⟨hfK, hlSub ▸ (exprFitsW_substExpr_iff_of_wire w enc σS lL ρ hσS).mpr hfl,
+      ⟨hzSub ▸ (exprFitsW_substExpr_iff_of_wire w enc σS zL ρ hσS).mpr hfz, exprFitsW_of_isWireOnly w enc rS hrS ρ⟩, fun i hi x hx p hp => ?_⟩
+    simp only [Expr.eval, hlSub, hzSub, substExpr_eval] at hx hp; rw [hFoldEval, mem_gsupp_bind_pair_iff] at hp; obtain ⟨hacc, hpr⟩ := hp
+    have hfx := (exprFitsW_val w enc lL (evalEnvMap σS ρ) (envFitsW_evalEnvMap_of_wire w enc σS ρ hσS hρ) hfl).2 x (List.mem_of_getElem? hx)
+    have hfp : ValFitsW w enc (.prod _ rStTy) p := ⟨(hfStep i hi x hx p.1 hacc).1, hpr ▸ exprFitsW_val w enc rS ρ hρ (exprFitsW_of_isWireOnly w enc rS hrS ρ)⟩
+    exact ⟨hfp, hfFits ρ x p ⟨hfx, hfp, hρ⟩ (hfStep i hi x hx p.1 hacc).2⟩
+  · simp only [dynX, exprWork, hlSub, hzSub, exprWork_substExpr_of_wire Wdf.f σS lL ρ hσS, exprWork_substExpr_of_wire Wdf.f σS zL ρ hσS, exprWork_of_noOpExpr Wdf.f rS (noOpExpr_of_isWireOnly rS hrS), Nat.add_zero, Expr.eval, substExpr_eval]
+    congr 1; congr 1; congr 1; ext m
+    refine ⟨fun ⟨i, hi, x, hx, p, hp, hm⟩ => ?_, fun ⟨i, hi, x, hx, acc, hacc, hm⟩ => ?_⟩
+    · rw [hFoldEval, mem_gsupp_bind_pair_iff] at hp; exact ⟨i, hi, x, hx, p.1, hp.1, hm ▸ hfDyn ρ x p⟩
+    · exact ⟨i, hi, x, hx, (acc, rS.eval ρ), by rw [hFoldEval, mem_gsupp_bind_pair_iff]; exact ⟨hacc, rfl⟩, hm ▸ (hfDyn ρ x (acc, rS.eval ρ)).symm⟩
+
+private theorem threadRel_bind_step_aux {w : ℕ} {enc : (b : S.Base) → S.den b → List Bool} {Af : AnsPred I} {Wdf : SiteD O I}
+    {Γ Δ : List (Ty S)} {a b rStTy : Ty S}
+    (σS : ∀ ⦃u⦄, Var Γ u → Expr O Δ u) (σSF : ∀ ⦃u⦄, Var (a :: Γ) u → Expr O (.prod a rStTy :: Δ) u)
+    (hevF : ∀ (p : a.denote × rStTy.denote) (ρ : Env Δ), evalEnvMap σSF (.cons p ρ) = .cons p.1 (evalEnvMap σS ρ))
+    (rS : Expr O Δ rStTy) (rSF : Expr O (.prod a rStTy :: Δ) rStTy)
+    (hrSF : ∀ (x : a.denote) (rv : rStTy.denote) (ρ : Env Δ), rSF.eval (.cons (x, rv) ρ) = rv)
+    (cL : Comp O I Γ a) (cR : Comp O I Δ (.prod a rStTy))
+    (kL : Comp O I (a :: Γ) b) (kR : Comp O I (.prod a rStTy :: Δ) (.prod b rStTy))
+    (hc : ThreadRel w enc Af Wdf σS rS cL cR) (hk : ThreadRel w enc Af Wdf σSF rSF kL kR) :
+    ThreadRel w enc Af Wdf σS rS (.bind cL kL) (.bind cR kR) := by
+  refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
+  · simp only [wireEval, hc.eval ρ, bind_assoc, pure_bind]; exact bind_congr fun x => by rw [hk.eval (.cons (x, _) ρ), hevF, hrSF]
+  · obtain ⟨hfc, hfk⟩ := hfL; have hfcR := hc.fits ρ hρ hfc
+    refine ⟨hfcR, fun p hp => ?_⟩; rw [hc.eval ρ, mem_gsupp_bind_pair_iff] at hp; obtain ⟨hx, hpr⟩ := hp
+    have hfp := compFitsW_val w enc Af _ ρ hρ hfcR p (by rw [hc.eval ρ, mem_gsupp_bind_pair_iff]; exact ⟨hx, hpr⟩)
+    exact ⟨hfp, hk.fits (.cons p ρ) ⟨hfp, hρ⟩ (by rw [hevF]; exact (hfk p.1 hx).2)⟩
+  · simp only [dynX, hc.dyn ρ, hc.eval ρ]; congr 1; congr 1; ext n
+    refine ⟨fun ⟨p, hp, hn⟩ => ?_, fun ⟨x, hx, hn⟩ => ⟨(x, rS.eval ρ), mem_gsupp_bind_pair_iff.mpr ⟨hx, rfl⟩, hn ▸ by dsimp only; rw [hk.dyn, hevF]⟩⟩
+    rw [mem_gsupp_bind_pair_iff] at hp; exact ⟨p.1, hp.1, hn ▸ by dsimp only; rw [hk.dyn (.cons p ρ), hevF]⟩
+
 end GenericHelpers
 
 section ThreadCases
@@ -1315,14 +1559,8 @@ private theorem threadRel_of_substComp_pair {Γ Δ : List (Ty (atomicSig ℓ Pt)
     exact congrArg (Comp.bind _) ((dropReSamp_congr C K Dh encPt encT decT lam I0 hw0 hL _ rfl).trans rfl)
   have hrEval : ∀ (ρ : Env Δ) (x : t.denote), rW.eval (.cons x ρ) = (Inl2 rExpr).eval ρ := fun ρ x => by
     dsimp only [rW]; rw [inlOpsE_eval_eq, inlOpsE_eval_eq, inlOpsE_eval_eq, inlOpsE_eval_eq, exprWk1_eval]
-  refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
-  · rw [hPairEq]; simp only [wireEval, wireEval_substComp σS]; exact bind_congr fun x => by simp [Expr.eval, hrEval]
-  · rw [hPairEq]; have hfMid := (compFitsW_substComp_of_wire w enc Af σS _ ρ hσS).mpr hfL
-    exact ⟨hfMid, fun x hx => ⟨compFitsW_val w enc Af _ ρ hρ hfMid x hx, trivial, exprFitsW_of_isWireOnly w enc rW hrW (.cons x ρ)⟩⟩
-  · rw [hPairEq]; dsimp only [dynX]
-    have hs0 : sSup ((fun x => exprWork Wdf.f (.pair (.var (t := t) .zero) rW) (.cons x ρ)) '' gsupp _ Af (wireEval (substComp σS (LRc c₀)) ρ)) = 0 :=
-      Nat.eq_zero_of_le_zero (csSup_le' fun _ ⟨x, _, hx⟩ => hx ▸ (by change 0 + exprWork Wdf.f rW (.cons x ρ) ≤ 0; rw [Nat.zero_add, exprWork_of_noOpExpr Wdf.f rW (noOpExpr_of_isWireOnly rW hrW)]))
-    rw [hs0, Nat.add_zero, dynX_substComp_of_wire Af Wdf σS _ ρ hσS]
+  rw [hPairEq]
+  exact threadRel_bind_pair_aux σS hσS (Inl2 rExpr) rW hrW hrEval (LRc c₀)
 
 private theorem threadRel_liftReE_pair {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
     (σ : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u) (hσ : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (σ v) = true)
@@ -1345,38 +1583,18 @@ private theorem threadRel_liftReE_pair {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t
       exact (dropReSamp_congr C K Dh encPt encT decT lam I0 hw0 h1 _ rfl).trans rfl
     have hL2 : LRe (.pair (substExpr σ e) rExpr) = .ret (.pair eS rS) :=
       (dropReSamp_congr C K Dh encPt encT decT lam I0 hw0 (by simp [liftE, guardQ, hqP] : liftE (withAtomicSmp I0) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) Tbl (ptStbl ℓ Pt (FsG Pt ℓ) I0) (.pair eS rS) = .ret (.pair eS rS)) _ rfl).trans rfl
-    refine ⟨fun ρ => ?_, fun ρ _ hfL => ?_, fun ρ => ?_⟩
-    · have hwE := (congrArg (fun c => wireEval c ρ) (hL1.symm.trans hSub)).trans (wireEval_substComp σS _ ρ)
-      rw [hL2]; simp only [wireEval, Expr.eval] at hwE ⊢; rw [← hwE]; rfl
-    · have hfE : compFitsW w enc Af (.ret eS) ρ := by rw [← hL1, hSub]; exact (compFitsW_substComp_of_wire w enc Af σS _ ρ hσS).mpr hfL
-      rw [hL2]; exact ⟨hfE, exprFitsW_of_isWireOnly w enc rS hrS ρ⟩
-    · have hdE := (congrArg (fun c => dynX Af Wdf c ρ) (hL1.symm.trans hSub)).trans (dynX_substComp_of_wire Af Wdf σS _ ρ hσS)
-      rw [hL2]; dsimp only [dynX, exprWork]; rw [exprWork_of_noOpExpr Wdf.f rS (noOpExpr_of_isWireOnly rS hrS), Nat.add_zero]; exact hdE
+    rw [hL2]
+    exact threadRel_ret_pair_aux σS hσS rS hrS eS (LRe e) (hL1.symm.trans hSub)
   · have hqP : qFree Tbl (.pair eS rS) = false := by simp [qFree, hqe]
-    let rSW := exprWk1 (a := t) rS
-    have hL2 : LRe (.pair (substExpr σ e) rExpr) = .bind (substComp σS (LRe e)) (.bind (.ret rSW) (.ret (.pair (.var (.succ .zero)) (.var .zero)))) := by
+    have hL2 : LRe (.pair (substExpr σ e) rExpr) = .bind (substComp σS (LRe e)) (.bind (.ret (exprWk1 (a := t) rS)) (.ret (.pair (.var (.succ .zero)) (.var .zero)))) := by
       rw [← hSub]
       have hrE := liftE_of_isWireOnly (withAtomicSmp I0) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) Tbl (ptStbl ℓ Pt (FsG Pt ℓ) I0) rS hrS
       have h2 : liftE (withAtomicSmp I0) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) Tbl (ptStbl ℓ Pt (FsG Pt ℓ) I0) (.pair eS rS) =
-          .bind (liftE (withAtomicSmp I0) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) Tbl (ptStbl ℓ Pt (FsG Pt ℓ) I0) eS) (.bind (.ret rSW) (.ret (.pair (.var (.succ .zero)) (.var .zero)))) := by
-        simp only [liftE, guardQ, hqP, Bool.false_eq_true, ↓reduceIte, hrE, Comp.wk1, Comp.renameM, rSW, exprWk1]
+          .bind (liftE (withAtomicSmp I0) (TEmbed.mid (sessPrimSpec ℓ Pt) (FsG Pt ℓ)) Tbl (ptStbl ℓ Pt (FsG Pt ℓ) I0) eS) (.bind (.ret (exprWk1 (a := t) rS)) (.ret (.pair (.var (.succ .zero)) (.var .zero)))) := by
+        simp only [liftE, guardQ, hqP, Bool.false_eq_true, ↓reduceIte, hrE, Comp.wk1, Comp.renameM, exprWk1]
       exact (dropReSamp_congr C K Dh encPt encT decT lam I0 hw0 h2 _ (h2 ▸ noSamplePt_liftC (FsG Pt ℓ) I0 Tbl (inlOpsC (inlOpsC (.ret (.pair (substExpr σ e) rExpr)))))).trans rfl
-    have hrWk : isWireOnly rSW = true := by dsimp only [rSW, exprWk1]; rw [isWireOnly_renameM]; exact hrS
-    refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
-    · rw [hL2]; simp only [wireEval, wireEval_substComp σS]; exact bind_congr fun x => by simp [Expr.eval, rSW, exprWk1_eval, rS]
-    · rw [hL2]; have hfMid := (compFitsW_substComp_of_wire w enc Af σS _ ρ hσS).mpr hfL
-      refine ⟨hfMid, fun x hx => ⟨compFitsW_val w enc Af _ ρ hρ hfMid x hx, exprFitsW_of_isWireOnly w enc rSW hrWk (.cons x ρ), fun y hy => ?_⟩⟩
-      cases mem_gsupp_pure hy
-      exact ⟨exprFitsW_val w enc rSW (.cons x ρ) ⟨compFitsW_val w enc Af _ ρ hρ hfMid x hx, hρ⟩ (exprFitsW_of_isWireOnly w enc rSW hrWk (.cons x ρ)), trivial, trivial⟩
-    · rw [hL2]; dsimp only [dynX]
-      have hs0 : sSup ((fun x : t.denote => exprWork Wdf.f rSW (.cons x ρ) +
-            sSup ((fun y => exprWork Wdf.f (.pair (.var (t := t) (.succ .zero)) (.var (t := rStTy) .zero)) (.cons y (.cons x ρ))) ''
-              gsupp _ Af (wireEval (.ret rSW : Comp _ _ (t :: Δ) rStTy) (.cons x ρ)))) '' gsupp _ Af (wireEval (substComp σS (LRe e)) ρ)) = 0 :=
-        Nat.eq_zero_of_le_zero (csSup_le' fun _ ⟨x, _, h⟩ => by
-          dsimp only at h
-          rw [← h, exprWork_of_noOpExpr Wdf.f rSW (noOpExpr_of_isWireOnly _ hrWk), Nat.zero_add]
-          exact csSup_le' fun _ ⟨_, _, h'⟩ => h' ▸ le_rfl)
-      rw [hs0, Nat.add_zero, dynX_substComp_of_wire Af Wdf σS _ ρ hσS]
+    rw [hL2]
+    exact threadRel_bind_ret_pair_aux σS hσS rS hrS (LRe e)
 
 variable {qImpl : (g : ReductionDsl.OTCCATag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) [(slotOtccaTargetIface ℓ Pt).dom g, rStTy] (.prod ((slotOtccaTargetIface ℓ Pt).cod g) rStTy)}
 
@@ -1393,18 +1611,14 @@ private theorem threadRel_ite_step {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : T
   let bL : Expr SOps _ .bool := Inl2 (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam) b)
   let bR : Expr SOps Δ .bool := Inl2 (substExpr σ (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam) b))
   have hbSub : bR = substExpr σS bL := by dsimp only [bR, bL, σS]; rw [inlOpsE_substExpr, inlOpsE_substExpr]
-  simp only [castCoinToSlot, liftFsSlotComp, substQueryComp, liftFsCoinComp]; rw [liftReC_ite_eq, liftReC_ite_eq]
-  change ThreadRel w enc Af Wdf σS _ (if qFree Tbl bL then .ite bL _ _ else _) (if qFree Tbl bR then .ite bR _ _ else _)
+  change ThreadRel w enc Af Wdf σS (Inl2 rExpr)
+    (LRc (.ite (liftFsExpr b) (liftFsCoinComp c) (liftFsCoinComp d)))
+    (LRc (.ite (substExpr σ (liftFsExpr b)) (SubQ σ rExpr c) (SubQ σ rExpr d)))
+  rw [liftReC_ite_eq, liftReC_ite_eq]
   have hqEq : qFree Tbl bR = qFree Tbl bL := by rw [hbSub]; exact qFree_substExpr_of_wire Tbl σS bL hσS
+  change ThreadRel w enc Af Wdf σS (Inl2 rExpr) (if qFree Tbl bL then _ else _) (if qFree Tbl bR then _ else _)
   rw [hqEq]; split_ifs with hq
-  · refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
-    · simp only [wireEval, hbSub, substExpr_eval]; cases bL.eval (evalEnvMap σS ρ) <;> [exact hd.eval ρ; exact hc.eval ρ]
-    · simp only [compFitsW, hbSub, substExpr_eval, exprFitsW_substExpr_iff_of_wire w enc σS bL ρ hσS]; refine ⟨hfL.1, ?_⟩
-      cases hb : bL.eval (evalEnvMap σS ρ) <;> simp only [compFitsW, hb] at hfL
-      · exact hd.fits ρ hρ hfL.2
-      · exact hc.fits ρ hρ hfL.2
-    · simp only [dynX, hbSub, substExpr_eval, exprWork_substExpr_of_wire Wdf.f σS bL ρ hσS]
-      cases bL.eval (evalEnvMap σS ρ) <;> simp [hc.dyn ρ, hd.dyn ρ, σS]
+  · exact threadRel_ite_then_aux σS hσS (Inl2 rExpr) bL bR hbSub _ _ _ _ hc hd
   · rw [liftReE_substExpr_of_wire C K Dh encPt encT decT lam I0 hw0 σ hσ (liftFsExpr b)]
     exact threadRel_ite_else_aux σS hσS (Inl2 rExpr) _ _ _ _ _ hc hd
 
@@ -1424,35 +1638,16 @@ private theorem threadRel_caseOpt_step {Γ Δ : List (Ty (atomicSig ℓ Pt))} {a
     fun x ρ => by dsimp only [σS]; rw [evalEnvMap_inlOpsE, evalEnvMap_inlOpsE, evalEnvMap_inlOpsE, evalEnvMap_inlOpsE, evalEnvMap_liftEnv1]
   have hrWk : ∀ (x : a.denote) (ρ : Env Δ), (Inl2 (exprWk1 (a := a) rExpr)).eval (.cons x ρ) = (Inl2 rExpr).eval ρ :=
     fun x ρ => by rw [inlOpsE_eval_eq, inlOpsE_eval_eq, inlOpsE_eval_eq, inlOpsE_eval_eq, exprWk1_eval]
-  simp only [castCoinToSlot, liftFsSlotComp, substQueryComp, liftFsCoinComp]; rw [liftReC_caseOpt_eq, liftReC_caseOpt_eq]
-  change ThreadRel w enc Af Wdf σS _ (if qFree Tbl eL then .caseOpt eL _ _ else _) (if qFree Tbl eR then .caseOpt eR _ _ else _)
+  change ThreadRel w enc Af Wdf σS (Inl2 rExpr)
+    (LRc (.caseOpt (liftFsExpr e) (liftFsCoinComp n) (liftFsCoinComp s)))
+    (LRc (.caseOpt (substExpr σ (liftFsExpr e)) (SubQ σ rExpr n) (SubQ (liftEnv1 σ) (exprWk1 rExpr) s)))
+  rw [liftReC_caseOpt_eq, liftReC_caseOpt_eq]
   have hqEq : qFree Tbl eR = qFree Tbl eL := by rw [heSub]; exact qFree_substExpr_of_wire Tbl σS eL hσS
+  change ThreadRel w enc Af Wdf σS (Inl2 rExpr) (if qFree Tbl eL then _ else _) (if qFree Tbl eR then _ else _)
   rw [hqEq]; split_ifs with hq
-  · refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
-    · simp only [wireEval, heSub, substExpr_eval]
-      cases eL.eval (evalEnvMap σS ρ) with | none => exact hn.eval ρ | some x => dsimp only; rw [hs.eval (.cons x ρ), hev1, hrWk]
-    · simp only [compFitsW, heSub, substExpr_eval, exprFitsW_substExpr_iff_of_wire w enc σS eL ρ hσS]; refine ⟨hfL.1, ?_⟩
-      have hfx := exprFitsW_val w enc eL (evalEnvMap σS ρ) (envFitsW_evalEnvMap_of_wire w enc σS ρ hσS hρ) hfL.1
-      cases he : eL.eval (evalEnvMap σS ρ) with
-      | none => simp only [compFitsW, he] at hfL; exact hn.fits ρ hρ hfL.2
-      | some x => simp only [compFitsW, he] at hfL; rw [he] at hfx; exact hs.fits (.cons x ρ) ⟨hfx, hρ⟩ (by rw [hev1]; exact hfL.2)
-    · simp only [dynX, heSub, substExpr_eval, exprWork_substExpr_of_wire Wdf.f σS eL ρ hσS]
-      cases eL.eval (evalEnvMap σS ρ) with | none => simp [hn.dyn ρ, σS] | some x => simp [hs.dyn (.cons x ρ), hev1, σS]
-  · have heLift : LRe (substExpr σ (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam) e)) = substComp σS (LRe (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam) e)) :=
-      liftReE_substExpr_of_wire C K Dh encPt encT decT lam I0 hw0 σ hσ (liftFsExpr e)
-    refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
-    · simp only [wireEval, heLift, wireEval_substComp σS, bind_assoc]
-      exact bind_congr fun v => by cases v with | none => simp only [Expr.eval, Env.get, wireEval_wk1]; exact hn.eval ρ | some x => simp only [Expr.eval, Env.get, wireEval_renLift1]; rw [hs.eval (.cons x ρ), hev1, hrWk]
-    · obtain ⟨hfe, hfk⟩ := hfL; rw [heLift]; have hfeR := (compFitsW_substComp_of_wire w enc Af σS _ ρ hσS).mpr hfe
-      refine ⟨hfeR, fun v hv => ?_⟩; rw [wireEval_substComp σS] at hv
-      have hfv := compFitsW_val w enc Af _ ρ hρ hfeR v (by rwa [wireEval_substComp σS])
-      refine ⟨hfv, trivial, ?_⟩; have hk0 := (hfk v hv).2.2
-      cases v with
-      | none => simp only [Expr.eval, Env.get, compFitsW_wk1] at hk0 ⊢; exact hn.fits ρ hρ hk0
-      | some x => simp only [Expr.eval, Env.get, compFitsW_renLift1] at hk0 ⊢; exact hs.fits (.cons x ρ) ⟨hfv, hρ⟩ (by rw [hev1]; exact hk0)
-    · simp only [dynX, heLift, wireEval_substComp σS, dynX_substComp_of_wire Af Wdf σS _ ρ hσS]
-      refine congrArg (_ + ·) (congrArg sSup (congrArg (· '' _) (funext fun v => ?_)))
-      cases v with | none => simp only [exprWork, Nat.zero_add, Expr.eval, Env.get, Option.elim, dynX_wk1]; exact hn.dyn ρ | some x => simp only [exprWork, Nat.zero_add, Expr.eval, Env.get, Option.elim, dynX_renLift1]; rw [hs.dyn (.cons x ρ), hev1]
+  · exact threadRel_caseOpt_then_aux σS hσS _ hev1 (Inl2 rExpr) _ hrWk eL eR heSub _ _ _ _ hn hs
+  · rw [liftReE_substExpr_of_wire C K Dh encPt encT decT lam I0 hw0 σ hσ (liftFsExpr e)]
+    exact threadRel_caseOpt_else_aux σS hσS _ hev1 (Inl2 rExpr) _ hrWk _ _ _ _ _ hn hs
 
 private theorem threadRel_caseSum_step {Γ Δ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig ℓ Pt)}
     (σ : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u) (hσ : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (σ v) = true) (rExpr : Expr FOps Δ rStTy)
@@ -1470,35 +1665,16 @@ private theorem threadRel_caseSum_step {Γ Δ : List (Ty (atomicSig ℓ Pt))} {a
     fun x ρ => by dsimp only [σS]; rw [evalEnvMap_inlOpsE, evalEnvMap_inlOpsE, evalEnvMap_inlOpsE, evalEnvMap_inlOpsE, evalEnvMap_liftEnv1]
   have hrWk : ∀ {c' : Ty (atomicSig ℓ Pt)} (x : c'.denote) (ρ : Env Δ), (Inl2 (exprWk1 (a := c') rExpr)).eval (.cons x ρ) = (Inl2 rExpr).eval ρ :=
     fun x ρ => by rw [inlOpsE_eval_eq, inlOpsE_eval_eq, inlOpsE_eval_eq, inlOpsE_eval_eq, exprWk1_eval]
-  simp only [castCoinToSlot, liftFsSlotComp, substQueryComp, liftFsCoinComp]; rw [liftReC_caseSum_eq, liftReC_caseSum_eq]
-  change ThreadRel w enc Af Wdf σS _ (if qFree Tbl eL then .caseSum eL _ _ else _) (if qFree Tbl eR then .caseSum eR _ _ else _)
+  change ThreadRel w enc Af Wdf σS (Inl2 rExpr)
+    (LRc (.caseSum (liftFsExpr e) (liftFsCoinComp l) (liftFsCoinComp r)))
+    (LRc (.caseSum (substExpr σ (liftFsExpr e)) (SubQ (liftEnv1 σ) (exprWk1 rExpr) l) (SubQ (liftEnv1 σ) (exprWk1 rExpr) r)))
+  rw [liftReC_caseSum_eq, liftReC_caseSum_eq]
   have hqEq : qFree Tbl eR = qFree Tbl eL := by rw [heSub]; exact qFree_substExpr_of_wire Tbl σS eL hσS
+  change ThreadRel w enc Af Wdf σS (Inl2 rExpr) (if qFree Tbl eL then _ else _) (if qFree Tbl eR then _ else _)
   rw [hqEq]; split_ifs with hq
-  · refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
-    · simp only [wireEval, heSub, substExpr_eval]
-      cases eL.eval (evalEnvMap σS ρ) with | inl x => dsimp only; rw [hl.eval (.cons x ρ), hev1, hrWk] | inr y => dsimp only; rw [hr'.eval (.cons y ρ), hev1, hrWk]
-    · simp only [compFitsW, heSub, substExpr_eval, exprFitsW_substExpr_iff_of_wire w enc σS eL ρ hσS]; refine ⟨hfL.1, ?_⟩
-      have hfx := exprFitsW_val w enc eL (evalEnvMap σS ρ) (envFitsW_evalEnvMap_of_wire w enc σS ρ hσS hρ) hfL.1
-      cases he : eL.eval (evalEnvMap σS ρ) with
-      | inl x => simp only [compFitsW, he] at hfL; rw [he] at hfx; exact hl.fits (.cons x ρ) ⟨hfx, hρ⟩ (by rw [hev1]; exact hfL.2)
-      | inr y => simp only [compFitsW, he] at hfL; rw [he] at hfx; exact hr'.fits (.cons y ρ) ⟨hfx, hρ⟩ (by rw [hev1]; exact hfL.2)
-    · simp only [dynX, heSub, substExpr_eval, exprWork_substExpr_of_wire Wdf.f σS eL ρ hσS]
-      cases eL.eval (evalEnvMap σS ρ) with | inl x => simp [hl.dyn (.cons x ρ), hev1, σS] | inr y => simp [hr'.dyn (.cons y ρ), hev1, σS]
-  · have heLift : LRe (substExpr σ (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam) e)) = substComp σS (LRe (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam) e)) :=
-      liftReE_substExpr_of_wire C K Dh encPt encT decT lam I0 hw0 σ hσ (liftFsExpr e)
-    refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
-    · simp only [wireEval, heLift, wireEval_substComp σS, bind_assoc]
-      exact bind_congr fun v => by cases v with | inl x => simp only [Expr.eval, Env.get, wireEval_renLift1]; rw [hl.eval (.cons x ρ), hev1, hrWk] | inr y => simp only [Expr.eval, Env.get, wireEval_renLift1]; rw [hr'.eval (.cons y ρ), hev1, hrWk]
-    · obtain ⟨hfe, hfk⟩ := hfL; rw [heLift]; have hfeR := (compFitsW_substComp_of_wire w enc Af σS _ ρ hσS).mpr hfe
-      refine ⟨hfeR, fun v hv => ?_⟩; rw [wireEval_substComp σS] at hv
-      have hfv := compFitsW_val w enc Af _ ρ hρ hfeR v (by rwa [wireEval_substComp σS])
-      refine ⟨hfv, trivial, ?_⟩; have hk0 := (hfk v hv).2.2
-      cases v with
-      | inl x => simp only [Expr.eval, Env.get, compFitsW_renLift1] at hk0 ⊢; exact hl.fits (.cons x ρ) ⟨hfv, hρ⟩ (by rw [hev1]; exact hk0)
-      | inr y => simp only [Expr.eval, Env.get, compFitsW_renLift1] at hk0 ⊢; exact hr'.fits (.cons y ρ) ⟨hfv, hρ⟩ (by rw [hev1]; exact hk0)
-    · simp only [dynX, heLift, wireEval_substComp σS, dynX_substComp_of_wire Af Wdf σS _ ρ hσS]
-      refine congrArg (_ + ·) (congrArg sSup (congrArg (· '' _) (funext fun v => ?_)))
-      cases v with | inl x => simp only [exprWork, Nat.zero_add, Expr.eval, Env.get, Sum.elim, dynX_renLift1]; rw [hl.dyn (.cons x ρ), hev1] | inr y => simp only [exprWork, Nat.zero_add, Expr.eval, Env.get, Sum.elim, dynX_renLift1]; rw [hr'.dyn (.cons y ρ), hev1]
+  · exact threadRel_caseSum_then_aux σS hσS _ _ hev1 hev1 (Inl2 rExpr) _ _ hrWk hrWk eL eR heSub _ _ _ _ hl hr'
+  · rw [liftReE_substExpr_of_wire C K Dh encPt encT decT lam I0 hw0 σ hσ (liftFsExpr e)]
+    exact threadRel_caseSum_else_aux σS hσS _ _ hev1 hev1 (Inl2 rExpr) _ _ hrWk hrWk _ _ _ _ _ hl hr'
 
 private theorem threadRel_iter_step {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
     (σ : ∀ ⦃u⦄, Var Γ u → Expr FOps Δ u) (hσ : ∀ ⦃u⦄ (v : Var Γ u), isWireOnly (σ v) = true)
@@ -1520,23 +1696,16 @@ private theorem threadRel_iter_step {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : 
   have hIterEval : ∀ ρ a (rv : rStTy.denote) (k : ℕ), iterM (fun p => wireEval bodyR (.cons p ρ)) k (a, rv) =
       iterM (fun x => wireEval bodyL (.cons x (evalEnvMap σS ρ))) k a >>= fun a' => pure (a', rv) :=
     fun ρ a rv k => iterM_thread _ _ rv (fun x => by rw [hb.eval (.cons (x, rv) ρ), hevF]; rfl) k a
-  simp only [castCoinToSlot, liftFsSlotComp, substQueryComp, liftFsCoinComp]; rw [liftReC_iter_eq, liftReC_iter_eq]
+  change ThreadRel w enc Af Wdf σS rS
+    (LRc (.iter (n + 1) (liftFsExpr e) (liftFsCoinComp body)))
+    (LRc (.iter (n + 1) (.pair (substExpr σ (liftFsExpr e)) rExpr) (SubQ (liftEnvFst σ) (.snd (.var .zero)) body)))
+  rw [liftReC_iter_eq, liftReC_iter_eq]
   change ThreadRel w enc Af Wdf σS rS
     (if qFree Tbl eL then .iter (n + 1) eL bodyL else .bind (LRe (liftFsExpr e)) (.iter (n + 1) (.var .zero) (bodyL.renameM (liftRen (fun ⦃_⦄ v => .succ v)))))
     (if qFree Tbl (.pair eR rS) then .iter (n + 1) (.pair eR rS) bodyR else .bind (LRe (.pair (substExpr σ (liftFsExpr e)) rExpr)) (.iter (n + 1) (.var .zero) (bodyR.renameM (liftRen (fun ⦃_⦄ v => .succ v)))))
   rw [hqEq]; split_ifs with hq
-  · refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
-    · simp only [wireEval, Expr.eval, heSub, substExpr_eval]; exact hIterEval ρ (eL.eval (evalEnvMap σS ρ)) (rS.eval ρ) (n + 1)
-    · obtain ⟨hfn, hfe, hfIter⟩ := hfL
-      refine ⟨hfn, ⟨heSub ▸ (exprFitsW_substExpr_iff_of_wire w enc σS eL ρ hσS).mpr hfe, exprFitsW_of_isWireOnly w enc rS hrS ρ⟩, fun j hj p hp => ?_⟩
-      simp only [Expr.eval, heSub, substExpr_eval, hIterEval, mem_gsupp_bind_pair_iff] at hp; obtain ⟨hxa, hpr⟩ := hp
-      have hfp : ValFitsW w enc (.prod _ rStTy) p := ⟨(hfIter j hj p.1 hxa).1, hpr ▸ exprFitsW_val w enc rS ρ hρ (exprFitsW_of_isWireOnly w enc rS hrS ρ)⟩
-      exact ⟨hfp, hb.fits (.cons p ρ) ⟨hfp, hρ⟩ (by rw [hevF]; exact (hfIter j hj p.1 hxa).2)⟩
-    · simp only [dynX, exprWork, heSub, exprWork_substExpr_of_wire Wdf.f σS eL ρ hσS, exprWork_of_noOpExpr Wdf.f rS (noOpExpr_of_isWireOnly rS hrS), Nat.add_zero, Expr.eval, substExpr_eval]
-      congr 1; congr 1; congr 1; ext m
-      refine ⟨fun ⟨j, hj, p, hp, hm⟩ => ?_, fun ⟨j, hj, x, hx, hm⟩ => ?_⟩
-      · rw [hIterEval, mem_gsupp_bind_pair_iff] at hp; exact ⟨j, hj, p.1, hp.1, hm ▸ by rw [hb.dyn (.cons p ρ), hevF]⟩
-      · exact ⟨j, hj, (x, rS.eval ρ), by rw [hIterEval, mem_gsupp_bind_pair_iff]; exact ⟨hx, rfl⟩, hm ▸ by rw [hb.dyn, hevF]⟩
+  · exact threadRel_iter_then_aux σS hσS rS hrS n eL eR heSub bodyL bodyR hIterEval
+      (fun ρ p hfp hkL => hb.fits (.cons p ρ) hfp (by rw [hevF]; exact hkL)) (fun ρ p => by rw [hb.dyn (.cons p ρ), hevF])
   · exact threadRel_iter_else_aux σS rS hrS n _ _ bodyL bodyR
       (threadRel_liftReE_pair (Af := Af) (Wdf := Wdf) (enc := enc) σ hσ rExpr hr (liftFsExpr e))
       hIterEval (fun ρ p hfp hkL => hb.fits (.cons p ρ) hfp (by rw [hevF]; exact hkL)) (fun ρ p => by rw [hb.dyn (.cons p ρ), hevF])
@@ -1570,23 +1739,15 @@ private theorem threadRel_foldM_step {Γ Δ : List (Ty (atomicSig ℓ Pt))} {a u
       foldML (fun x p => wireEval (LRc (SubQ (Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.liftEnvFold σ) (.snd (.var (.succ .zero))) f)) (.cons x (.cons p ρ))) (b, rv) xs =
       foldML (fun x acc => wireEval (LRc (liftFsCoinComp f)) (.cons x (.cons acc (evalEnvMap σS ρ)))) b xs >>= fun b' => pure (b', rv) :=
     fun ρ xs b rv => foldML_thread _ _ rv (fun x acc => by rw [hf.eval (.cons x (.cons (acc, rv) ρ)), hevFold]; rfl) xs b
-  simp only [castCoinToSlot, liftFsSlotComp, substQueryComp, liftFsCoinComp]; rw [liftReC_foldM_eq, liftReC_foldM_eq]
+  change ThreadRel w enc Af Wdf σS rS
+    (LRc (.foldM (Kc + 1) (liftFsExpr l) (liftFsExpr z) (liftFsCoinComp f)))
+    (LRc (.foldM (Kc + 1) (substExpr σ (liftFsExpr l)) (.pair (substExpr σ (liftFsExpr z)) rExpr)
+      (SubQ (Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.liftEnvFold σ) (.snd (.var (.succ .zero))) f)))
+  rw [liftReC_foldM_eq, liftReC_foldM_eq]
   change ThreadRel w enc Af Wdf σS rS (if qFree Tbl lL && qFree Tbl zL then .foldM (Kc + 1) lL zL _ else _) (if qFree Tbl lR && qFree Tbl (.pair zR rS) then .foldM (Kc + 1) lR (.pair zR rS) _ else _)
   rw [hqEq]; split_ifs with hq
-  · refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
-    · simp only [wireEval, Expr.eval, hlSub, hzSub, substExpr_eval]; exact hFoldEval ρ ((lL.eval (evalEnvMap σS ρ)).take (Kc + 1)) (zL.eval (evalEnvMap σS ρ)) (rS.eval ρ)
-    · obtain ⟨hfK, hfl, hfz, hfStep⟩ := hfL
-      refine ⟨hfK, hlSub ▸ (exprFitsW_substExpr_iff_of_wire w enc σS lL ρ hσS).mpr hfl,
-        ⟨hzSub ▸ (exprFitsW_substExpr_iff_of_wire w enc σS zL ρ hσS).mpr hfz, exprFitsW_of_isWireOnly w enc rS hrS ρ⟩, fun i hi x hx p hp => ?_⟩
-      simp only [Expr.eval, hlSub, hzSub, substExpr_eval] at hx hp; rw [hFoldEval, mem_gsupp_bind_pair_iff] at hp; obtain ⟨hacc, hpr⟩ := hp
-      have hfx := (exprFitsW_val w enc lL (evalEnvMap σS ρ) (envFitsW_evalEnvMap_of_wire w enc σS ρ hσS hρ) hfl).2 x (List.mem_of_getElem? hx)
-      have hfp : ValFitsW w enc (.prod _ rStTy) p := ⟨(hfStep i hi x hx p.1 hacc).1, hpr ▸ exprFitsW_val w enc rS ρ hρ (exprFitsW_of_isWireOnly w enc rS hrS ρ)⟩
-      exact ⟨hfp, hf.fits (.cons x (.cons p ρ)) ⟨hfx, hfp, hρ⟩ (by rw [hevFold]; exact (hfStep i hi x hx p.1 hacc).2)⟩
-    · simp only [dynX, exprWork, hlSub, hzSub, exprWork_substExpr_of_wire Wdf.f σS lL ρ hσS, exprWork_substExpr_of_wire Wdf.f σS zL ρ hσS, exprWork_of_noOpExpr Wdf.f rS (noOpExpr_of_isWireOnly rS hrS), Nat.add_zero, Expr.eval, substExpr_eval]
-      congr 1; congr 1; congr 1; ext m
-      refine ⟨fun ⟨i, hi, x, hx, p, hp, hm⟩ => ?_, fun ⟨i, hi, x, hx, acc, hacc, hm⟩ => ?_⟩
-      · rw [hFoldEval, mem_gsupp_bind_pair_iff] at hp; exact ⟨i, hi, x, hx, p.1, hp.1, hm ▸ by rw [hf.dyn (.cons x (.cons p ρ)), hevFold]⟩
-      · exact ⟨i, hi, x, hx, (acc, rS.eval ρ), by rw [hFoldEval, mem_gsupp_bind_pair_iff]; exact ⟨hacc, rfl⟩, hm ▸ by rw [hf.dyn, hevFold]⟩
+  · exact threadRel_foldM_then_aux σS hσS rS hrS Kc lL lR hlSub zL zR hzSub _ _ hFoldEval
+      (fun ρ x p hxp hkL => hf.fits (.cons x (.cons p ρ)) hxp (by rw [hevFold]; exact hkL)) (fun ρ x p => by rw [hf.dyn (.cons x (.cons p ρ)), hevFold])
   · rw [liftReE_substExpr_of_wire C K Dh encPt encT decT lam I0 hw0 σ hσ (liftFsExpr l)]
     exact threadRel_foldM_else_aux σS hσS rS hrS Kc _ _ _ _ _ (threadRel_liftReE_pair (Af := Af) (Wdf := Wdf) (enc := enc) σ hσ rExpr hr (liftFsExpr z))
       hFoldEval (fun ρ x p hxp hkL => hf.fits (.cons x (.cons p ρ)) hxp (by rw [hevFold]; exact hkL)) (fun ρ x p => by rw [hf.dyn (.cons x (.cons p ρ)), hevFold])
@@ -1603,21 +1764,15 @@ private theorem threadRel_substQueryComp {Γ Δ : List (Ty (atomicSig ℓ Pt))} 
     have hEq : liftBaseSamp (Dh := Dh) (encPt := encPt) (lam := lam) s (substExpr σ (liftFsExpr e)) = substComp σ (liftFsCoinComp (.sample s e)) := by rcases s with _ | _ | (_ | _ | _) <;> rfl
     simpa only [castCoinToSlot, liftFsSlotComp, substQueryComp, hEq] using threadRel_of_substComp_pair (Af := Af) (Wdf := Wdf) (enc := enc) hσ hr (liftFsCoinComp (.sample s e))
   | bind c k ihc ihk =>
-    simp only [noZeroLoop, Bool.and_eq_true] at hnz
-    have hc := ihc σ hσ rExpr hr hnz.1; have hk := ihk (liftEnvFst (rStTy := rStTy) σ) (isWireOnly_liftEnvFst hσ) (.snd (.var .zero)) rfl hnz.2
+    obtain ⟨hnz1, hnz2⟩ := Bool.and_eq_true_iff.1 hnz
+    have hc := ihc σ hσ rExpr hr hnz1; have hk := ihk (liftEnvFst (rStTy := rStTy) σ) (isWireOnly_liftEnvFst hσ) (.snd (.var .zero)) rfl hnz2
     have hevF : ∀ {a' : Ty (atomicSig ℓ Pt)} (p : a'.denote × rStTy.denote) (ρ : Env Δ),
         evalEnvMap (fun ⦃_⦄ v => Inl2 (liftEnvFst (a := a') (rStTy := rStTy) σ v)) (.cons p ρ) = .cons p.1 (evalEnvMap (fun ⦃_⦄ v => Inl2 (σ v)) ρ) :=
       fun p ρ => by rw [evalEnvMap_inlOpsE, evalEnvMap_inlOpsE, evalEnvMap_inlOpsE, evalEnvMap_inlOpsE, evalEnvMap_liftEnvFst]
-    simp only [castCoinToSlot, liftFsSlotComp, substQueryComp, liftFsCoinComp, LiftReC.liftReC_bind]
-    refine ⟨fun ρ => ?_, fun ρ hρ hfL => ?_, fun ρ => ?_⟩
-    · simp only [wireEval, hc.eval ρ, bind_assoc, pure_bind]; exact bind_congr fun x => by rw [hk.eval (.cons (x, _) ρ), hevF]; rfl
-    · obtain ⟨hfc, hfk⟩ := hfL; have hfcR := hc.fits ρ hρ hfc
-      refine ⟨hfcR, fun p hp => ?_⟩; rw [hc.eval ρ, mem_gsupp_bind_pair_iff] at hp; obtain ⟨hx, hpr⟩ := hp
-      have hfp := compFitsW_val w enc Af _ ρ hρ hfcR p (by rw [hc.eval ρ, mem_gsupp_bind_pair_iff]; exact ⟨hx, hpr⟩)
-      exact ⟨hfp, hk.fits (.cons p ρ) ⟨hfp, hρ⟩ (by rw [hevF]; exact (hfk p.1 hx).2)⟩
-    · simp only [dynX, hc.dyn ρ, hc.eval ρ]; congr 1; congr 1; ext n
-      refine ⟨fun ⟨p, hp, hn⟩ => ?_, fun ⟨x, hx, hn⟩ => ⟨(x, (Inl2 rExpr).eval ρ), mem_gsupp_bind_pair_iff.mpr ⟨hx, rfl⟩, hn ▸ by dsimp only; rw [hk.dyn, hevF]⟩⟩
-      rw [mem_gsupp_bind_pair_iff] at hp; exact ⟨p.1, hp.1, hn ▸ by dsimp only; rw [hk.dyn (.cons p ρ), hevF]⟩
+    change ThreadRel w enc Af Wdf _ _ (LRc (.bind (liftFsCoinComp c) (liftFsCoinComp k)))
+      (LRc (.bind (SubQ σ rExpr c) (SubQ (liftEnvFst σ) (.snd (.var .zero)) k)))
+    rw [LiftReC.liftReC_bind, LiftReC.liftReC_bind]
+    exact threadRel_bind_step_aux _ _ hevF (Inl2 rExpr) (Inl2 (.snd (.var .zero))) (fun _ _ _ => rfl) _ _ _ _ hc hk
   | ite b c d ihc ihd => simp only [noZeroLoop, Bool.and_eq_true] at hnz; exact threadRel_ite_step σ hσ rExpr b c d (ihc σ hσ rExpr hr hnz.1) (ihd σ hσ rExpr hr hnz.2)
   | caseOpt e n s ihn ihs =>
     simp only [noZeroLoop, Bool.and_eq_true] at hnz

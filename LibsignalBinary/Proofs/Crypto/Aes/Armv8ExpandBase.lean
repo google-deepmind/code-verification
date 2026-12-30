@@ -9,15 +9,23 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64.Logic
+public import ProofLib.Arm64.Core.ObjUnit
 public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Defs -- proof-setup: allow-public-import
 import Mathlib.Tactic.IntervalCases
-import ProofLib.IPM
+import ProofLib.Arm64.Sep.Tactics
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.AesV5Armv8InvExpandDecomp
+import GeneratedLean.VDec.AesV5DropDecryptorDecomp
 
 /-!
 # ARMv8 AES-256 Round-Key Bridges, `inv_expanded_keys::<15>`, & `Decryptor<Aes256>` Drop Glue
+
+Clean-room ProofLib V5 Tier-1 (`BufReaches`) verification of `inv_expanded_keys::<15>`
+(`AesV5Armv8InvExpandDecomp`, `arm64BufRawSem`) and `drop_glue::<Decryptor<Aes256>>`
+(`AesV5DropDecryptorDecomp`, `Mem2RegPlan` + `BufReaches.loop_nat`).
 -/
 
 set_option autoImplicit false
@@ -30,8 +38,9 @@ open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk Reaches ExecAt
-  regsOwn StackBelow ptsTo ptsToU8 ptsToU64 ptsToU128 ptsToUninit Entails
+  emp regsOwn StackBelow ptsTo ptsToU8 ptsToU64 ptsToU128 ptsToUninit Entails
   ptsTo_append ptsToUninit_add ptsTo_uninit_of_full sepConj_assoc sepConj_mono_right
+  sepConj_elim_right pure_sepConj_elim_left pure_sepConj_intro_left sepConj_emp emp_sepConj
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Protocol (
@@ -42,6 +51,22 @@ open LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures (featuresAesStorageSym)
 open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Defs (
   u32OfBytesLE bytesToU32LE u32ToBytesLE u128OfU32sLE
   bytesToU128LE u128ToBytesLE armv8InvExpandedKeys roundKeys15Bytes roundKeys15At
+)
+open ProofLib.Arm64.V4 (arm64V4Arch Arm64EnvCtx)
+open ProofLib.Core.V5 (
+  BufCell BufMem BufReaches Mem2RegPlan PromotedFn checkMem2Reg checkMem2Reg_empty
+  inferEntryAbs initRegs promoteFn interpBufMem updateBytes
+)
+open ProofLib.Arm64.V5 (
+  arm64BufRawSem
+  abiCallOk_of_funcIR_buf_noTpidr_gpr_cc bufWitness_intro matchGprList
+  interpBufMem_arm64_nil interpBufMem_arm64_init interpBufMem_arm64_uninit
+)
+open GeneratedLean.VDec.AesV5Armv8InvExpandDecomp (
+  aesArmv8InvExpand_cc aesArmv8InvExpand_l2 aesArmv8InvExpand_lowerSound
+)
+open GeneratedLean.VDec.AesV5DropDecryptorDecomp (
+  aesDropDecryptor_cc aesDropDecryptor_hints aesDropDecryptor_l2 aesDropDecryptor_lowerSound
 )
 
 attribute [local irreducible] evalAesOp
@@ -194,7 +219,161 @@ theorem uninit240_materialize_abi {onExit : ProcessOutcome → Prop} {pc ptr : B
   post := fun _ _ =>
     roundKeys15At dkPtr .full (armv8InvExpandedKeys ek) ∗ roundKeys15At ekPtr dqEk ek
 
-#derive_abi_frames armv8InvExpandedKeys15UninitSpec
+@[simp] theorem armv8InvExpandedKeys15UninitSpec_frameX16 (dkPtr ekPtr : BitVec 64) (dqEk : Dfrac)
+    (ek : Vector (BitVec 128) 15) :
+    (armv8InvExpandedKeys15UninitSpec dkPtr ekPtr dqEk ek).FrameX16 :=
+  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+
+@[simp] theorem armv8InvExpandedKeys15UninitSpec_frameX30 (dkPtr ekPtr : BitVec 64) (dqEk : Dfrac)
+    (ek : Vector (BitVec 128) 15) :
+    (armv8InvExpandedKeys15UninitSpec dkPtr ekPtr dqEk ek).FrameX30 :=
+  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+
+private theorem map_fixedLen_flatten_len {α : Type} (f : α → List (BitVec 8)) (k : Nat)
+    (hf : ∀ x, (f x).length = k) :
+    ∀ xs : List α, (xs.map f).flatten.length = k * xs.length
+  | [] => by simp
+  | x :: xs => by
+    simp only [List.map_cons, List.flatten_cons, List.length_append, hf x,
+      map_fixedLen_flatten_len f k hf xs, List.length_cons]
+    rw [Nat.mul_succ, Nat.add_comm]
+
+private theorem vec_flatten_split {α : Type} {n : Nat} (f : α → List (BitVec 8))
+    (v : Vector α n) (i : Nat) (hi : i < n) :
+    (v.toList.map f).flatten =
+      ((v.toList.take i).map f).flatten ++ f v[i] ++ ((v.toList.drop (i + 1)).map f).flatten := by
+  have hlen : v.toList.length = n := v.length_toList
+  have hsplit : v.toList = v.toList.take i ++ [v[i]] ++ v.toList.drop (i + 1) := by
+    have h1 := (List.take_append_drop i v.toList).symm
+    have h2 : v.toList.drop i = v[i] :: v.toList.drop (i + 1) := by
+      rw [List.drop_eq_getElem_cons (by omega)]; rfl
+    rw [h2] at h1; simpa [List.append_assoc] using h1
+  conv_lhs => rw [hsplit]
+  simp [List.map_append, List.flatten_append, List.append_assoc]
+
+private theorem word128OfBytesLE_append_mid (a b c : List (BitVec 8)) (hb : b.length = 16) :
+    Arm64.word128OfBytesLE (a ++ b ++ c) a.length = Arm64.word128OfBytesLE b 0 := by
+  have hget (j : Nat) (hj : j < 16) :
+      (a ++ b ++ c).getD (a.length + j) 0#8 = b.getD j 0#8 := by
+    simp only [List.getD_eq_getElem?_getD, List.append_assoc]
+    rw [List.getElem?_append_right (Nat.le_add_right a.length j), Nat.add_sub_cancel_left,
+      List.getElem?_append_left (by omega)]
+  have hget0 : (a ++ b ++ c).getD a.length 0#8 = b.getD 0 0#8 := by
+    simpa only [Nat.add_zero] using hget 0 (by decide)
+  dsimp only [Arm64.word128OfBytesLE, Arm64.word64OfBytesLE, Arm64.word32OfBytesLE]
+  simp only [Nat.zero_add, Nat.add_assoc]
+  repeat rw [hget _ (by decide)]
+  rw [hget0]
+
+private theorem updateBytes_append_mid (a b c b' : List (BitVec 8)) (hlen : b'.length = b.length) :
+    updateBytes (a ++ b ++ c) a.length b' = a ++ b' ++ c := by
+  simp only [updateBytes, List.append_assoc, List.take_left, List.drop_append, hlen]
+  have h1 : a.length + b.length - a.length = b.length := Nat.add_sub_cancel_left _ _
+  simp [h1]
+
+private theorem roundKeys15Bytes_eq_map (rks : Vector (BitVec 128) 15) :
+    roundKeys15Bytes rks = (rks.toList.map Arm64.leBytes128).flatten := by
+  have hfn : u128ToBytesLE = Arm64.leBytes128 := funext fun v => (leBytes128_eq_u128ToBytesLE v).symm
+  simp only [roundKeys15Bytes, hfn]
+
+private theorem leBytes128_length (v : BitVec 128) : (Arm64.leBytes128 v).length = 16 := by
+  rw [leBytes128_eq_u128ToBytesLE]; exact u128ToBytesLE_length v
+
+private theorem word128OfBytesLE_roundKeys15Bytes (rks : Vector (BitVec 128) 15)
+    (i : Nat) (hi : i < 15) :
+    Arm64.word128OfBytesLE (roundKeys15Bytes rks) (16 * i) = rks[i] := by
+  rw [roundKeys15Bytes_eq_map, vec_flatten_split Arm64.leBytes128 rks i hi]
+  have hpre : ((rks.toList.take i).map Arm64.leBytes128).flatten.length = 16 * i := by
+    rw [map_fixedLen_flatten_len _ 16 leBytes128_length, List.length_take, rks.length_toList]
+    omega
+  rw [← hpre, word128OfBytesLE_append_mid _ _ _ (leBytes128_length _),
+    AtomSep.Pure.word128OfBytesLE_leBytes128]
+
+private theorem updateBytes_roundKeys15Bytes (rks : Vector (BitVec 128) 15)
+    (i : Nat) (hi : i < 15) (v : BitVec 128) :
+    updateBytes (roundKeys15Bytes rks) (16 * i) (Arm64.leBytes128 v) =
+      roundKeys15Bytes (rks.setIfInBounds i v) := by
+  rw [roundKeys15Bytes_eq_map, roundKeys15Bytes_eq_map,
+    vec_flatten_split Arm64.leBytes128 rks i hi,
+    vec_flatten_split Arm64.leBytes128 (rks.setIfInBounds i v) i hi]
+  have hpre : ((rks.toList.take i).map Arm64.leBytes128).flatten.length = 16 * i := by
+    rw [map_fixedLen_flatten_len _ 16 leBytes128_length, List.length_take, rks.length_toList]
+    omega
+  rw [← hpre, updateBytes_append_mid _ _ _ _ (by rw [leBytes128_length, leBytes128_length])]
+  have hset : (rks.setIfInBounds i v).toList = rks.toList.set i v :=
+    Vector.toList_setIfInBounds
+  rw [hset, List.take_set_of_le (Nat.le_refl i), List.drop_set_of_lt (by omega)]
+  simp only [Vector.getElem_setIfInBounds, ↓reduceIte]
+
+private def invEnvCtx : Arm64EnvCtx :=
+  { symAddr := fun _ => 0#64, calls := fun _ _ _ => False, callsInd := fun _ _ _ => False }
+
+private def invExpandPfn : PromotedFn :=
+  promoteFn aesArmv8InvExpand_l2 Mem2RegPlan.empty
+
+private theorem invExpand_read_ek (ekPtr addr : BitVec 64) (dqEk : Dfrac)
+    (ek : Vector (BitVec 128) 15) (i : Nat) (hi : i < 15)
+    (haddr : addr = ekPtr + BitVec.ofNat 64 (16 * i)) :
+    (BufCell.init ekPtr dqEk (roundKeys15Bytes ek)).read addr .w128 = some (.v128 ek[i]) := by
+  rw [haddr, BufCell.read_init_w128 _ _ _ _ (by rw [roundKeys15Bytes_length]; decide)
+    (by rw [roundKeys15Bytes_length]; omega),
+    word128OfBytesLE_roundKeys15Bytes ek i hi]
+
+private theorem invExpand_write_dk (dkPtr addr : BitVec 64)
+    (rks : Vector (BitVec 128) 15) (i : Nat) (hi : i < 15) (v : BitVec 128)
+    (haddr : addr = dkPtr + BitVec.ofNat 64 (16 * i)) :
+    (BufCell.init dkPtr .full (roundKeys15Bytes rks)).write addr .w128 (.v128 v) =
+      some [.init dkPtr .full (roundKeys15Bytes (rks.setIfInBounds i v))] := by
+  rw [haddr, BufCell.write_init_at _ _ _ _ _ (by rw [roundKeys15Bytes_length]; decide)
+    (by rw [roundKeys15Bytes_length]; change 16 * i + 16 ≤ 240; omega)]
+  exact congrArg (fun bs => some ([BufCell.init dkPtr .full bs] : BufMem))
+    (updateBytes_roundKeys15Bytes rks i hi v)
+
+local macro "inv_ld" i:num : tactic =>
+  `(tactic| ((try buf_pure); buf_load 1; · exact invExpand_read_ek _ _ _ _ $i (by decide) (by bv_omega)))
+
+local macro "inv_st" i:num : tactic =>
+  `(tactic| ((try buf_pure); buf_store 0; · exact invExpand_write_dk _ _ _ $i (by decide) _ (by bv_omega)))
+
+private theorem setIfInBounds_inv_eq (old : Vector (BitVec 128) 15)
+    (k0 k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 k11 k12 k13 k14 : BitVec 128) :
+    (((((((((((((((old.setIfInBounds 0 k0).setIfInBounds 1 k1).setIfInBounds 2 k2).setIfInBounds 3 k3).setIfInBounds 4 k4).setIfInBounds 5 k5).setIfInBounds 6 k6).setIfInBounds 7 k7).setIfInBounds 8 k8).setIfInBounds 9 k9).setIfInBounds 14 k14).setIfInBounds 10 k10).setIfInBounds 11 k11).setIfInBounds 12 k12).setIfInBounds 13 k13) =
+      #v[k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13, k14] := by
+  apply Vector.ext; intro i hi
+  interval_cases i <;> simp only [Vector.getElem_setIfInBounds, Vector.getElem_mk,
+    List.getElem_toArray, List.getElem_cons_zero, List.getElem_cons_succ,
+    Nat.reduceEqDiff, ↓reduceIte]
+
+private theorem invExpand_buf (ab : ProofLib.V4.AllocaId → BitVec 64)
+    (dkPtr ekPtr : BitVec 64) (dqEk : Dfrac) (ek oldDk : Vector (BitVec 128) 15) :
+    BufReaches invExpandPfn invEnvCtx.symAddr ab 0#64
+      (fun out m' =>
+        (∃ nrs, out = .ret [.int .w64 dkPtr] nrs) ∧
+        m' = [.init dkPtr .full (roundKeys15Bytes (armv8InvExpandedKeys ek)),
+              .init ekPtr dqEk (roundKeys15Bytes ek)])
+      0 [.int .w64 dkPtr, .int .w64 ekPtr] (initRegs Mem2RegPlan.empty)
+      [.init dkPtr .full (roundKeys15Bytes oldDk),
+       .init ekPtr dqEk (roundKeys15Bytes ek)] arm64BufRawSem := by
+  dsimp only [invExpandPfn, initRegs]
+  buf_enter
+  inv_ld 12; inv_ld 13; inv_ld 14; inv_ld 10; inv_ld 11
+  buf_isa_raw; buf_isa_raw; buf_isa_raw
+  inv_st 0; inv_st 1
+  buf_isa_raw
+  inv_ld 8; inv_ld 9; inv_st 2; inv_st 3
+  buf_isa_raw
+  inv_ld 6; inv_ld 7; buf_isa_raw; inv_st 4; inv_st 5
+  buf_isa_raw; buf_isa_raw
+  inv_ld 4; inv_ld 5; inv_st 6; inv_st 7
+  buf_isa_raw; buf_isa_raw
+  inv_ld 2; inv_ld 3; inv_st 8; inv_st 9
+  inv_ld 0; inv_ld 1
+  buf_isa_raw; buf_isa_raw; buf_isa_raw
+  inv_st 14; inv_st 10; inv_st 11; inv_st 12; inv_st 13
+  buf_ret
+  refine ⟨⟨_, rfl⟩, ?_⟩
+  rw [List.singleton_append, setIfInBounds_inv_eq]
+  rfl
 
 /-- `armv8InvExpandedKeysAtom` satisfies `armv8InvExpandedKeys15Spec` (`0-sorry`). -/
 theorem armv8_inv_expanded_keys15_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -202,10 +381,32 @@ theorem armv8_inv_expanded_keys15_atom_ok (onExit : ProcessOutcome → Prop) (pl
     AbiCallOk onExit (pl.atomAddr armv8InvExpandedKeysAtom.id)
       (CodeAtomLoaded armv8InvExpandedKeysAtom pl)
       (armv8InvExpandedKeys15Spec dkPtr ekPtr dqEk ek oldDk) := by
-  apply AbiCallOk.of_exact_stack; intro rb _hsp
-  dsimp only [armv8InvExpandedKeys15Spec, roundKeys15At]
-  refine reaches_pure_4th fun ⟨hx0, hx1⟩ => ?_
-  subst hx0 hx1; sym_steps; sym_ret
+  refine abiCallOk_of_funcIR_buf_noTpidr_gpr_cc (plan := Mem2RegPlan.empty)
+    (checkMem2Reg_empty aesArmv8InvExpand_l2) rfl (Nat.le_refl 0)
+    (aesArmv8InvExpand_lowerSound onExit pl (CodeAtomLoaded armv8InvExpandedKeysAtom pl)
+      invEnvCtx (Entails.refl _)
+      (Entails.trans (by rw [← sepConj_emp (CodeAtomLoaded armv8InvExpandedKeysAtom pl)]; exact sepConj_elim_right _ _)
+        (AtomSep.ABI.V2.atomVeneersLoaded_of_noRelocs rfl)))
+    (fun xs => ⌜xs = [dkPtr, ekPtr]⌝ ∗
+      (roundKeys15At dkPtr .full oldDk ∗ roundKeys15At ekPtr dqEk ek))
+    (fun _ _ =>
+      roundKeys15At dkPtr .full (armv8InvExpandedKeys ek) ∗ roundKeys15At ekPtr dqEk ek)
+    (fun rb => by
+      dsimp only [armv8InvExpandedKeys15Spec, aesArmv8InvExpand_cc, ProofLib.Arm64.V5.aapcs64GprVals]
+      refine pure_sepConj_elim_left fun ⟨hx0, hx1⟩ => ?_
+      exact pure_sepConj_intro_left (by simp [hx0, hx1]) (Entails.refl _))
+    (fun _ _ => Entails.refl _)
+    (fun xs ab _ => by
+      refine pure_sepConj_elim_left fun hxs => ?_
+      subst hxs
+      refine bufWitness_intro (invExpand_buf ab dkPtr ekPtr dqEk ek oldDk) (F := emp)
+        (hLe := ProofLib.Core.V5.instBufRawLeRefl _) ?_ ?_
+      · simp only [interpBufMem_arm64_init, interpBufMem_arm64_nil, sepConj_emp,
+          roundKeys15At_eq_ptsTo]
+        exact Entails.refl _
+      · simp only [interpBufMem_arm64_init, interpBufMem_arm64_nil, sepConj_emp,
+          roundKeys15At_eq_ptsTo]
+        exact Entails.refl _)
 
 /-- `armv8InvExpandedKeysAtom` satisfies `armv8InvExpandedKeys15UninitSpec` (`0-sorry`). -/
 theorem armv8_inv_expanded_keys15_uninit_atom_ok (onExit : ProcessOutcome → Prop)
@@ -242,141 +443,217 @@ theorem armv8_inv_expanded_keys15_uninit_atom_ok (onExit : ProcessOutcome → Pr
   post := fun _ _ =>
     ptsToUninit decryptorPtr 976 ∗ ptsToU8 storageAddr dqSt 1#8
 
-#derive_abi_frames dropDecryptorHwUninitSpec
+@[simp] theorem dropDecryptorHwUninitSpec_frameX16 (storageAddr decryptorPtr : BitVec 64)
+    (dqSt : Dfrac) :
+    (dropDecryptorHwUninitSpec storageAddr decryptorPtr dqSt).FrameX16 :=
+  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
-private theorem iv16_ptsToUninit_eq (p : BitVec 64) :
-    ptsToUninit p 16 =
-      (ptsToUninit p 1 ∗ ptsToUninit (p + 1#64) 1 ∗ ptsToUninit (p + 2#64) 1 ∗
-       ptsToUninit (p + 3#64) 1 ∗ ptsToUninit (p + 4#64) 1 ∗ ptsToUninit (p + 5#64) 1 ∗
-       ptsToUninit (p + 6#64) 1 ∗ ptsToUninit (p + 7#64) 1 ∗ ptsToUninit (p + 8#64) 1 ∗
-       ptsToUninit (p + 9#64) 1 ∗ ptsToUninit (p + 10#64) 1 ∗ ptsToUninit (p + 11#64) 1 ∗
-       ptsToUninit (p + 12#64) 1 ∗ ptsToUninit (p + 13#64) 1 ∗ ptsToUninit (p + 14#64) 1 ∗
-       ptsToUninit (p + 15#64) 1) := by
-  have hs (a : BitVec 64) (k : Nat) (hk : k ≤ 16) :
-      ptsToUninit a (1 + k) = (ptsToUninit a 1 ∗ ptsToUninit (a + 1#64) k) :=
-    ptsToUninit_add (by omega)
-  rw [show (16 : Nat) = 1+(1+(1+(1+(1+(1+(1+(1+(1+(1+(1+(1+(1+(1+(1+1)))))))))))))) from rfl]
-  iterate 15 rw [hs _ _ (by omega)]
-  simp only [BitVec.add_assoc]; rfl
-
-private theorem iv16_ptsToU8_eq (p : BitVec 64) :
-    (ptsToU8 p .full 0#8 ∗ ptsToU8 (p + 1#64) .full 0#8 ∗ ptsToU8 (p + 2#64) .full 0#8 ∗
-     ptsToU8 (p + 3#64) .full 0#8 ∗ ptsToU8 (p + 4#64) .full 0#8 ∗ ptsToU8 (p + 5#64) .full 0#8 ∗
-     ptsToU8 (p + 6#64) .full 0#8 ∗ ptsToU8 (p + 7#64) .full 0#8 ∗ ptsToU8 (p + 8#64) .full 0#8 ∗
-     ptsToU8 (p + 9#64) .full 0#8 ∗ ptsToU8 (p + 10#64) .full 0#8 ∗ ptsToU8 (p + 11#64) .full 0#8 ∗
-     ptsToU8 (p + 12#64) .full 0#8 ∗ ptsToU8 (p + 13#64) .full 0#8 ∗ ptsToU8 (p + 14#64) .full 0#8 ∗
-     ptsToU8 (p + 15#64) .full 0#8) = ptsTo p .full (List.replicate 16 0#8) := by
-  dsimp only [ptsToU8]
-  rw [show List.replicate 16 (0#8) =
-    [0#8]++([0#8]++([0#8]++([0#8]++([0#8]++([0#8]++([0#8]++([0#8]++
-    ([0#8]++([0#8]++([0#8]++([0#8]++([0#8]++([0#8]++([0#8]++[0#8])))))))))))))) from rfl]
-  iterate 15 rw [ptsTo_append (by decide)]
-  simp only [List.length_singleton, BitVec.add_assoc]; rfl
-
-private theorem drop480_inc_eq (k : Fin 480) :
-    BitVec.ofNat 64 k.val + 1#64 = BitVec.ofNat 64 (k.val + 1) := by
-  have := k.isLt; apply BitVec.eq_of_toNat_eq; simp
-
-private theorem drop480_ne_iff (k : Fin 480) :
-    (BitVec.ofNat 64 k.val + 1#64 != 480#64) = decide (k.val + 1 ≠ 480) := by
-  rw [drop480_inc_eq]; have hk := k.isLt
-  by_cases hne : k.val + 1 = 480
-  · rw [hne]; rfl
-  · rw [decide_eq_true hne, bne_iff_ne]
-    intro heq; have := congrArg BitVec.toNat heq
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k.val + 1 < 2 ^ 64)] at this; exact hne this
+@[simp] theorem dropDecryptorHwUninitSpec_frameX30 (storageAddr decryptorPtr : BitVec 64)
+    (dqSt : Dfrac) :
+    (dropDecryptorHwUninitSpec storageAddr decryptorPtr dqSt).FrameX30 :=
+  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A Rest : SepProp} {rbCur : MachineRegs} {post : BitVec 64 → SepProp}
     (h : ∀ rbNext : MachineRegs, rbNext = rbCur → Reaches onExit pc (A ∗ regsOwn rbNext ∗ Rest) post) :
     Reaches onExit pc (A ∗ regsOwn rbCur ∗ Rest) post := h rbCur rfl
 
-private theorem dropHwLoop_reaches (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (rb0 : MachineRegs) (decryptorPtr : BitVec 64) (dqSt : Dfrac)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : 16 ≤ rb0.sp.toNat) :
-    ∀ (rem : Nat), rem ≤ 480 → ∀ (rbL : MachineRegs),
-      rbL.sp = rb0.sp - 16#64 → rbL.x0 = decryptorPtr →
-      rbL.x8 = BitVec.ofNat 64 (480 - rem) → rbL.x30 = rb0.x30 →
-      CalleeSavedPreserved rb0 { rbL with sp := rb0.sp } →
-      Reaches onExit
-        (pl.atomAddr dropDecryptorAes256Atom.id + (if rem = 0 then 0xb0#64 else 0x9c#64))
-        (CodeAtomLoaded dropDecryptorAes256Atom pl ∗ regsOwn rbL ∗
-          StackBelow (rb0.sp - 16#64) 0 ∗ ptsToUninit (rb0.sp - 16#64) 8 ∗
-          ptsToU64 ((rb0.sp - 16#64) + 8#64) .full decryptorPtr ∗
-          ptsTo decryptorPtr .full (List.replicate (480 - rem) 0#8) ∗
-          ptsToUninit (decryptorPtr + BitVec.ofNat 64 (480 - rem)) rem ∗
-          ptsToUninit (decryptorPtr + 480#64) 480 ∗
-          ptsTo (decryptorPtr + 960#64) .full (List.replicate 16 0#8) ∗
-          ptsToU8 (pl.symAddr featuresAesStorageSym) dqSt 1#8)
-        (fun pc' => ⌜pc' = rb0.x30⌝ ∗
-          ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-            regsOwn rb' ∗ StackBelow rb0.sp 16 ∗
-            (ptsTo decryptorPtr .full (List.replicate 480 0#8) ∗
-             ptsToUninit (decryptorPtr + 480#64) 480 ∗
-             ptsTo (decryptorPtr + 960#64) .full (List.replicate 16 0#8) ∗
-             ptsToU8 (pl.symAddr featuresAesStorageSym) dqSt 1#8)) := by
-  intro rem; induction rem with
-  | zero =>
-    intro _ rbL hspL _ _ hx30 _
-    have _hsp_sub := sp_sub_mod16 hsp0 hsp_bound (by decide) (by decide)
-    rw [show rbL = { rbL with sp := rb0.sp - 16#64, x30 := rb0.x30 } by
-      cases rbL; dsimp only at hspL hx30; subst hspL hx30; rfl]
-    dsimp only [↓reduceIte, Nat.sub_zero]; rw [AtomSep.ptsToUninit_zero]
-    sym_steps; sym_stack_free; sym_ret
+private theorem updateBytes_rep_step (bs : List (BitVec 8)) (k : Nat) :
+    updateBytes (List.replicate k 0#8 ++ bs.drop k) k [0#8] =
+      List.replicate (k + 1) 0#8 ++ bs.drop (k + 1) := by
+  have hlen : (List.replicate k 0#8).length = k := List.length_replicate
+  have htake : (List.replicate k 0#8 ++ bs.drop k).take k = List.replicate k 0#8 := by
+    rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+  have hdrop : (List.replicate k 0#8 ++ bs.drop k).drop (k + 1) = bs.drop (k + 1) := by
+    rw [List.drop_append, hlen, List.drop_eq_nil_of_le (by omega), List.nil_append,
+      show k + 1 - k = 1 by omega, List.drop_drop]
+  simp only [updateBytes, List.length_singleton, htake, hdrop, List.replicate_succ',
+    List.append_assoc]
+
+private theorem rep_drop_length (bs : List (BitVec 8)) (n k : Nat)
+    (h : bs.length = n) (hk : k ≤ n) :
+    (List.replicate k 0#8 ++ bs.drop k).length = n := by
+  simp [h]; omega
+
+private def dropEnvCtx (pl : LinkPlacement) : Arm64EnvCtx :=
+  { symAddr := fun s => if s == 0 then pl.symAddr featuresAesStorageSym else 0#64,
+    calls := fun _ _ _ => False,
+    callsInd := fun _ _ _ => False }
+
+private def dropPlan : Mem2RegPlan :=
+  { fields := [⟨0, 8, .w64⟩],
+    kept := [],
+    retArities := [],
+    entryAbs := inferEntryAbs aesDropDecryptor_l2 [] }
+
+private theorem dropPlan_ok : checkMem2Reg aesDropDecryptor_l2 dropPlan = true := by
+  decide +kernel
+
+private def dropPfn : PromotedFn :=
+  promoteFn aesDropDecryptor_l2 dropPlan
+
+private theorem drop_write_rep_w8 (base addr : BitVec 64) (bs : List (BitVec 8)) (n k : Nat)
+    (hbs : bs.length = n) (hk : k < n) (hn : n ≤ 2 ^ 64)
+    (haddr : addr = base + BitVec.ofNat 64 k) :
+    (BufCell.init base .full (List.replicate k 0#8 ++ bs.drop k)).write addr .w8 (.int .w8 0#8) =
+      some [.init base .full (List.replicate (k + 1) 0#8 ++ bs.drop (k + 1))] := by
+  rw [haddr, BufCell.write_init_at _ _ _ _ _
+    (by rw [rep_drop_length bs n k hbs (by omega)]; exact hn)
+    (by rw [rep_drop_length bs n k hbs (by omega)]; change k + 1 ≤ n; omega)]
+  exact congrArg (fun l => some ([BufCell.init base .full l] : BufMem))
+    (updateBytes_rep_step bs k)
+
+private theorem drop_read_storage (storageAddr addr : BitVec 64) (dqSt : Dfrac)
+    (haddr : addr = storageAddr) :
+    (BufCell.init storageAddr dqSt [1#8]).read addr .w8 = some (.int .w8 1#8) := by
+  have h := BufCell.read_init_w8 storageAddr dqSt [1#8] 0 (by decide) (by decide)
+  simpa [haddr] using h
+
+private theorem dropHw_loop_buf (pl : LinkPlacement) (ab : ProofLib.V4.AllocaId → BitVec 64)
+    (decryptorPtr : BitVec 64) (dqSt : Dfrac)
+    (bs0 : List (BitVec 8)) (hbs0 : bs0.length = 480) :
+    ∀ (rem : Nat), rem ≤ 480 → 0 < rem → ∀ (rs : ProofLib.Core.V5.RegEnv),
+      BufReaches dropPfn (dropEnvCtx pl).symAddr ab 0#64
+        (fun out m' =>
+          (∃ nrs, out = .ret [] nrs) ∧
+          m' = [.init decryptorPtr .full (List.replicate 480 0#8),
+                .init (decryptorPtr + 960#64) .full (List.replicate 16 0#8),
+                .init (pl.symAddr featuresAesStorageSym) dqSt [1#8]])
+        2 [.int .w64 decryptorPtr, .int .w64 (BitVec.ofNat 64 (480 - rem))] rs
+        [.init decryptorPtr .full (List.replicate (480 - rem) 0#8 ++ bs0.drop (480 - rem)),
+         .init (decryptorPtr + 960#64) .full (List.replicate 16 0#8),
+         .init (pl.symAddr featuresAesStorageSym) dqSt [1#8]] ProofLib.Core.V5.BufRawSem.empty := by
+  intro rem
+  induction rem with
+  | zero => intro _ hpos; omega
   | succ rem ih =>
-    intro hle rbL hspL hx0 hx8 hx30 hcs
-    let k : Fin 480 := ⟨480 - (rem + 1), by omega⟩
-    change rbL.x8 = BitVec.ofNat 64 k.val at hx8
-    simp only [Nat.succ_ne_zero, ↓reduceIte]
-    rw [show rbL =
-        { rbL with
-          sp := rb0.sp - 16#64, x0 := decryptorPtr,
-          x8 := BitVec.ofNat 64 k.val, x30 := rb0.x30 } by
-      cases rbL; dsimp only at hspL hx0 hx8 hx30; subst hspL hx0 hx8 hx30; rfl,
-      show 480 - (rem + 1) = k.val from rfl,
-      show rem + 1 = 1 + rem by omega, ptsToUninit_add (by omega : 1 + rem ≤ 2 ^ 64),
-      BitVec.add_assoc, ← BitVec.ofNat_add, show k.val + 1 = 480 - rem by dsimp [k]; omega]
-    sym_steps
-    have hmerge :
-        (ptsTo decryptorPtr .full (List.replicate k.val 0#8) ∗
-         ptsToU8 (decryptorPtr + BitVec.ofNat 64 k.val) .full 0#8) =
-        ptsTo decryptorPtr .full (List.replicate (480 - rem) 0#8) := by
-      have hk := k.isLt
-      rw [show 480 - rem = k.val + 1 by dsimp [k]; omega, List.replicate_succ',
-          ptsTo_append (by simp; omega), List.length_replicate]; rfl
-    have hgo (rbNext : MachineRegs) (hrb : rbNext.sp = rb0.sp - 16#64 ∧ rbNext.x0 = decryptorPtr ∧
-        rbNext.x8 = BitVec.ofNat 64 k.val + 1#64 ∧ rbNext.x30 = rb0.x30 ∧
-        CalleeSavedPreserved rb0 { rbNext with sp := rb0.sp }) :
-        Reaches onExit (pl.atomAddr dropDecryptorAes256Atom.id + (if rem = 0 then 0xb0#64 else 0x9c#64))
-          (CodeAtomLoaded dropDecryptorAes256Atom pl ∗ regsOwn rbNext ∗
-            StackBelow (rb0.sp - 16#64) 0 ∗ ptsToUninit (rb0.sp - 16#64) 8 ∗
-            ptsToU64 ((rb0.sp - 16#64) + 8#64) .full decryptorPtr ∗
-            ptsTo decryptorPtr .full (List.replicate k.val 0#8) ∗
-            ptsTo (decryptorPtr + BitVec.ofNat 64 k.val) .full [BitVec.truncate 8 0#64] ∗
-            ptsToUninit (decryptorPtr + BitVec.ofNat 64 (480 - rem)) rem ∗
-            ptsToUninit (decryptorPtr + 480#64) 480 ∗
-            ptsTo (decryptorPtr + 960#64) .full (List.replicate 16 0#8) ∗
-            ptsToU8 (pl.symAddr featuresAesStorageSym) dqSt 1#8) _ :=
-      Reaches.mono_pre (by
-          change _ ⊢ _
-          rw [show ptsTo (decryptorPtr + BitVec.ofNat 64 k.val) .full [BitVec.truncate 8 0#64] =
-            ptsToU8 (decryptorPtr + BitVec.ofNat 64 k.val) .full 0#8 from rfl, ← hmerge]; sep_perm)
-        (ih (by omega) rbNext hrb.1 hrb.2.1
-          (by rw [hrb.2.2.1, drop480_inc_eq]; dsimp [k]; congr 1; omega) hrb.2.2.2.1 hrb.2.2.2.2)
-    sym_branch hbne
-    · rw [drop480_ne_iff k, decide_eq_true_eq] at hbne
-      have hne : rem ≠ 0 := by dsimp [k] at hbne; omega
-      refine bind_regs fun rbNext hrb => ?_
-      have h1 := hgo rbNext ⟨by rw [hrb], by rw [hrb], by rw [hrb], by rw [hrb],
-        by rw [hrb]; cases hcs; constructor <;> assumption⟩
-      simp only [hne, ↓reduceIte] at h1
-      exact Reaches.mono_pre (by sep_perm) h1
-    · rw [drop480_ne_iff k, decide_eq_false_iff_not] at hbne
-      have hr0 : rem = 0 := by dsimp [k] at hbne; omega
+    intro hle _ rs
+    let k : Nat := 480 - (rem + 1)
+    have hk : k < 480 := by dsimp [k]; omega
+    change BufReaches dropPfn (dropEnvCtx pl).symAddr ab 0#64 _
+      2 [.int .w64 decryptorPtr, .int .w64 (BitVec.ofNat 64 k)] rs
+      [.init decryptorPtr .full (List.replicate k 0#8 ++ bs0.drop k), _, _] _
+    dsimp only [dropPfn]
+    buf_enter
+    buf_pure
+    buf_store 0
+    · exact drop_write_rep_w8 decryptorPtr _ bs0 480 k hbs0 hk (by decide) (by bv_omega)
+    buf_pure
+    buf_branch
+    · rename_i hbr
+      have hne : rem ≠ 0 := by
+        intro hr0; subst hr0
+        dsimp [k] at hbr; simp at hbr
+      have hk1 : k + 1 = 480 - rem := by dsimp [k]; omega
+      have harg : BitVec.ofNat 64 k + 1#64 = BitVec.ofNat 64 (480 - rem) := by
+        rw [← hk1]; apply BitVec.eq_of_toNat_eq; simp
+      rw [harg, hk1]
+      exact ih (by omega) (by omega) rs
+    · rename_i hbr
+      have hr0 : rem = 0 := by
+        simp only [bne_iff_ne, not_not] at hbr
+        have hnat := congrArg BitVec.toNat hbr
+        simp at hnat; dsimp [k] at hnat; omega
       subst hr0
-      refine bind_regs fun rbNext hrb => Reaches.mono_pre (by sep_perm)
-        (hgo rbNext ⟨by rw [hrb], by rw [hrb], by rw [hrb], by rw [hrb],
-          by rw [hrb]; cases hcs; constructor <;> assumption⟩)
+      have hk480 : k + 1 = 480 := rfl
+      rw [hk480, show bs0.drop 480 = [] from List.drop_eq_nil_of_le (by omega), List.append_nil]
+      buf_enter
+      buf_ret
+      exact ⟨⟨_, rfl⟩, rfl⟩
+
+private theorem dropHw_entry_buf (pl : LinkPlacement) (ab : ProofLib.V4.AllocaId → BitVec 64)
+    (decryptorPtr : BitVec 64) (dqSt : Dfrac)
+    (bs0 : List (BitVec 8)) (hbs0 : bs0.length = 480) :
+    BufReaches dropPfn (dropEnvCtx pl).symAddr ab 0#64
+      (fun out m' =>
+        (∃ nrs, out = .ret [] nrs) ∧
+        m' = [.init decryptorPtr .full (List.replicate 480 0#8),
+              .init (decryptorPtr + 960#64) .full (List.replicate 16 0#8),
+              .init (pl.symAddr featuresAesStorageSym) dqSt [1#8]])
+      0 [.int .w64 decryptorPtr] (initRegs dropPlan)
+      [.init decryptorPtr .full bs0,
+       .uninit (decryptorPtr + 960#64) 16,
+       .init (pl.symAddr featuresAesStorageSym) dqSt [1#8]] ProofLib.Core.V5.BufRawSem.empty := by
+  dsimp only [dropPfn]
+  buf_enter
+  -- L2 coalesced the 16 volatile byte stores at decryptorPtr + 960..975 into one `.w128` store of 0#128.
+  buf_pure
+  buf_store 1
+  · exact BufCell.write_uninit_zero_eq (decryptorPtr + 960#64) .w128 (.v128 0#128)
+  buf_load 2
+  · exact drop_read_storage (pl.symAddr featuresAesStorageSym) _ dqSt (by
+      dsimp only [dropEnvCtx]; simp only [beq_self_eq_true, ↓reduceIte])
+  buf_pure
+  buf_branch
+  · contradiction
+  · buf_enter
+    buf_pure 2
+    refine ProofLib.Core.V5.buf_step_regStore_val rfl rfl ?_
+    buf_br
+    have hzero : ProofLib.V4.Val.encodeLE .w128 (.v128 0#128) = List.replicate 16 0#8 := rfl
+    rw [hzero, List.singleton_append]
+    simpa only [dropPfn, Nat.sub_self, List.replicate_zero, List.drop_zero, List.nil_append] using
+      dropHw_loop_buf pl ab decryptorPtr dqSt bs0 hbs0 480 (Nat.le_refl 480) (by decide) _
+
+private theorem dropDecryptor_veneers (pl : LinkPlacement) :
+    emp ⊢ AtomSep.ABI.V2.AtomVeneersLoaded dropDecryptorAes256Atom pl :=
+  AtomSep.ABI.V2.atomVeneersLoaded_of_relocs (by
+    intro r hr hkind
+    have : ∀ r ∈ dropDecryptorAes256Atom.relocs,
+        r.kind ≠ .call26 ∧ r.kind ≠ .jump26 := by decide +kernel
+    have ⟨h1, h2⟩ := this r hr
+    rcases hkind with h | h <;> contradiction)
+
+private theorem drop_decryptor_aes256_init_atom_ok (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) (decryptorPtr : BitVec 64) (dqSt : Dfrac)
+    (bs0 : List (BitVec 8)) (hbs0 : bs0.length = 480) :
+    AbiCallOk onExit (pl.atomAddr dropDecryptorAes256Atom.id)
+      (CodeAtomLoaded dropDecryptorAes256Atom pl)
+      { stackNeed := 16,
+        pre := fun rb =>
+          ⌜rb.x0 = decryptorPtr⌝ ∗
+          (ptsTo decryptorPtr .full bs0 ∗
+           ptsToUninit (decryptorPtr + 480#64) 480 ∗
+           ptsToUninit (decryptorPtr + 960#64) 16 ∗
+           ptsToU8 (pl.symAddr featuresAesStorageSym) dqSt 1#8),
+        post := (dropDecryptorHwZeroSpec (pl.symAddr featuresAesStorageSym) decryptorPtr dqSt).post } := by
+  refine abiCallOk_of_funcIR_buf_noTpidr_gpr_cc (plan := dropPlan)
+    dropPlan_ok rfl (Nat.le_refl 16)
+    (aesDropDecryptor_lowerSound onExit pl (CodeAtomLoaded dropDecryptorAes256Atom pl)
+      (dropEnvCtx pl) (Entails.refl _)
+      (Entails.trans (by rw [← sepConj_emp (CodeAtomLoaded dropDecryptorAes256Atom pl)]; exact sepConj_elim_right _ _)
+        (dropDecryptor_veneers pl))
+      (fun desc hdesc => by
+        simp only [aesDropDecryptor_hints, List.mem_singleton] at hdesc
+        subst hdesc
+        simp [dropEnvCtx, featuresAesStorageSym]))
+    (fun xs => ⌜xs = [decryptorPtr]⌝ ∗
+      (ptsTo decryptorPtr .full bs0 ∗
+       ptsToUninit (decryptorPtr + 480#64) 480 ∗
+       ptsToUninit (decryptorPtr + 960#64) 16 ∗
+       ptsToU8 (pl.symAddr featuresAesStorageSym) dqSt 1#8))
+    (fun _ _ =>
+      ptsTo decryptorPtr .full (List.replicate 480 0#8) ∗
+      ptsToUninit (decryptorPtr + 480#64) 480 ∗
+      ptsTo (decryptorPtr + 960#64) .full (List.replicate 16 0#8) ∗
+      ptsToU8 (pl.symAddr featuresAesStorageSym) dqSt 1#8)
+    (fun rb => by
+      dsimp only [aesDropDecryptor_cc, ProofLib.Arm64.V5.aapcs64GprVals]
+      refine pure_sepConj_elim_left fun hx0 => ?_
+      exact pure_sepConj_intro_left (by simp [hx0]) (Entails.refl _))
+    (fun _ _ => Entails.refl _)
+    (fun xs ab _ => by
+      refine pure_sepConj_elim_left fun hxs => ?_
+      subst hxs
+      refine bufWitness_intro
+        (dropHw_entry_buf pl ab decryptorPtr dqSt bs0 hbs0)
+        (F := ptsToUninit (decryptorPtr + 480#64) 480)
+        (hLe := ProofLib.Core.V5.instBufRawLeEmpty _) ?_ ?_
+      · simp only [interpBufMem_arm64_init, interpBufMem_arm64_uninit, interpBufMem_arm64_nil, sepConj_emp]
+        dsimp only [ptsToU8]; sep_perm
+      · simp only [interpBufMem_arm64_init, interpBufMem_arm64_nil, sepConj_emp,
+          aesDropDecryptor_cc, List.length_nil, matchGprList]
+        dsimp only [ptsToU8]; sep_perm)
 
 /-- `dropDecryptorAes256Atom` satisfies `dropDecryptorHwZeroSpec` (`0-sorry`). -/
 theorem drop_decryptor_aes256_zero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -385,22 +662,28 @@ theorem drop_decryptor_aes256_zero_atom_ok (onExit : ProcessOutcome → Prop) (p
       (CodeAtomLoaded dropDecryptorAes256Atom pl)
       (dropDecryptorHwZeroSpec (pl.symAddr featuresAesStorageSym) decryptorPtr dqSt) := by
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [dropDecryptorHwZeroSpec]
-  refine reaches_pure_4th fun hx0 => ?_
-  rw [show rb0 = { rb0 with x0 := decryptorPtr } by cases rb0; dsimp only at hx0; subst hx0; rfl,
-    show (976 : Nat) = 480 + (480 + 16) from rfl, ptsToUninit_add (by decide),
+  rw [show (976 : Nat) = 480 + (480 + 16) from rfl, ptsToUninit_add (by decide),
     ptsToUninit_add (by decide),
     show (decryptorPtr + BitVec.ofNat 64 480) + BitVec.ofNat 64 480 = decryptorPtr + 960#64 by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add],
-    iv16_ptsToUninit_eq (decryptorPtr + 960#64)]
-  simp only [BitVec.add_assoc]
-  sym_stack_alloc 16; sym_steps to 0x9c
-  refine bind_regs fun rbNext hrb => Reaches.mono_pre ?_
-    (dropHwLoop_reaches onExit pl { rb0 with x0 := decryptorPtr } decryptorPtr dqSt hsp0 ‹16 ≤ _›
-      480 (Nat.le_refl 480) rbNext (by rw [hrb]) (by rw [hrb]) (by rw [hrb]) (by rw [hrb])
-      (by rw [hrb]; constructor <;> rfl))
-  simp only [Nat.sub_self, List.replicate_zero, AtomSep.ptsTo_nil, BitVec.add_zero]
-  have hiv := iv16_ptsToU8_eq (decryptorPtr + 960#64)
-  simp only [BitVec.add_assoc] at hiv ⊢; rw [← hiv]; sep_perm
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add]]
+  rw [show (CodeAtomLoaded dropDecryptorAes256Atom pl ∗ regsOwn rb0 ∗ StackBelow rb0.sp 16 ∗
+        (⌜rb0.x0 = decryptorPtr⌝ ∗
+          ((ptsToUninit decryptorPtr 480 ∗
+            (ptsToUninit (decryptorPtr + 480#64) 480 ∗
+             ptsToUninit (decryptorPtr + 960#64) 16)) ∗
+           ptsToU8 (pl.symAddr featuresAesStorageSym) dqSt 1#8))) =
+      (ptsToUninit decryptorPtr 480 ∗
+        (CodeAtomLoaded dropDecryptorAes256Atom pl ∗ regsOwn rb0 ∗ StackBelow rb0.sp 16 ∗
+         ⌜rb0.x0 = decryptorPtr⌝ ∗
+         ptsToUninit (decryptorPtr + 480#64) 480 ∗
+         ptsToUninit (decryptorPtr + 960#64) 16 ∗
+         ptsToU8 (pl.symAddr featuresAesStorageSym) dqSt 1#8)) by sep_perm,
+    Reaches.iff_execAt, sepConj_assoc]
+  refine ExecAt.materialize_uninit _ 480 fun bs0 hbs0 => ?_
+  rw [← sepConj_assoc, ← Reaches.iff_execAt]
+  refine Reaches.mono_pre (by dsimp only; sep_perm)
+    (drop_decryptor_aes256_init_atom_ok onExit pl decryptorPtr dqSt bs0 hbs0
+      rb0 16 hsp0 (Nat.le_refl 16))
 
 /-- `dropDecryptorAes256Atom` satisfies `dropDecryptorHwUninitSpec` (`0-sorry`). -/
 theorem drop_decryptor_aes256_uninit_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -412,15 +695,32 @@ theorem drop_decryptor_aes256_uninit_atom_ok (onExit : ProcessOutcome → Prop) 
   refine Reaches.bupd_post (Reaches.mono_post (fun _ => ?_)
     (drop_decryptor_aes256_zero_atom_ok onExit pl decryptorPtr dqSt rb cap hsp hle))
   dsimp only [dropDecryptorHwZeroSpec, dropDecryptorHwUninitSpec]
-  iStart as [%hpc ⟨%rb', [%hcs [hr [hs [h0 [h480 [h960 hst]]]]]]⟩]
-  iMod (AtomSep.IPM.ptsTo_reclaim_len 480 (List.length_replicate ..)) with [h0] as h0
-  iMod (AtomSep.IPM.ptsTo_reclaim_len 16 (List.length_replicate ..)) with [h960] as h960
-  iModIntro; iSplitL []; · iPureIntro; exact hpc
-  iExists rb'; iSplitL []; · iPureIntro; exact hcs
-  rw [show (976 : Nat) = 480 + (480 + 16) from rfl, ptsToUninit_add (by decide),
-    ptsToUninit_add (by decide),
-    show (decryptorPtr + BitVec.ofNat 64 480) + BitVec.ofNat 64 480 = decryptorPtr + 960#64 by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]]
-  iFrame
+  have h480 := ptsTo_uninit_of_full decryptorPtr (List.replicate 480 0#8)
+  rw [List.length_replicate] at h480
+  have h16 := ptsTo_uninit_of_full (decryptorPtr + 960#64) (List.replicate 16 0#8)
+  rw [List.length_replicate] at h16
+  have h976 :
+      (ptsTo decryptorPtr .full (List.replicate 480 0#8) ∗
+       ptsToUninit (decryptorPtr + 480#64) 480 ∗
+       ptsTo (decryptorPtr + 960#64) .full (List.replicate 16 0#8) ∗
+       ptsToU8 (pl.symAddr featuresAesStorageSym) dqSt 1#8) ⊢
+      |==> (ptsToUninit decryptorPtr 976 ∗ ptsToU8 (pl.symAddr featuresAesStorageSym) dqSt 1#8) := by
+    rw [show (976 : Nat) = 480 + (480 + 16) from rfl, ptsToUninit_add (by decide),
+      ptsToUninit_add (by decide),
+      show (decryptorPtr + BitVec.ofNat 64 480) + BitVec.ofNat 64 480 = decryptorPtr + 960#64 by
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add]]
+    refine Entails.trans (by sep_perm)
+      (Entails.trans (AtomSep.sepConj_mono_left _ (ProofLib.Arm64.V5.bupd_pair h480 h16)) ?_)
+    refine Entails.trans (AtomSep.bupd_frame_r _ _) (AtomSep.bupd_mono (by sep_perm))
+  refine AtomSep.pure_sepConj_elim_left fun hpc => ?_
+  refine AtomSep.sepExists_elim fun rb' => ?_
+  refine AtomSep.pure_sepConj_elim_left fun hcs => ?_
+  refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ h976)) ?_
+  refine Entails.trans (sepConj_mono_right _ (AtomSep.bupd_frame_l _ _)) ?_
+  refine Entails.trans (AtomSep.bupd_frame_l _ _) ?_
+  refine AtomSep.bupd_mono ?_
+  refine AtomSep.pure_sepConj_intro_left hpc ?_
+  refine Entails.trans ?_ (AtomSep.sepExists_intro _ rb')
+  exact AtomSep.pure_sepConj_intro_left hcs (Entails.refl _)
 
 end LibsignalBinary.Proofs.Crypto.Aes.Armv8ExpandBase

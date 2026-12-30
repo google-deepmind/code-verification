@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
@@ -54,7 +54,7 @@ open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
   CodeAtomLoaded RWDataAtomInit BssDataAtomInit
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit ptsTo_persist
-  fdCredit fsEntries bupd_frame_l bupd_frame_r bupd_mono sepConj_mono
+  fdCredit fsTreeOwn bupd_frame_l bupd_frame_r bupd_mono sepConj_mono
 )
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (
@@ -158,12 +158,12 @@ inductive HrmEval (α : Type) where
   | _ => false
 
 structure CliHrmModelOps where
-  initDom : (FsPath → Option FsEntry) → List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 →
+  initDom : FsTree → List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 →
     DirChanges → DirChanges → DirChanges → PreKeyBundleData → List (BitVec 8) → Prop
   initEval : (FsPath → Option FsEntry) → List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 →
     DirChanges → DirChanges → DirChanges → PreKeyBundleData → List (BitVec 8) →
     HrmEval (DirChanges × DirChanges × DirChanges)
-  decPrekeyDom : (FsPath → Option FsEntry) → PreKeySignalMessage →
+  decPrekeyDom : FsTree → PreKeySignalMessage →
     List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 →
     DirChanges → DirChanges → DirChanges → DirChanges → DirChanges → DirChanges → DirChanges →
     List (BitVec 8) → Prop
@@ -172,7 +172,7 @@ structure CliHrmModelOps where
     DirChanges → DirChanges → DirChanges → DirChanges → DirChanges → DirChanges → DirChanges →
     List (BitVec 8) →
     HrmEval (List (BitVec 8) × DirChanges × DirChanges × DirChanges × DirChanges × DirChanges × DirChanges)
-  encDom : (FsPath → Option FsEntry) → List (BitVec 8) →
+  encDom : FsTree → List (BitVec 8) →
     List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 →
     DirChanges → DirChanges → DirChanges → List (BitVec 8) → Prop
   encEval :
@@ -181,7 +181,7 @@ structure CliHrmModelOps where
     DirChanges → DirChanges → DirChanges → List (BitVec 8) →
     HrmEval (CiphertextMessageVal × DirChanges × DirChanges × DirChanges)
   decSignalDom :
-    (FsPath → Option FsEntry) → SignalMessage →
+    FsTree → SignalMessage →
     List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 →
     DirChanges → DirChanges → DirChanges → List (BitVec 8) → Prop
   decSignalEval :
@@ -205,7 +205,7 @@ structure CliHrmModelOps where
     (abortEnv : SepProp)
     (sretPtr remotePtr localPtr sessPtr idPtr bundlePtr nextPtr : BitVec 64)
     (dqR dqL dqB dqFs dqTape dqSp : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
     (chIdOwn chIdPeers chSess : DirChanges)
@@ -213,7 +213,7 @@ structure CliHrmModelOps where
     (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := hops.hrmStack
   pre := fun rb =>
-    let res := hops.initEval entries rName rDev lName lDev chIdOwn chIdPeers chSess bundle tape
+    let res := hops.initEval tree.entries rName rDev lName lDev chIdOwn chIdPeers chSess bundle tape
     ⌜rb.x8 = sretPtr ∧ rb.x0 = remotePtr ∧ rb.x1 = localPtr ∧
       rb.x2 = sessPtr ∧ rb.x3 = pl.atomAddr sessionStoreVtAtom.id ∧
       rb.x4 = idPtr ∧ rb.x5 = pl.atomAddr identityStoreVtAtom.id ∧
@@ -222,7 +222,7 @@ structure CliHrmModelOps where
       remotePtr ≠ 0#64 ∧ remotePtr.toNat % 8 = 0 ∧ localPtr ≠ 0#64 ∧ localPtr.toNat % 8 = 0 ∧
       sessPtr ≠ 0#64 ∧ sessPtr.toNat % 8 = 0 ∧ idPtr ≠ 0#64 ∧ idPtr.toNat % 8 = 0 ∧ idPtr.toNat + 80 ≤ 2 ^ 64 ∧
       bundlePtr ≠ 0#64 ∧ bundlePtr.toNat % 8 = 0 ∧
-      hops.initDom entries rName rDev lName lDev chIdOwn chIdPeers chSess bundle tape ∧
+      hops.initDom tree rName rDev lName lDev chIdOwn chIdPeers chSess bundle tape ∧
       hops.initPhys ≤ physAvail ∧ hops.initSlots ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗
     ptsToU32 rb.sp dqSp 0#32 ∗
@@ -234,11 +234,11 @@ structure CliHrmModelOps where
     PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
     CoinsState pl dqTape nextPtr tape ∗
     openatCap ∗
-    fsEntries dqFs entries ∗
+    fsTreeOwn dqFs tree ∗
     m.Heap physAvail slotsAvail ∗
     (if res.isPanic then abortEnv else emp)
   post := fun rb _ =>
-    let res := hops.initEval entries rName rDev lName lDev chIdOwn chIdPeers chSess bundle tape
+    let res := hops.initEval tree.entries rName rDev lName lDev chIdOwn chIdPeers chSess bundle tape
     match res with
     | .panic => ⌜False⌝
     | .err =>
@@ -254,7 +254,7 @@ structure CliHrmModelOps where
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
         CoinsState pl dqTape np' tp' ∗
         openatCap ∗
-        fsEntries dqFs entries ∗
+        fsTreeOwn dqFs tree ∗
         m.Heap pa sa
     | .ok (chIdOwn', chIdPeers', chSess') =>
       ∃ₛ (pa sa : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)),
@@ -269,7 +269,7 @@ structure CliHrmModelOps where
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
         CoinsState pl dqTape np' tp' ∗
         openatCap ∗
-        fsEntries dqFs entries ∗
+        fsTreeOwn dqFs tree ∗
         m.Heap pa sa
 
 #derive_abi_frames handshakeInitiateSpec
@@ -282,7 +282,7 @@ structure CliHrmModelOps where
     (abortEnv : SepProp)
     (sretPtr ctPtr remotePtr localPtr sessPtr idPtr opkPtr spkPtr kpkPtr nextPtr : BitVec 64)
     (dqCt dqR dqL dqSpk dqFs dqTape dqSp : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (pm : PreKeySignalMessage) (innerAddrs : Option (List (BitVec 8)))
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
@@ -291,7 +291,7 @@ structure CliHrmModelOps where
     (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := hops.hrmStack
   pre := fun rb =>
-    let res := hops.decPrekeyEval entries pm rName rDev lName lDev
+    let res := hops.decPrekeyEval tree.entries pm rName rDev lName lDev
       chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape
     let stackArgs :=
       leBytes64 (pl.atomAddr preKeyStoreVtAtom.id) ++
@@ -310,7 +310,7 @@ structure CliHrmModelOps where
       kpkPtr ≠ 0#64 ∧ kpkPtr.toNat % 8 = 0 ∧ kpkPtr.toNat + 80 ≤ 2 ^ 64 ∧
       innerAddrs = pm.message.addresses ∧
       (res.isPanic = true → dqFs = .full) ∧
-      hops.decPrekeyDom entries pm rName rDev lName lDev
+      hops.decPrekeyDom tree pm rName rDev lName lDev
         chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape ∧
       hops.hrmPhys pm.serialized.length ≤ physAvail ∧
       hops.hrmSlots pm.serialized.length ≤ slotsAvail⌝ ∗
@@ -329,11 +329,11 @@ structure CliHrmModelOps where
     CoinsState pl dqTape nextPtr tape ∗
     CliHwStorageInv pl ∗
     openatCap ∗
-    fsEntries dqFs entries ∗
+    fsTreeOwn dqFs tree ∗
     m.Heap physAvail slotsAvail ∗
     (if res.isPanic then abortEnv else emp)
   post := fun rb _ =>
-    let res := hops.decPrekeyEval entries pm rName rDev lName lDev
+    let res := hops.decPrekeyEval tree.entries pm rName rDev lName lDev
       chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape
     let stackArgs :=
       leBytes64 (pl.atomAddr preKeyStoreVtAtom.id) ++
@@ -362,7 +362,7 @@ structure CliHrmModelOps where
         CoinsState pl dqTape np' tp' ∗
         CliHwStorageInv pl ∗
         openatCap ∗
-        fsEntries dqFs entries ∗
+        fsTreeOwn dqFs tree ∗
         m.Heap pa sa
     | .ok (pt, c1, c2, c4, c5, c6, c7) =>
       ∃ₛ (pa sa : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)),
@@ -383,7 +383,7 @@ structure CliHrmModelOps where
         CoinsState pl dqTape np' tp' ∗
         CliHwStorageInv pl ∗
         openatCap ∗
-        fsEntries dqFs entries ∗
+        fsTreeOwn dqFs tree ∗
         m.Heap pa sa
 
 #derive_abi_frames handshakeDecryptPrekeySpec
@@ -396,7 +396,7 @@ structure CliHrmModelOps where
     (abortEnv : SepProp)
     (sretPtr ptPtr remotePtr localPtr sessPtr idPtr nextPtr : BitVec 64)
     (dqPt dqR dqL dqFs dqTape dqSp : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (ptext : List (BitVec 8))
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
@@ -405,7 +405,7 @@ structure CliHrmModelOps where
     (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := hops.hrmStack
   pre := fun rb =>
-    let res := hops.encEval entries ptext rName rDev lName lDev chIdOwn chIdPeers chSess tape
+    let res := hops.encEval tree.entries ptext rName rDev lName lDev chIdOwn chIdPeers chSess tape
     ⌜rb.x8 = sretPtr ∧ rb.x0 = ptPtr ∧ rb.x1 = BitVec.ofNat 64 ptext.length ∧
       rb.x2 = remotePtr ∧ rb.x3 = localPtr ∧
       rb.x4 = sessPtr ∧ rb.x5 = pl.atomAddr sessionStoreVtAtom.id ∧
@@ -415,7 +415,7 @@ structure CliHrmModelOps where
       sessPtr ≠ 0#64 ∧ sessPtr.toNat % 8 = 0 ∧ idPtr ≠ 0#64 ∧ idPtr.toNat % 8 = 0 ∧ idPtr.toNat + 80 ≤ 2 ^ 64 ∧
       ptPtr.toNat + ptext.length ≤ 2 ^ 64 ∧ ptext.length < 2 ^ 30 ∧
       (res.isPanic = true → dqFs = .full) ∧
-      hops.encDom entries ptext rName rDev lName lDev chIdOwn chIdPeers chSess tape ∧
+      hops.encDom tree ptext rName rDev lName lDev chIdOwn chIdPeers chSess tape ∧
       hops.hrmPhys ptext.length ≤ physAvail ∧ hops.hrmSlots ptext.length ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 248 ∗
     ptsToU64 rb.sp dqSp 0#64 ∗
@@ -429,11 +429,11 @@ structure CliHrmModelOps where
     CoinsState pl dqTape nextPtr tape ∗
     CliHwStorageInv pl ∗
     openatCap ∗
-    fsEntries dqFs entries ∗
+    fsTreeOwn dqFs tree ∗
     m.Heap physAvail slotsAvail ∗
     (if res.isPanic then abortEnv else emp)
   post := fun rb _ =>
-    let res := hops.encEval entries ptext rName rDev lName lDev chIdOwn chIdPeers chSess tape
+    let res := hops.encEval tree.entries ptext rName rDev lName lDev chIdOwn chIdPeers chSess tape
     match res with
     | .panic => ⌜False⌝
     | .err =>
@@ -445,7 +445,7 @@ structure CliHrmModelOps where
         DirOwn m.Block idPtr 1#64 0 .full c1 ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
     | .ok (cm, c1, c2, c3) =>
       ∃ₛ (pa sa : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)),
         ⌜physAvail - hops.hrmPhys ptext.length ≤ pa ∧ slotsAvail - hops.hrmSlots ptext.length ≤ sa⌝ ∗
@@ -455,7 +455,7 @@ structure CliHrmModelOps where
         DirOwn m.Block idPtr 1#64 0 .full c1 ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 #derive_abi_frames ratchetEncryptSpec
 
@@ -464,14 +464,14 @@ structure CliHrmModelOps where
 @[expose] def ratchetDecryptSignalSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (hops : CliHrmModelOps) (abortEnv : SepProp)
     (sretPtr smPtr remotePtr localPtr sessPtr idPtr nextPtr : BitVec 64)
-    (dqSm dqR dqL dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry)
+    (dqSm dqR dqL dqFs dqTape : Dfrac) (tree : FsTree)
     (sm : SignalMessage) (smAddrs : Option (List (BitVec 8)))
     (rName : List (BitVec 8)) (rDev : BitVec 8) (lName : List (BitVec 8)) (lDev : BitVec 8)
     (chIdOwn chIdPeers chSess : DirChanges) (tape : List (BitVec 8))
     (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := hops.hrmStack
   pre := fun rb =>
-    let res := hops.decSignalEval entries sm rName rDev lName lDev chIdOwn chIdPeers chSess tape
+    let res := hops.decSignalEval tree.entries sm rName rDev lName lDev chIdOwn chIdPeers chSess tape
     ⌜rb.x8 = sretPtr ∧ rb.x0 = smPtr ∧ rb.x1 = remotePtr ∧ rb.x2 = localPtr ∧
       rb.x3 = sessPtr ∧ rb.x4 = pl.atomAddr sessionStoreVtAtom.id ∧
       rb.x5 = idPtr ∧ rb.x6 = pl.atomAddr identityStoreVtAtom.id ∧
@@ -481,7 +481,7 @@ structure CliHrmModelOps where
       idPtr ≠ 0#64 ∧ idPtr.toNat % 8 = 0 ∧ idPtr.toNat + 80 ≤ 2 ^ 64 ∧
       smAddrs = sm.addresses ∧
       (res.isPanic = true → dqFs = .full) ∧
-      hops.decSignalDom entries sm rName rDev lName lDev chIdOwn chIdPeers chSess tape ∧
+      hops.decSignalDom tree sm rName rDev lName lDev chIdOwn chIdPeers chSess tape ∧
       hops.hrmPhys sm.serialized.length ≤ physAvail ∧
       hops.hrmSlots sm.serialized.length ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗ SignalMessageOwn m.Block smPtr dqSm sm smAddrs ∗
@@ -491,9 +491,9 @@ structure CliHrmModelOps where
     DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
     DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
     CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
-    fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail ∗ (if res.isPanic then abortEnv else emp)
+    fsTreeOwn dqFs tree ∗ m.Heap physAvail slotsAvail ∗ (if res.isPanic then abortEnv else emp)
   post := fun _ _ =>
-    let res := hops.decSignalEval entries sm rName rDev lName lDev chIdOwn chIdPeers chSess tape
+    let res := hops.decSignalEval tree.entries sm rName rDev lName lDev chIdOwn chIdPeers chSess tape
     match res with
     | .panic => ⌜False⌝
     | .err =>
@@ -505,7 +505,7 @@ structure CliHrmModelOps where
         DirOwn m.Block idPtr 1#64 0 .full c1 ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
     | .ok (pt, c1, c2, c3) =>
       ∃ₛ (pa sa : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)),
         ⌜physAvail - hops.hrmPhys sm.serialized.length ≤ pa ∧
@@ -515,7 +515,7 @@ structure CliHrmModelOps where
         DirOwn m.Block idPtr 1#64 0 .full c1 ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 #derive_abi_frames ratchetDecryptSignalSpec
 
@@ -550,7 +550,7 @@ structure CliHrmContracts (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
 variants. -/
 @[expose] def cliRunSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
-    (runDom : (FsPath → Option FsEntry) → CliCallVal → StoresState →
+    (runDom : FsTree → CliCallVal → StoresState →
       List (BitVec 8) → List (BitVec 8) → Prop)
     (runEval : (FsPath → Option FsEntry) → CliCallVal → StoresState →
       List (BitVec 8) → List (BitVec 8) → HrmEval (StoresState × List (BitVec 8)))
@@ -558,13 +558,13 @@ variants. -/
     (abortEnv : SepProp)
     (sretPtr callPtr storesPtr inputPtr nextPtr : BitVec 64)
     (dqIn dqFs dqTape : Dfrac)
-    (entries : FsPath → Option FsEntry)
+    (tree : FsTree)
     (call : CliCallVal) (st : StoresState)
     (input tape : List (BitVec 8))
     (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := runStack
   pre := fun rb =>
-    let res := runEval entries call st input tape
+    let res := runEval tree.entries call st input tape
     ⌜rb.x0 = sretPtr ∧ rb.x1 = callPtr ∧ rb.x2 = storesPtr ∧
       rb.x3 = inputPtr ∧ rb.x4 = BitVec.ofNat 64 input.length ∧
       sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 344 ≤ 2 ^ 64 ∧
@@ -572,7 +572,7 @@ variants. -/
       storesPtr ≠ 0#64 ∧ storesPtr.toNat % 8 = 0 ∧ storesPtr.toNat + 320 ≤ 2 ^ 64 ∧
       inputPtr.toNat + input.length ≤ 2 ^ 64 ∧ input.length < 2 ^ 30 ∧
       (res.isPanic = true → dqFs = .full) ∧
-      runDom entries call st input tape ∧
+      runDom tree call st input tape ∧
       runPhys input.length ≤ physAvail ∧ runSlots input.length ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 344 ∗
     CliCallOwn m.Block callPtr .full call ∗
@@ -581,11 +581,11 @@ variants. -/
     CoinsState pl dqTape nextPtr tape ∗
     CliHwStorageInv pl ∗
     openatCap ∗
-    fsEntries dqFs entries ∗
+    fsTreeOwn dqFs tree ∗
     m.Heap physAvail slotsAvail ∗
     (if res.isPanic then abortEnv else emp)
   post := fun _ _ =>
-    let res := runEval entries call st input tape
+    let res := runEval tree.entries call st input tape
     match res with
     | .panic => ⌜False⌝
     | .err =>
@@ -593,17 +593,16 @@ variants. -/
         ⌜physAvail - runPhys input.length ≤ pa ∧ slotsAvail - runSlots input.length ≤ sa⌝ ∗
         CliRunResultOwn pl m.Block sretPtr none ∗ ptsToUninit callPtr 56 ∗ ptsToUninit storesPtr 320 ∗
         ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗
-        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
     | .ok (st', out) =>
       ∃ₛ (pa sa : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)),
         ⌜physAvail - runPhys input.length ≤ pa ∧ slotsAvail - runSlots input.length ≤ sa⌝ ∗
         CliRunResultOwn pl m.Block sretPtr (some (st', out)) ∗ ptsToUninit callPtr 56 ∗ ptsToUninit storesPtr 320 ∗
         ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗
-        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa
 
 #derive_abi_frames cliRunSpec
 
 abbrev cliRunAtom := rNvCs1I412x8Eqqt_13libsignal_cli3runAtom
-#derive_code_word_tree cliRunAtom
 
 end LibsignalBinary.Proofs.Cli.HrmSpecs

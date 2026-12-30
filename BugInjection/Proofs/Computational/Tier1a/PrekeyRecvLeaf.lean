@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.LinkBase
 public import LibsignalBinary.Proofs.Runtime.Spec
@@ -77,9 +77,8 @@ open LibsignalBinary.Proofs.Cli.MainBridge8
 open BugInjection.Proofs.Computational.Tier1a.InitBobSessionMutant
 open BugInjection.Proofs.Computational.Tier1a.PqxdhAcceptTail
 open BugInjection.Proofs.Computational.Tier1a.Bug03And31Accept
-open BugInjection.Proofs.Computational.Tier1a.SmallSubgroupAcceptDecomp
+open BugInjection.Proofs.Computational.Tier1a.MutantAtoms
 open BugInjection.Proofs.Computational.Tier1a.SmallSubgroupAccept
-open BugInjection.Proofs.Computational.Tier1a.Bug02AcceptDecomp
 open BugInjection.Proofs.Computational.Tier1a.Bug02Accept
 open BugInjection.Proofs.Computational.Tier1a.PrekeyRecvExec
 open BugInjection.Proofs.Computational.Tier1a.PrekeyRecvDom
@@ -418,7 +417,7 @@ private theorem freshBob_reject_bridge {pops : CliProtocolModelOps} {st : PqPart
       (handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K pops recvMutStoresSpqrOps)
       (hrmStackMax pops recvMutStoresSpqrOps)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 recvCoins0) (wirePrekey :: m.bytes) ∧
+      fs0.tree (keyToBytes32 recvCoins0) (wirePrekey :: m.bytes) ∧
     cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
       (keyToBytes32 recvCoins0) (wirePrekey :: m.bytes) = .exited 1 [] (filesOf inp.files) := by
   obtain ⟨bobSd0, bobSd, hbob_sd0, hmk, hbob_parts, hlik, hrik, _, _, _, hspqr_b, hbob_fast⟩ :=
@@ -473,7 +472,7 @@ private theorem freshBob_accept_bridge {pops : CliProtocolModelOps}
       (handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K pops recvMutStoresSpqrOps)
       (hrmStackMax pops recvMutStoresSpqrOps)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 recvCoins0) (wirePrekey :: m.bytes) ∧
+      fs0.tree (keyToBytes32 recvCoins0) (wirePrekey :: m.bytes) ∧
     ∃ out fs,
       cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
         (keyToBytes32 recvCoins0) (wirePrekey :: m.bytes) = .exited 0 out fs := by
@@ -510,7 +509,7 @@ theorem bug19_prekey_bridge :
       (handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K recvBug19Ops recvMutStoresSpqrOps)
       (hrmStackMax recvBug19Ops recvMutStoresSpqrOps)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsg0.bytes) ∧
+      fs0.tree (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsg0.bytes) ∧
     cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
       (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsg0.bytes) = .exited 1 [] (filesOf inp.files) :=
   freshBob_reject_bridge (pops := recvBug19Ops) (st := bobSt0)
@@ -529,7 +528,7 @@ theorem bug03_prekey_bridge :
       (handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K (recvPatchOps .bug03) recvMutStoresSpqrOps)
       (hrmStackMax (recvPatchOps .bug03) recvMutStoresSpqrOps)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 recvCoins0) (wirePrekey :: highBitMsg0.bytes) ∧
+      fs0.tree (keyToBytes32 recvCoins0) (wirePrekey :: highBitMsg0.bytes) ∧
     ∃ out fs,
       cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
         (keyToBytes32 recvCoins0) (wirePrekey :: highBitMsg0.bytes) = .exited 0 out fs :=
@@ -548,7 +547,7 @@ theorem smallSubgroup_prekey_bridge :
       (handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K recvSmallSubgroupOps recvMutStoresSpqrOps)
       (hrmStackMax recvSmallSubgroupOps recvMutStoresSpqrOps)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 recvCoins0) (wirePrekey :: highBitMsg0.bytes) ∧
+      fs0.tree (keyToBytes32 recvCoins0) (wirePrekey :: highBitMsg0.bytes) ∧
     ∃ out fs,
       cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
         (keyToBytes32 recvCoins0) (wirePrekey :: highBitMsg0.bytes) = .exited 0 out fs :=
@@ -568,7 +567,7 @@ theorem bug31_prekey_bridge :
       (handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K (recvPatchOps .bug31) recvMutStoresSpqrOps)
       (hrmStackMax (recvPatchOps .bug31) recvMutStoresSpqrOps)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsgOpk0.bytes) ∧
+      fs0.tree (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsgOpk0.bytes) ∧
     cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
       (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsgOpk0.bytes) = .exited 1 [] (filesOf inp.files) :=
   freshBob_reject_bridge (pops := recvPatchOps .bug31) (st := bobSt0Opk)
@@ -587,7 +586,7 @@ theorem bug02_prekey_bridge :
       (handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K recvBug02Ops recvMutStoresSpqrOps)
       (hrmStackMax recvBug02Ops recvMutStoresSpqrOps)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsg0.bytes) ∧
+      fs0.tree (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsg0.bytes) ∧
     cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
       (keyToBytes32 recvCoins0) (wirePrekey :: cleanMsg0.bytes) = .exited 1 [] (filesOf inp.files) :=
   freshBob_reject_bridge (pops := recvBug02Ops) (st := bobSt0)

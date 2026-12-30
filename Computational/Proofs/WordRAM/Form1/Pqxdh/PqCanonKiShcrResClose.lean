@@ -106,7 +106,7 @@ theorem gsupp_pqPrimToAuthC (A : AnsPred pqAuthPrimIface)
     gsupp pqAuthPrimIface A (wireEval (pqPrimToAuthC c) ρ) =
       gsupp pqPrimIface (primPullA A) (wireEval c ρ) := by
   induction c with
-  | ret _ => rfl
+  | ret _ => simp only [pqPrimToAuthC, wireEval, CanonGsuppTransfer.gsupp_pure]
   | sample _ _ =>
     ext y
     simp only [pqPrimToAuthC, wireEval, RoBothAvlReach.gsupp_coins_eq]

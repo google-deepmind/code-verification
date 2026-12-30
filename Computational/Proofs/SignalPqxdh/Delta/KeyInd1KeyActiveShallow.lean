@@ -9,10 +9,10 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.LegacySpec.Pqxdh.Security.HeadlineDelta
-public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs -- proof-setup: allow-public-import
-import Computational.Proofs.SignalPqxdh.Security.ReductionsKeyInd1KeySigKem
-import Computational.Proofs.SignalPqxdh.Security.ReductionsKeyInd1KeyGapDh
+public import Computational.Specifications.Pqxdh.Security.BoundsNative
+public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveConstants -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionsKeyInd1KeySigKem -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Security.ReductionsKeyInd1KeyGapDh -- proof-setup: allow-public-import
 /-!
 # Shallow Creation-Order Reductions for One-Key PQXDH `KeyInd`
 
@@ -266,7 +266,7 @@ structure Sig1KeyActiveSimState (S : Setup) where
         (liftShCrBasePrim (pqxdhKeyIndImplPrim true S (.genSPK u j))).run hst
 
 @[expose] def pqxdhKeyIndShCrActivePrimImpl1Key (embedTarget : Bool) (S : Setup) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) (OracleComp PrimBaseSpec))
+    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) (OracleComp PrimBaseSpec)) := QueryImpl.mk fun
   | .initPrin u => liftShCrBasePrim (pqxdhKeyIndImpl1KeyRoPrim S (.initPrin u))
   | .genSPK u j => runKeyIndShCrActiveGenSPKPrim embedTarget S u j
   | q_other     => pqxdhKeyIndShCrPrimImpl embedTarget S q_other

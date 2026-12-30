@@ -1,0 +1,55 @@
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+public import ProofLib.Arm64.Object.Types
+
+/-!
+# Canonical Atom for `bsearch` (`VerifiedLibraries.MuslRust.Proofs.Extra.BsearchAtoms`)
+
+Stock Rust 1.98.1 `self-contained/libc.a` (`bsearch.lo`) AArch64 template:
+- `bsearchCanonAtom` / `bsearchAtomOf` (136 B, 34 insns, 0 relocs, indirect comparator via `BLR`).
+-/
+
+set_option autoImplicit false
+
+namespace VerifiedLibraries.MuslRust.Extra
+
+open AtomSep.ObjLink
+
+public section
+
+@[expose] def bsearchCanonAtomId : AtomId := ⟨"muslrust_extra_bsearch", 0⟩
+
+/-- Canonical template `CodeAtom` for stock Rust 1.98.1 musl `.text.bsearch` (136 B, 34 insns, 0 relocs). -/
+@[expose] def bsearchCanonAtom : CodeAtom := {
+  id := bsearchCanonAtomId
+  debugName := ".text.bsearch"
+  align := 4
+  bytes := [
+    0xfd#8, 0x7b#8, 0xbb#8, 0xa9#8, 0xfd#8, 0x03#8, 0x00#8, 0x91#8, 0xf3#8, 0x53#8, 0x01#8, 0xa9#8, 0xf3#8, 0x03#8, 0x02#8, 0xaa#8,
+    0xf5#8, 0x5b#8, 0x02#8, 0xa9#8, 0xf6#8, 0x03#8, 0x01#8, 0xaa#8, 0xf7#8, 0x63#8, 0x03#8, 0xa9#8, 0xf8#8, 0x03#8, 0x00#8, 0xaa#8,
+    0xf7#8, 0x03#8, 0x03#8, 0xaa#8, 0xf9#8, 0x23#8, 0x00#8, 0xf9#8, 0xf9#8, 0x03#8, 0x04#8, 0xaa#8, 0x02#8, 0x00#8, 0x00#8, 0x14#8,
+    0xf3#8, 0x03#8, 0x14#8, 0xaa#8, 0x74#8, 0xfe#8, 0x41#8, 0xd3#8, 0xe0#8, 0x03#8, 0x18#8, 0xaa#8, 0x73#8, 0x01#8, 0x00#8, 0xb4#8,
+    0x95#8, 0x5a#8, 0x17#8, 0x9b#8, 0x73#8, 0x06#8, 0x00#8, 0xd1#8, 0xe1#8, 0x03#8, 0x15#8, 0xaa#8, 0x20#8, 0x03#8, 0x3f#8, 0xd6#8,
+    0x1f#8, 0x00#8, 0x00#8, 0x71#8, 0xeb#8, 0xfe#8, 0xff#8, 0x54#8, 0xa0#8, 0x00#8, 0x00#8, 0x54#8, 0xb6#8, 0x02#8, 0x17#8, 0x8b#8,
+    0x73#8, 0x02#8, 0x14#8, 0xcb#8, 0xf4#8, 0xff#8, 0xff#8, 0x17#8, 0x15#8, 0x00#8, 0x80#8, 0xd2#8, 0xe0#8, 0x03#8, 0x15#8, 0xaa#8,
+    0xf3#8, 0x53#8, 0x41#8, 0xa9#8, 0xf5#8, 0x5b#8, 0x42#8, 0xa9#8, 0xf7#8, 0x63#8, 0x43#8, 0xa9#8, 0xf9#8, 0x23#8, 0x40#8, 0xf9#8,
+    0xfd#8, 0x7b#8, 0xc5#8, 0xa8#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8
+  ]
+  relocs := []
+}
+
+/-- `AtomId`-parametric canonical `CodeAtom` for `bsearch`. -/
+@[expose] def bsearchAtomOf (id : AtomId) : CodeAtom := { bsearchCanonAtom with id := id }
+
+end
+
+end VerifiedLibraries.MuslRust.Extra

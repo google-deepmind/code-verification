@@ -100,26 +100,27 @@ theorem hop2ImplTrackHalted_eq_cfg {ℓ : ℕ} {β : Type}
   | query_bind t k ih =>
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind]
-    rcases t with u | ((((y_tr | y_ch) | y_del) | y_inj) | y_corr)
-    · dsimp only [hop2ImplTrackHalted, hop2CfgImpl]
-      exact bind_congr fun z => ih z.1.1 z.1.2 z.2
-    · simp only [hop2ImplTrackHalted, hop2CfgImpl, hop2LiftTrackHalted, haltedRunCfg,
-        StateT.run_mk, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
-      exact bind_congr fun z => ih z.1.1 (z.1.2, st.2) z.2
-    · simp only [hop2ImplTrackHalted, hop2CfgImpl, hop2LiftTrackHalted, haltedRunCfg,
-        StateT.run_mk, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
-      exact bind_congr fun z => ih z.1.1 (z.1.2, st.2) z.2
-    · dsimp only [hop2ImplTrackHalted, hop2CfgImpl]
-      rw [hop2DeliverTrackHalted_run]
-      simp only [haltedRunCfg, StateT.run_mk, map_eq_bind_pure_comp, bind_assoc, pure_bind,
-        Function.comp_apply]
-      exact bind_congr fun rs => ih rs.1 rs.2 _
-    · simp only [hop2ImplTrackHalted, hop2CfgImpl, liftHop2NoTrackM, StateT.run_mk,
-        StateT.run_lift, bind_assoc, pure_bind]
-      exact bind_congr fun rs => ih rs.1 rs.2 tr
-    · simp only [hop2ImplTrackHalted, hop2CfgImpl, liftHop2NoTrackM, StateT.run_mk,
-        StateT.run_lift, bind_assoc, pure_bind]
-      exact bind_congr fun rs => ih rs.1 rs.2 tr
+    have hstep :
+        ((hop2ImplTrackHalted P K Dh encT decT qep s h t).run st).run tr =
+          ((hop2CfgImpl (haltedRunCfg P K decT encT qep) Dh s h t).run st).run tr := by
+      rcases t with u | ((((y_tr | y_ch) | y_del) | y_inj) | y_corr)
+      · rfl
+      · simp only [hop2ImplTrackHalted, hop2CfgImpl, QueryImpl.mk_apply, hop2LiftTrackHalted,
+          haltedRunCfg, StateT.run_mk, map_eq_bind_pure_comp]
+        exact bind_congr fun ⟨⟨_, _⟩, _⟩ => rfl
+      · simp only [hop2ImplTrackHalted, hop2CfgImpl, QueryImpl.mk_apply, hop2LiftTrackHalted,
+          haltedRunCfg, StateT.run_mk, map_eq_bind_pure_comp]
+        exact bind_congr fun ⟨⟨_, _⟩, _⟩ => rfl
+      · dsimp only [hop2ImplTrackHalted, hop2CfgImpl]
+        rw [hop2DeliverTrackHalted_run]
+        simp only [haltedRunCfg, StateT.run_mk, map_eq_bind_pure_comp]
+        exact bind_congr fun ⟨_, _⟩ => rfl
+      · simp only [hop2ImplTrackHalted, hop2CfgImpl, QueryImpl.mk_apply, liftHop2NoTrackM,
+          StateT.run_mk, StateT.run_lift]
+      · simp only [hop2ImplTrackHalted, hop2CfgImpl, QueryImpl.mk_apply, liftHop2NoTrackM,
+          StateT.run_mk, StateT.run_lift]
+    rw [hstep]
+    exact bind_congr fun z => ih z.1.1 z.1.2 z.2
 
 omit [SampleableType Pt] in
 theorem simulateQ_prfReal_hop2ImplTrackHalted_eq_runHop2Cfg {ℓ : ℕ} {α : Type}
@@ -129,7 +130,8 @@ theorem simulateQ_prfReal_hop2ImplTrackHalted_eq_runHop2Cfg {ℓ : ℕ} {α : Ty
     (oa : OracleComp (unifSpec + spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes) α)
     (st : Hop2State Pt ℓ) (tr : KemFailSessionTrack P.C.F Bytes) :
     simulateQ (QueryImpl.ofLift unifSpec ProbComp +
-        (fun I => (pure (f I) : ProbComp (BitVec 256)) : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp))
+        (QueryImpl.mk fun I => (pure (f I) : ProbComp (BitVec 256)) :
+          QueryImpl (prfSpec Pt (BitVec 256)) ProbComp))
       (do
         let ((_, fin), _) ←
           ((simulateQ (hop2ImplTrackHalted P K Dh encT decT qep s

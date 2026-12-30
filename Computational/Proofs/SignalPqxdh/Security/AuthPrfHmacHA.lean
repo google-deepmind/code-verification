@@ -102,7 +102,7 @@ theorem ha_dec_eq_chal (P : Primitives) (hP : WellFormedPrimitivesδ P) (Good : 
 /-! ## The two games -/
 
 @[expose] def haMuImpl (P : Primitives) :
-    QueryImpl aeadMuIntSpec (StateT AeadMuIntState ProbComp) := fun q =>
+    QueryImpl aeadMuIntSpec (StateT AeadMuIntState ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .encOnce i ad pt => do
     if !goodFirstMsgAD ad then return none

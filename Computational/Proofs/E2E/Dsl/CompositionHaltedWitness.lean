@@ -158,10 +158,12 @@ private theorem injectRM_smSchemeTrackState_eq {Key St Msg Coins RCoins C τ : T
     [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     injectRM (smSchemeTrackState (τ := τ) sm) Δ qep cfg =
-      fun q => liftStateT (injectR sm Δ qep cfg q) := by
-  funext ⟨P, c⟩; ext s tr
+      QueryImpl.mk fun q => liftStateT (injectR sm Δ qep cfg q) := by
+  apply QueryImpl.ext; intro ⟨P, c⟩; ext s tr
+  dsimp only [QueryImpl.mk_apply]
   rw [liftStateT_run_state]
   unfold injectRM injectR smSchemeTrackState
+  dsimp only [QueryImpl.mk_apply]
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases (s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) || !(cfg.injOK c)) <;>
     simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind, StateT.run_bind,
@@ -183,10 +185,10 @@ private theorem transmitRSessionTracked_eq_trackHalted {RCoins : Type} {ℓ : �
     (Δ qep : ℕ) (cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes) :
     transmitRSessionTracked (kemFailSessionTracker F K) sm Δ qep cfg =
       transmitRTrackHalted F K sm Δ qep cfg := by
-  funext ⟨P, m, r⟩
+  apply QueryImpl.ext; intro ⟨P, m, r⟩
   ext s ⟨tr, hw⟩
   unfold transmitRSessionTracked transmitRTrackHalted kemFailSessionTracker
-  dsimp only
+  dsimp only [QueryImpl.mk_apply]
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases !(cfg.sendOK s P) <;> simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure]
   cases s.win <;> simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure]
@@ -206,10 +208,10 @@ private theorem challRSessionTracked_eq_trackHalted {RCoins : Type} {ℓ : ℕ}
     (Δ qep : ℕ) (cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes) :
     challRSessionTracked (kemFailSessionTracker F K) sm Δ qep cfg =
       challRTrackHalted F K sm Δ qep cfg := by
-  funext ⟨P, m₀, m₁, r⟩
+  apply QueryImpl.ext; intro ⟨P, m₀, m₁, r⟩
   ext s ⟨tr, hw⟩
   unfold challRSessionTracked challRTrackHalted kemFailSessionTracker
-  dsimp only
+  dsimp only [QueryImpl.mk_apply]
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases !(cfg.sendOK s P) <;> simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure]
   cases s.win <;> simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure]
@@ -232,9 +234,9 @@ private theorem deliverRSessionTracked_eq_trackHalted {RCoins : Type} {ℓ : ℕ
     (cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes) :
     deliverRSessionTracked (kemFailSessionTracker F K) sm cfg =
       deliverRTrackHalted F K sm cfg := by
-  funext ⟨Q, w⟩
+  apply QueryImpl.ext; intro ⟨Q, w⟩
   unfold deliverRSessionTracked deliverRTrackHalted
-  dsimp only
+  dsimp only [QueryImpl.mk_apply]
   rw [deliverRM_smSchemeTrackState_eq]
   ext s ⟨tr, hw⟩
   unfold kemFailSessionTracker
@@ -783,7 +785,7 @@ theorem oracleImplRSessionTracked_step_support
     rcases hout with ⟨⟨res, gs'⟩, hDeliv, rfl⟩
     exact ⟨hT.mono (Nat.le_succ _) (hT.onDeliver gs Q w res hTr), Or.inr hDeliv⟩
   · change out ∈ support (((injectRM (smSchemeTrackState sm) Δ qep cfg ⟨Q, w⟩).run gs).run tr₀) at hout
-    rw [injectRM_smSchemeTrackState_eq, liftStateT_run_state] at hout
+    rw [injectRM_smSchemeTrackState_eq, QueryImpl.mk_apply, liftStateT_run_state] at hout
     simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
     rcases hout with ⟨x, hx, rfl⟩
     exact ⟨hMono, Or.inr hx⟩

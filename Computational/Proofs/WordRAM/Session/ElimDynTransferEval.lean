@@ -10,9 +10,9 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Session.ElimDynTransferBase -- proof-setup: allow-public-import eDepth, cDepth, renameM/inlR lemmas appear in public signatures
+import Computational.Proofs.WordRAM.Compile.PmOmega
 import Computational.Proofs.WordRAM.Session.FsSimLWireBase
 import Computational.Specifications.Session.ACD19.Ratchet.LibsignalSim
-meta import Lean
 
 /-!
 # Dynamic `(idA, idB)` Compiler Transfer — `PureOpEmb`, `wireEval`, `compNodes`, `cost`, & `compQFit` (`ElimDynTransferEval`)
@@ -50,81 +50,6 @@ open Computational.Proofs.WordRAM.Session.ElimDynTransferBase (cDepth cDepth_ren
   wireEval_wk1 wireEval_wk2)
 
 namespace Computational.Proofs.WordRAM.Session.ElimDynTransferEval
-
-section PmOmega
-open Lean Meta Elab Tactic
-
-private meta def isArithType (e : Expr) : Bool :=
-  let b := e.getForallBody
-  b.isAppOf ``Eq || b.isAppOf ``Ne || b.isAppOf ``LE.le || b.isAppOf ``LT.lt ||
-  b.isAppOf ``GE.ge || b.isAppOf ``GT.gt || b.isAppOf ``And || b.isAppOf ``Or ||
-  b.isAppOf ``Not || b.isAppOf ``False
-
-private meta def collectFVars (e : Expr) : Std.HashSet FVarId :=
-  (Lean.collectFVars {} e).fvarIds.foldl (init := {}) fun s id => s.insert id
-
-private meta def hasIntersection (a b : Std.HashSet FVarId) : Bool :=
-  a.fold (init := false) fun acc k => acc || b.contains k
-
-private meta def fvarsSubset (a b : Std.HashSet FVarId) : Bool :=
-  a.fold (init := true) fun acc k => acc && b.contains k
-
-private meta def tryPrunedOmega (keep : Std.HashSet FVarId) : TacticM Bool := do
-  let s ← saveState
-  try
-    let g ← getMainGoal
-    let lctx ← g.withContext getLCtx
-    let mut toClear : Array FVarId := #[]
-    for ldecl in lctx do
-      if !ldecl.isImplementationDetail && !keep.contains ldecl.fvarId then
-        toClear := toClear.push ldecl.fvarId
-    let g' ← g.tryClearMany toClear
-    replaceMainGoal [g']
-    evalTactic (← `(tactic| omega))
-    return true
-  catch _ =>
-    restoreState s
-    return false
-
-private meta def pmOmegaCore : TacticM Unit := do
-  let g ← getMainGoal
-  let (seed0, allArith) ← g.withContext do
-    let tgt ← instantiateMVars (← g.getType)
-    let seed0 := collectFVars tgt
-    let lctx ← getLCtx
-    let mut allArith : Array (FVarId × Std.HashSet FVarId) := #[]
-    for ldecl in lctx do
-      if !ldecl.isImplementationDetail then
-        let ty ← instantiateMVars ldecl.type
-        if isArithType ty then
-          allArith := allArith.push (ldecl.fvarId, collectFVars ty)
-    return (seed0, allArith)
-  if ← tryPrunedOmega seed0 then return
-  let mut t1s := seed0
-  for (id, fvs) in allArith do
-    if fvarsSubset fvs seed0 then t1s := t1s.insert id
-  if ← tryPrunedOmega t1s then return
-  let mut t1a := t1s
-  for (id, fvs) in allArith do
-    if hasIntersection fvs seed0 then t1a := t1a.insert id
-  if ← tryPrunedOmega t1a then return
-  let mut t1 := t1a
-  for (id, fvs) in allArith do
-    if hasIntersection fvs seed0 then
-      t1 := t1.insert id
-      for v in fvs do t1 := t1.insert v
-  if ← tryPrunedOmega t1 then return
-  let mut t2 := t1
-  for (id, fvs) in allArith do
-    if hasIntersection fvs t1 then
-      t2 := t2.insert id
-      for v in fvs do t2 := t2.insert v
-  if ← tryPrunedOmega t2 then return
-  evalTactic (← `(tactic| omega))
-
-end PmOmega
-
-local elab "pm_omega" : tactic => pmOmegaCore
 
 /-! ### `maxLIdsE` / `maxLIdsC`, `PureOpEmb`, and Pure `elimDynExpr` Bounds -/
 

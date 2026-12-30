@@ -9,38 +9,45 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
-public import LibsignalBinary.Proofs.Runtime.Spec
+public import VerifiedLibraries.MuslRust
+public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.LinkBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.StoresDrop1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsTypes -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Cli.HrmSpecs
-public import LibsignalBinary.Proofs.Cli.MainRunDefs
+public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol1 -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.ParseDefs -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.MainRunDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainRunEpilogue1 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.MainRunInit1 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.MainRunInit2 -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.MainRun1a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainRunInit3 -- proof-setup: allow-public-import
+import ProofLib.Core.V5
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd
-import LibsignalBinary.Proofs.Runtime.AllocShims
-import LibsignalBinary.Proofs.Cli.IoDefs
-import LibsignalBinary.Proofs.Cli.ParseDefs
-import LibsignalBinary.Proofs.Cli.StoresDefs
-import LibsignalBinary.Proofs.Cli.StoresDrop1
-import LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom
+import LibsignalBinary.Proofs.Runtime.Defs
+import LibsignalBinary.Proofs.Cli.ParseAlloc
 import LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout
 import LibsignalBinary.Proofs.Cli.MainRunReloc
-import LibsignalBinary.Proofs.Cli.MainRunBundleLeaves
-import LibsignalBinary.Proofs.Cli.MainRunBundleLeaves2
-import LibsignalBinary.Proofs.Common.RflKernel
-meta import Lean
+import LibsignalBinary.Proofs.Cli.MainRun1b
+import LibsignalBinary.Proofs.Cli.MainRunEpilogue
+import LibsignalBinary.Proofs.Cli.MainRunInit1
+import LibsignalBinary.Proofs.Cli.MainRunInit2
 
 /-!
-# `libsignal_cli::run` `Call::Init` `read_bundle` Stages 2b–5 (`+0x0c6c..+0x1318`, `Cli.MainRunInit4`)
+# `libsignal_cli::run` — `Call::Init` Stage B (`B228 → B253`)
 
-Proves `run_init_0c6c_to_1290_at` (`registration-id` 4-byte check + `signed-pre-key` read &
-`split_signed`) and unified `run_init_to_1318_at` (`+0x0654..+0x1318` through `kyber-pre-key` and
-`one-time-pre-key`) in [LibsignalBinary](../../../README.md).
+Proves Stage B of `Call::Init` in ProofLib V5 (`wpBlockTerm` on `cliRunFnSplit`):
+1. `B228`: `PublicKey::deserialize` on `spkKeyRaw` (`sym = 47`, `cc = 2`); errors unwind via
+   `B229 → B230/B241 → B231/B247/B242 → B249 → finish_b292_ok`.
+2. `B232 → B233 → B234`: packs `spkPk` into `ab 0 + 240..272` + `x27`, allocates 64 B for
+   `spkSig` via `RawVecInner::try_allocate_in` (`sym = 70`, `cc = 1`), and copies `spkSig` via
+   `memcpy` (`sym = 43`, `cc = 8`).
+3. `B235`: `kem::Key<Public>::deserialize` on `kpkKeyRaw` (`sym = 71`, `cc = 8`); errors free
+   `spkSigBuf` in `B243 → B244 → B251` and unwind via `finish_b292_ok`.
+4. `B236 → B237 → B238 → B239 → (B240 | B252) → B253`: allocates & copies `kpkSig` (64 B),
+   relocates `OpkHold` into `OpkStageBHold` when non-empty, and enters Stage C at `B253`.
 -/
 
 set_option autoImplicit false
@@ -48,860 +55,1949 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.MainRunInit4
+
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open ProofLib.V4 (AllocaId Val W Op Term wpOps)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
-open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_add fdCredit fsEntries sepConj_mono_left)
-open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
-open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (checkSubCodeAtom shiftAtomPl shiftAtomPl_atomAddr_ne shiftAtomPl_no_veneers)
+open AtomSep (SepProp SepPersistent Dfrac Entails emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128
+  ptsToUninit ptsTo_append ptsToUninit_add fsTreeOwn bupd_mono sepConj_mono sepConj_mono_left
+  sepConj_mono_right pure_sepConj_intro_left sepExists_intro sepConj_assoc)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
-open VerifiedLibraries.RustStd (rustNoAllocShimSym rustAllocSym rustDeallocSym rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30 rdlAllocSpec_frameX16 rdlAllocSpec_frameX30)
-open CryptoGames.LibsignalSession (IdentityKey ShaCompress)
-open CryptoVerification.LibsignalSpqrV1 (MlKem)
+open CryptoGames.LibsignalSession (PublicKey IdentityKey SignalProtocolError)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
-open LibsignalBinary.Proofs.Runtime.AllocShims (rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx)
-open LibsignalBinary.Proofs.Protocol.DefsLayout (resultOkNeg2Word speTagBaseWord ResultNeg2AnyErrOwn)
-open LibsignalBinary.Proofs.Cli.Coins (CoinsState)
-open LibsignalBinary.Proofs.Cli.IoDefs (IO_CALL_PHYS IO_CALL_SLOTS)
-open LibsignalBinary.Proofs.Cli.ParseDefs (ofLe32 readU32LE splitSigned pathBytes SplitSignedResultOwn)
-open LibsignalBinary.Proofs.Cli.StoresDefs (regIdFileBytes PATH_PHYS PATH_SLOTS)
-open LibsignalBinary.Proofs.Cli.StoresDrop1 (freeBlockNoRefundSpec_frameX16 freeBlockNoRefundSpec_frameX30 dealloc_no_refund_in_runtime_ctx reaches_forget_ptsTo reaches_merge_uninit ofNat64_eq_zero_iff)
-open LibsignalBinary.Proofs.Cli.ExtDepsTypes (CliAddressOwn StoresState StoresOwn CliCallOwn CliHwStorageInv)
-open LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout (decodeIdentityKey)
-open LibsignalBinary.Proofs.Cli.ExtDepsProtocol (CliProtocolModelOps CliExtProtocol)
-open LibsignalBinary.Proofs.Cli.HrmSpecs (CliAllPlacement CliAllLoadedCtx cliAllLoadedCtx_to_parse cliAllLoadedCtx_to_storesDrop cliRunAtom)
-open LibsignalBinary.Proofs.Cli.MainRunDefs (idKeyFileBytes spkFileBytes kpkFileBytes opkFileBytes BundleFileValidRead BundleAllValidRead bundleReadFileOpt readBundleData? storesPathSpec_frameX16 storesPathSpec_frameX30 CliMainRunLeafDeps VecU8Tail rustVecU8Own_open_slice)
+open LibsignalBinary.Proofs.LinkBase (CliAllPlacement CliAllLoadedCtx cliAllLoadedCtx_to_parse
+  cliAllLoadedCtx_to_storesDrop)
+open LibsignalBinary.Proofs.Protocol.DefsLayout (ResultNeg2Own RustBoxSliceOwn PublicKeyAt
+  resultOkNeg2Word speTagBaseWord)
+open LibsignalBinary.Proofs.Cli.ParseDefs (ofLe32 splitSigned kemPublicKeyDecode)
+open LibsignalBinary.Proofs.Cli.ParseAlloc (cliTryAllocateInAtom cliTryAllocateInFreshSpec
+  cli_try_allocate_in_fresh_atom_ok)
+open LibsignalBinary.Proofs.Cli.StoresDrop1 (CliStoresDropPlacement CliStoresDropLoadedCtx)
+open LibsignalBinary.Proofs.Cli.ExtDepsTypes (CliAddressOwn CliRunResultOwn StoresState StoresOwn)
+open LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout (CurvePubKeyResultOwn)
+open LibsignalBinary.Proofs.Cli.ExtDepsProtocol1 (publicKeyDeserializeSpec)
+open LibsignalBinary.Proofs.Cli.MainRunDefs (CliMainRunLeafDeps VecU8Tail
+  kemPublicKeyDeserializeSpec speOwn_to_any)
 open LibsignalBinary.Proofs.Cli.MainRunReloc (SpeDetached6 speAnyOwn_detach6)
-open LibsignalBinary.Proofs.Cli.MainRunBundleLeaves (splitIdAtom splitSignedAtom readBundleClosureAtom pers_pair ptsToU64_pair_eq readSlice_leBytes64_pair reaches_prep_overlap14 reaches_prep_overlap22 extract_malformed_words extract_unreadable_slices readFileBundleSpec_frameX16 readFileBundleSpec_frameX30 read_file_bundle_sym_ok)
-open LibsignalBinary.Proofs.Cli.MainRunBundleLeaves2 (splitSignedSpec_frameX16 splitSignedSpec_frameX30 split_signed_atom_ok readBundleClosureSpec_frameX16 readBundleClosureSpec_frameX30 read_bundle_closure_atom_ok)
-open LibsignalBinary.Proofs.Cli.MainRunEpilogue1 (RunSimdSaved runSimdSaved_step RawHeapBuf rawHeapBuf_zero reaches_raw_ne_zero reaches_vecTail_to_raw)
-open LibsignalBinary.Proofs.Cli.MainRunInit1 (sp_off_props hrm_to_io extract_ro_pts_bnd hrm_ro_61 hrm_ro_62 hrm_ro_a0 hrm_ro_65 hrm_ro_67 reaches_forget_u64 reaches_forget_u32 reaches_forget_u64_2 reaches_forget_u64_3 liftRunSymOk liftRunAtomOk reaches_enter_cliRunSub reaches_exit_cliRunSub)
-open LibsignalBinary.Proofs.Cli.MainRunInit2 (mov_lsr32_tr32 mov_w_zext_tr32 mov_w_zext_tr8 mov_lsr56_tr8 mov_lsr32_w_tr24 mov_lsr_w8_tr24 ptsToU64_eq_u32_pair ptsTo_reg4_eq le128_w128_le128 le32_tr32_ze64 reachesAt_mono_post InitBundlePass InitErrPost pack_overlap_spe6 reaches_forget_u64_6 reaches_finish_2b78 reaches_finish_2b28 reaches_finish_2adc)
-open LibsignalBinary.Proofs.Cli.MainRunInit3 (INIT_READ5_PHYS INIT_READ5_SLOTS w64_pair_0 w64_pair_8 reaches_pack_spe22 run_init_to_074c_at run_init_074c_to_0c6c_at)
-open scoped LibsignalBinary.Proofs.Common.RflKernel
-open LibsignalBinary.Generated.Cli (cst16_offa0Atom cst4_offcAtom lanon_003f00a79e91920624d59726495b7b90_13Atom lanon_003f00a79e91920624d59726495b7b90_61Atom lanon_003f00a79e91920624d59726495b7b90_62Atom lanon_003f00a79e91920624d59726495b7b90_65Atom lanon_003f00a79e91920624d59726495b7b90_67Atom rNvNtCs1I412x8Eqqt_13libsignal_cli6stores4pathAtom)
-attribute [local irreducible] CliHwStorageInv
+open LibsignalBinary.Proofs.Cli.MainRunEpilogue1 (RawHeapBuf bupd_vecTail_to_raw)
+open LibsignalBinary.Proofs.Cli.MainRun1a (runSymAddr runWpBlock runWpOps RunAbOk
+  runRegsOfGprs runRegsOfSret run_wp_abi_0 run_wp_abi_1 run_wp_abi_sret)
+open LibsignalBinary.Proofs.Cli.MainRun1b (sepExists_l pure_l bupd_elim_l bupd_merge
+  bupd_forget_u64 bupd_forget_u32 bupd_forget_bytes
+  elimBupd_runWpBlock_of_head_ok)
+open LibsignalBinary.Proofs.Cli.MainRunEpilogue (run_call_dealloc run_call_memcpy)
+open LibsignalBinary.Proofs.Cli.MainRunInit1 (hrm_to_memcpy bupd_forget_u64_2 bupd_forget_u64_3
+  pack_spe_copy_detached6 SroaSpeV5)
+open LibsignalBinary.Proofs.Cli.MainRunInit2 (splitSigned_eq InitFrame2Gap finish_b292_ok)
+open LibsignalBinary.Proofs.Cli.MainRunInit3 (OpkHold bupd_forget_opkHold InitFrame3Gap
+  merge_init_frame3_to_2 sroaSpeV5_exists_any)
 
-private meta def isArithProp (ty : Lean.Expr) : Bool :=
-  let h := ty.cleanupAnnotations.getAppFn
-  h.isConstOf ``LE.le || h.isConstOf ``LT.lt || h.isConstOf ``GE.ge ||
-  h.isConstOf ``GT.gt || h.isConstOf ``Eq || h.isConstOf ``Ne ||
-  h.isConstOf ``Not || h.isConstOf ``And || h.isConstOf ``Or
+/-! ## 1. `OpkStageBHold`, `InitFrame4Gap`, & Local Helpers -/
 
-private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
-  a.any fun fv => b.contains fv
+/-- Relocated OPK hold at `B253` entry (`224..240`, `284..288`, `768..774`, `800..809`, `896..903`). -/
+@[expose] def OpkStageBHold (spF : BitVec 64) (optId : Option (BitVec 32))
+    (optPk : Option PublicKey) : SepProp :=
+  match optId, optPk with
+  | none, none =>
+    ptsToUninit (spF + 224#64) 16 ∗ ptsToUninit (spF + 284#64) 4 ∗
+    ptsToUninit (spF + 768#64) 6 ∗ ptsToUninit (spF + 800#64) 9 ∗ ptsToUninit (spF + 896#64) 7
+  | some opkId, some opkPk =>
+    ∃ₛ (b0 b1 b2 b3 b4 b5 b6 b7 b8 : BitVec 8) (w9 : BitVec 32) (h13 : BitVec 16)
+        (q15 q23 : BitVec 64) (b31 : BitVec 8),
+      ⌜opkPk.bytes.toList = [b0, b1, b2, b3, b4, b5, b6] ++ [b7] ++ [b8] ++
+          leBytes32 w9 ++ leBytes16 h13 ++ leBytes64 q15 ++ leBytes64 q23 ++ [b31]⌝ ∗
+      ptsToU32 (spF + 224#64) .full (b8.zeroExtend 32) ∗
+      ptsToU32 (spF + 228#64) .full (b7.zeroExtend 32) ∗
+      ptsToU64 (spF + 232#64) .full q15 ∗
+      ptsToU32 (spF + 284#64) .full opkId ∗
+      ptsToU32 (spF + 768#64) .full w9 ∗
+      ptsToU16 (spF + 772#64) .full h13 ∗
+      ptsToU64 (spF + 800#64) .full q23 ∗
+      ptsToU8 (spF + 808#64) .full b31 ∗
+      ptsTo (spF + 896#64) .full [b0, b1, b2, b3, b4, b5, b6]
+  | _, _ => ⌜False⌝
 
-private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
-  if (← Lean.Meta.withReducibleAndInstances do
-      let saved ← Lean.saveState
-      try g.assumption; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  let some g ← g.falseOrByContra | return
-  g.withContext do
-    let type ← g.getType
-    let lctx ← Lean.getLCtx
-    let mut negFVar? : Option Lean.FVarId := none
-    let mut cands : Array (Lean.Expr × Lean.Expr × Lean.FVarIdSet × Bool) := #[]
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      negFVar? := some decl.fvarId
-    let some negFVar := negFVar? | throwError "pm_omega: empty context"
-    let negExpr := Lean.mkFVar negFVar
-    let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
-    let seed0 := (Lean.collectFVars {} negTy).fvarSet
-    let mut ignoreSet : Lean.FVarIdSet := {}
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      let s := decl.userName.toString
-      if s == "onExit" || s == "pl" || s == "ctx" || s == "m" || s == "deps" || s == "ext" || s == "ops" || s == "F" || s == "K" || s == "Q" || s == "abortEnv" || s == "abortPre" || s == "spF" || s == "sretPtr" || s == "callPtr" || s == "storesPtr" || s == "inputPtr" || s == "nextPtr" || s == "lPtr" || s == "bPtr" || s == "rPtr" || s == "sPtr" || s == "kPtr" || s == "oPtr" || s == "entries" || s == "st" || s == "rb" || s == "rb0" then
-        ignoreSet := ignoreSet.insert decl.fvarId
-    let seedTight := seed0.foldl (init := ({} : Lean.FVarIdSet)) fun acc fv =>
-      if ignoreSet.contains fv then acc else acc.insert fv
-    for decl in lctx do
-      if decl.isImplementationDetail || decl.fvarId == negFVar then continue
-      let ty ← Lean.instantiateMVars decl.type
-      if !(← Lean.Meta.isProp ty) then continue
-      if !isArithProp ty then continue
-      let fvs := (Lean.collectFVars {} ty).fvarSet
-      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
-      cands := cands.push (decl.toExpr, ty, fvs, !isAnd)
-    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
-      let saved ← Lean.saveState
-      try
-        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
-        let prf ← Lean.instantiateMVars g'
-        g.assign prf
-        return true
-      catch _ =>
-        Lean.restoreState saved
-        return false
-    if (← tryFacts [negExpr]) then return
-    let mut t1a : Array Lean.Expr := #[negExpr]
-    let mut t1b : Array Lean.Expr := #[negExpr]
-    let mut fvs1 := seedTight
-    for (e, _, fvs, nonAnd) in cands do
-      if fvarsOverlap fvs seedTight then
-        t1b := t1b.push e
-        if nonAnd then t1a := t1a.push e
-        fvs1 := fvs.foldl (init := fvs1) fun acc fv => if ignoreSet.contains fv then acc else acc.insert fv
-    if t1a.size > 1 && (← tryFacts t1a.toList) then return
-    if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
-    let mut t2 : Array Lean.Expr := #[negExpr]
-    for (e, _, fvs, _) in cands do
-      if fvarsOverlap fvs fvs1 then
-        t2 := t2.push e
-    if t2.size > t1b.size && (← tryFacts t2.toList) then return
-    let mut t3 : Array Lean.Expr := #[negExpr]
-    for (e, _, fvs, _) in cands do
-      if fvarsOverlap fvs seed0 || fvarsOverlap fvs fvs1 then
-        t3 := t3.push e
-    if t3.size > 1 && (← tryFacts t3.toList) then return
-    let mut t4 : Array Lean.Expr := #[negExpr]
-    for (e, _, _, _) in cands do
-      t4 := t4.push e
-    if (← tryFacts t4.toList) then return
-    let allHyps := (← Lean.getLocalHyps).toList
-    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
-    let prf ← Lean.instantiateMVars g'
-    g.assign prf
+/-- Remaining uninitialized stack intervals of the `10736`-byte frame at `B253` entry
+(after carving `240..272`, `768..774`, `800..809`, `896..903` and restoring `544..553`, `952..959`,
+`984..990` from `InitFrame3Gap`). -/
+@[expose] def InitFrame4Gap (spF : BitVec 64) : SepProp :=
+  ptsToUninit spF 224 ∗ ptsToUninit (spF + 480#64) 128 ∗
+  ptsToUninit (spF + 624#64) 48 ∗
+  ptsToUninit (spF + 704#64) 64 ∗ ptsToUninit (spF + 774#64) 26 ∗
+  ptsToUninit (spF + 809#64) 87 ∗ ptsToUninit (spF + 903#64) 329 ∗
+  ptsToUninit (spF + 1280#64) 4688 ∗ ptsToUninit (spF + 6016#64) 3120 ∗
+  ptsToUninit (spF + 9184#64) 1552
 
-local syntax (name := pmOmegaTac) "pm_omega" : tactic
+private theorem carve_704_for_stageB (spF : BitVec 64) :
+    ptsToUninit (spF + 704#64) 248 ⊢
+      ptsToUninit (spF + 704#64) 64 ∗ ptsToUninit (spF + 768#64) 6 ∗
+      ptsToUninit (spF + 774#64) 26 ∗ ptsToUninit (spF + 800#64) 9 ∗
+      ptsToUninit (spF + 809#64) 87 ∗ ptsToUninit (spF + 896#64) 7 ∗
+      ptsToUninit (spF + 903#64) 49 := by
+  have h : ptsToUninit (spF + 704#64) 248 =
+      ptsToUninit (spF + 704#64) 64 ∗ ptsToUninit (spF + 768#64) 6 ∗
+      ptsToUninit (spF + 774#64) 26 ∗ ptsToUninit (spF + 800#64) 9 ∗
+      ptsToUninit (spF + 809#64) 87 ∗ ptsToUninit (spF + 896#64) 7 ∗
+      ptsToUninit (spF + 903#64) 49 := by
+    rw [ptsToUninit_add (addr := spF + 704#64) (m := 64) (n := 184) (by decide),
+        ptsToUninit_add (addr := (spF + 704#64) + 64#64) (m := 6) (n := 178) (by decide),
+        ptsToUninit_add (addr := ((spF + 704#64) + 64#64) + 6#64) (m := 26) (n := 152) (by decide),
+        ptsToUninit_add (addr := (((spF + 704#64) + 64#64) + 6#64) + 26#64) (m := 9) (n := 143) (by decide),
+        ptsToUninit_add (addr := ((((spF + 704#64) + 64#64) + 6#64) + 26#64) + 9#64) (m := 87) (n := 56) (by decide),
+        ptsToUninit_add (addr := (((((spF + 704#64) + 64#64) + 6#64) + 26#64) + 9#64) + 87#64) (m := 7) (n := 49) (by decide)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  exact Entails.of_eq h
 
-@[local tactic pmOmegaTac]
-private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
-  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
-  | _ => Lean.Elab.throwUnsupportedSyntax
+private theorem merge_frame4_gap (spF : BitVec 64) :
+    (ptsToUninit spF 224 ∗
+      ptsToUninit (spF + 480#64) 64 ∗ ptsToUninit (spF + 544#64) 9 ∗ ptsToUninit (spF + 553#64) 55 ∗
+      ptsToUninit (spF + 624#64) 48 ∗
+      ptsToUninit (spF + 704#64) 64 ∗ ptsToUninit (spF + 774#64) 26 ∗ ptsToUninit (spF + 809#64) 87 ∗
+      ptsToUninit (spF + 903#64) 49 ∗ ptsToUninit (spF + 952#64) 7 ∗ ptsToUninit (spF + 959#64) 25 ∗
+      ptsToUninit (spF + 984#64) 6 ∗ ptsToUninit (spF + 990#64) 242 ∗
+      ptsToUninit (spF + 1280#64) 4688 ∗ ptsToUninit (spF + 6016#64) 3120 ∗
+      ptsToUninit (spF + 9184#64) 1552) ⊢ InitFrame4Gap spF := by
+  unfold InitFrame4Gap
+  have h480 : ptsToUninit (spF + 480#64) 128 =
+      ptsToUninit (spF + 480#64) 64 ∗ ptsToUninit (spF + 544#64) 9 ∗ ptsToUninit (spF + 553#64) 55 := by
+    rw [ptsToUninit_add (addr := spF + 480#64) (m := 64) (n := 64) (by decide),
+        ptsToUninit_add (addr := (spF + 480#64) + 64#64) (m := 9) (n := 55) (by decide)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  have h903 : ptsToUninit (spF + 903#64) 329 =
+      ptsToUninit (spF + 903#64) 49 ∗ ptsToUninit (spF + 952#64) 7 ∗
+      ptsToUninit (spF + 959#64) 25 ∗ ptsToUninit (spF + 984#64) 6 ∗ ptsToUninit (spF + 990#64) 242 := by
+    rw [ptsToUninit_add (addr := spF + 903#64) (m := 49) (n := 280) (by decide),
+        ptsToUninit_add (addr := (spF + 903#64) + 49#64) (m := 7) (n := 273) (by decide),
+        ptsToUninit_add (addr := ((spF + 903#64) + 49#64) + 7#64) (m := 25) (n := 248) (by decide),
+        ptsToUninit_add (addr := (((spF + 903#64) + 49#64) + 7#64) + 25#64) (m := 6) (n := 242) (by decide)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  rw [h480, h903]; sep_perm
 
-private theorem add2_ne_zero_of_ne_neg2 {w : BitVec 64} (h : w ≠ resultOkNeg2Word) : w + 2#64 ≠ 0#64 := by
-  intro heq; apply h; dsimp only [resultOkNeg2Word]
-  have := congrArg (· - 2#64) heq
-  simpa [BitVec.add_sub_cancel] using this
-theorem opt_bind_some {α β : Type} (x : α) (f : α → Option β) : Bind.bind (some x) f = f x := rfl
-theorem opt_bind_none {α β : Type} (f : α → Option β) : Bind.bind (none : Option α) f = none := rfl
-theorem except_ok_toOpt {ε α : Type} (x : α) : (Except.ok x : Except ε α).toOption = some x := rfl
-theorem except_err_toOpt {ε α : Type} (e : ε) : (Except.error e : Except ε α).toOption = none := rfl
-private theorem reaches_pack_spe14 {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P R : SepProp} {post : BitVec 64 → SepProp}
-    (block : BitVec 64 → Nat → SepProp) (bufPtr w4 w5 : BitVec 64) {a b : List (BitVec 8)} (hne : bufPtr ≠ 0#64) (hbnd : bufPtr.toNat + 14 ≤ 2 ^ 64)
-    (hperm : P ⊢ (ptsTo bufPtr .full a ∗ ptsTo (bufPtr + 6#64) .full b ∗ block bufPtr 14) ∗ R) (ha : a.length = 6) (hb : b.length = 8)
-    (hk : Reaches onExit pc (SpeDetached6 block (speTagBaseWord + 1#64) 14#64 bufPtr 14#64 w4 w5 ∗ R) post) : Reaches onExit pc P post :=
-  Reaches.mono_pre (Entails.trans hperm (sepConj_mono_left R (pack_overlap_spe6 (n := 14) ha hb (by decide) (by decide) hne hbnd))) hk
-private theorem finish_mono {onExit : ProcessOutcome → Prop} {pc endPc : BitVec 64} {P1 P2 Q1 Q2 : SepProp}
-    (hp : P1 ⊢ P2) (hq : Q1 ⊢ Q2) (hr : ReachesAt onExit pc endPc P2 Q1) : Reaches onExit pc P1 (fun pc' => ⌜pc' = endPc⌝ ∗ Q2) :=
-  Reaches.mono_pre hp (reachesAt_mono_post hq hr)
-private theorem zext_tr32_tr8 (w : BitVec 64) : BitVec.truncate 8 (BitVec.zeroExtend 64 (w.truncate 32)) = w.truncate 8 := by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-private theorem zext_hi32_tr24 (w : BitVec 64) : BitVec.truncate 24 (BitVec.zeroExtend 64 ((w >>> 32).truncate 32)) = (w >>> 32).truncate 24 := by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-private def cliRunSub11b4Atom : CodeAtom := {
-  id := { unit := "__cli_run_sub", idx := 0x11b4 }, align := 4, bytes := [
-    0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xc0#8, 0x02#8, 0x80#8, 0x52#8, 0x21#8, 0x00#8, 0x80#8, 0x52#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0x20#8, 0xdd#8, 0x00#8, 0xb4#8, 0x08#8, 0x00#8, 0x00#8, 0x90#8, 0x08#8, 0x01#8, 0x00#8, 0x91#8, 0xe9#8, 0x03#8, 0x00#8, 0xaa#8, 0x00#8, 0x01#8, 0xc0#8, 0x3d#8, 0x08#8, 0xe1#8, 0x40#8, 0xf8#8, 0xec#8, 0x07#8, 0x41#8, 0xb2#8, 0xc2#8, 0x02#8, 0x80#8, 0x52#8, 0x00#8, 0x00#8, 0x80#8, 0x3d#8, 0x08#8, 0xe0#8, 0x00#8, 0xf8#8, 0xc8#8, 0x02#8, 0x80#8, 0x52#8, 0xe8#8, 0xbb#8, 0x00#8, 0xf9#8, 0xe1#8, 0x6b#8, 0x42#8, 0xf9#8, 0xc1#8, 0x01#8, 0x00#8, 0xb4#8, 0xe0#8, 0x03#8, 0x1b#8, 0xaa#8, 0xf7#8, 0xc7#8, 0x00#8, 0xf9#8, 0xf7#8, 0x03#8, 0x02#8, 0xaa#8, 0x22#8, 0x00#8, 0x80#8, 0x52#8, 0xfb#8, 0x03#8, 0x09#8, 0xaa#8, 0xf9#8, 0x03#8, 0x1a#8, 0xaa#8, 0xfa#8, 0x03#8, 0x0c#8, 0xaa#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xe2#8, 0x03#8, 0x17#8, 0xaa#8, 0xf7#8, 0xc7#8, 0x40#8, 0xf9#8,
-    0xec#8, 0x03#8, 0x1a#8, 0xaa#8, 0xfa#8, 0x03#8, 0x19#8, 0xaa#8, 0xe9#8, 0x03#8, 0x1b#8, 0xaa#8, 0xff#8, 0x06#8, 0x00#8, 0xb1#8, 0x80#8, 0x0a#8, 0x00#8, 0x54#8, 0xe0#8, 0x43#8, 0x13#8, 0x91#8, 0xe1#8, 0x03#8, 0x09#8, 0xaa#8, 0xe9#8, 0xb7#8, 0x00#8, 0xf9#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xec#8, 0x6b#8, 0x42#8, 0xf9#8, 0xea#8, 0x6f#8, 0x42#8, 0xf9#8, 0xfb#8, 0x73#8, 0x42#8, 0xf9#8, 0xe2#8, 0xeb#8, 0x44#8, 0xb9#8, 0x9f#8, 0x09#8, 0x00#8, 0xb1#8, 0x01#8, 0x0b#8, 0x00#8, 0x54#8, 0xe8#8, 0x7b#8, 0x42#8, 0xf9#8, 0xe2#8, 0xc7#8, 0x00#8, 0xf9#8, 0x03#8, 0x00#8, 0x00#8, 0x90#8, 0x63#8, 0x00#8, 0x00#8, 0x91#8, 0xf7#8, 0x7f#8, 0x42#8, 0xf9#8, 0xe0#8, 0x43#8, 0x13#8, 0x91#8, 0xe1#8, 0x03#8, 0x1a#8, 0xaa#8, 0xe2#8, 0x03#8, 0x1c#8, 0xaa#8, 0xa4#8, 0x01#8, 0x80#8, 0x52#8, 0xea#8, 0xbf#8, 0x00#8, 0xf9#8, 0xf9#8, 0x03#8, 0x1a#8, 0xaa#8, 0xe8#8, 0xaf#8, 0x00#8, 0xf9#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8,
-    0xec#8, 0x6b#8, 0x42#8, 0xf9#8, 0xe9#8, 0x6f#8, 0x42#8, 0xf9#8, 0xfa#8, 0x73#8, 0x42#8, 0xf9#8, 0xe2#8, 0x77#8, 0x42#8, 0xf9#8, 0x9f#8, 0x09#8, 0x00#8, 0xb1#8, 0x01#8, 0x40#8, 0x00#8, 0x54#8, 0xe0#8, 0x43#8, 0x13#8, 0x91#8, 0xe1#8, 0x03#8, 0x1a#8, 0xaa#8, 0xf7#8, 0xa7#8, 0x14#8, 0xa9#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xec#8, 0x6b#8, 0x42#8, 0xf9#8, 0xea#8, 0x6f#8, 0x42#8, 0xf9#8, 0xe9#8, 0x73#8, 0x42#8, 0xf9#8, 0xf7#8, 0xeb#8, 0x44#8, 0xb9#8, 0x9f#8, 0x09#8, 0x00#8, 0xb1#8, 0x81#8, 0x44#8, 0x00#8, 0x54#8, 0xe8#8, 0x7b#8, 0x42#8, 0xf9#8, 0xf8#8, 0x7f#8, 0x42#8, 0xf9#8, 0x03#8, 0x00#8, 0x00#8, 0x90#8, 0x63#8, 0x00#8, 0x00#8, 0x91#8, 0xe0#8, 0x43#8, 0x13#8, 0x91#8, 0xe1#8, 0x03#8, 0x19#8, 0xaa#8, 0xe2#8, 0x03#8, 0x1c#8, 0xaa#8, 0x04#8, 0x02#8, 0x80#8, 0x52#8, 0xe9#8, 0xab#8, 0x13#8, 0xa9#8, 0xe8#8, 0x9b#8, 0x00#8, 0xf9#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xec#8, 0x6b#8, 0x42#8, 0xf9#8,
-    0xe1#8, 0x6f#8, 0x42#8, 0xf9#8, 0xee#8, 0x73#8, 0x42#8, 0xf9#8, 0xf9#8, 0x77#8, 0x42#8, 0xf9#8, 0x9f#8, 0x09#8, 0x00#8, 0xb1#8, 0x21#8, 0x44#8, 0x00#8, 0x54#8, 0xfc#8, 0x03#8, 0x18#8, 0xaa#8, 0xf8#8, 0x03#8, 0x0e#8, 0x91#8, 0xee#8, 0x6b#8, 0x12#8, 0xa9#8, 0x99#8, 0x86#8, 0x00#8, 0xb4#8, 0xe1#8, 0x8b#8, 0x00#8, 0xf9#8, 0xe0#8, 0x43#8, 0x13#8, 0x91#8, 0xe1#8, 0x03#8, 0x0e#8, 0xaa#8, 0xe2#8, 0x03#8, 0x19#8, 0xaa#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xe8#8, 0x6b#8, 0x42#8, 0xf9#8, 0xe9#8, 0xdb#8, 0x44#8, 0xb9#8, 0x1f#8, 0x09#8, 0x00#8, 0xb1#8, 0xe9#8, 0x1f#8, 0x01#8, 0xb9#8, 0xa1#8, 0x86#8, 0x00#8, 0x54#8, 0xe0#8, 0x73#8, 0x42#8, 0xf9#8, 0xe1#8, 0x77#8, 0x42#8, 0xf9#8, 0xe8#8, 0x43#8, 0x13#8, 0x91#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xe8#8, 0x43#8, 0x53#8, 0x39#8, 0x1f#8, 0x05#8, 0x00#8, 0x71#8, 0x41#8, 0x89#8, 0x00#8, 0x54#8, 0xe8#8, 0x63#8, 0x53#8, 0x39#8, 0x1f#8, 0x05#8, 0x00#8, 0x71#8,
-    0xac#8, 0x99#8, 0x00#8, 0x54#8, 0x48#8, 0xb7#8, 0x00#8, 0x35#8, 0xe9#8, 0x0f#8, 0x41#8, 0xb2#8, 0xc2#8, 0x05#8, 0x00#8, 0x14#8, 0xea#8, 0xbb#8, 0x40#8, 0xf9#8, 0x38#8, 0xfd#8, 0x78#8, 0xd3#8, 0x5a#8, 0x7c#8, 0x08#8, 0x53#8, 0x48#8, 0xfc#8, 0x60#8, 0xd3#8, 0x5c#8, 0xfc#8, 0x78#8, 0xd3#8, 0x0b#8, 0x00#8, 0x00#8, 0x90#8, 0x6b#8, 0x01#8, 0x00#8, 0x91#8, 0x57#8, 0xfd#8, 0x60#8, 0xd3#8, 0x8d#8, 0x00#8, 0x80#8, 0x52#8, 0xfb#8, 0x03#8, 0x09#8, 0xaa#8, 0xf0#8, 0x03#8, 0x18#8, 0x2a#8, 0xef#8, 0x03#8, 0x1a#8, 0x2a#8, 0xee#8, 0x03#8, 0x08#8, 0x2a#8, 0xf0#8, 0x05#8, 0x00#8, 0x14#8, 0xee#8, 0xef#8, 0x44#8, 0xb9#8, 0x78#8, 0xff#8, 0x78#8, 0xd3#8, 0x57#8, 0xfd#8, 0x60#8, 0xd3#8, 0xeb#8, 0x7b#8, 0x42#8, 0xf9#8, 0xed#8, 0x7f#8, 0x42#8, 0xf9#8, 0x4f#8, 0x7c#8, 0x08#8, 0x53#8, 0xdc#8, 0x7d#8, 0x18#8, 0x53#8, 0xf0#8, 0x03#8, 0x18#8, 0x2a#8, 0xd3#8, 0x05#8, 0x00#8, 0x14#8],
-  relocs := [
-    { offset := 0x000, kind := .call26, target := .sym rustNoAllocShimSym false, addend := 0 }, { offset := 0x00c, kind := .call26, target := .sym rustAllocSym false, addend := 0 },
-    { offset := 0x014, kind := .adrpHi21, target := .atom lanon_003f00a79e91920624d59726495b7b90_65Atom.id 0, addend := 0 }, { offset := 0x018, kind := .addLo12, target := .atom lanon_003f00a79e91920624d59726495b7b90_65Atom.id 0, addend := 0 },
-    { offset := 0x064, kind := .call26, target := .sym rustDeallocSym false, addend := 0 }, { offset := 0x090, kind := .call26, target := .atom splitSignedAtom.id 0, addend := 0 },
-    { offset := 0x0b4, kind := .adrpHi21, target := .atom lanon_003f00a79e91920624d59726495b7b90_62Atom.id 0, addend := 0 }, { offset := 0x0b8, kind := .addLo12, target := .atom lanon_003f00a79e91920624d59726495b7b90_62Atom.id 0, addend := 0 },
-    { offset := 0x0dc, kind := .call26, target := .atom readBundleClosureAtom.id 0, addend := 0 }, { offset := 0x104, kind := .call26, target := .atom splitSignedAtom.id 0, addend := 0 },
-    { offset := 0x128, kind := .adrpHi21, target := .atom cst16_offa0Atom.id 0, addend := 0 }, { offset := 0x12c, kind := .addLo12, target := .atom cst16_offa0Atom.id 0, addend := 0 },
-    { offset := 0x148, kind := .call26, target := .atom readBundleClosureAtom.id 0, addend := 0 }, { offset := 0x184, kind := .call26, target := .atom splitIdAtom.id 0, addend := 0 },
-    { offset := 0x1a8, kind := .call26, target := .sym "_RNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey11deserialize" false, addend := 0 },
-    { offset := 0x1e4, kind := .adrpHi21, target := .atom cst4_offcAtom.id 0, addend := 0 }, { offset := 0x1e8, kind := .addLo12, target := .atom cst4_offcAtom.id 0, addend := 0 }] }
-private #derive_code_word_tree cliRunSub11b4Atom
-private theorem cliRunSub11b4Atom_ok : checkSubCodeAtom cliRunAtom cliRunSub11b4Atom 0x11b4 = true := by rfl_kernel
-private def cliRunSub0c6cAtom : CodeAtom := {
-  id := { unit := "__cli_run_sub", idx := 0x0c6c }, align := 4,
-  bytes := [0xff#8, 0x06#8, 0x00#8, 0xb1#8, 0xe0#8, 0x03#8, 0x00#8, 0x54#8, 0x3f#8, 0x13#8, 0x00#8, 0xf1#8, 0xc1#8, 0x0b#8, 0x00#8, 0x54#8, 0xe8#8, 0xd3#8, 0x40#8, 0xf9#8, 0x03#8, 0x00#8, 0x00#8, 0x90#8, 0x63#8, 0x00#8, 0x00#8, 0x91#8, 0xe0#8, 0x43#8, 0x13#8, 0x91#8, 0xe1#8, 0x03#8, 0x1a#8, 0xaa#8, 0xe2#8, 0x03#8, 0x1c#8, 0xaa#8, 0x19#8, 0x01#8, 0x40#8, 0xb9#8, 0xc4#8, 0x01#8, 0x80#8, 0x52#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xfb#8, 0x6f#8, 0x42#8, 0xf9#8, 0xe1#8, 0x73#8, 0x42#8, 0xf9#8, 0xe8#8, 0x07#8, 0x40#8, 0x91#8, 0x08#8, 0x41#8, 0x1d#8, 0x91#8, 0xe0#8, 0x03#8, 0x1b#8, 0xaa#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xf7#8, 0xab#8, 0x4b#8, 0xf9#8, 0xf9#8, 0x67#8, 0x01#8, 0xb9#8, 0xff#8, 0x06#8, 0x00#8, 0xb1#8, 0x80#8, 0x27#8, 0x00#8, 0x54#8, 0xe9#8, 0xaf#8, 0x4b#8, 0xf9#8, 0xe2#8, 0xb3#8, 0x4b#8, 0xf9#8, 0x2c#8, 0x00#8, 0x80#8, 0x92#8, 0xf7#8, 0xbb#8, 0x00#8, 0xf9#8, 0x47#8, 0x01#8, 0x00#8, 0x14#8],
-  relocs := [
-    { offset := 0x014, kind := .adrpHi21, target := .atom lanon_003f00a79e91920624d59726495b7b90_61Atom.id 0, addend := 0 }, { offset := 0x018, kind := .addLo12, target := .atom lanon_003f00a79e91920624d59726495b7b90_61Atom.id 0, addend := 0 },
-    { offset := 0x030, kind := .call26, target := .atom rNvNtCs1I412x8Eqqt_13libsignal_cli6stores4pathAtom.id 0, addend := 0 }, { offset := 0x048, kind := .call26, target := .sym "_RNvCs4gLz47EVBAN_16libsignal_cli_io9read_file" false, addend := 0 }] }
-private #derive_code_word_tree cliRunSub0c6cAtom
-private theorem cliRunSub0c6cAtom_ok : checkSubCodeAtom cliRunAtom cliRunSub0c6cAtom 0x0c6c = true := by rfl_kernel
-private def cliRunSub1aa8Atom : CodeAtom := { id := { unit := "__cli_run_sub", idx := 0x1aa8 }, align := 4, relocs := [], bytes := [0x58#8, 0xff#8, 0x78#8, 0xd3#8, 0xfb#8, 0x03#8, 0x1a#8, 0xaa#8, 0x5a#8, 0x7c#8, 0x08#8, 0x53#8, 0x48#8, 0xfc#8, 0x60#8, 0xd3#8, 0xeb#8, 0x7b#8, 0x42#8, 0xf9#8, 0xed#8, 0x7f#8, 0x42#8, 0xf9#8, 0x37#8, 0xfd#8, 0x60#8, 0xd3#8, 0x5c#8, 0xfc#8, 0x78#8, 0xd3#8, 0xf9#8, 0x03#8, 0x09#8, 0x2a#8, 0xf0#8, 0x03#8, 0x18#8, 0x2a#8, 0xef#8, 0x03#8, 0x1a#8, 0x2a#8, 0xee#8, 0x03#8, 0x08#8, 0x2a#8, 0xea#8, 0x03#8, 0x19#8, 0xaa#8, 0x13#8, 0x04#8, 0x00#8, 0x14#8] }
-private #derive_code_word_tree cliRunSub1aa8Atom
-private theorem cliRunSub1aa8Atom_ok : checkSubCodeAtom cliRunAtom cliRunSub1aa8Atom 0x1aa8 = true := by rfl_kernel
-private def cliRunSub1b60Atom : CodeAtom := { id := { unit := "__cli_run_sub", idx := 0x1b60 }, align := 4, relocs := [], bytes := [0xee#8, 0xef#8, 0x44#8, 0xb9#8, 0x48#8, 0xfd#8, 0x60#8, 0xd3#8, 0x38#8, 0xfd#8, 0x78#8, 0xd3#8, 0xeb#8, 0x7b#8, 0x42#8, 0xf9#8, 0xed#8, 0x7f#8, 0x42#8, 0xf9#8, 0xfb#8, 0x03#8, 0x09#8, 0xaa#8, 0xe9#8, 0x03#8, 0x17#8, 0x2a#8, 0xe1#8, 0xab#8, 0x40#8, 0xf9#8, 0xef#8, 0x7e#8, 0x08#8, 0x53#8, 0xdc#8, 0x7d#8, 0x18#8, 0x53#8, 0xf0#8, 0x03#8, 0x18#8, 0x2a#8, 0xe9#8, 0xc7#8, 0x00#8, 0xf9#8, 0xf7#8, 0x03#8, 0x08#8, 0x2a#8, 0xd2#8, 0x03#8, 0x00#8, 0x14#8, 0xd8#8, 0xfd#8, 0x78#8, 0xd3#8, 0xe9#8, 0x03#8, 0x1a#8, 0xaa#8, 0x3a#8, 0x7f#8, 0x08#8, 0x53#8, 0x28#8, 0xff#8, 0x60#8, 0xd3#8, 0xeb#8, 0x7b#8, 0x42#8, 0xf9#8, 0xed#8, 0x7f#8, 0x42#8, 0xf9#8, 0x37#8, 0xfc#8, 0x60#8, 0xd3#8, 0x3c#8, 0xff#8, 0x78#8, 0xd3#8, 0xea#8, 0x03#8, 0x01#8, 0x2a#8, 0xe1#8, 0xab#8, 0x40#8, 0xf9#8, 0xfb#8, 0x03#8, 0x0e#8, 0xaa#8, 0xf0#8, 0x03#8, 0x18#8, 0x2a#8, 0xef#8, 0x03#8, 0x1a#8, 0x2a#8, 0xfa#8, 0x03#8, 0x09#8, 0xaa#8, 0xf9#8, 0xc7#8, 0x00#8, 0xf9#8, 0xee#8, 0x03#8, 0x08#8, 0x2a#8, 0xc1#8, 0x03#8, 0x00#8, 0x14#8] }
-private #derive_code_word_tree cliRunSub1b60Atom
-private theorem cliRunSub1b60Atom_ok : checkSubCodeAtom cliRunAtom cliRunSub1b60Atom 0x1b60 = true := by rfl_kernel
-private def cliRunSub0df0Atom : CodeAtom := {
-  id := { unit := "__cli_run_sub", idx := 0x0df0 }, align := 4,
-  bytes := [0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xc0#8, 0x01#8, 0x80#8, 0x52#8, 0x21#8, 0x00#8, 0x80#8, 0x52#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0x20#8, 0xfa#8, 0x00#8, 0xb4#8, 0x08#8, 0x00#8, 0x00#8, 0x90#8, 0x08#8, 0x01#8, 0x00#8, 0x91#8, 0x18#8, 0xfc#8, 0x78#8, 0xd3#8, 0x09#8, 0x01#8, 0x40#8, 0xf9#8, 0x08#8, 0x61#8, 0x40#8, 0xf8#8, 0xca#8, 0x01#8, 0x80#8, 0x52#8, 0xfb#8, 0x03#8, 0x00#8, 0xaa#8, 0xef#8, 0x03#8, 0x1f#8, 0x2a#8, 0xee#8, 0x03#8, 0x1f#8, 0x2a#8, 0xfc#8, 0x03#8, 0x1f#8, 0x2a#8, 0xf7#8, 0x03#8, 0x1f#8, 0x2a#8, 0x09#8, 0x00#8, 0x00#8, 0xf9#8, 0x08#8, 0x60#8, 0x00#8, 0xf8#8, 0xec#8, 0x07#8, 0x41#8, 0xb2#8, 0x0b#8, 0x00#8, 0x00#8, 0x90#8, 0x6b#8, 0x01#8, 0x00#8, 0x91#8, 0xed#8, 0x01#8, 0x80#8, 0x52#8, 0xf0#8, 0x03#8, 0x18#8, 0x2a#8, 0xe2#8, 0x03#8, 0x0a#8, 0x2a#8, 0x4a#8, 0x07#8, 0x00#8, 0x14#8],
-  relocs := [
-    { offset := 0x00, kind := .call26, target := .sym rustNoAllocShimSym false, addend := 0 },
-    { offset := 0x0c, kind := .call26, target := .sym rustAllocSym false, addend := 0 },
-    { offset := 0x14, kind := .adrpHi21, target := .atom lanon_003f00a79e91920624d59726495b7b90_67Atom.id 0, addend := 0 },
-    { offset := 0x18, kind := .addLo12, target := .atom lanon_003f00a79e91920624d59726495b7b90_67Atom.id 0, addend := 0 },
-    { offset := 0x4c, kind := .adrpHi21, target := .atom lanon_003f00a79e91920624d59726495b7b90_13Atom.id 0, addend := 0 },
-    { offset := 0x50, kind := .addLo12, target := .atom lanon_003f00a79e91920624d59726495b7b90_13Atom.id 0, addend := 0 }] }
-private #derive_code_word_tree cliRunSub0df0Atom
-private theorem cliRunSub0df0Atom_ok : checkSubCodeAtom cliRunAtom cliRunSub0df0Atom 0x0df0 = true := by rfl_kernel
-attribute [local simp]
-  rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30 rdlAllocSpec_frameX16 rdlAllocSpec_frameX30 freeBlockNoRefundSpec_frameX16 freeBlockNoRefundSpec_frameX30
-  storesPathSpec_frameX16 storesPathSpec_frameX30 readFileBundleSpec_frameX16 readFileBundleSpec_frameX30 splitSignedSpec_frameX16 splitSignedSpec_frameX30
-  readBundleClosureSpec_frameX16 readBundleClosureSpec_frameX30 readSlice_leBytes64_pair le128_w128_le128 le32_tr32_ze64 w64_pair_0 w64_pair_8
+private theorem runSymAddr_47 (pl : LinkPlacement) :
+    runSymAddr pl 47 = pl.symAddr LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout.publicKeyDeserializeSym := by
+  simpa [LinkPlacement.resolveTarget] using MainRun1a.runSymAddr_callee pl
+    (d := { sym := 47,
+            target := .sym LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout.publicKeyDeserializeSym false,
+            addend := 0, ccId := 2, stackNeed := 0, flavor := .sysv }) (by decide)
 
-/-! ## 1. Stages 2b & 3 (`+0x0c6c..+0x1290`): `regId` Check & `signed-pre-key` -/
+private theorem runSymAddr_70 (pl : LinkPlacement) :
+    runSymAddr pl 70 = pl.atomAddr cliTryAllocateInAtom.id := by
+  rw [MainRun1a.runSymAddr_callee pl
+    (d := { sym := 70,
+            target := .atom LibsignalBinary.Generated.Cli.rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner15try_allocate_inCs1I412x8Eqqt_13libsignal_cliAtomId 0,
+            addend := 0, ccId := 1, stackNeed := 0, flavor := .sysv }) (by decide)]
+  simp [LinkPlacement.resolveTarget]; rfl
 
-set_option maxHeartbeats 400000 in
-private theorem run_init_0df0_reg_len_err_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx abortEnv Q : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (pan : Bool) (rb0 rbL : MachineRegs) (spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr : BitVec 64)
-    (lCap bCap rCap : Nat) (qTail : BitVec 128) (dqIn dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry) (rName bundleDir lName regBs input tape : List (BitVec 8))
-    (rDev : BitVec 8) (ik : IdentityKey) (st : StoresState) (pa2 sa2 physFloor slotsFloor remCap : Nat) (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hsp_al : spF.toNat % 16 = 0) (hsp_bnd : spF.toNat + 10736 ≤ 2 ^ 64) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64) (hl_le : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hl_ne : lPtr ≠ 0#64) (hl_bnd : lPtr.toNat + lCap ≤ 2 ^ 64)
-    (hb_le : bundleDir.length ≤ bCap) (hb63 : bCap < 2 ^ 63) (hb_ne : bPtr ≠ 0#64) (hb_bnd : bPtr.toNat + bCap ≤ 2 ^ 64) (hr_le : regBs.length ≤ rCap) (hr63 : rCap < 2 ^ 63) (hr_ne : rPtr ≠ 0#64) (hr_bnd : rPtr.toNat + rCap ≤ 2 ^ 64)
-    (hstack : 96 + m.mallocStackNeed + m.freeStackNeed ≤ remCap) (hpan0 : pan = false) (hpa_in : mallocPhysCost 14 ≤ pa2) (hsa_in : mallocSlotsCost 14 ≤ sa2) (hpa_fl : physFloor ≤ pa2 - mallocPhysCost 14) (hsa_fl : slotsFloor ≤ sa2 - mallocSlotsCost 14)
-    (hsp : rbL.sp = spF) (hx19 : rbL.x19 = storesPtr) (hx20 : rbL.x20 = sretPtr) (hx21 : rbL.x21 = BitVec.ofNat 64 lCap) (hx23 : rbL.x23 = BitVec.ofNat 64 rCap) (hsimd : RunSimdSaved rb0 rbL)
-    (herr : InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap ⊢ Q) :
-    Reaches onExit (pl.atomAddr cliRunAtom.id + 0x0df0#64)
-      (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rbL ∗ StackBelow spF remCap ∗ ptsToUninit (spF + 0x130#64) 0x50 ∗ ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗ ptsToUninit (spF + 0x188#64) 8 ∗ ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
-        ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗ ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗
-        CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗ ptsTo rPtr .full regBs ∗ VecU8Tail m.Block rCap rPtr .full regBs ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
-        ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
-      (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
-  have vSub := shiftAtomPl_no_veneers (parentId := cliRunAtom.id) (subId := cliRunSub0df0Atom.id) (startOff := 0x0df0) hpl.hrm.no_veneers
-  have v000 := vSub cliRunSub0df0Atom.id 0x00; have v00c := vSub cliRunSub0df0Atom.id 0x0c
-  have hrbL : rbL = { rbL with sp := spF, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap, x23 := BitVec.ofNat 64 rCap } := by
-    cases rbL; dsimp only at *; rw [hsp, hx19, hx20, hx21, hx23]
-  rw [hrbL]; refine reaches_vecTail_to_raw m.Block rCap rPtr regBs hr_le hr_ne hr_bnd (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_vecTail_to_raw m.Block bCap bPtr bundleDir hb_le hb_ne hb_bnd (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_enter_cliRunSub cliRunSub0df0Atom 0x0df0 0x00 cliRunSub0df0Atom_ok rfl (by sep_frame; exact Entails.rfl) ?_
-  sym_call (liftRunSymOk cliRunSub0df0Atom 0x0df0 (rust_no_alloc_shim_in_runtime_ctx hpl.hrm.runtime hrt)); have hcsA := ‹CalleeSavedPreserved _ _›; sym_steps to 0x0c
-  have hpure_a14 : 1 ≤ (14#64 : BitVec 64).toNat ∧ (14#64 : BitVec 64).toNat ≤ MAX_MALLOC_REQ ∧ (1#64 : BitVec 64).toNat ≤ 16 ∧
-      (1#64 : BitVec 64).toNat ≤ (14#64 : BitVec 64).toNat ∧ mallocPhysCost (14#64 : BitVec 64).toNat ≤ pa2 ∧ mallocSlotsCost (14#64 : BitVec 64).toNat ≤ sa2 :=
-    ⟨by decide, by decide, by decide, by decide, hpa_in, hsa_in⟩
-  sym_call (liftRunSymOk cliRunSub0df0Atom 0x0df0 (rust_alloc_in_runtime_ctx m pa2 sa2 hpl.hrm.runtime hrt hm)); have hcsB := ‹CalleeSavedPreserved _ _›; have hsimdB := runSimdSaved_step hcsB (runSimdSaved_step hcsA hsimd)
-  sym_open_inv as ⟨hbuf_ne, _, _, hbuf_bnd⟩; rw [show (BitVec.zeroExtend 64 (BitVec.truncate 32 14#64)).toNat = 14 from rfl] at hbuf_bnd ⊢
-  sym_bind_regs rbAlloc; have hbuf_eq : rb_ret.x0 = rbAlloc.x0 := rfl; rw [hbuf_eq] at hbuf_ne hbuf_bnd ⊢; sym_branch hoom
-  · exfalso; exact hbuf_ne (beq_iff_eq.mp hoom)
-  · have hro67 := Entails.trans (hrm_ro_67 hctx) (extract_malformed_words pl)
-    have h67_sh := shiftAtomPl_atomAddr_ne pl cliRunAtom.id cliRunSub0df0Atom.id lanon_003f00a79e91920624d59726495b7b90_67Atom.id 0x0df0
-    have h13_sh := shiftAtomPl_atomAddr_ne pl cliRunAtom.id cliRunSub0df0Atom.id lanon_003f00a79e91920624d59726495b7b90_13Atom.id 0x0df0
-    refine Reaches.mono_pre (Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ctx ∗ _) (sepConj_mono_left _ (pers_pair Entails.rfl hro67))) ?_
-    rw [← h67_sh, ptsToUninit_add (addr := rbAlloc.x0) (m := 8) (n := 6) (by decide)]; sym_steps to 0x44
-    refine reaches_prep_overlap14 rbAlloc.x0 hbuf_bnd (by dsimp only [ptsToU64]; sep_frame; exact Entails.rfl) (by simp) ?_; sym_steps to 0x60; sym_step
-    refine reaches_exit_cliRunSub cliRunSub0df0Atom 0x0df0 0x1d88 0x2b78#64 rfl (by sep_frame; exact Entails.rfl) ?_
-    rw [h13_sh]
-    refine reaches_pack_spe14 m.Block rbAlloc.x0 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_13Atom.id) 15#64 hbuf_ne hbuf_bnd (by sep_frame; exact Entails.rfl) (by simp) rfl ?_
-    rw [ptsToUninit_add (addr := spF + 0x130#64) (m := 0x48) (n := 8) (by decide)]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    refine reaches_forget_u64 (spF + 0x180#64) (word64OfBytesLE ik.publicKey.bytes.toList 0) (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u64 (spF + 0x190#64) (word64OfBytesLE ik.publicKey.bytes.toList 24) (by sep_frame; exact Entails.rfl) ?_
-    refine reaches_forget_u64 (spF + 0x1a8#64) (word64OfBytesLE ik.publicKey.bytes.toList 8) (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u32 (spF + 0x1b0#64) (rDev.zeroExtend 32) (by sep_frame; exact Entails.rfl) ?_
-    refine reaches_merge_uninit (spF + 0x1b0#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x1a8#64) 8 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-    sym_bind_regs rbE
-    exact finish_mono (by dsimp only [Nat.reduceAdd, ptsToU64, ptsToU32]; sep_cancel) herr
-      (reaches_finish_2b78 (abortEnv := abortEnv) m pan rb0 rbE spF sretPtr callPtr storesPtr inputPtr nextPtr rPtr lPtr bPtr rCap lCap bCap qTail
-        (speTagBaseWord + 1#64) 14#64 rbAlloc.x0 14#64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_13Atom.id) 15#64 dqIn dqFs dqTape entries rName lName input tape rDev st
-        physFloor slotsFloor (pa2 - mallocPhysCost 14) (sa2 - mallocSlotsCost 14) remCap hpl.storesDrop (cliAllLoadedCtx_to_storesDrop hctx) hrt hm hsp_al hsp_bnd hsret (by pm_omega)
-        hr63 hl_le hl63 hl_ne hl_bnd hb63 hpan0 hpa_fl hsa_fl rfl rfl rfl rfl ⟨rfl, rfl, rfl, rfl, mov_lsr56_tr8 rbAlloc.x0, rfl, rfl, rfl, rfl, rfl, rfl⟩ hsimdB)
-set_option maxHeartbeats 400000 in
-private theorem run_init_0cb8_spk_err_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx abortEnv Q : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (pan : Bool) (rb0 rbS : MachineRegs) (spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr spPtr : BitVec 64)
-    (lCap bCap rCap spCap : Nat) (qTail : BitVec 128) (dqIn dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry) (rName bundleDir lName input tape : List (BitVec 8))
-    (rDev : BitVec 8) (ik : IdentityKey) (st : StoresState) (paS saS physFloor slotsFloor remCap : Nat) (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hsp_al : spF.toNat % 16 = 0) (hsp_bnd : spF.toNat + 10736 ≤ 2 ^ 64) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64) (hl_le : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hl_ne : lPtr ≠ 0#64) (hl_bnd : lPtr.toNat + lCap ≤ 2 ^ 64)
-    (hb_le : bundleDir.length ≤ bCap) (hb63 : bCap < 2 ^ 63) (hb_ne : bPtr ≠ 0#64) (hb_bnd : bPtr.toNat + bCap ≤ 2 ^ 64) (hr63 : rCap < 2 ^ 63) (hsp63 : spCap < 2 ^ 63) (hstack : 96 + m.mallocStackNeed + m.freeStackNeed ≤ remCap) (hpan0 : pan = false)
-    (hpa_in : mallocPhysCost 22 ≤ paS) (hsa_in : mallocSlotsCost 22 ≤ saS) (hpa_fl : physFloor ≤ paS - mallocPhysCost 22) (hsa_fl : slotsFloor ≤ saS - mallocSlotsCost 22)
-    (hsp : rbS.sp = spF) (hx19 : rbS.x19 = storesPtr) (hx20 : rbS.x20 = sretPtr) (hx21 : rbS.x21 = BitVec.ofNat 64 lCap) (hx26 : rbS.x26 = bPtr) (hx27 : rbS.x27 = spPtr) (hsimd : RunSimdSaved rb0 rbS)
-    (herr : InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap ⊢ Q) :
-    Reaches onExit (pl.atomAddr cliRunAtom.id + 0x0cb8#64)
-      (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rbS ∗ StackBelow spF remCap ∗ ptsToUninit (spF + 0x130#64) 0x34 ∗ ptsToUninit (spF + 0x164#64) 4 ∗ ptsToUninit (spF + 0x168#64) 8 ∗ ptsToUninit (spF + 0x170#64) 8 ∗ ptsToUninit (spF + 0x178#64) 8 ∗ ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
-        ptsToUninit (spF + 0x188#64) 8 ∗ ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗ ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗ ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗
-        ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗ CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToU64 (spF + 0x4d0#64) .full (BitVec.ofNat 64 spCap) ∗ ptsToU64 (spF + 0x4d8#64) .full spPtr ∗
-        ptsToU64 (spF + 0x4e0#64) .full (BitVec.ofNat 64 (pathBytes bundleDir spkFileBytes).length) ∗ ptsToUninit (spF + 0x4e8#64) 24 ∗ ptsToU64 (spF + 0x1750#64) .full (-1#64) ∗ ptsToUninit (spF + 0x1758#64) 16 ∗ ptsToUninit (spF + 0x1768#64) 24 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
-        RawHeapBuf m.Block spCap spPtr ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paS saS ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
-      (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
-  have vSub := shiftAtomPl_no_veneers (parentId := cliRunAtom.id) (subId := cliRunSub11b4Atom.id) (startOff := 0x11b4) hpl.hrm.no_veneers
-  have v000 := vSub cliRunSub11b4Atom.id 0x000; have v00c := vSub cliRunSub11b4Atom.id 0x00c; have v064 := vSub cliRunSub11b4Atom.id 0x064
-  have hpl_d := hpl.storesDrop; have hctx_d := cliAllLoadedCtx_to_storesDrop hctx
-  have hrbS : rbS = { rbS with sp := spF, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap, x26 := bPtr, x27 := spPtr } := by
-    cases rbS; dsimp only at *; rw [hsp, hx19, hx20, hx21, hx26, hx27]
-  rw [hrbS]; sym_steps to 0x0cc4; sym_branch _hcmnS
-  refine reaches_enter_cliRunSub cliRunSub11b4Atom 0x11b4 0x000 cliRunSub11b4Atom_ok (by decide) (by sep_frame; exact Entails.rfl) ?_
-  sym_call (liftRunSymOk cliRunSub11b4Atom 0x11b4 (rust_no_alloc_shim_in_runtime_ctx hpl.hrm.runtime hrt)); have hcsS3 := ‹CalleeSavedPreserved _ _›; sym_steps to 0x00c
-  have hpure_a22 : 1 ≤ (22#64 : BitVec 64).toNat ∧ (22#64 : BitVec 64).toNat ≤ MAX_MALLOC_REQ ∧ (1#64 : BitVec 64).toNat ≤ 16 ∧
-      (1#64 : BitVec 64).toNat ≤ (22#64 : BitVec 64).toNat ∧ mallocPhysCost (22#64 : BitVec 64).toNat ≤ paS ∧ mallocSlotsCost (22#64 : BitVec 64).toNat ≤ saS :=
-    ⟨by decide, by decide, by decide, by decide, hpa_in, hsa_in⟩
-  sym_call (liftRunSymOk cliRunSub11b4Atom 0x11b4 (rust_alloc_in_runtime_ctx m paS saS hpl.hrm.runtime hrt hm))
-  have hcsS4 := ‹CalleeSavedPreserved _ _›; have hsimdS4 := runSimdSaved_step hcsS4 (runSimdSaved_step hcsS3 hsimd)
-  sym_open_inv as ⟨hbuf_ne, _, _, hbuf_bnd⟩; rw [show (BitVec.zeroExtend 64 (BitVec.truncate 32 22#64)).toNat = 22 from rfl] at hbuf_bnd ⊢
-  sym_bind_regs rbAlloc; have hbuf_eq : rb_ret.x0 = rbAlloc.x0 := rfl; rw [hbuf_eq] at hbuf_ne hbuf_bnd ⊢; sym_branch hoom
-  · exfalso; exact hbuf_ne (beq_iff_eq.mp hoom)
-  · have hro65 := Entails.trans (hrm_ro_65 hctx) (extract_unreadable_slices pl)
-    rw [← shiftAtomPl_atomAddr_ne pl cliRunAtom.id cliRunSub11b4Atom.id lanon_003f00a79e91920624d59726495b7b90_65Atom.id 0x11b4] at hro65
-    refine Reaches.mono_pre (Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ctx ∗ _) (sepConj_mono_left _ (pers_pair Entails.rfl hro65))) ?_
-    rw [ptsToUninit_add (addr := rbAlloc.x0) (m := 16) (n := 6) (by decide)]; sym_steps to 0x034
-    refine reaches_prep_overlap22 rbAlloc.x0 hbuf_bnd (by sep_frame; exact Entails.rfl) rfl ?_; sym_steps to 0x044
-    refine reaches_pack_spe22 m.Block rbAlloc.x0 (pl.atomAddr cst4_offcAtom.id) 4#64 hbuf_ne hbuf_bnd (by sep_frame; exact Entails.rfl) (by simp) rfl ?_
-    refine reaches_vecTail_to_raw m.Block bCap bPtr bundleDir hb_le hb_ne hb_bnd (by sep_frame; exact Entails.rfl) ?_
-    refine reaches_forget_ptsTo (spF + 0x164#64) 4 (by sep_frame; exact Entails.rfl) (by simp) ?_; refine reaches_merge_uninit (spF + 0x130#64) 0x34 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-    refine reaches_merge_uninit (spF + 0x130#64) 0x38 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-    refine reaches_forget_u64 (spF + 0x180#64) (word64OfBytesLE ik.publicKey.bytes.toList 0) (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u64 (spF + 0x190#64) (word64OfBytesLE ik.publicKey.bytes.toList 24) (by sep_frame; exact Entails.rfl) ?_
-    refine reaches_forget_u64 (spF + 0x1a8#64) (word64OfBytesLE ik.publicKey.bytes.toList 8) (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u32 (spF + 0x1b0#64) (rDev.zeroExtend 32) (by sep_frame; exact Entails.rfl) ?_
-    refine reaches_merge_uninit (spF + 0x1b0#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x1a8#64) 8 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-    refine reaches_forget_u64_3 (spF + 0x4d0#64) (BitVec.ofNat 64 spCap) spPtr (BitVec.ofNat 64 (pathBytes bundleDir spkFileBytes).length) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x4d0#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-    refine reaches_forget_u64 (spF + 0x1750#64) (-1#64) (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x1750#64) 8 16 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x1750#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-    have h_err_1230 : ∀ (rbQ : MachineRegs), rbQ.sp = spF → rbQ.x2 = 22#64 → rbQ.x9 = rbAlloc.x0 → rbQ.x12 = speTagBaseWord + 1#64 →
-        rbQ.x19 = storesPtr → rbQ.x20 = sretPtr → rbQ.x21 = BitVec.ofNat 64 lCap → rbQ.x23 = -1#64 → RunSimdSaved rb0 rbQ →
-        Reaches onExit ((shiftAtomPl pl cliRunAtom.id cliRunSub11b4Atom.id 0x11b4).atomAddr cliRunSub11b4Atom.id + 0x07c#64)
-          (ctx ∗ CodeAtomLoaded cliRunSub11b4Atom (shiftAtomPl pl cliRunAtom.id cliRunSub11b4Atom.id 0x11b4) ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rbQ ∗ StackBelow spF remCap ∗
-            ptsToUninit (spF + 0x130#64) 0x40 ∗ ptsTo (spF + 0x170#64) .full (leBytes64 (BitVec.zeroExtend 64 (BitVec.truncate 32 22#64))) ∗
-            ptsToUninit (spF + 0x178#64) 8 ∗ ptsToUninit (spF + 0x180#64) 8 ∗ ptsToUninit (spF + 0x188#64) 8 ∗ ptsToUninit (spF + 0x190#64) 8 ∗
-            ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToUninit (spF + 0x1a8#64) 16 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗
-            ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗ CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗
-            ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
-            SpeDetached6 m.Block (speTagBaseWord + 1#64) 22#64 rbAlloc.x0 22#64 (pl.atomAddr cst4_offcAtom.id) 4#64 ∗
-            RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗
-            StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap (paS - mallocPhysCost 22) (saS - mallocSlotsCost 22) ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
-          (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
-      intro rbQ hspQ hx2Q hx9Q hx12Q hx19Q hx20Q hx21Q hx23Q hsimdQ
-      have hrbQ : rbQ = { rbQ with sp := spF, x2 := 22#64, x9 := rbAlloc.x0, x12 := speTagBaseWord + 1#64, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap, x23 := -1#64 } := by
-        cases rbQ; dsimp only at *; rw [hspQ, hx2Q, hx9Q, hx12Q, hx19Q, hx20Q, hx21Q, hx23Q]
-      rw [hrbQ]; sym_steps to 0x080; sym_branch _hcmnS2; sym_steps to 0x204; sym_step
-      refine reaches_exit_cliRunSub cliRunSub11b4Atom 0x11b4 0x19c4 0x2b78 (by decide) (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_ptsTo (spF + 0x170#64) 8 (by sep_frame; exact Entails.rfl) (by simp) ?_
-      refine reaches_merge_uninit (spF + 0x130#64) 0x40 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; sym_bind_regs rbE
-      exact finish_mono (by dsimp only [Nat.reduceAdd, ptsToU64, ptsToU32]; sep_cancel) herr
-        (reaches_finish_2b78 (abortEnv := abortEnv) m pan rb0 rbE spF sretPtr callPtr storesPtr inputPtr nextPtr rPtr lPtr bPtr rCap lCap bCap qTail
-          (speTagBaseWord + 1#64) 22#64 rbAlloc.x0 22#64 (pl.atomAddr cst4_offcAtom.id) 4#64 dqIn dqFs dqTape entries rName lName input tape rDev st
-          physFloor slotsFloor (paS - mallocPhysCost 22) (saS - mallocSlotsCost 22) remCap hpl_d hctx_d hrt hm hsp_al hsp_bnd hsret (by pm_omega)
-          hr63 hl_le hl63 hl_ne hl_bnd hb63 hpan0 hpa_fl hsa_fl rfl rfl rfl rfl
-          ⟨rfl, rfl, rfl, rfl, mov_lsr56_tr8 rbAlloc.x0, rfl, rfl, rfl, rfl, shiftAtomPl_atomAddr_ne pl cliRunAtom.id cliRunSub11b4Atom.id cst4_offcAtom.id 0x11b4, rfl⟩ hsimdQ)
-    sym_branch hsp_cbz
-    · have hsp0 : spCap = 0 := (ofNat64_eq_zero_iff (by pm_omega)).mp hsp_cbz
-      subst hsp0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]; sym_bind_regs rbQ
-      exact Reaches.mono_pre (by dsimp only [Nat.reduceAdd]; sep_cancel) (h_err_1230 rbQ rfl rfl rfl rfl rfl rfl rfl rfl hsimdS4)
-    · have hsp_ne0 : spCap ≠ 0 := fun h0 => by subst h0; simp at hsp_cbz
-      refine reaches_raw_ne_zero m.Block spPtr hsp_ne0 (by sep_frame; exact Entails.rfl) fun _ => ?_
-      sym_steps to 0x064; sym_call (liftRunSymOk cliRunSub11b4Atom 0x11b4 (dealloc_no_refund_in_runtime_ctx m spPtr spCap (paS - mallocPhysCost 22) (saS - mallocSlotsCost 22) hpl_d hrt hm))
-      have hcsS5 := ‹CalleeSavedPreserved _ _›; sym_steps to 0x07c
-      refine reaches_forget_ptsTo (spF + 0x188#64) 8 (by sep_frame; exact Entails.rfl) (by simp) ?_; sym_bind_regs rbQ
-      exact Reaches.mono_pre (by dsimp only [Nat.reduceAdd]; sep_cancel)
-        (h_err_1230 rbQ rfl rfl rfl rfl rfl rfl rfl rfl (runSimdSaved_step hcsS5 hsimdS4))
-set_option maxHeartbeats 400000 in
-private theorem run_init_1230_to_1290_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx abortEnv Q : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (pan : Bool) (rb0 rbQ : MachineRegs)
-    (spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr sPtr : BitVec 64) (lCap bCap rCap sCap : Nat) (qTail : BitVec 128) (dqIn dqFs dqTape : Dfrac)
-    (entries : FsPath → Option FsEntry) (rName bundleDir lName idBs regBs spkFile input tape : List (BitVec 8)) (rDev : BitVec 8) (ik : IdentityKey) (regId : BitVec 32) (st : StoresState) (paS saS physFloor slotsFloor remCap : Nat)
-    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hsp_nz : spF ≠ 0#64) (hsp_al : spF.toNat % 16 = 0) (hsp_bnd : spF.toNat + 10736 ≤ 2 ^ 64) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64)
-    (hl_le : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hl_ne : lPtr ≠ 0#64) (hl_bnd : lPtr.toNat + lCap ≤ 2 ^ 64)
-    (hb_le : bundleDir.length ≤ bCap) (hb63 : bCap < 2 ^ 63) (hb_ne : bPtr ≠ 0#64) (hb_bnd : bPtr.toNat + bCap ≤ 2 ^ 64)
-    (hr63 : rCap < 2 ^ 63) (hs_le : spkFile.length ≤ sCap) (hs63 : sCap < 2 ^ 63) (hs_ne : sPtr ≠ 0#64) (hs_bnd : sPtr.toNat + sCap ≤ 2 ^ 64)
-    (hstack : 8500 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed ≤ remCap) (hb_panic : readBundleData? entries bundleDir rDev = none → pan = false)
-    (hidRead : bundleReadFileOpt entries bundleDir idKeyFileBytes = some idBs) (hidDec : decodeIdentityKey idBs = .ok ik)
-    (hregRead : bundleReadFileOpt entries bundleDir regIdFileBytes = some regBs) (hru_ok : readU32LE regBs = some regId) (hspkRead : bundleReadFileOpt entries bundleDir spkFileBytes = some spkFile)
-    (hpa_in : 3 * mallocPhysCost 14 ≤ paS) (hsa_in : 3 * mallocSlotsCost 14 ≤ saS) (hpa_fl : physFloor ≤ paS - 3 * mallocPhysCost 14) (hsa_fl : slotsFloor ≤ saS - 3 * mallocSlotsCost 14)
-    (hspQ : rbQ.sp = spF) (hx2Q : rbQ.x2 = BitVec.ofNat 64 spkFile.length) (hx9Q : rbQ.x9 = sPtr) (hx19Q : rbQ.x19 = storesPtr) (hx20Q : rbQ.x20 = sretPtr)
-    (hx21Q : rbQ.x21 = BitVec.ofNat 64 lCap) (hx22Q : rbQ.x22 = word64OfBytesLE ik.publicKey.bytes.toList 16) (hx23Q : rbQ.x23 = BitVec.ofNat 64 sCap) (hx26Q : rbQ.x26 = bPtr) (hx28Q : rbQ.x28 = BitVec.ofNat 64 bundleDir.length) (hsimdQ : RunSimdSaved rb0 rbQ)
-    (herr : pan = false → InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap ⊢ Q)
-    (hok : ∀ (spkKeyRaw spkSig : List (BitVec 8)) (spkId : BitVec 32) (pa3 sa3 : Nat) (rb3 : MachineRegs), splitSigned spkFile = some (spkId, spkKeyRaw, spkSig) →
-      paS - 3 * mallocPhysCost 14 ≤ pa3 → saS - 3 * mallocSlotsCost 14 ≤ sa3 →
-      rb3.sp = spF → rb3.x0 = spF + 0x4d0#64 → rb3.x1 = bPtr → rb3.x2 = BitVec.ofNat 64 bundleDir.length → rb3.x3 = pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_62Atom.id →
-      rb3.x4 = 13#64 → rb3.x19 = storesPtr → rb3.x20 = sretPtr → rb3.x21 = BitVec.ofNat 64 lCap → rb3.x22 = word64OfBytesLE ik.publicKey.bytes.toList 16 →
-      rb3.x23 = 64#64 → rb3.x25 = bPtr → rb3.x27 = BitVec.ofNat 64 spkKeyRaw.length → rb3.x28 = BitVec.ofNat 64 bundleDir.length → RunSimdSaved rb0 rb3 →
-      ReachesAt onExit (pl.atomAddr cliRunAtom.id + 0x1290#64) (pl.atomAddr cliRunAtom.id + 0x2c84#64)
-        (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb3 ∗ StackBelow spF remCap ∗ ptsToUninit (spF + 0x130#64) 0x28 ∗
-          ptsToU64 (spF + 0x158#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗ ptsToUninit (spF + 0x160#64) 4 ∗ ptsToU32 (spF + 0x164#64) .full regId ∗
-          ptsToU64 (spF + 0x168#64) .full sPtr ∗ ptsToU64 (spF + 0x170#64) .full (BitVec.ofNat 64 sCap) ∗ ptsToU64 (spF + 0x178#64) .full (sPtr + 4#64) ∗
-          ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗ ptsToU64 (spF + 0x188#64) .full (spkId.zeroExtend 64) ∗
-          ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗ ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗
-          ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
-          ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗
-          CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
-          ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
-          ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa3 sa3 ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q) :
-    Reaches onExit (pl.atomAddr cliRunAtom.id + 0x1230#64)
-      (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rbQ ∗ StackBelow spF remCap ∗ ptsToUninit (spF + 0x130#64) 0x34 ∗
-        ptsToU32 (spF + 0x164#64) .full regId ∗ ptsToUninit (spF + 0x168#64) 8 ∗ ptsToU64 (spF + 0x170#64) .full (BitVec.ofNat 64 sCap) ∗ ptsToUninit (spF + 0x178#64) 8 ∗
-        ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗ ptsToUninit (spF + 0x188#64) 8 ∗ ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
-        ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
-        ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗
-        CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
-        ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
-        ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paS saS ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
-      (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
-  rcases sp_off_props 0x4d0 48 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h4d0_bnd⟩
-  have v090 := shiftAtomPl_no_veneers (parentId := cliRunAtom.id) (subId := cliRunSub11b4Atom.id) (startOff := 0x11b4) hpl.hrm.no_veneers cliRunSub11b4Atom.id 0x090
-  have hpl_d := hpl.storesDrop; have hctx_d := cliAllLoadedCtx_to_storesDrop hctx
-  have hstk_free : 96 + m.freeStackNeed ≤ remCap := by clear * - hstack; omega
-  have hs_ne_neg1 : BitVec.ofNat 64 sCap + 1#64 ≠ 0#64 := by clear * - hs63; bv_omega
-  have hrbQ : rbQ = { rbQ with sp := spF, x2 := BitVec.ofNat 64 spkFile.length, x9 := sPtr, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap, x22 := word64OfBytesLE ik.publicKey.bytes.toList 16, x23 := BitVec.ofNat 64 sCap, x26 := bPtr, x28 := BitVec.ofNat 64 bundleDir.length } := by
-    cases rbQ; dsimp only at *; rw [hspQ, hx2Q, hx9Q, hx19Q, hx20Q, hx21Q, hx22Q, hx23Q, hx26Q, hx28Q]
-  rw [hrbQ]; refine reaches_enter_cliRunSub cliRunSub11b4Atom 0x11b4 0x07c cliRunSub11b4Atom_ok (by decide) (by sep_frame; exact Entails.rfl) ?_
-  sym_steps to 0x080; sym_branch hcmnS2
-  · exfalso; exact hs_ne_neg1 (beq_iff_eq.mp hcmnS2)
-  · sym_steps to 0x090; sym_call (liftRunAtomOk cliRunSub11b4Atom 0x11b4 (split_signed_atom_ok m (spF + 0x4d0#64) sPtr .full spkFile paS saS hpl.parse hpl_d (cliAllLoadedCtx_to_parse hctx) hctx_d hrt hm))
-    have hcsSS := ‹CalleeSavedPreserved _ _›; have hsimdSS := runSimdSaved_step hcsSS hsimdQ
-    cases hspkSplit : splitSigned spkFile with
-    | none =>
-      have hpan0 : pan = false := hb_panic (by unfold readBundleData?; rw [hidRead, opt_bind_some, hidDec, except_ok_toOpt, opt_bind_some, hregRead, opt_bind_some, hru_ok, opt_bind_some, hspkRead, opt_bind_some, hspkSplit, opt_bind_none])
-      dsimp only [SplitSignedResultOwn]; rw [hspkSplit]; dsimp only; sep_rw [speAnyOwn_detach6 m.Block (spF + 0x4d0#64)]; sym_open_inv as ⟨w0, w1, w2, w3, w4, w5, _, hw0_ne, _⟩
-      sep_rw [Entails.of_eq (ptsToU64_eq_u32_pair (spF + 0x4e8#64) .full w3)]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-      have hw0_add2 : w0 + 2#64 ≠ 0#64 := add2_ne_zero_of_ne_neg2 hw0_ne
-      sym_steps to 0x0a8; sym_branch hss_ok
-      · sym_steps to 0x228; sym_step
-        refine reaches_exit_cliRunSub cliRunSub11b4Atom 0x11b4 0x1974 0x2b28 (by decide) (by sep_frame; exact Entails.rfl) ?_; sep_rw [Entails.of_eq (ptsToU64_eq_u32_pair (spF + 0x4e8#64) .full w3).symm]
-        refine reaches_forget_u64_6 (spF + 0x4d0#64) w0 w1 w2 w3 w4 w5 (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-        refine reaches_vecTail_to_raw m.Block sCap sPtr spkFile hs_le hs_ne hs_bnd (by sep_frame; exact Entails.rfl) ?_; refine reaches_vecTail_to_raw m.Block bCap bPtr bundleDir hb_le hb_ne hb_bnd (by sep_frame; exact Entails.rfl) ?_
-        refine reaches_forget_u32 (spF + 0x164#64) regId (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x130#64) 0x34 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-        refine reaches_forget_u64 (spF + 0x180#64) (word64OfBytesLE ik.publicKey.bytes.toList 0) (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u64 (spF + 0x190#64) (word64OfBytesLE ik.publicKey.bytes.toList 24) (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x188#64) 8 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-        refine reaches_forget_u64 (spF + 0x1a8#64) (word64OfBytesLE ik.publicKey.bytes.toList 8) (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u32 (spF + 0x1b0#64) (rDev.zeroExtend 32) (by sep_frame; exact Entails.rfl) ?_
-        refine reaches_merge_uninit (spF + 0x1b0#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x1a8#64) 8 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-        sym_bind_regs rbE
-        exact finish_mono (by dsimp only [Nat.reduceAdd, ptsToU64, ptsToU32]; sep_cancel) (herr hpan0)
-          (reaches_finish_2b28 (abortEnv := abortEnv) m pan rb0 rbE spF sretPtr callPtr storesPtr inputPtr nextPtr sPtr rPtr lPtr bPtr sCap rCap lCap bCap qTail
-            w0 w1 w2 w3 w4 w5 dqIn dqFs dqTape entries rName lName input tape rDev st physFloor slotsFloor (paS - 2 * mallocPhysCost 14) (saS - 2 * mallocSlotsCost 14) remCap
-            hpl_d hctx_d hrt hm hsp_al hsp_bnd hsret hstk_free hs63 hr63 hl_le hl63 hl_ne hl_bnd hb63 hpan0 (by pm_omega) (by pm_omega) rfl rfl rfl rfl
-            ⟨rfl, rfl, rfl, rfl, mov_lsr56_tr8 w2, zext_tr32_tr8 w3,
-             by dsimp only [rbE]; apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 64 by pm_omega, show 8 + i < 32 by pm_omega, show 8 + i < 64 by pm_omega],
-             zext_hi32_tr24 w3, by dsimp only [rbE]; apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 64 by pm_omega, show 24 + i < 32 by pm_omega, show 24 + i < 64 by pm_omega, Nat.add_left_comm, ← Nat.add_assoc], rfl, rfl⟩ hsimdSS)
-      · exfalso; exact hw0_add2 (bne_eq_false_iff_eq.mp hss_ok)
-    | some triple =>
-      rcases triple with ⟨spkId, spkKeyRaw, spkSig⟩
-      dsimp only [SplitSignedResultOwn]; rw [hspkSplit]; dsimp only; sym_open_inv as ⟨padSpk4, _, hpadSpk4⟩
-      rw [ptsToUninit_add (addr := spF + 0x130#64) (m := 0x28) (n := 12) (by decide), ptsToUninit_add (addr := (spF + 0x130#64) + 0x28#64) (m := 8) (n := 4) (by decide)]
-      simp only [BitVec.add_assoc, BitVec.reduceAdd]; sym_steps to 0x0a8; sym_branch _hss_err; sym_steps to 0x0dc
-      refine reaches_exit_cliRunSub cliRunSub11b4Atom 0x11b4 0x0dc 0x1290 (by decide) (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u64_3 (spF + 0x4d0#64) resultOkNeg2Word (sPtr + 4#64) (BitVec.ofNat 64 spkKeyRaw.length) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u32 (spF + 0x4e8#64) spkId (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_ptsTo (spF + 0x4ec#64) 4 (by sep_frame; exact Entails.rfl) hpadSpk4 ?_
-      refine reaches_forget_u64_2 (spF + 0x4f0#64) (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) 64#64 (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit (spF + 0x4e8#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x4e8#64) 8 16 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit (spF + 0x4d0#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; sym_bind_regs rb3
-      exact Reaches.mono_pre (by dsimp only [ptsToU32, ptsToU64]; simp only [BitVec.add_assoc]; sep_cancel)
-        (hok spkKeyRaw spkSig spkId (paS - 2 * mallocPhysCost 14) (saS - 2 * mallocSlotsCost 14) rb3 hspkSplit (by pm_omega) (by pm_omega) rfl rfl rfl rfl
-          (shiftAtomPl_atomAddr_ne pl cliRunAtom.id cliRunSub11b4Atom.id lanon_003f00a79e91920624d59726495b7b90_62Atom.id 0x11b4) rfl rfl rfl rfl rfl rfl rfl rfl rfl hsimdSS)
+private theorem runSymAddr_71 (pl : LinkPlacement) :
+    runSymAddr pl 71 =
+      pl.atomAddr LibsignalBinary.Generated.Cli.rNvMsa_NtCsaH01afIOROt_18libsignal_protocol3kemINtB5_3KeyNtB5_6PublicE11deserializeCs1I412x8Eqqt_13libsignal_cliAtom.id := by
+  rw [MainRun1a.runSymAddr_callee pl
+    (d := { sym := 71,
+            target := .atom LibsignalBinary.Generated.Cli.rNvMsa_NtCsaH01afIOROt_18libsignal_protocol3kemINtB5_3KeyNtB5_6PublicE11deserializeCs1I412x8Eqqt_13libsignal_cliAtomId 0,
+            addend := 0, ccId := 8, stackNeed := 0, flavor := .sysv }) (by decide)]
+  simp [LinkPlacement.resolveTarget]; rfl
 
-set_option maxHeartbeats 400000 in
-theorem run_init_0c6c_to_1290_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx abortEnv Q : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (deps : CliMainRunLeafDeps onExit pl ctx m) (pan : Bool) (rb0 rb2 : MachineRegs)
-    (spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr : BitVec 64) (lCap bCap rCap : Nat) (qTail : BitVec 128) (dqIn dqFs dqTape : Dfrac)
-    (entries : FsPath → Option FsEntry) (rName bundleDir lName idBs regBs input tape : List (BitVec 8)) (rDev : BitVec 8) (ik : IdentityKey) (st : StoresState) (pa2 sa2 physFloor slotsFloor remCap : Nat)
-    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hsp_nz : spF ≠ 0#64) (hsp_al : spF.toNat % 16 = 0) (hsp_bnd : spF.toNat + 10736 ≤ 2 ^ 64) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64)
-    (hl_le : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hl_ne : lPtr ≠ 0#64) (hl_bnd : lPtr.toNat + lCap ≤ 2 ^ 64)
-    (hb_le : bundleDir.length ≤ bCap) (hb63 : bCap < 2 ^ 63) (hb_ne : bPtr ≠ 0#64) (hb_bnd : bPtr.toNat + bCap ≤ 2 ^ 64)
-    (hr_le : regBs.length ≤ rCap) (hr63 : rCap < 2 ^ 63) (hr_ne : rPtr ≠ 0#64) (hr_bnd : rPtr.toNat + rCap ≤ 2 ^ 64)
-    (hstack : 8500 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed ≤ remCap)
-    (hbv : BundleAllValidRead entries bundleDir) (hb_panic : readBundleData? entries bundleDir rDev = none → pan = false)
-    (hidRead : bundleReadFileOpt entries bundleDir idKeyFileBytes = some idBs) (hidDec : decodeIdentityKey idBs = .ok ik) (hregRead : bundleReadFileOpt entries bundleDir regIdFileBytes = some regBs)
-    (hpa_in : PATH_PHYS + IO_CALL_PHYS + mallocPhysCost 22 + 3 * mallocPhysCost 14 ≤ pa2) (hsa_in : PATH_SLOTS + IO_CALL_SLOTS + mallocSlotsCost 22 + 3 * mallocSlotsCost 14 ≤ sa2)
-    (hpa_fl : physFloor ≤ pa2 - (PATH_PHYS + IO_CALL_PHYS + mallocPhysCost 22 + 3 * mallocPhysCost 14)) (hsa_fl : slotsFloor ≤ sa2 - (PATH_SLOTS + IO_CALL_SLOTS + mallocSlotsCost 22 + 3 * mallocSlotsCost 14))
-    (hsp : rb2.sp = spF) (hx19 : rb2.x19 = storesPtr) (hx20 : rb2.x20 = sretPtr) (hx21 : rb2.x21 = BitVec.ofNat 64 lCap) (hx22 : rb2.x22 = word64OfBytesLE ik.publicKey.bytes.toList 16)
-    (hx23 : rb2.x23 = BitVec.ofNat 64 rCap) (hx25 : rb2.x25 = BitVec.ofNat 64 regBs.length) (hx26 : rb2.x26 = bPtr) (hx28 : rb2.x28 = BitVec.ofNat 64 bundleDir.length) (hsimd : RunSimdSaved rb0 rb2)
-    (herr : pan = false → InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap ⊢ Q)
-    (hok : ∀ (regId : BitVec 32) (sCap : Nat) (sPtr : BitVec 64) (spkFile spkKeyRaw spkSig : List (BitVec 8)) (spkId : BitVec 32) (pa3 sa3 : Nat) (rb3 : MachineRegs),
-      readU32LE regBs = some regId → bundleReadFileOpt entries bundleDir spkFileBytes = some spkFile → splitSigned spkFile = some (spkId, spkKeyRaw, spkSig) →
-      spkFile.length ≤ sCap → sCap < 2 ^ 63 → sPtr ≠ 0#64 → sPtr.toNat + sCap ≤ 2 ^ 64 →
-      pa2 - (PATH_PHYS + IO_CALL_PHYS + mallocPhysCost 22 + 3 * mallocPhysCost 14) ≤ pa3 → sa2 - (PATH_SLOTS + IO_CALL_SLOTS + mallocSlotsCost 22 + 3 * mallocSlotsCost 14) ≤ sa3 →
-      rb3.sp = spF → rb3.x0 = spF + 0x4d0#64 → rb3.x1 = bPtr → rb3.x2 = BitVec.ofNat 64 bundleDir.length → rb3.x3 = pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_62Atom.id →
-      rb3.x4 = 13#64 → rb3.x19 = storesPtr → rb3.x20 = sretPtr → rb3.x21 = BitVec.ofNat 64 lCap → rb3.x22 = word64OfBytesLE ik.publicKey.bytes.toList 16 →
-      rb3.x23 = 64#64 → rb3.x25 = bPtr → rb3.x27 = BitVec.ofNat 64 spkKeyRaw.length → rb3.x28 = BitVec.ofNat 64 bundleDir.length → RunSimdSaved rb0 rb3 →
-      ReachesAt onExit (pl.atomAddr cliRunAtom.id + 0x1290#64) (pl.atomAddr cliRunAtom.id + 0x2c84#64)
-        (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb3 ∗ StackBelow spF remCap ∗ ptsToUninit (spF + 0x130#64) 0x28 ∗
-          ptsToU64 (spF + 0x158#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗ ptsToUninit (spF + 0x160#64) 4 ∗ ptsToU32 (spF + 0x164#64) .full regId ∗
-          ptsToU64 (spF + 0x168#64) .full sPtr ∗ ptsToU64 (spF + 0x170#64) .full (BitVec.ofNat 64 sCap) ∗ ptsToU64 (spF + 0x178#64) .full (sPtr + 4#64) ∗
-          ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗ ptsToU64 (spF + 0x188#64) .full (spkId.zeroExtend 64) ∗
-          ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗ ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗
-          ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
-          ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗
-          CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
-          ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
-          ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa3 sa3 ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q) :
-    ReachesAt onExit (pl.atomAddr cliRunAtom.id + 0x0c6c#64) (pl.atomAddr cliRunAtom.id + 0x2c84#64)
-      (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb2 ∗ StackBelow spF remCap ∗ ptsToUninit (spF + 0x130#64) 0x50 ∗
-        ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗ ptsToUninit (spF + 0x188#64) 8 ∗ ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
-        ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
-        ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗
-        CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗ ptsTo rPtr .full regBs ∗ VecU8Tail m.Block rCap rPtr .full regBs ∗
-        ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
-        ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q := by
-  rcases sp_off_props 0x4d0 48 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h4d0_bnd⟩
-  rcases sp_off_props 0x1750 48 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨h1750_nz, h1750_al, h1750_bnd⟩
-  have v0c := shiftAtomPl_no_veneers (parentId := cliRunAtom.id) (subId := cliRunSub0c6cAtom.id) (startOff := 0x0c6c) hpl.hrm.no_veneers
-  have v030 := v0c cliRunSub0c6cAtom.id 0x030; have v048 := v0c cliRunSub0c6cAtom.id 0x048
-  have v064 := shiftAtomPl_no_veneers (parentId := cliRunAtom.id) (subId := cliRunSub11b4Atom.id) (startOff := 0x11b4) hpl.hrm.no_veneers cliRunSub11b4Atom.id 0x064
-  have hpl_d := hpl.storesDrop; have hctx_d := cliAllLoadedCtx_to_storesDrop hctx
-  have hb_len_bnd : bPtr.toNat + bundleDir.length ≤ 2 ^ 64 := by pm_omega
-  have hr_ne_neg1 : BitVec.ofNat 64 rCap + 1#64 ≠ 0#64 := by clear * - hr63; bv_omega
-  rcases hbv with ⟨_, _, hbv_spk, _, _⟩; have _ := hbv_spk.1; unfold ReachesAt
-  have hrb2 : rb2 = { rb2 with sp := spF, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap, x22 := word64OfBytesLE ik.publicKey.bytes.toList 16, x23 := BitVec.ofNat 64 rCap, x25 := BitVec.ofNat 64 regBs.length, x26 := bPtr, x28 := BitVec.ofNat 64 bundleDir.length } := by
-    cases rb2; dsimp only at *; rw [hsp, hx19, hx20, hx21, hx22, hx23, hx25, hx26, hx28]
-  rw [hrb2]; refine reaches_enter_cliRunSub cliRunSub0c6cAtom 0x0c6c 0x000 cliRunSub0c6cAtom_ok (by decide) (by sep_frame; exact Entails.rfl) ?_
-  sym_steps to 0x004; sym_branch hcmn2
-  · exfalso; exact hr_ne_neg1 (beq_iff_eq.mp hcmn2)
-  · sym_steps to 0x00c; sym_branch hlen4
-    · have hne4 : regBs.length ≠ 4 := fun h4 => by rw [h4] at hlen4; simp at hlen4
-      have hru_none : readU32LE regBs = none := by rcases regBs with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩ <;> simp [readU32LE] at hne4 ⊢
-      have hpan0 : pan = false := hb_panic (by unfold readBundleData?; rw [hidRead, opt_bind_some, hidDec, except_ok_toOpt, opt_bind_some, hregRead, opt_bind_some, hru_none, opt_bind_none])
-      refine reaches_exit_cliRunSub cliRunSub0c6cAtom 0x0c6c 0x184 0x0df0 (by decide) (by sep_frame; exact Entails.rfl) ?_; sym_bind_regs rbL
-      exact Reaches.mono_pre (by sep_cancel)
-        (run_init_0df0_reg_len_err_at m pan rb0 rbL spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr lCap bCap rCap qTail dqIn dqFs dqTape entries rName bundleDir lName regBs input tape rDev ik st pa2 sa2 physFloor slotsFloor remCap hpl hctx hrt hm
-          hsp_al hsp_bnd hsret hl_le hl63 hl_ne hl_bnd hb_le hb63 hb_ne hb_bnd hr_le hr63 hr_ne hr_bnd (by clear * - hstack; omega) hpan0 (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) rfl rfl rfl rfl rfl hsimd (herr hpan0))
-    · have h4_eq : BitVec.ofNat 64 regBs.length = 4#64 := bne_eq_false_iff_eq.mp hlen4
-      have hreg4 : regBs.length = 4 := by clear * - hr_le hr63 h4_eq; bv_omega
-      rcases regBs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | _⟩⟩⟩⟩ <;> try (exfalso; simp at hreg4; done)
-      let regId := ofLe32 b0 b1 b2 b3; have hru_ok : readU32LE [b0, b1, b2, b3] = some regId := rfl
-      sep_rw [Entails.of_eq (ptsTo_reg4_eq rPtr b0 b1 b2 b3)]
-      rw [ptsToUninit_add (addr := spF + 0x4d0#64) (m := 24) (n := 24) (by decide), ptsToUninit_add (addr := spF + 0x1750#64) (m := 24) (n := 24) (by decide),
-          ptsToUninit_add (addr := spF + 0x130#64) (m := 0x34) (n := 0x1c) (by decide), ptsToUninit_add (addr := (spF + 0x130#64) + 0x34#64) (m := 4) (n := 24) (by decide),
-          ptsToUninit_add (addr := ((spF + 0x130#64) + 0x34#64) + 4#64) (m := 8) (n := 16) (by decide), ptsToUninit_add (addr := (((spF + 0x130#64) + 0x34#64) + 4#64) + 8#64) (m := 8) (n := 8) (by decide)]
-      simp only [BitVec.add_assoc, BitVec.reduceAdd]; have hro61 := extract_ro_pts_bnd (hrm_ro_61 hctx)
-      change ctx ⊢ ⌜(pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_61Atom.id).toNat + spkFileBytes.length ≤ 2 ^ 64⌝ ∗ ptsTo (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_61Atom.id) .discarded spkFileBytes at hro61
-      refine Reaches.mono_pre (Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ctx ∗ _) (sepConj_mono_left _ (pers_pair Entails.rfl hro61))) ?_
-      sym_open_inv as ⟨hro61_bnd⟩; sym_steps to 0x030
-      rw [shiftAtomPl_atomAddr_ne pl cliRunAtom.id cliRunSub0c6cAtom.id lanon_003f00a79e91920624d59726495b7b90_61Atom.id 0x0c6c]
-      sep_rw [Entails.of_eq (ptsTo_reg4_eq rPtr b0 b1 b2 b3).symm]
-      refine reaches_vecTail_to_raw m.Block rCap rPtr [b0, b1, b2, b3] hr_le hr_ne hr_bnd (by sep_frame; exact Entails.rfl) ?_
-      sym_call (liftRunAtomOk cliRunSub0c6cAtom 0x0c6c (deps.path_ok (spF + 0x4d0#64) bPtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_61Atom.id) .full .discarded bundleDir spkFileBytes pa2 sa2))
-      have hcsS1 := ‹CalleeSavedPreserved _ _›; sep_rw [rustVecU8Own_open_slice m.Block (spF + 0x4d0#64) .full (pathBytes bundleDir spkFileBytes)]
-      sym_open_inv as ⟨spCap, spPtr, _, hsp_le, hsp63, hsp_ne, hsp_bnd2, hsp_len_bnd⟩; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sym_steps to 0x048
-      sym_call (liftRunSymOk cliRunSub0c6cAtom 0x0c6c (read_file_bundle_sym_ok m (spF + 0x1750#64) spPtr dqFs .full entries bundleDir spkFileBytes (pa2 - PATH_PHYS) (sa2 - PATH_SLOTS) hpl.io (hrm_to_io hctx) hm))
-      have hcsS2 := ‹CalleeSavedPreserved _ _›; have hsimdS2 := runSimdSaved_step hcsS2 (runSimdSaved_step hcsS1 hsimd)
-      refine reaches_vecTail_to_raw m.Block spCap spPtr (pathBytes bundleDir spkFileBytes) hsp_le hsp_ne hsp_bnd2 (by sep_frame; exact Entails.rfl) ?_
-      cases hspkRead : bundleReadFileOpt entries bundleDir spkFileBytes with
-      | none =>
-        have hpan0 : pan = false := hb_panic (by unfold readBundleData?; rw [hidRead, opt_bind_some, hidDec, except_ok_toOpt, opt_bind_some, hregRead, opt_bind_some, hru_ok, opt_bind_some, hspkRead, opt_bind_none])
-        dsimp only; sym_open_inv as ⟨paS, saS, hpaS, hsaS⟩
-        refine reaches_exit_cliRunSub cliRunSub0c6cAtom 0x0c6c 0x04c 0x0cb8 (by decide) (by sep_frame; exact Entails.rfl) ?_; sym_bind_regs rbS
-        exact Reaches.mono_pre (by dsimp only [ptsToU64, ptsToU32]; simp only [BitVec.reduceNeg]; sep_cancel)
-          (run_init_0cb8_spk_err_at m pan rb0 rbS spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr spPtr lCap bCap rCap spCap qTail
-            dqIn dqFs dqTape entries rName bundleDir lName input tape rDev ik st paS saS physFloor slotsFloor remCap hpl hctx hrt hm
-            hsp_al hsp_bnd hsret hl_le hl63 hl_ne hl_bnd hb_le hb63 hb_ne hb_bnd hr63 hsp63 (by clear * - hstack; omega) hpan0
-            (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) rfl rfl rfl rfl rfl rfl hsimdS2 (herr hpan0))
-      | some spkFile =>
-        dsimp only; sym_open_inv as ⟨sCap, sPtr, paS, saS, _, _, hpaS, hsaS, hs_le, hs63, hs_ne, hs_bnd⟩
-        have hs_ne_neg1 : BitVec.ofNat 64 sCap + 1#64 ≠ 0#64 := by clear * - hs63; bv_omega
-        have hjoin_1230 : ∀ (rbQ : MachineRegs), rbQ.sp = spF → rbQ.x2 = BitVec.ofNat 64 spkFile.length → rbQ.x9 = sPtr → rbQ.x19 = storesPtr → rbQ.x20 = sretPtr →
-            rbQ.x21 = BitVec.ofNat 64 lCap → rbQ.x22 = word64OfBytesLE ik.publicKey.bytes.toList 16 → rbQ.x23 = BitVec.ofNat 64 sCap →
-            rbQ.x26 = bPtr → rbQ.x28 = BitVec.ofNat 64 bundleDir.length → RunSimdSaved rb0 rbQ →
-            Reaches onExit (pl.atomAddr cliRunAtom.id + 0x1230#64)
-              (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rbQ ∗ StackBelow spF remCap ∗ ptsToUninit (spF + 0x130#64) 0x34 ∗
-                ptsToU32 (spF + 0x164#64) .full regId ∗ ptsToUninit (spF + 0x168#64) 8 ∗ ptsToU64 (spF + 0x170#64) .full (BitVec.ofNat 64 sCap) ∗ ptsToUninit (spF + 0x178#64) 8 ∗
-                ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗ ptsToUninit (spF + 0x188#64) 8 ∗ ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
-                ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
-                ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗
-                CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
-                ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
-                ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paS saS ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
-              (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := fun rbQ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 =>
-          run_init_1230_to_1290_at m pan rb0 rbQ spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr sPtr lCap bCap rCap sCap qTail
-            dqIn dqFs dqTape entries rName bundleDir lName idBs [b0, b1, b2, b3] spkFile input tape rDev ik regId st paS saS physFloor slotsFloor remCap
-            hpl hctx hrt hm hsp_nz hsp_al hsp_bnd hsret hl_le hl63 hl_ne hl_bnd hb_le hb63 hb_ne hb_bnd hr63 hs_le hs63 hs_ne hs_bnd
-            hstack hb_panic hidRead hidDec hregRead hru_ok hspkRead (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 herr
-            (fun spkKeyRaw spkSig spkId pa3 sa3 rb3 hss hpa3 hsa3 k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 k11 k12 k13 k14 k15 =>
-              hok regId sCap sPtr spkFile spkKeyRaw spkSig spkId pa3 sa3 rb3 hru_ok hspkRead hss hs_le hs63 hs_ne hs_bnd (by pm_omega) (by pm_omega) k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 k11 k12 k13 k14 k15)
-        sym_steps to 0x058; sym_branch hcmnS
-        · exfalso; exact hs_ne_neg1 (beq_iff_eq.mp hcmnS)
-        · sym_steps to 0x06c; sym_step
-          refine reaches_exit_cliRunSub cliRunSub0c6cAtom 0x0c6c 0x588 0x11f4 (by decide) (by sep_frame; exact Entails.rfl) ?_
-          refine reaches_enter_cliRunSub cliRunSub11b4Atom 0x11b4 0x040 cliRunSub11b4Atom_ok (by decide) (by sep_frame; exact Entails.rfl) ?_; sym_steps to 0x044
-          refine reaches_forget_u64_3 (spF + 0x4d0#64) (BitVec.ofNat 64 spCap) spPtr (BitVec.ofNat 64 (pathBytes bundleDir spkFileBytes).length) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-          refine reaches_merge_uninit (spF + 0x4d0#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-          refine reaches_forget_u64_3 (spF + 0x1750#64) (BitVec.ofNat 64 sCap) sPtr (BitVec.ofNat 64 spkFile.length) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-          refine reaches_merge_uninit (spF + 0x1750#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-          sym_branch hsp_cbz
-          · have hsp0 : spCap = 0 := (ofNat64_eq_zero_iff (by pm_omega)).mp hsp_cbz
-            subst hsp0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]
-            refine reaches_exit_cliRunSub cliRunSub11b4Atom 0x11b4 0x07c 0x1230 (by decide) (by sep_frame; exact Entails.rfl) ?_; sym_bind_regs rbQ
-            exact Reaches.mono_pre (by dsimp only [ptsToU64, ptsToU32]; sep_cancel) (hjoin_1230 rbQ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hsimdS2)
-          · have hsp_ne0 : spCap ≠ 0 := fun h0 => by subst h0; simp at hsp_cbz
-            refine reaches_raw_ne_zero m.Block spPtr hsp_ne0 (by sep_frame; exact Entails.rfl) fun _ => ?_
-            sym_steps to 0x064; sym_call (liftRunSymOk cliRunSub11b4Atom 0x11b4 (dealloc_no_refund_in_runtime_ctx m spPtr spCap paS saS hpl_d hrt hm))
-            have hcsS5 := ‹CalleeSavedPreserved _ _›; sym_steps to 0x07c
-            refine reaches_exit_cliRunSub cliRunSub11b4Atom 0x11b4 0x07c 0x1230 (by decide) (by sep_frame; exact Entails.rfl) ?_
-            refine reaches_forget_ptsTo (spF + 0x188#64) 8 (by sep_frame; exact Entails.rfl) (by simp) ?_; sym_bind_regs rbQ
-            exact Reaches.mono_pre (by dsimp only [ptsToU64, ptsToU32]; sep_cancel) (hjoin_1230 rbQ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (runSimdSaved_step hcsS5 hsimdS2))
+private theorem run_wpOps_undef64 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} {maxCallee : Nat} {ab : AllocaId → BitVec 64}
+    {rest : List Op} {env : List Val} {k : List Val → SepProp} {P : SepProp}
+    (h : ∀ v : BitVec 64, P ⊢ runWpOps (onExit := onExit) pl ctx maxCallee ab rest (Val.int .w64 v :: env) k) :
+    P ⊢ runWpOps (onExit := onExit) pl ctx maxCallee ab (Op.undef (.int .w64) :: rest) env k := by
+  dsimp only [runWpOps]
+  change (MainRun1a.runArch (onExit := onExit) pl ctx maxCallee ab).logic.Entails _ _
+  refine ProofLib.V4.Tactics.wpOps_undef_erased ?_
+  intro v hv
+  cases v with
+  | int w bv =>
+    cases w <;> cases hv
+    exact h bv
+  | _ => cases hv
 
-/-! ## 2. Stages 4 & 5 (`+0x1290..+0x1318`) & Unified `run_init_to_1318_at` -/
+/-- Splits `ptsTo p .full file` when `splitSigned file = some (id, keyRaw, sig)` into
+4-byte id prefix, `keyRaw` at `p + 4`, and 64-byte `sig` at `p + 4 + keyRaw.length`. -/
+private theorem ptsTo_splitSigned_parts {p : BitVec 64} {file keyRaw sig : List (BitVec 8)}
+    {id : BitVec 32} (hss : splitSigned file = some (id, keyRaw, sig))
+    (hBnd : p.toNat + file.length ≤ 2 ^ 64) :
+    ptsTo p .full file =
+      ptsTo p .full (file.take 4) ∗
+      ptsTo (p + 4#64) .full keyRaw ∗
+      ptsTo (p + 4#64 + BitVec.ofNat 64 keyRaw.length) .full sig := by
+  rcases splitSigned_eq hss with ⟨hEq, h4, h64, hLen⟩
+  conv_lhs => rw [hEq]
+  rw [List.append_assoc]
+  rw [ptsTo_append (addr := p) (dq := .full) (bs1 := file.take 4) (bs2 := keyRaw ++ sig) (by rw [List.length_append]; omega)]
+  rw [h4]
+  rw [ptsTo_append (addr := p + 4#64) (dq := .full) (bs1 := keyRaw) (bs2 := sig) (by omega)]
 
-set_option maxHeartbeats 400000 in
-private theorem run_init_12fc_to_1318_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx abortEnv Q : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (deps : CliMainRunLeafDeps onExit pl ctx m) (pan : Bool) (rb0 rb4 : MachineRegs) (spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr sPtr kPtr : BitVec 64)
-    (lCap bCap rCap sCap kCap : Nat) (qTail : BitVec 128) (dqIn dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry) (rName bundleDir lName idBs regBs spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw kpkSig input tape : List (BitVec 8))
-    (rDev : BitVec 8) (ik : IdentityKey) (regId spkId kpkId : BitVec 32) (st : StoresState) (pa4s sa4s physFloor slotsFloor remCap : Nat) (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hsp_nz : spF ≠ 0#64) (hsp_al : spF.toNat % 16 = 0) (hsp_bnd : spF.toNat + 10736 ≤ 2 ^ 64) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64) (hl_le : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hl_ne : lPtr ≠ 0#64) (hl_bnd : lPtr.toNat + lCap ≤ 2 ^ 64)
-    (hb_le : bundleDir.length ≤ bCap) (hb63 : bCap < 2 ^ 63) (hb_ne : bPtr ≠ 0#64) (hb_bnd : bPtr.toNat + bCap ≤ 2 ^ 64) (hr63 : rCap < 2 ^ 63) (hs_le : spkFile.length ≤ sCap) (hs63 : sCap < 2 ^ 63) (hs_ne : sPtr ≠ 0#64) (hs_bnd : sPtr.toNat + sCap ≤ 2 ^ 64)
-    (hk_le : kpkFile.length ≤ kCap) (hk63 : kCap < 2 ^ 63) (hk_ne : kPtr ≠ 0#64) (hk_bnd : kPtr.toNat + kCap ≤ 2 ^ 64) (hstack : 8600 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed ≤ remCap)
-    (hbv_opk : BundleFileValidRead entries bundleDir opkFileBytes) (hb_panic : readBundleData? entries bundleDir rDev = none → pan = false)
-    (hidRead : bundleReadFileOpt entries bundleDir idKeyFileBytes = some idBs) (hidDec : decodeIdentityKey idBs = .ok ik) (hregRead : bundleReadFileOpt entries bundleDir regIdFileBytes = some regBs) (hru_ok : readU32LE regBs = some regId)
-    (hspkRead : bundleReadFileOpt entries bundleDir spkFileBytes = some spkFile) (hspkSplit : splitSigned spkFile = some (spkId, spkKeyRaw, spkSig)) (hkpkRead : bundleReadFileOpt entries bundleDir kpkFileBytes = some kpkFile) (hkpkSplit : splitSigned kpkFile = some (kpkId, kpkKeyRaw, kpkSig))
-    (hpa_in : PATH_PHYS + IO_CALL_PHYS + mallocPhysCost 22 ≤ pa4s) (hsa_in : PATH_SLOTS + IO_CALL_SLOTS + mallocSlotsCost 22 ≤ sa4s) (hpa_fl : physFloor ≤ pa4s - (PATH_PHYS + IO_CALL_PHYS + mallocPhysCost 22)) (hsa_fl : slotsFloor ≤ sa4s - (PATH_SLOTS + IO_CALL_SLOTS + mallocSlotsCost 22))
-    (hsp : rb4.sp = spF) (hx0 : rb4.x0 = spF + 0x4d0#64) (hx1 : rb4.x1 = bPtr) (hx2 : rb4.x2 = BitVec.ofNat 64 bundleDir.length) (hx3 : rb4.x3 = pl.atomAddr cst16_offa0Atom.id) (hx4 : rb4.x4 = 16#64) (hx19 : rb4.x19 = storesPtr) (hx20 : rb4.x20 = sretPtr)
-    (hx21 : rb4.x21 = BitVec.ofNat 64 lCap) (hx22 : rb4.x22 = word64OfBytesLE ik.publicKey.bytes.toList 16) (hx23 : rb4.x23 = kpkId.zeroExtend 64) (hx24 : rb4.x24 = 64#64) (hx26 : rb4.x26 = kPtr) (hx27 : rb4.x27 = BitVec.ofNat 64 spkKeyRaw.length) (hsimd : RunSimdSaved rb0 rb4)
-    (herr : pan = false → InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap ⊢ Q)
-    (hok : ∀ (oCap : Nat) (oPtr : BitVec 64) (opkFile : List (BitVec 8)) (pa5 sa5 : Nat) (rb5 : MachineRegs), bundleReadFileOpt entries bundleDir opkFileBytes = some opkFile → opkFile.length ≤ oCap → oCap < 2 ^ 63 → oPtr ≠ 0#64 → oPtr.toNat + oCap ≤ 2 ^ 64 →
-      pa4s - (PATH_PHYS + IO_CALL_PHYS + mallocPhysCost 22) ≤ pa5 → sa4s - (PATH_SLOTS + IO_CALL_SLOTS + mallocSlotsCost 22) ≤ sa5 →
-      rb5.sp = spF → rb5.x1 = BitVec.ofNat 64 oCap → rb5.x14 = oPtr → rb5.x19 = storesPtr → rb5.x20 = sretPtr → rb5.x21 = BitVec.ofNat 64 lCap → rb5.x22 = word64OfBytesLE ik.publicKey.bytes.toList 16 → rb5.x23 = kpkId.zeroExtend 64 → rb5.x24 = 64#64 → rb5.x25 = BitVec.ofNat 64 opkFile.length → rb5.x26 = kPtr → rb5.x27 = BitVec.ofNat 64 spkKeyRaw.length → RunSimdSaved rb0 rb5 →
-      ReachesAt onExit (pl.atomAddr cliRunAtom.id + 0x1318#64) (pl.atomAddr cliRunAtom.id + 0x2c84#64)
-        (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb5 ∗ StackBelow spF remCap ∗ ptsToU64 (spF + 0x130#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗ ptsToU64 (spF + 0x138#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗ ptsToU64 (spF + 0x140#64) .full (kPtr + 4#64) ∗ ptsToU64 (spF + 0x148#64) .full 64#64 ∗ ptsToU64 (spF + 0x150#64) .full (BitVec.ofNat 64 kCap) ∗
-          ptsToU64 (spF + 0x158#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗ ptsToUninit (spF + 0x160#64) 4 ∗ ptsToU32 (spF + 0x164#64) .full regId ∗ ptsToU64 (spF + 0x168#64) .full sPtr ∗ ptsToU64 (spF + 0x170#64) .full (BitVec.ofNat 64 sCap) ∗ ptsToU64 (spF + 0x178#64) .full (sPtr + 4#64) ∗
-          ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗ ptsToU64 (spF + 0x188#64) .full (spkId.zeroExtend 64) ∗ ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗ ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
-          ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗ CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
-          ptsTo oPtr .full opkFile ∗ VecU8Tail m.Block oCap oPtr .full opkFile ∗ ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile ∗ ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa5 sa5 ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q) :
-    Reaches onExit (pl.atomAddr cliRunAtom.id + 0x12fc#64)
-      (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb4 ∗ StackBelow spF remCap ∗ ptsTo (spF + 0x130#64) .full (leBytes64 (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length)) ∗ ptsToU64 (spF + 0x138#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗ ptsToU64 (spF + 0x140#64) .full (kPtr + 4#64) ∗ ptsToU64 (spF + 0x148#64) .full 64#64 ∗ ptsToU64 (spF + 0x150#64) .full (BitVec.ofNat 64 kCap) ∗
-        ptsToU64 (spF + 0x158#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗ ptsToUninit (spF + 0x160#64) 4 ∗ ptsToU32 (spF + 0x164#64) .full regId ∗ ptsToU64 (spF + 0x168#64) .full sPtr ∗ ptsToU64 (spF + 0x170#64) .full (BitVec.ofNat 64 sCap) ∗ ptsToU64 (spF + 0x178#64) .full (sPtr + 4#64) ∗
-        ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗ ptsToU64 (spF + 0x188#64) .full (spkId.zeroExtend 64) ∗ ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗ ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
-        ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗ CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
-        ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile ∗ ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa4s sa4s ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail)
-      (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
-  rcases sp_off_props 0x4d0 48 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h4d0_bnd⟩
-  have v148 := shiftAtomPl_no_veneers (parentId := cliRunAtom.id) (subId := cliRunSub11b4Atom.id) (startOff := 0x11b4) hpl.hrm.no_veneers cliRunSub11b4Atom.id 0x148
-  have hpl_d := hpl.storesDrop; have hctx_d := cliAllLoadedCtx_to_storesDrop hctx
-  have hstk_free : 96 + m.freeStackNeed ≤ remCap := by clear * - hstack; omega
-  have hb_len_bnd : bPtr.toNat + bundleDir.length ≤ 2 ^ 64 := by pm_omega
-  have hroa0_full := extract_ro_pts_bnd (hrm_ro_a0 hctx)
-  change ctx ⊢ ⌜(pl.atomAddr cst16_offa0Atom.id).toNat + opkFileBytes.length ≤ 2 ^ 64⌝ ∗ ptsTo (pl.atomAddr cst16_offa0Atom.id) .discarded opkFileBytes at hroa0_full
-  refine Reaches.mono_pre (Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ctx ∗ _) (sepConj_mono_left _ (pers_pair Entails.rfl hroa0_full))) ?_; sym_open_inv as ⟨hroa0_bnd⟩
-  have hrb4 : rb4 = { rb4 with sp := spF, x0 := spF + 0x4d0#64, x1 := bPtr, x2 := BitVec.ofNat 64 bundleDir.length, x3 := pl.atomAddr cst16_offa0Atom.id, x4 := 16#64, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap, x22 := word64OfBytesLE ik.publicKey.bytes.toList 16, x23 := kpkId.zeroExtend 64, x24 := 64#64, x26 := kPtr, x27 := BitVec.ofNat 64 spkKeyRaw.length } := by
-    cases rb4; dsimp only at *; rw [hsp, hx0, hx1, hx2, hx3, hx4, hx19, hx20, hx21, hx22, hx23, hx24, hx26, hx27]
-  rw [hrb4]; refine reaches_enter_cliRunSub cliRunSub11b4Atom 0x11b4 0x148 cliRunSub11b4Atom_ok (by decide) (by sep_frame; exact Entails.rfl) ?_
-  sym_call (liftRunAtomOk cliRunSub11b4Atom 0x11b4 (read_bundle_closure_atom_ok m deps (spF + 0x4d0#64) bPtr (pl.atomAddr cst16_offa0Atom.id) .full .discarded dqFs entries bundleDir opkFileBytes pa4s sa4s hpl.io hpl.parse hpl_d (hrm_to_io hctx) (cliAllLoadedCtx_to_parse hctx) hrt hm))
-  have hcsO := ‹CalleeSavedPreserved _ _›; have hsimdO := runSimdSaved_step hcsO hsimd; sym_open_inv as ⟨pa5, sa5, hpa5, hsa5⟩
-  refine reaches_vecTail_to_raw m.Block bCap bPtr bundleDir hb_le hb_ne hb_bnd (by sep_frame; exact Entails.rfl) ?_
-  cases hopkRead : bundleReadFileOpt entries bundleDir opkFileBytes with
-  | none =>
-    have hpan0 : pan = false := hb_panic (by unfold readBundleData?; rw [hidRead, opt_bind_some, hidDec, except_ok_toOpt, opt_bind_some, hregRead, opt_bind_some, hru_ok, opt_bind_some, hspkRead, opt_bind_some, hspkSplit, opt_bind_some]; dsimp only; rw [hkpkRead, opt_bind_some, hkpkSplit, opt_bind_some]; dsimp only; rw [hopkRead, opt_bind_none])
-    dsimp only [ResultNeg2AnyErrOwn]; sep_rw [speAnyOwn_detach6 m.Block (spF + 0x4d0#64)]
-    sym_open_inv as ⟨w0, w1, w2, w3, w4, w5, _, hw0_ne, _⟩; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    have hw0_add2 : w0 + 2#64 ≠ 0#64 := add2_ne_zero_of_ne_neg2 hw0_ne
-    sym_steps to 0x160; sym_branch hopk_ok
-    · refine reaches_exit_cliRunSub cliRunSub11b4Atom 0x11b4 0x9e4 0x1b98 (by decide) (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_enter_cliRunSub cliRunSub1b60Atom 0x1b60 0x038 cliRunSub1b60Atom_ok (by decide) (by sep_frame; exact Entails.rfl) ?_; sym_steps to 0x078; sym_step
-      refine reaches_exit_cliRunSub cliRunSub1b60Atom 0x1b60 0xf7c 0x2adc (by decide) (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u64_6 (spF + 0x4d0#64) w0 w1 w2 w3 w4 w5 (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_vecTail_to_raw m.Block kCap kPtr kpkFile hk_le hk_ne hk_bnd (by sep_frame; exact Entails.rfl) ?_; refine reaches_vecTail_to_raw m.Block sCap sPtr spkFile hs_le hs_ne hs_bnd (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_ptsTo (spF + 0x130#64) 8 (by sep_frame; exact Entails.rfl) (by simp) ?_
-      refine reaches_forget_u64_2 (spF + 0x138#64) (BitVec.ofNat 64 kpkKeyRaw.length) (kPtr + 4#64) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u64_3 (spF + 0x148#64) 64#64 (BitVec.ofNat 64 kCap) (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u32 (spF + 0x164#64) regId (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit (spF + 0x160#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x148#64) 24 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit (spF + 0x138#64) 16 32 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x130#64) 8 48 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u64_2 (spF + 0x178#64) (sPtr + 4#64) (word64OfBytesLE ik.publicKey.bytes.toList 0) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      rw [ptsToUninit_add (addr := spF + 0x178#64) (m := 8) (n := 8) (by decide)]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-      refine reaches_forget_u64 (spF + 0x190#64) (word64OfBytesLE ik.publicKey.bytes.toList 24) (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u64 (spF + 0x1a8#64) (word64OfBytesLE ik.publicKey.bytes.toList 8) (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u32 (spF + 0x1b0#64) (rDev.zeroExtend 32) (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit (spF + 0x1b0#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x1a8#64) 8 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      sym_bind_regs rbE
-      exact finish_mono (by dsimp only [Nat.reduceAdd, ptsToU64, ptsToU32]; sep_cancel) (herr hpan0)
-        (reaches_finish_2adc (abortEnv := abortEnv) m pan rb0 rbE spF sretPtr callPtr storesPtr inputPtr nextPtr kPtr sPtr rPtr lPtr bPtr kCap sCap rCap lCap bCap qTail
-          w3 w0 w1 w2 w3 w4 w5 dqIn dqFs dqTape entries rName lName input tape rDev st physFloor slotsFloor pa5 sa5 remCap hpl_d hctx_d hrt hm hsp_al hsp_bnd hsret hstk_free
-          hk63 hs63 hr63 hl_le hl63 hl_ne hl_bnd hb63 hpan0 (by pm_omega) (by pm_omega) rfl rfl rfl rfl rfl rfl
-          ⟨rfl, mov_w_zext_tr32 w1, rfl, rfl, mov_lsr56_tr8 w2, rfl, mov_lsr_w8_tr24 w3, mov_lsr32_w_tr24 w3, rfl, rfl, rfl⟩ hsimdO)
-    · exfalso; exact hw0_add2 (bne_eq_false_iff_eq.mp hopk_ok)
-  | some opkFile =>
-    dsimp only [ResultNeg2AnyErrOwn]; sym_open_inv as ⟨padO16, _, _, hpadO16⟩; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    sep_rw [rustVecU8Own_open_slice m.Block (spF + 0x4d8#64) .full opkFile]
-    sym_open_inv as ⟨oCap, oPtr, _, ho_le, ho63, ho_ne, ho_bnd, _⟩; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    sym_steps to 0x160; sym_branch _hopk_err
-    refine reaches_exit_cliRunSub cliRunSub11b4Atom 0x11b4 0x164 0x1318 (by decide) (by sep_frame; exact Entails.rfl) ?_
-    refine reaches_forget_u64_3 (spF + 0x4d0#64) resultOkNeg2Word (BitVec.ofNat 64 oCap) oPtr (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-    refine reaches_forget_u64 (spF + 0x4e8#64) (BitVec.ofNat 64 opkFile.length) (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_ptsTo (spF + 0x4f0#64) 16 (by sep_frame; exact Entails.rfl) hpadO16 ?_
-    refine reaches_merge_uninit (spF + 0x4e8#64) 8 16 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x4d0#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-    sym_bind_regs rb5
-    exact Reaches.mono_pre (by dsimp only [ptsToU64]; simp only [BitVec.add_assoc]; sep_cancel)
-      (hok oCap oPtr opkFile pa5 sa5 rb5 hopkRead ho_le ho63 ho_ne ho_bnd (by pm_omega) (by pm_omega) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hsimdO)
+/-- Splits `PublicKeyAt (p + 1#64) .full pk` into the five fields loaded by `B232`:
+`q0 @ +1`, `w8 @ +9`, `w12 @ +13`, `q16 @ +17`, `q24 @ +25`. -/
+private theorem ptsTo_spk32_split (p : BitVec 64) (pk : PublicKey)
+    (_hBnd : (p + 1#64).toNat + 32 ≤ 2 ^ 64) :
+    PublicKeyAt (p + 1#64) .full pk ⊢
+      ptsToU64 (p + 1#64) .full (word64OfBytesLE pk.bytes.toList 0) ∗
+      ptsToU32 (p + 9#64) .full (word32OfBytesLE pk.bytes.toList 8) ∗
+      ptsToU32 (p + 13#64) .full (word32OfBytesLE pk.bytes.toList 12) ∗
+      ptsToU64 (p + 17#64) .full (word64OfBytesLE pk.bytes.toList 16) ∗
+      ptsToU64 (p + 25#64) .full (word64OfBytesLE pk.bytes.toList 24) := by
+  unfold PublicKeyAt
+  refine AtomSep.pure_sepConj_elim_left fun _ => ?_
+  have h32 : pk.bytes.toList.length = 32 := by simp
+  set bs := pk.bytes.toList
+  have hCat : bs =
+      leBytes64 (word64OfBytesLE bs 0) ++
+      leBytes32 (word32OfBytesLE bs 8) ++
+      leBytes32 (word32OfBytesLE bs 12) ++
+      leBytes64 (word64OfBytesLE bs 16) ++
+      leBytes64 (word64OfBytesLE bs 24) := by
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega),
+        AtomSep.Pure.leBytes32_word32OfBytesLE (xs := bs) (off := 8) (by omega),
+        AtomSep.Pure.leBytes32_word32OfBytesLE (xs := bs) (off := 12) (by omega),
+        AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 16) (by omega),
+        AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 24) (by omega)]
+    have hD24 : (bs.drop 24).take 8 = bs.drop 24 := List.take_of_length_le (by simp [h32])
+    rw [hD24]
+    have h4 : (bs.drop 16).take 8 ++ bs.drop 24 = bs.drop 16 := by
+      simpa [List.drop_drop] using List.take_append_drop 8 (bs.drop 16)
+    have h3 : (bs.drop 12).take 4 ++ bs.drop 16 = bs.drop 12 := by
+      simpa [List.drop_drop] using List.take_append_drop 4 (bs.drop 12)
+    have h2 : (bs.drop 8).take 4 ++ bs.drop 12 = bs.drop 8 := by
+      simpa [List.drop_drop] using List.take_append_drop 4 (bs.drop 8)
+    have h1 : bs.take 8 ++ bs.drop 8 = bs := List.take_append_drop 8 bs
+    simp only [List.append_assoc, List.drop_zero]
+    rw [h4, h3, h2, h1]
+  have hSplit : ptsTo (p + 1#64) .full bs =
+      ptsToU64 (p + 1#64) .full (word64OfBytesLE bs 0) ∗
+      ptsToU32 (p + 9#64) .full (word32OfBytesLE bs 8) ∗
+      ptsToU32 (p + 13#64) .full (word32OfBytesLE bs 12) ∗
+      ptsToU64 (p + 17#64) .full (word64OfBytesLE bs 16) ∗
+      ptsToU64 (p + 25#64) .full (word64OfBytesLE bs 24) := by
+    conv_lhs => rw [hCat]
+    simp only [List.append_assoc]
+    rw [ptsTo_append (addr := p + 1#64) (dq := .full) (by simp),
+        ptsTo_append (addr := (p + 1#64) + BitVec.ofNat 64 (leBytes64 (word64OfBytesLE bs 0)).length) (dq := .full) (by simp),
+        ptsTo_append (addr := ((p + 1#64) + BitVec.ofNat 64 (leBytes64 (word64OfBytesLE bs 0)).length) + BitVec.ofNat 64 (leBytes32 (word32OfBytesLE bs 8)).length) (dq := .full) (by simp),
+        ptsTo_append (addr := (((p + 1#64) + BitVec.ofNat 64 (leBytes64 (word64OfBytesLE bs 0)).length) + BitVec.ofNat 64 (leBytes32 (word32OfBytesLE bs 8)).length) + BitVec.ofNat 64 (leBytes32 (word32OfBytesLE bs 12)).length) (dq := .full) (by simp)]
+    simp only [AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes32_length, BitVec.add_assoc, BitVec.reduceAdd]
+    rfl
+  exact Entails.of_eq hSplit
 
-set_option maxHeartbeats 400000 in
-private theorem run_init_1290_to_1318_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx abortEnv Q : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (deps : CliMainRunLeafDeps onExit pl ctx m) (pan : Bool) (rb0 rb3 : MachineRegs) (spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr sPtr : BitVec 64)
-    (lCap bCap rCap sCap : Nat) (qTail : BitVec 128) (dqIn dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry) (rName bundleDir lName idBs regBs spkFile spkKeyRaw spkSig input tape : List (BitVec 8))
-    (rDev : BitVec 8) (ik : IdentityKey) (regId spkId : BitVec 32) (st : StoresState) (pa3 sa3 physFloor slotsFloor remCap : Nat) (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hsp_nz : spF ≠ 0#64) (hsp_al : spF.toNat % 16 = 0) (hsp_bnd : spF.toNat + 10736 ≤ 2 ^ 64) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64) (hl_le : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hl_ne : lPtr ≠ 0#64) (hl_bnd : lPtr.toNat + lCap ≤ 2 ^ 64)
-    (hb_le : bundleDir.length ≤ bCap) (hb63 : bCap < 2 ^ 63) (hb_ne : bPtr ≠ 0#64) (hb_bnd : bPtr.toNat + bCap ≤ 2 ^ 64) (hr63 : rCap < 2 ^ 63) (hs_le : spkFile.length ≤ sCap) (hs63 : sCap < 2 ^ 63) (hs_ne : sPtr ≠ 0#64) (hs_bnd : sPtr.toNat + sCap ≤ 2 ^ 64)
-    (hstack : 8600 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed ≤ remCap) (hbv : BundleAllValidRead entries bundleDir) (hb_panic : readBundleData? entries bundleDir rDev = none → pan = false)
-    (hidRead : bundleReadFileOpt entries bundleDir idKeyFileBytes = some idBs) (hidDec : decodeIdentityKey idBs = .ok ik) (hregRead : bundleReadFileOpt entries bundleDir regIdFileBytes = some regBs) (hru_ok : readU32LE regBs = some regId)
-    (hspkRead : bundleReadFileOpt entries bundleDir spkFileBytes = some spkFile) (hspkSplit : splitSigned spkFile = some (spkId, spkKeyRaw, spkSig))
-    (hpa_in : 2 * (PATH_PHYS + IO_CALL_PHYS + mallocPhysCost 22) + 2 * mallocPhysCost 14 ≤ pa3) (hsa_in : 2 * (PATH_SLOTS + IO_CALL_SLOTS + mallocSlotsCost 22) + 2 * mallocSlotsCost 14 ≤ sa3)
-    (hpa_fl : physFloor ≤ pa3 - (2 * (PATH_PHYS + IO_CALL_PHYS + mallocPhysCost 22) + 2 * mallocPhysCost 14)) (hsa_fl : slotsFloor ≤ sa3 - (2 * (PATH_SLOTS + IO_CALL_SLOTS + mallocSlotsCost 22) + 2 * mallocSlotsCost 14))
-    (hsp3 : rb3.sp = spF) (hx0_3 : rb3.x0 = spF + 0x4d0#64) (hx1_3 : rb3.x1 = bPtr) (hx2_3 : rb3.x2 = BitVec.ofNat 64 bundleDir.length) (hx3_3 : rb3.x3 = pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_62Atom.id) (hx4_3 : rb3.x4 = 13#64) (hx19_3 : rb3.x19 = storesPtr) (hx20_3 : rb3.x20 = sretPtr)
-    (hx21_3 : rb3.x21 = BitVec.ofNat 64 lCap) (hx22_3 : rb3.x22 = word64OfBytesLE ik.publicKey.bytes.toList 16) (hx23_3 : rb3.x23 = 64#64) (hx25_3 : rb3.x25 = bPtr) (hx27_3 : rb3.x27 = BitVec.ofNat 64 spkKeyRaw.length) (hx28_3 : rb3.x28 = BitVec.ofNat 64 bundleDir.length) (hsimd3 : RunSimdSaved rb0 rb3)
-    (herr : pan = false → InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap ⊢ Q)
-    (hok : ∀ (kCap oCap : Nat) (kPtr oPtr : BitVec 64) (kpkFile kpkKeyRaw kpkSig opkFile : List (BitVec 8)) (kpkId : BitVec 32) (pa5 sa5 : Nat) (rb5 : MachineRegs),
-      bundleReadFileOpt entries bundleDir kpkFileBytes = some kpkFile → splitSigned kpkFile = some (kpkId, kpkKeyRaw, kpkSig) → bundleReadFileOpt entries bundleDir opkFileBytes = some opkFile → kpkFile.length ≤ kCap → kCap < 2 ^ 63 → kPtr ≠ 0#64 → kPtr.toNat + kCap ≤ 2 ^ 64 → opkFile.length ≤ oCap → oCap < 2 ^ 63 → oPtr ≠ 0#64 → oPtr.toNat + oCap ≤ 2 ^ 64 →
-      pa3 - (2 * (PATH_PHYS + IO_CALL_PHYS + mallocPhysCost 22) + 2 * mallocPhysCost 14) ≤ pa5 → sa3 - (2 * (PATH_SLOTS + IO_CALL_SLOTS + mallocSlotsCost 22) + 2 * mallocSlotsCost 14) ≤ sa5 →
-      rb5.sp = spF → rb5.x1 = BitVec.ofNat 64 oCap → rb5.x14 = oPtr → rb5.x19 = storesPtr → rb5.x20 = sretPtr → rb5.x21 = BitVec.ofNat 64 lCap → rb5.x22 = word64OfBytesLE ik.publicKey.bytes.toList 16 → rb5.x23 = kpkId.zeroExtend 64 → rb5.x24 = 64#64 → rb5.x25 = BitVec.ofNat 64 opkFile.length → rb5.x26 = kPtr → rb5.x27 = BitVec.ofNat 64 spkKeyRaw.length → RunSimdSaved rb0 rb5 →
-      ReachesAt onExit (pl.atomAddr cliRunAtom.id + 0x1318#64) (pl.atomAddr cliRunAtom.id + 0x2c84#64)
-        (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb5 ∗ StackBelow spF remCap ∗ ptsToU64 (spF + 0x130#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗ ptsToU64 (spF + 0x138#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗ ptsToU64 (spF + 0x140#64) .full (kPtr + 4#64) ∗ ptsToU64 (spF + 0x148#64) .full 64#64 ∗ ptsToU64 (spF + 0x150#64) .full (BitVec.ofNat 64 kCap) ∗
-          ptsToU64 (spF + 0x158#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗ ptsToUninit (spF + 0x160#64) 4 ∗ ptsToU32 (spF + 0x164#64) .full regId ∗ ptsToU64 (spF + 0x168#64) .full sPtr ∗ ptsToU64 (spF + 0x170#64) .full (BitVec.ofNat 64 sCap) ∗ ptsToU64 (spF + 0x178#64) .full (sPtr + 4#64) ∗
-          ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗ ptsToU64 (spF + 0x188#64) .full (spkId.zeroExtend 64) ∗ ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗ ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
-          ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗ CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
-          ptsTo oPtr .full opkFile ∗ VecU8Tail m.Block oCap oPtr .full opkFile ∗ ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile ∗ ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa5 sa5 ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q) :
-    ReachesAt onExit (pl.atomAddr cliRunAtom.id + 0x1290#64) (pl.atomAddr cliRunAtom.id + 0x2c84#64)
-      (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb3 ∗ StackBelow spF remCap ∗ ptsToUninit (spF + 0x130#64) 0x28 ∗ ptsToU64 (spF + 0x158#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗ ptsToUninit (spF + 0x160#64) 4 ∗ ptsToU32 (spF + 0x164#64) .full regId ∗ ptsToU64 (spF + 0x168#64) .full sPtr ∗ ptsToU64 (spF + 0x170#64) .full (BitVec.ofNat 64 sCap) ∗ ptsToU64 (spF + 0x178#64) .full (sPtr + 4#64) ∗
-        ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗ ptsToU64 (spF + 0x188#64) .full (spkId.zeroExtend 64) ∗ ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗ ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
-        ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗ CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
-        ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa3 sa3 ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q := by
-  rcases sp_off_props 0x4d0 48 hsp_nz hsp_al hsp_bnd (by decide) (by decide) (by decide) with ⟨_, _, h4d0_bnd⟩
-  have vSub := shiftAtomPl_no_veneers (parentId := cliRunAtom.id) (subId := cliRunSub11b4Atom.id) (startOff := 0x11b4) hpl.hrm.no_veneers
-  have v0dc := vSub cliRunSub11b4Atom.id 0x0dc; have v104 := vSub cliRunSub11b4Atom.id 0x104
-  have hpl_d := hpl.storesDrop; have hctx_d := cliAllLoadedCtx_to_storesDrop hctx
-  have hstk_free : 96 + m.freeStackNeed ≤ remCap := by clear * - hstack; omega
-  have hb_len_bnd : bPtr.toNat + bundleDir.length ≤ 2 ^ 64 := by pm_omega
-  rcases hbv with ⟨_, _, _, hbv_kpk, hbv_opk⟩; unfold ReachesAt
-  have hrb3 : rb3 = { rb3 with sp := spF, x0 := spF + 0x4d0#64, x1 := bPtr, x2 := BitVec.ofNat 64 bundleDir.length, x3 := pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_62Atom.id, x4 := 13#64, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap, x22 := word64OfBytesLE ik.publicKey.bytes.toList 16, x23 := 64#64, x25 := bPtr, x27 := BitVec.ofNat 64 spkKeyRaw.length, x28 := BitVec.ofNat 64 bundleDir.length } := by
-    cases rb3; dsimp only at *; rw [hsp3, hx0_3, hx1_3, hx2_3, hx3_3, hx4_3, hx19_3, hx20_3, hx21_3, hx22_3, hx23_3, hx25_3, hx27_3, hx28_3]
-  rw [hrb3]; have hro62 := extract_ro_pts_bnd (hrm_ro_62 hctx)
-  change ctx ⊢ ⌜(pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_62Atom.id).toNat + kpkFileBytes.length ≤ 2 ^ 64⌝ ∗ ptsTo (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_62Atom.id) .discarded kpkFileBytes at hro62
-  refine Reaches.mono_pre (Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ctx ∗ _) (sepConj_mono_left _ (pers_pair Entails.rfl hro62))) ?_; sym_open_inv as ⟨hro62_bnd⟩
-  refine reaches_enter_cliRunSub cliRunSub11b4Atom 0x11b4 0x0dc cliRunSub11b4Atom_ok (by decide) (by sep_frame; exact Entails.rfl) ?_
-  sym_call (liftRunAtomOk cliRunSub11b4Atom 0x11b4 (read_bundle_closure_atom_ok m deps (spF + 0x4d0#64) bPtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_62Atom.id) .full .discarded dqFs entries bundleDir kpkFileBytes pa3 sa3 hpl.io hpl.parse hpl_d (hrm_to_io hctx) (cliAllLoadedCtx_to_parse hctx) hrt hm))
-  have hcsK1 := ‹CalleeSavedPreserved _ _›; have hsimdK1 := runSimdSaved_step hcsK1 hsimd3; sym_open_inv as ⟨pa4, sa4, hpa4, hsa4⟩
-  cases hkpkRead : bundleReadFileOpt entries bundleDir kpkFileBytes with
-  | none =>
-    have hpan0 : pan = false := hb_panic (by unfold readBundleData?; rw [hidRead, opt_bind_some, hidDec, except_ok_toOpt, opt_bind_some, hregRead, opt_bind_some, hru_ok, opt_bind_some, hspkRead, opt_bind_some, hspkSplit, opt_bind_some]; dsimp only; rw [hkpkRead, opt_bind_none])
-    dsimp only [ResultNeg2AnyErrOwn]; sep_rw [speAnyOwn_detach6 m.Block (spF + 0x4d0#64)]
-    sym_open_inv as ⟨w0, w1, w2, w3, w4, w5, _, hw0_ne, _⟩; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    have hw0_add2 : w0 + 2#64 ≠ 0#64 := add2_ne_zero_of_ne_neg2 hw0_ne
-    sym_steps to 0x0f4; sym_branch hkpk_ok
-    · refine reaches_exit_cliRunSub cliRunSub11b4Atom 0x11b4 0x8f4 0x1aa8 (by decide) (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_enter_cliRunSub cliRunSub1aa8Atom 0x1aa8 0x000 cliRunSub1aa8Atom_ok (by decide) (by sep_frame; exact Entails.rfl) ?_; sym_steps to 0x034; sym_step
-      refine reaches_exit_cliRunSub cliRunSub1aa8Atom 0x1aa8 0x1080 0x2b28 (by decide) (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u64_6 (spF + 0x4d0#64) w0 w1 w2 w3 w4 w5 (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_vecTail_to_raw m.Block sCap sPtr spkFile hs_le hs_ne hs_bnd (by sep_frame; exact Entails.rfl) ?_; refine reaches_vecTail_to_raw m.Block bCap bPtr bundleDir hb_le hb_ne hb_bnd (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u64 (spF + 0x158#64) (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) (by simp only [BitVec.add_assoc]; sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u32 (spF + 0x164#64) regId (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit (spF + 0x160#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x158#64) 8 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x130#64) 0x28 16 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u64_3 (spF + 0x178#64) (sPtr + 4#64) (word64OfBytesLE ik.publicKey.bytes.toList 0) (spkId.zeroExtend 64) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u64 (spF + 0x190#64) (word64OfBytesLE ik.publicKey.bytes.toList 24) (by sep_frame; exact Entails.rfl) ?_
-      rw [ptsToUninit_add (addr := spF + 0x178#64) (m := 8) (n := 16) (by decide), ptsToUninit_add (addr := (spF + 0x178#64) + 8#64) (m := 8) (n := 8) (by decide)]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-      refine reaches_merge_uninit (spF + 0x188#64) 8 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u64 (spF + 0x1a8#64) (word64OfBytesLE ik.publicKey.bytes.toList 8) (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u32 (spF + 0x1b0#64) (rDev.zeroExtend 32) (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit (spF + 0x1b0#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x1a8#64) 8 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      sym_bind_regs rbE
-      exact finish_mono (by dsimp only [Nat.reduceAdd, ptsToU64, ptsToU32]; sep_cancel) (herr hpan0)
-        (reaches_finish_2b28 (abortEnv := abortEnv) m pan rb0 rbE spF sretPtr callPtr storesPtr inputPtr nextPtr sPtr rPtr lPtr bPtr sCap rCap lCap bCap qTail
-          w0 w1 w2 w3 w4 w5 dqIn dqFs dqTape entries rName lName input tape rDev st physFloor slotsFloor pa4 sa4 remCap hpl_d hctx_d hrt hm hsp_al hsp_bnd hsret hstk_free
-          hs63 hr63 hl_le hl63 hl_ne hl_bnd hb63 hpan0 (by pm_omega) (by pm_omega) rfl rfl rfl rfl
-          ⟨rfl, mov_w_zext_tr32 w1, rfl, rfl, mov_lsr56_tr8 w2, rfl, mov_lsr_w8_tr24 w3, mov_lsr32_w_tr24 w3, rfl, rfl, rfl⟩ hsimdK1)
-    · exfalso; exact hw0_add2 (bne_eq_false_iff_eq.mp hkpk_ok)
-  | some kpkFile =>
-    dsimp only [ResultNeg2AnyErrOwn]; sym_open_inv as ⟨padK16, _, _, hpadK16⟩; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    sep_rw [rustVecU8Own_open_slice m.Block (spF + 0x4d8#64) .full kpkFile]
-    sym_open_inv as ⟨kCap, kPtr, _, hk_le, hk63, hk_ne, hk_bnd, _⟩
-    rw [ptsToUninit_add (addr := spF + 0x130#64) (m := 0x18) (n := 16) (by decide)]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    sym_steps to 0x0f4; sym_branch _hkpk_err; sym_steps to 0x104
-    have hp148 := (ptsToU64_pair_eq (spF + 0x148#64) 64#64 (BitVec.ofNat 64 kCap)).symm; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hp148; sep_rw [Entails.of_eq hp148]
-    refine reaches_forget_u64_3 (spF + 0x4d0#64) resultOkNeg2Word (BitVec.ofNat 64 kCap) kPtr (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-    refine reaches_forget_u64 (spF + 0x4e8#64) (BitVec.ofNat 64 kpkFile.length) (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_ptsTo (spF + 0x4f0#64) 16 (by sep_frame; exact Entails.rfl) hpadK16 ?_
-    refine reaches_merge_uninit (spF + 0x4e8#64) 8 16 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x4d0#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-    sym_call (liftRunAtomOk cliRunSub11b4Atom 0x11b4 (split_signed_atom_ok m (spF + 0x4d0#64) kPtr .full kpkFile pa4 sa4 hpl.parse hpl_d (cliAllLoadedCtx_to_parse hctx) hctx_d hrt hm))
-    have hcsKS := ‹CalleeSavedPreserved _ _›; have hsimdKS := runSimdSaved_step hcsKS hsimdK1
-    cases hkpkSplit : splitSigned kpkFile with
-    | none =>
-      have hpan0 : pan = false := hb_panic (by unfold readBundleData?; rw [hidRead, opt_bind_some, hidDec, except_ok_toOpt, opt_bind_some, hregRead, opt_bind_some, hru_ok, opt_bind_some, hspkRead, opt_bind_some, hspkSplit, opt_bind_some]; dsimp only; rw [hkpkRead, opt_bind_some, hkpkSplit, opt_bind_none])
-      dsimp only [SplitSignedResultOwn]; rw [hkpkSplit]; dsimp only; sep_rw [speAnyOwn_detach6 m.Block (spF + 0x4d0#64)]
-      sym_open_inv as ⟨w0, w1, w2, w3, w4, w5, _, hw0_ne, _⟩; sep_rw [Entails.of_eq (ptsToU64_eq_u32_pair (spF + 0x4e8#64) .full w3)]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-      have hw0_add2 : w0 + 2#64 ≠ 0#64 := add2_ne_zero_of_ne_neg2 hw0_ne
-      sym_steps to 0x11c; sym_branch hkss_ok
-      · refine reaches_exit_cliRunSub cliRunSub11b4Atom 0x11b4 0x9ac 0x1b60 (by decide) (by sep_frame; exact Entails.rfl) ?_
-        refine reaches_enter_cliRunSub cliRunSub1b60Atom 0x1b60 0x000 cliRunSub1b60Atom_ok (by decide) (by sep_frame; exact Entails.rfl) ?_; sym_steps to 0x034; sym_step
-        refine reaches_exit_cliRunSub cliRunSub1b60Atom 0x1b60 0xf7c 0x2adc (by decide) (by sep_frame; exact Entails.rfl) ?_; sep_rw [Entails.of_eq (ptsToU64_eq_u32_pair (spF + 0x4e8#64) .full w3).symm]
-        refine reaches_forget_u64_6 (spF + 0x4d0#64) w0 w1 w2 w3 w4 w5 (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-        refine reaches_vecTail_to_raw m.Block kCap kPtr kpkFile hk_le hk_ne hk_bnd (by sep_frame; exact Entails.rfl) ?_; refine reaches_vecTail_to_raw m.Block sCap sPtr spkFile hs_le hs_ne hs_bnd (by sep_frame; exact Entails.rfl) ?_; refine reaches_vecTail_to_raw m.Block bCap bPtr bundleDir hb_le hb_ne hb_bnd (by sep_frame; exact Entails.rfl) ?_
-        refine reaches_forget_u64_3 (spF + 0x148#64) 64#64 (BitVec.ofNat 64 kCap) (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-        refine reaches_forget_u32 (spF + 0x164#64) regId (by sep_frame; exact Entails.rfl) ?_
-        refine reaches_merge_uninit (spF + 0x160#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x148#64) 24 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x130#64) 0x18 32 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-        refine reaches_forget_u64_2 (spF + 0x178#64) (sPtr + 4#64) (word64OfBytesLE ik.publicKey.bytes.toList 0) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-        rw [ptsToUninit_add (addr := spF + 0x178#64) (m := 8) (n := 8) (by decide)]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-        refine reaches_forget_u64 (spF + 0x190#64) (word64OfBytesLE ik.publicKey.bytes.toList 24) (by sep_frame; exact Entails.rfl) ?_
-        refine reaches_forget_u64 (spF + 0x1a8#64) (word64OfBytesLE ik.publicKey.bytes.toList 8) (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u32 (spF + 0x1b0#64) (rDev.zeroExtend 32) (by sep_frame; exact Entails.rfl) ?_
-        refine reaches_merge_uninit (spF + 0x1b0#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x1a8#64) 8 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-        sym_bind_regs rbE
-        exact finish_mono (by dsimp only [Nat.reduceAdd, ptsToU64, ptsToU32]; sep_cancel) (herr hpan0)
-          (reaches_finish_2adc (abortEnv := abortEnv) m pan rb0 rbE spF sretPtr callPtr storesPtr inputPtr nextPtr kPtr sPtr rPtr lPtr bPtr kCap sCap rCap lCap bCap qTail
-            rbE.x9 w0 w1 w2 w3 w4 w5 dqIn dqFs dqTape entries rName lName input tape rDev st physFloor slotsFloor (pa4 - 2 * mallocPhysCost 14) (sa4 - 2 * mallocSlotsCost 14) remCap
-            hpl_d hctx_d hrt hm hsp_al hsp_bnd hsret hstk_free hk63 hs63 hr63 hl_le hl63 hl_ne hl_bnd hb63 hpan0 (by pm_omega) (by pm_omega) rfl rfl rfl rfl rfl rfl
-            ⟨rfl, rfl, mov_lsr32_tr32 w1, rfl, mov_lsr56_tr8 w2, by dsimp only [rbE]; apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 64 by pm_omega],
-             by dsimp only [rbE]; apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 64 by pm_omega, show 8 + i < 32 by pm_omega, show 8 + i < 64 by pm_omega],
-             zext_hi32_tr24 w3, by dsimp only [rbE]; apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 64 by pm_omega, show 24 + i < 32 by pm_omega, show 24 + i < 64 by pm_omega, Nat.add_left_comm, ← Nat.add_assoc], rfl, rfl⟩ hsimdKS)
-      · exfalso; exact hw0_add2 (bne_eq_false_iff_eq.mp hkss_ok)
-    | some ktriple =>
-      rcases ktriple with ⟨kpkId, kpkKeyRaw, kpkSig⟩
-      dsimp only [SplitSignedResultOwn]; rw [hkpkSplit]; dsimp only; sym_open_inv as ⟨padKpk4, _, hpadKpk4⟩
-      rw [ptsToUninit_add (addr := spF + 0x130#64) (m := 8) (n := 16) (by decide)]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-      sym_steps to 0x11c; sym_branch _hkss_err; sym_steps to 0x148
-      refine reaches_exit_cliRunSub cliRunSub11b4Atom 0x11b4 0x148 0x12fc (by decide) (by sep_frame; exact Entails.rfl) ?_
-      have hp138 := (ptsToU64_pair_eq (spF + 0x138#64) (BitVec.ofNat 64 kpkKeyRaw.length) (kPtr + 4#64)).symm; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hp138; sep_rw [Entails.of_eq hp138]
-      refine reaches_forget_u64_3 (spF + 0x4d0#64) resultOkNeg2Word (kPtr + 4#64) (BitVec.ofNat 64 kpkKeyRaw.length) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_u32 (spF + 0x4e8#64) kpkId (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_ptsTo (spF + 0x4ec#64) 4 (by sep_frame; exact Entails.rfl) hpadKpk4 ?_
-      refine reaches_forget_u64_2 (spF + 0x4f0#64) (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) 64#64 (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit (spF + 0x4e8#64) 4 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit (spF + 0x4e8#64) 8 16 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (spF + 0x4d0#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-      sym_bind_regs rb4
-      exact Reaches.mono_pre (by dsimp only [ptsToU64]; simp only [BitVec.add_assoc]; sep_cancel)
-        (run_init_12fc_to_1318_at m deps pan rb0 rb4 spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr sPtr kPtr
-          lCap bCap rCap sCap kCap qTail dqIn dqFs dqTape entries rName bundleDir lName idBs regBs spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw kpkSig input tape
-          rDev ik regId spkId kpkId st (pa4 - 2 * mallocPhysCost 14) (sa4 - 2 * mallocSlotsCost 14) physFloor slotsFloor remCap
-          hpl hctx hrt hm hsp_nz hsp_al hsp_bnd hsret hl_le hl63 hl_ne hl_bnd hb_le hb63 hb_ne hb_bnd hr63 hs_le hs63 hs_ne hs_bnd hk_le hk63 hk_ne hk_bnd
-          hstack hbv_opk hb_panic hidRead hidDec hregRead hru_ok hspkRead hspkSplit hkpkRead hkpkSplit (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega)
-          rfl rfl rfl rfl (shiftAtomPl_atomAddr_ne pl cliRunAtom.id cliRunSub11b4Atom.id cst16_offa0Atom.id 0x11b4) rfl rfl rfl rfl rfl rfl rfl rfl rfl hsimdKS herr
-          (fun oCap oPtr opkFile pa5 sa5 rb5 hopkRead ho_le ho63 ho_ne ho_bnd hpa5 hsa5 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 =>
-            hok kCap oCap kPtr oPtr kpkFile kpkKeyRaw kpkSig opkFile kpkId pa5 sa5 rb5
-              hkpkRead hkpkSplit hopkRead hk_le hk63 hk_ne hk_bnd ho_le ho63 ho_ne ho_bnd (by pm_omega) (by pm_omega) h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13))
+private theorem bupd_forget_1232_48_spkOk (p : BitVec 64) (q0 q16 q24 : BitVec 64)
+    (w8 w12 : BitVec 32) (pad7 : List (BitVec 8)) (hpad7 : pad7.length = 7) :
+    (ptsToU8 p .full 0#8 ∗ ptsToU64 (p + 1#64) .full q0 ∗
+      ptsToU32 (p + 9#64) .full w8 ∗ ptsToU32 (p + 13#64) .full w12 ∗
+      ptsToU64 (p + 17#64) .full q16 ∗ ptsToU64 (p + 25#64) .full q24 ∗
+      ptsTo (p + 33#64) .full pad7 ∗ ptsToUninit (p + 40#64) 8) ⊢
+      |==> (ptsToUninit p 24 ∗ ptsToUninit (p + 24#64) 24) := by
+  refine Entails.trans (sepConj_mono (bupd_forget_bytes p [0#8] rfl)
+    (sepConj_mono (bupd_forget_u64 (p + 1#64) q0)
+      (sepConj_mono (bupd_forget_u32 (p + 9#64) w8)
+        (sepConj_mono (bupd_forget_u32 (p + 13#64) w12)
+          (sepConj_mono (bupd_forget_u64 (p + 17#64) q16)
+            (sepConj_mono (bupd_forget_u64 (p + 25#64) q24)
+              (sepConj_mono (bupd_forget_bytes (p + 33#64) pad7 hpad7) (AtomSep.bupd_intro _)))))))) ?_
+  refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+    (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))))))) ?_
+  refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+    (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))))) ?_
+  refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+    (sepConj_mono_right _ (bupd_merge _ _))))) ?_
+  refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))) ?_
+  refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))) ?_
+  refine Entails.trans (sepConj_mono_right _ (bupd_merge _ _)) (Entails.trans (bupd_merge _ _) (bupd_mono ?_))
+  have hEq : ptsToUninit p 24 ∗ ptsToUninit (p + 24#64) 24 =
+      ptsToUninit p 1 ∗ ptsToUninit (p + 1#64) 8 ∗ ptsToUninit (p + 9#64) 4 ∗
+      ptsToUninit (p + 13#64) 4 ∗ ptsToUninit (p + 17#64) 8 ∗ ptsToUninit (p + 25#64) 8 ∗
+      ptsToUninit (p + 33#64) 7 ∗ ptsToUninit (p + 40#64) 8 := by
+    have h48 : ptsToUninit p 48 = ptsToUninit p 24 ∗ ptsToUninit (p + 24#64) 24 :=
+      ptsToUninit_add (addr := p) (m := 24) (n := 24) (by decide)
+    rw [← h48]
+    rw [ptsToUninit_add (addr := p) (m := 1) (n := 47) (by decide),
+        ptsToUninit_add (addr := p + 1#64) (m := 8) (n := 39) (by decide),
+        ptsToUninit_add (addr := (p + 1#64) + 8#64) (m := 4) (n := 35) (by decide),
+        ptsToUninit_add (addr := ((p + 1#64) + 8#64) + 4#64) (m := 4) (n := 31) (by decide),
+        ptsToUninit_add (addr := (((p + 1#64) + 8#64) + 4#64) + 4#64) (m := 8) (n := 23) (by decide),
+        ptsToUninit_add (addr := ((((p + 1#64) + 8#64) + 4#64) + 4#64) + 8#64) (m := 8) (n := 15) (by decide),
+        ptsToUninit_add (addr := (((((p + 1#64) + 8#64) + 4#64) + 4#64) + 8#64) + 8#64) (m := 7) (n := 8) (by decide)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  exact Entails.of_eq hEq.symm
 
-set_option maxHeartbeats 400000 in
-theorem run_init_to_1318_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx abortEnv abortPre Q : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (F : ShaCompress) (K : MlKem) (ops : CliProtocolModelOps)
-    (ext : CliExtProtocol onExit pl ctx m F K ops abortPre) (deps : CliMainRunLeafDeps onExit pl ctx m) (pan : Bool) (rb0 rb : MachineRegs)
-    (spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr : BitVec 64) (lCap : Nat) (qTail : BitVec 128) (dqIn dqFs dqTape : Dfrac)
-    (entries : FsPath → Option FsEntry) (rName bundleDir lName input tape : List (BitVec 8)) (rDev : BitVec 8) (st : StoresState) (paCur saCur physFloor slotsFloor remCap : Nat)
-    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hsp_nz : spF ≠ 0#64) (hsp_al : spF.toNat % 16 = 0) (hsp_bnd : spF.toNat + 10736 ≤ 2 ^ 64) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64)
-    (hl_le : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hl_ne : lPtr ≠ 0#64) (hl_bnd : lPtr.toNat + lCap ≤ 2 ^ 64)
-    (hstack : 8600 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed ≤ remCap)
-    (hbv : BundleAllValidRead entries bundleDir) (hb_panic : readBundleData? entries bundleDir rDev = none → pan = false)
-    (hpa_in : INIT_READ5_PHYS ≤ paCur) (hsa_in : INIT_READ5_SLOTS ≤ saCur) (hpa_fl : physFloor ≤ paCur - INIT_READ5_PHYS) (hsa_fl : slotsFloor ≤ saCur - INIT_READ5_SLOTS)
-    (hsp : rb.sp = spF) (hx19 : rb.x19 = storesPtr) (hx20 : rb.x20 = sretPtr) (hx21 : rb.x21 = BitVec.ofNat 64 lCap) (hx25 : rb.x25 = callPtr) (hx28 : rb.x28 = lPtr) (hsimd : RunSimdSaved rb0 rb)
-    (herr : pan = false → InitErrPost m rb0 spF sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input physFloor slotsFloor remCap ⊢ Q)
-    (hok : ∀ (bCap rCap sCap kCap oCap : Nat) (bPtr rPtr sPtr kPtr oPtr : BitVec 64)
-      (idBs regBs spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw kpkSig opkFile : List (BitVec 8)) (ik : IdentityKey) (regId spkId kpkId : BitVec 32) (pa5 sa5 : Nat) (rb5 : MachineRegs),
-      bundleReadFileOpt entries bundleDir idKeyFileBytes = some idBs → decodeIdentityKey idBs = .ok ik →
-      bundleReadFileOpt entries bundleDir regIdFileBytes = some regBs → readU32LE regBs = some regId →
-      bundleReadFileOpt entries bundleDir spkFileBytes = some spkFile → splitSigned spkFile = some (spkId, spkKeyRaw, spkSig) →
-      bundleReadFileOpt entries bundleDir kpkFileBytes = some kpkFile → splitSigned kpkFile = some (kpkId, kpkKeyRaw, kpkSig) →
-      bundleReadFileOpt entries bundleDir opkFileBytes = some opkFile → bCap < 2 ^ 63 → rCap < 2 ^ 63 →
-      spkFile.length ≤ sCap → sCap < 2 ^ 63 → sPtr ≠ 0#64 → sPtr.toNat + sCap ≤ 2 ^ 64 →
-      kpkFile.length ≤ kCap → kCap < 2 ^ 63 → kPtr ≠ 0#64 → kPtr.toNat + kCap ≤ 2 ^ 64 →
-      opkFile.length ≤ oCap → oCap < 2 ^ 63 → oPtr ≠ 0#64 → oPtr.toNat + oCap ≤ 2 ^ 64 →
-      paCur - INIT_READ5_PHYS ≤ pa5 → saCur - INIT_READ5_SLOTS ≤ sa5 →
-      rb5.sp = spF → rb5.x1 = BitVec.ofNat 64 oCap → rb5.x14 = oPtr → rb5.x19 = storesPtr → rb5.x20 = sretPtr →
-      rb5.x21 = BitVec.ofNat 64 lCap → rb5.x22 = word64OfBytesLE ik.publicKey.bytes.toList 16 → rb5.x23 = kpkId.zeroExtend 64 →
-      rb5.x24 = 64#64 → rb5.x25 = BitVec.ofNat 64 opkFile.length → rb5.x26 = kPtr → rb5.x27 = BitVec.ofNat 64 spkKeyRaw.length → RunSimdSaved rb0 rb5 →
-      ReachesAt onExit (pl.atomAddr cliRunAtom.id + 0x1318#64) (pl.atomAddr cliRunAtom.id + 0x2c84#64)
-        (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb5 ∗ StackBelow spF remCap ∗
-          ptsToU64 (spF + 0x130#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗ ptsToU64 (spF + 0x138#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗
-          ptsToU64 (spF + 0x140#64) .full (kPtr + 4#64) ∗ ptsToU64 (spF + 0x148#64) .full 64#64 ∗ ptsToU64 (spF + 0x150#64) .full (BitVec.ofNat 64 kCap) ∗
-          ptsToU64 (spF + 0x158#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗ ptsToUninit (spF + 0x160#64) 4 ∗ ptsToU32 (spF + 0x164#64) .full regId ∗
-          ptsToU64 (spF + 0x168#64) .full sPtr ∗ ptsToU64 (spF + 0x170#64) .full (BitVec.ofNat 64 sCap) ∗ ptsToU64 (spF + 0x178#64) .full (sPtr + 4#64) ∗
-          ptsToU64 (spF + 0x180#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗ ptsToU64 (spF + 0x188#64) .full (spkId.zeroExtend 64) ∗
-          ptsToU64 (spF + 0x190#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗ ptsToU64 (spF + 0x198#64) .full (BitVec.ofNat 64 rCap) ∗
-          ptsToU64 (spF + 0x1a0#64) .full rPtr ∗ ptsToU64 (spF + 0x1a8#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
-          ptsToU32 (spF + 0x1b0#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (spF + 0x1b4#64) 4 ∗ ptsToU64 (spF + 0x1b8#64) .full lPtr ∗ ptsToU64 (spF + 0x1c0#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (spF + 0x1c8#64) .full bPtr ∗
-          CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
-          ptsTo oPtr .full opkFile ∗ VecU8Tail m.Block oCap oPtr .full opkFile ∗ ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile ∗
-          ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
-          RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa5 sa5 ∗ InitBundlePass pl (abortEnv := abortEnv) pan callPtr inputPtr nextPtr dqIn dqTape input tape spF qTail) Q) :
-    ReachesAt onExit (pl.atomAddr cliRunAtom.id + 0x0654#64) (pl.atomAddr cliRunAtom.id + 0x2c84#64)
-      (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb ∗ StackBelow spF remCap ∗
-        ptsToUninit spF 0x1d0 ∗ ptsToU128 (spF + 0x1d0#64) .full qTail ∗ ptsToUninit (spF + 0x1e0#64) (10736 - 0x1e0) ∗
-        ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ ptsToUninit sretPtr 344 ∗
-        CliCallOwn m.Block callPtr .full (.init rName rDev bundleDir) ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
-        openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗ (if pan then abortEnv else emp)) Q := by
-  dsimp only [INIT_READ5_PHYS, INIT_READ5_SLOTS] at hpa_in hsa_in hpa_fl hsa_fl
-  refine run_init_to_074c_at m F K ops ext deps pan rb0 rb spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr lCap qTail dqIn dqFs dqTape entries rName bundleDir lName input tape rDev st paCur saCur physFloor slotsFloor remCap hpl hctx hrt hm hsp_nz hsp_al hsp_bnd hsret hl_le hl63 hl_ne hl_bnd (by pm_omega) hbv hb_panic (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) hsp hx19 hx20 hx21 hx25 hx28 hsimd herr ?_
-  intro bCap bPtr idBs ik pa1 sa1 rb1 hidRead hidDec hb_le hb63 hb_ne hb_bnd hpa1 hsa1 hsp1 hx19_1 hx20_1 hx21_1 hx22_1 hx28_1 hsimd1
-  refine run_init_074c_to_0c6c_at m deps pan rb0 rb1 spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr lCap bCap qTail dqIn dqFs dqTape entries rName bundleDir lName idBs input tape rDev ik st pa1 sa1 physFloor slotsFloor remCap hpl hctx hrt hm hsp_nz hsp_al hsp_bnd hsret hl_le hl63 hl_ne hl_bnd hb_le hb63 hb_ne hb_bnd (by pm_omega) hbv hb_panic hidRead hidDec (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) hsp1 hx19_1 hx20_1 hx21_1 hx22_1 hx28_1 hsimd1 herr ?_
-  intro rCap rPtr regBs pa2 sa2 rb2 hregRead hr_le hr63 hr_ne hr_bnd hpa2 hsa2 hsp2 hx19_2 hx20_2 hx21_2 hx22_2 hx23_2 hx25_2 hx26_2 hx28_2 hsimd2
-  refine run_init_0c6c_to_1290_at m deps pan rb0 rb2 spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr lCap bCap rCap qTail dqIn dqFs dqTape entries rName bundleDir lName idBs regBs input tape rDev ik st pa2 sa2 physFloor slotsFloor remCap hpl hctx hrt hm hsp_nz hsp_al hsp_bnd hsret hl_le hl63 hl_ne hl_bnd hb_le hb63 hb_ne hb_bnd hr_le hr63 hr_ne hr_bnd (by pm_omega) hbv hb_panic hidRead hidDec hregRead (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) hsp2 hx19_2 hx20_2 hx21_2 hx22_2 hx23_2 hx25_2 hx26_2 hx28_2 hsimd2 herr ?_
-  intro regId sCap sPtr spkFile spkKeyRaw spkSig spkId pa3 sa3 rb3 hru_ok hspkRead hspkSplit hs_le hs63 hs_ne hs_bnd hpa3 hsa3 hsp3 hx0_3 hx1_3 hx2_3 hx3_3 hx4_3 hx19_3 hx20_3 hx21_3 hx22_3 hx23_3 hx25_3 hx27_3 hx28_3 hsimd3
-  exact run_init_1290_to_1318_at m deps pan rb0 rb3 spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr sPtr lCap bCap rCap sCap qTail dqIn dqFs dqTape entries rName bundleDir lName idBs regBs spkFile spkKeyRaw spkSig input tape rDev ik regId spkId st pa3 sa3 physFloor slotsFloor remCap hpl hctx hrt hm hsp_nz hsp_al hsp_bnd hsret hl_le hl63 hl_ne hl_bnd hb_le hb63 hb_ne hb_bnd hr63 hs_le hs63 hs_ne hs_bnd hstack hbv hb_panic hidRead hidDec hregRead hru_ok hspkRead hspkSplit (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) hsp3 hx0_3 hx1_3 hx2_3 hx3_3 hx4_3 hx19_3 hx20_3 hx21_3 hx22_3 hx23_3 hx25_3 hx27_3 hx28_3 hsimd3 herr
-    (fun kCap oCap kPtr oPtr kpkFile kpkKeyRaw kpkSig opkFile kpkId pa5 sa5 rb5 hkpkRead hkpkSplit hopkRead hk_le hk63 hk_ne hk_bnd ho_le ho63 ho_ne ho_bnd hpa5 hsa5 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 =>
-      hok bCap rCap sCap kCap oCap bPtr rPtr sPtr kPtr oPtr idBs regBs spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw kpkSig opkFile ik regId spkId kpkId pa5 sa5 rb5
-        hidRead hidDec hregRead hru_ok hspkRead hspkSplit hkpkRead hkpkSplit hopkRead hb63 hr63 hs_le hs63 hs_ne hs_bnd hk_le hk63 hk_ne hk_bnd ho_le ho63 ho_ne ho_bnd
-        (by dsimp only [INIT_READ5_PHYS]; pm_omega) (by dsimp only [INIT_READ5_SLOTS]; pm_omega) h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13)
+private theorem bupd_forget_1232_48_tryAlloc (p : BitVec 64) (w0 w1 w2 : BitVec 64) :
+    (ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2 ∗
+      ptsToUninit (p + 24#64) 24) ⊢ |==> ptsToUninit p 48 := by
+  refine Entails.trans (by sep_perm :
+    _ ⊢ (ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2) ∗
+        ptsToUninit (p + 24#64) 24) ?_
+  refine Entails.trans (sepConj_mono (bupd_forget_u64_3 p w0 w1 w2 rfl rfl) (AtomSep.bupd_intro _))
+    (Entails.trans (bupd_merge _ _) (bupd_mono ?_))
+  exact Entails.of_eq (ptsToUninit_add (addr := p) (m := 24) (n := 24) (by decide)).symm
+
+private theorem bupd_forget_1232_48_kemOk (p : BitVec 64) (w0 w1 w2 : BitVec 64)
+    (pad24 : List (BitVec 8)) (hpad24 : pad24.length = 24) :
+    (ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2 ∗
+      ptsTo (p + 24#64) .full pad24) ⊢
+      |==> (ptsToUninit p 24 ∗ ptsToUninit (p + 24#64) 24) := by
+  refine Entails.trans (by sep_perm :
+    _ ⊢ (ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2) ∗
+        ptsTo (p + 24#64) .full pad24) ?_
+  refine Entails.trans (sepConj_mono (bupd_forget_u64_3 p w0 w1 w2 rfl rfl)
+    (bupd_forget_bytes (p + 24#64) pad24 hpad24)) (bupd_merge _ _)
+
+private theorem leBytes32_ofLe32 (b0 b1 b2 b3 : BitVec 8) :
+    leBytes32 (ofLe32 b0 b1 b2 b3) = [b0, b1, b2, b3] :=
+  AtomSep.Pure.leBytes32_word32OfBytesLE (xs := [b0, b1, b2, b3]) (off := 0) (by simp)
+
+private theorem sroa_b251_err (w0 w1 w2 w3 w4 w5 : BitVec 64) :
+    SroaSpeV5 w2 (w1 >>> 32) w1
+      (w3 >>> 56) w3 w0 w4 w5 (w3 >>> 32)
+      (BitVec.zeroExtend 64 (w3.truncate 32 >>> 8)) (w2 >>> 56)
+      w0 w1 w2 w3 w4 w5 := by
+  refine ⟨rfl, ?_, ?_, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl⟩
+  · apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+  · apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+  · apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp [hi, show 8 + i < 32 by omega, show 8 + i < 64 by omega]
+
+/-! ## 2. Error Handlers (`B229` SPK Deserialize Error, `B243` KPK Deserialize Error) -/
+
+/-- `B229 → B230/B241 → B231/B247/B242 → B249 → finish_b292_ok`: handles
+`PublicKey::deserialize spkKeyRaw = .error err`. -/
+private theorem run_b229_spk_err_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {maxCallee : Nat} {ab : AllocaId → BitVec 64}
+    {retPost tailPost : List Val → SepProp} [hRetBupd : AtomSep.IPM.ElimBupd (retPost [])]
+    (m : MallocngIface onExit pl)
+    (storesPtr sretPtr kPtr sPtr rPtr lPtr bPtr : BitVec 64)
+    (kCap sCap rCap lCap bCap spkKeyLen : Nat) (qTail : BitVec 128)
+    (rName lName : List (BitVec 8)) (rDev : BitVec 8) (st : StoresState)
+    (err : SignalProtocolError) (pa sa : Nat) (F : SepProp)
+    (hpl_d : CliStoresDropPlacement pl) (hctx_d : ctx ⊢ CliStoresDropLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (hAbBnd : (ab 0).toNat + 10736 ≤ 2 ^ 64) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64)
+    (hStack : 96 + m.freeStackNeed ≤ maxCallee)
+    (hk63 : kCap < 2 ^ 63) (hs63 : sCap < 2 ^ 63) (hr63 : rCap < 2 ^ 63)
+    (hlLe : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hlNe : lPtr ≠ 0#64) (hb63 : bCap < 2 ^ 63)
+    (hRet :
+      (ptsToUninit (ab 0) 10736 ∗ CliRunResultOwn pl m.Block sretPtr none ∗
+        ptsToUninit storesPtr 320 ∗ m.Heap pa sa ∗ F) ⊢ retPost []) :
+    (ptsToUninit (ab 0 + 224#64) 16 ∗ ptsToUninit (ab 0 + 272#64) 8 ∗
+      ptsToUninit (ab 0 + 280#64) 4 ∗ ptsToUninit (ab 0 + 284#64) 4 ∗
+      ptsToUninit (ab 0 + 288#64) 8 ∗ ptsToU64 (ab 0 + 296#64) .full kPtr ∗
+      ptsToUninit (ab 0 + 304#64) 32 ∗ ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap) ∗
+      ptsToUninit (ab 0 + 344#64) 16 ∗ ptsToU64 (ab 0 + 360#64) .full sPtr ∗
+      ptsToU64 (ab 0 + 368#64) .full (BitVec.ofNat 64 sCap) ∗ ptsToUninit (ab 0 + 376#64) 32 ∗
+      ptsToU64 (ab 0 + 408#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (ab 0 + 416#64) .full rPtr ∗
+      ptsToUninit (ab 0 + 424#64) 16 ∗ ptsToU64 (ab 0 + 440#64) .full lPtr ∗
+      ptsToU64 (ab 0 + 448#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (ab 0 + 456#64) .full bPtr ∗
+      ptsToUninit (ab 0 + 464#64) 16 ∗ ptsToUninit (ab 0 + 544#64) 9 ∗
+      ptsToU128 (ab 0 + 608#64) .full qTail ∗
+      CliAddressOwn m.Block (ab 0 + 672#64) .full rName rDev ∗
+      ptsToUninit (ab 0 + 952#64) 7 ∗ ptsToUninit (ab 0 + 984#64) 6 ∗
+      CurvePubKeyResultOwn (ab 0 + 1232#64) .full (.error err) ∗ ptsToUninit (ab 0 + 1272#64) 8 ∗
+      ptsToUninit (ab 0 + 5968#64) 48 ∗ ptsToUninit (ab 0 + 9136#64) 48 ∗ InitFrame3Gap (ab 0) ∗
+      RawHeapBuf m.Block kCap kPtr ∗ RawHeapBuf m.Block sCap sPtr ∗ RawHeapBuf m.Block rCap rPtr ∗
+      ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
+      RawHeapBuf m.Block bCap bPtr ∗
+      ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ m.Heap pa sa ∗ F) ⊢
+      runWpBlock (onExit := onExit) pl ctx maxCallee ab retPost tailPost 229
+        [Val.int .w64 storesPtr, Val.int .w64 sretPtr, Val.int .w64 (BitVec.ofNat 64 lCap),
+         Val.int .w64 (BitVec.ofNat 64 spkKeyLen), Val.int .w64 64#64] := by
+  have hSplit376 : ptsToUninit (ab 0 + 376#64) 32 ⊢
+      ptsToUninit (ab 0 + 376#64) 16 ∗ ptsToUninit (ab 0 + 392#64) 8 ∗ ptsToUninit (ab 0 + 400#64) 8 :=
+    Entails.of_eq (by
+      rw [ptsToUninit_add (addr := ab 0 + 376#64) (m := 16) (n := 16) (by decide),
+          ptsToUninit_add (addr := (ab 0 + 376#64) + 16#64) (m := 8) (n := 8) (by decide)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd])
+  have hFinish249 :
+      ∀ (x8 x9 x12 : BitVec 64) (tag : Nat),
+        Protocol.DefsLayout.isSpeCopyTag tag = true → x12 = speTagBaseWord + BitVec.ofNat 64 tag →
+        (ptsToUninit (ab 0 + 224#64) 16 ∗ ptsToUninit (ab 0 + 272#64) 8 ∗
+          ptsToUninit (ab 0 + 280#64) 4 ∗ ptsToUninit (ab 0 + 284#64) 4 ∗
+          ptsToUninit (ab 0 + 288#64) 8 ∗ ptsToU64 (ab 0 + 296#64) .full kPtr ∗
+          ptsToUninit (ab 0 + 304#64) 32 ∗ ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap) ∗
+          ptsToUninit (ab 0 + 344#64) 16 ∗ ptsToU64 (ab 0 + 360#64) .full sPtr ∗
+          ptsToU64 (ab 0 + 368#64) .full (BitVec.ofNat 64 sCap) ∗
+          ptsToUninit (ab 0 + 376#64) 16 ∗ ptsToUninit (ab 0 + 392#64) 8 ∗ ptsToUninit (ab 0 + 400#64) 8 ∗
+          ptsToU64 (ab 0 + 408#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (ab 0 + 416#64) .full rPtr ∗
+          ptsToUninit (ab 0 + 424#64) 16 ∗ ptsToU64 (ab 0 + 440#64) .full lPtr ∗
+          ptsToU64 (ab 0 + 448#64) .full (BitVec.ofNat 64 bCap) ∗ ptsToU64 (ab 0 + 456#64) .full bPtr ∗
+          ptsToUninit (ab 0 + 464#64) 16 ∗ ptsToUninit (ab 0 + 544#64) 9 ∗
+          ptsToU128 (ab 0 + 608#64) .full qTail ∗
+          CliAddressOwn m.Block (ab 0 + 672#64) .full rName rDev ∗
+          ptsToUninit (ab 0 + 952#64) 7 ∗ ptsToUninit (ab 0 + 984#64) 6 ∗
+          (|==> ptsToUninit (ab 0 + 1232#64) 48) ∗
+          ptsToUninit (ab 0 + 5968#64) 48 ∗ ptsToUninit (ab 0 + 9136#64) 48 ∗ InitFrame3Gap (ab 0) ∗
+          RawHeapBuf m.Block kCap kPtr ∗ RawHeapBuf m.Block sCap sPtr ∗ RawHeapBuf m.Block rCap rPtr ∗
+          ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
+          RawHeapBuf m.Block bCap bPtr ∗
+          ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ m.Heap pa sa ∗ F) ⊢
+          runWpBlock (onExit := onExit) pl ctx maxCallee ab retPost tailPost 249
+            [Val.int .w64 x8, Val.int .w64 storesPtr, Val.int .w64 sretPtr,
+             Val.int .w64 (BitVec.ofNat 64 lCap), Val.int .w64 (BitVec.ofNat 64 spkKeyLen),
+             Val.int .w64 x9, Val.int .w64 64#64, Val.int .w64 x12] := by
+    intro x8 x9 x12 tag htag hx12
+    dsimp only [runWpBlock]; prog_enter
+    refine run_wpOps_undef64 fun u0 => run_wpOps_undef64 fun u1 =>
+      run_wpOps_undef64 fun u2 => run_wpOps_undef64 fun u3 => run_wpOps_undef64 fun u4 => ?_
+    dsimp only [runWpOps]
+    v5_ipm_do (repeat (first | prog_pure | prog_load | prog_store))
+    dsimp only [wpOps]; prog_term
+    -- Forget `296 (kPtr)` and `336 (kCap)` + `|==> ptsToUninit 1232 48` and merge `InitFrame3Gap → InitFrame2Gap`.
+    have hForgK : (ptsToU64 (ab 0 + 296#64) .full kPtr ∗ ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap)) ⊢
+        |==> (ptsToUninit (ab 0 + 296#64) 8 ∗ ptsToUninit (ab 0 + 336#64) 8) :=
+      Entails.trans (sepConj_mono (bupd_forget_u64 (ab 0 + 296#64) _) (bupd_forget_u64 (ab 0 + 336#64) _))
+        (bupd_merge _ _)
+    refine Entails.trans (by sep_perm :
+      _ ⊢ ((ptsToU64 (ab 0 + 296#64) .full kPtr ∗ ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap)) ∗
+          (|==> ptsToUninit (ab 0 + 1232#64) 48)) ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ (Entails.trans (sepConj_mono hForgK Entails.rfl) (bupd_merge _ _))) ?_
+    refine @bupd_elim_l _ _ _ (elimBupd_runWpBlock_of_head_ok 292 (by decide) _) ?_
+    have hJoin288 : ptsToUninit (ab 0 + 288#64) 8 ∗ ptsToUninit (ab 0 + 296#64) 8 =
+        ptsToUninit (ab 0 + 288#64) 16 := by
+      rw [ptsToUninit_add (addr := ab 0 + 288#64) (m := 8) (n := 8) (by decide)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    have hJoin304 : ptsToUninit (ab 0 + 304#64) 32 ∗ ptsToUninit (ab 0 + 336#64) 8 ∗
+        ptsToUninit (ab 0 + 344#64) 16 = ptsToUninit (ab 0 + 304#64) 56 := by
+      rw [ptsToUninit_add (addr := ab 0 + 304#64) (m := 32) (n := 24) (by decide),
+          ptsToUninit_add (addr := (ab 0 + 304#64) + 32#64) (m := 8) (n := 16) (by decide)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ ((ptsToUninit (ab 0 + 224#64) 16 ∗ ptsToUninit (ab 0 + 272#64) 8 ∗
+            ptsToUninit (ab 0 + 280#64) 4 ∗ ptsToUninit (ab 0 + 284#64) 4 ∗
+            (ptsToUninit (ab 0 + 288#64) 8 ∗ ptsToUninit (ab 0 + 296#64) 8) ∗
+            ptsToUninit (ab 0 + 544#64) 9 ∗ ptsToUninit (ab 0 + 952#64) 7 ∗
+            ptsToUninit (ab 0 + 984#64) 6 ∗ InitFrame3Gap (ab 0)) ∗
+          (ptsToUninit (ab 0 + 304#64) 32 ∗ ptsToUninit (ab 0 + 336#64) 8 ∗
+            ptsToUninit (ab 0 + 344#64) 16)) ∗ _) ?_
+    rw [hJoin288, hJoin304]
+    refine Entails.trans (sepConj_mono_left _ (sepConj_mono (merge_init_frame3_to_2 (ab 0)) Entails.rfl)) ?_
+    rcases sroaSpeV5_exists_any (BitVec.ofNat 64 spkKeyLen) (x8 >>> 32)
+      (BitVec.zeroExtend 64 (x8.truncate 32 ||| (x9.truncate 32 &&& 255#32))) 64#64 x8 x12 u0 u1 u2 u3 u4
+      with ⟨w1, w2, w3, w4, w5, hsroa⟩
+    have hSpe := pack_spe_copy_detached6 m.Block (tag := tag) htag w1 w2 w3 w4 w5
+    rw [← hx12] at hSpe
+    refine Entails.trans (Entails.of_eq (AtomSep.emp_sepConj _).symm) (Entails.trans (sepConj_mono_left _ hSpe) ?_)
+    refine Entails.trans ?_
+      (finish_b292_ok (maxCallee := maxCallee) m storesPtr sretPtr kPtr sPtr rPtr lPtr bPtr
+        kCap sCap rCap lCap bCap qTail (BitVec.ofNat 64 spkKeyLen) (x8 >>> 32)
+        (BitVec.zeroExtend 64 (x8.truncate 32 ||| (x9.truncate 32 &&& 255#32))) 64#64 x8 x12
+        u0 u1 u2 u3 u4 x12 w1 w2 w3 w4 w5 rName lName rDev st pa sa F
+        hpl_d hctx_d hrt hm hAbBnd hsret hStack hk63 hs63 hr63 hlLe hl63 hlNe hb63 hsroa hRet)
+    dsimp only [Val.encodeLE, Val.as64]; sep_perm
+  refine Entails.trans (by sep_perm : _ ⊢ ptsToUninit (ab 0 + 376#64) 32 ∗ _) ?_
+  refine Entails.trans (sepConj_mono_left _ hSplit376) ?_
+  cases err with
+  | noKeyTypeIdentifier =>
+    dsimp only [CurvePubKeyResultOwn]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (∃ₛ pad7 tail24 : List (BitVec 8),
+          ⌜(ab 0 + 1232#64).toNat + 40 ≤ 2 ^ 64 ∧ pad7.length = 7 ∧ tail24.length = 24⌝ ∗
+          ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ ptsTo (ab 0 + 1232#64 + 1#64) .full pad7 ∗
+          ptsToU64 (ab 0 + 1232#64 + 8#64) .full 0#64 ∗ ptsTo (ab 0 + 1232#64 + 16#64) .full tail24) ∗ _) ?_
+    refine sepExists_l fun pad7 => sepExists_l fun tail24 => pure_l fun ⟨_, hpad7, htail24⟩ => ?_
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    have hSplit0 : ptsToU64 (ab 0 + 1240#64) .full 0#64 =
+        ptsToU8 (ab 0 + 1240#64) .full 0#8 ∗ ptsTo (ab 0 + 1241#64) .full [0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8] := by
+      dsimp only [ptsToU64, ptsToU8]
+      simpa [leBytes64, BitVec.add_assoc, BitVec.reduceAdd] using
+        ptsTo_append (addr := ab 0 + 1240#64) (dq := .full) (bs1 := [0#8]) (bs2 := [0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8]) (by decide)
+    rw [hSplit0]
+    dsimp only [runWpBlock]; prog_enter; v5_ipm_do (repeat (first | prog_pure | prog_load)); dsimp only [wpOps]; prog_term
+    simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    prog_enter; v5_ipm_do (repeat prog_pure); dsimp only [wpOps]; prog_term
+    prog_enter; refine run_wpOps_undef64 fun u => ?_
+    dsimp only [runWpOps]
+    v5_ipm_do (repeat prog_pure); dsimp only [wpOps]; prog_term
+    have hForg1232 : (ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ ptsTo (ab 0 + 1233#64) .full pad7 ∗
+        (ptsToU8 (ab 0 + 1240#64) .full 0#8 ∗ ptsTo (ab 0 + 1241#64) .full [0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8]) ∗
+        ptsTo (ab 0 + 1248#64) .full tail24 ∗ ptsToUninit (ab 0 + 1272#64) 8) ⊢
+        |==> ptsToUninit (ab 0 + 1232#64) 48 := by
+      rw [← hSplit0]
+      refine Entails.trans (sepConj_mono (bupd_forget_bytes (ab 0 + 1232#64) [1#8] rfl)
+        (sepConj_mono (bupd_forget_bytes (ab 0 + 1233#64) pad7 hpad7)
+          (sepConj_mono (bupd_forget_u64 (ab 0 + 1240#64) 0#64)
+            (sepConj_mono (bupd_forget_bytes (ab 0 + 1248#64) tail24 htail24) (AtomSep.bupd_intro _))))) ?_
+      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))) ?_
+      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))) ?_
+      refine Entails.trans (sepConj_mono_right _ (bupd_merge _ _)) (Entails.trans (bupd_merge _ _) (bupd_mono ?_))
+      have hEq : ptsToUninit (ab 0 + 1232#64) 48 =
+          ptsToUninit (ab 0 + 1232#64) 1 ∗ ptsToUninit (ab 0 + 1233#64) 7 ∗
+          ptsToUninit (ab 0 + 1240#64) 8 ∗ ptsToUninit (ab 0 + 1248#64) 24 ∗ ptsToUninit (ab 0 + 1272#64) 8 := by
+        rw [ptsToUninit_add (addr := ab 0 + 1232#64) (m := 1) (n := 47) (by decide),
+            ptsToUninit_add (addr := (ab 0 + 1232#64) + 1#64) (m := 7) (n := 40) (by decide),
+            ptsToUninit_add (addr := ((ab 0 + 1232#64) + 1#64) + 7#64) (m := 8) (n := 32) (by decide),
+            ptsToUninit_add (addr := (((ab 0 + 1232#64) + 1#64) + 7#64) + 8#64) (m := 24) (n := 8) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      exact Entails.of_eq hEq.symm
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ ptsTo (ab 0 + 1233#64) .full pad7 ∗
+          (ptsToU8 (ab 0 + 1240#64) .full 0#8 ∗ ptsTo (ab 0 + 1241#64) .full [0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8]) ∗
+          ptsTo (ab 0 + 1248#64) .full tail24 ∗ ptsToUninit (ab 0 + 1272#64) 8) ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ hForg1232) ?_
+    exact Entails.trans (by sep_perm) (hFinish249 0#64 u 9223372036854775815#64 7 (by decide) (by decide))
+  | badKeyType t =>
+    dsimp only [CurvePubKeyResultOwn]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (∃ₛ pad7 tail30 : List (BitVec 8),
+          ⌜(ab 0 + 1232#64).toNat + 40 ≤ 2 ^ 64 ∧ pad7.length = 7 ∧ tail30.length = 30⌝ ∗
+          ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ ptsTo (ab 0 + 1232#64 + 1#64) .full pad7 ∗
+          ptsTo (ab 0 + 1232#64 + 8#64) .full [1#8, t] ∗ ptsTo (ab 0 + 1232#64 + 10#64) .full tail30) ∗ _) ?_
+    refine sepExists_l fun pad7 => sepExists_l fun tail30 => pure_l fun ⟨_, hpad7, htail30⟩ => ?_
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    have hSplit1 : ptsTo (ab 0 + 1240#64) .full [1#8, t] =
+        ptsToU8 (ab 0 + 1240#64) .full 1#8 ∗ ptsToU8 (ab 0 + 1241#64) .full t := by
+      dsimp only [ptsToU8]
+      simpa [BitVec.add_assoc, BitVec.reduceAdd] using
+        ptsTo_append (addr := ab 0 + 1240#64) (dq := .full) (bs1 := [1#8]) (bs2 := [t]) (by simp)
+    rw [hSplit1]
+    dsimp only [runWpBlock]; prog_enter; v5_ipm_do (repeat (first | prog_pure | prog_load)); dsimp only [wpOps]; prog_term
+    prog_enter; v5_ipm_do (repeat prog_pure); dsimp only [wpOps]; prog_term
+    prog_enter; v5_ipm_do (repeat (first | prog_pure | prog_load)); dsimp only [wpOps]; prog_term
+    have hForg1232 : (ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ ptsTo (ab 0 + 1233#64) .full pad7 ∗
+        ptsToU8 (ab 0 + 1240#64) .full 1#8 ∗ ptsToU8 (ab 0 + 1241#64) .full t ∗
+        ptsTo (ab 0 + 1242#64) .full tail30 ∗ ptsToUninit (ab 0 + 1272#64) 8) ⊢
+        |==> ptsToUninit (ab 0 + 1232#64) 48 := by
+      refine Entails.trans (sepConj_mono (bupd_forget_bytes (ab 0 + 1232#64) [1#8] rfl)
+        (sepConj_mono (bupd_forget_bytes (ab 0 + 1233#64) pad7 hpad7)
+          (sepConj_mono (bupd_forget_bytes (ab 0 + 1240#64) [1#8] rfl)
+            (sepConj_mono (bupd_forget_bytes (ab 0 + 1241#64) [t] rfl)
+              (sepConj_mono (bupd_forget_bytes (ab 0 + 1242#64) tail30 htail30) (AtomSep.bupd_intro _)))))) ?_
+      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))))) ?_
+      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))) ?_
+      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))) ?_
+      refine Entails.trans (sepConj_mono_right _ (bupd_merge _ _)) (Entails.trans (bupd_merge _ _) (bupd_mono ?_))
+      have hEq : ptsToUninit (ab 0 + 1232#64) 48 =
+          ptsToUninit (ab 0 + 1232#64) 1 ∗ ptsToUninit (ab 0 + 1233#64) 7 ∗
+          ptsToUninit (ab 0 + 1240#64) 1 ∗ ptsToUninit (ab 0 + 1241#64) 1 ∗
+          ptsToUninit (ab 0 + 1242#64) 30 ∗ ptsToUninit (ab 0 + 1272#64) 8 := by
+        rw [ptsToUninit_add (addr := ab 0 + 1232#64) (m := 1) (n := 47) (by decide),
+            ptsToUninit_add (addr := (ab 0 + 1232#64) + 1#64) (m := 7) (n := 40) (by decide),
+            ptsToUninit_add (addr := ((ab 0 + 1232#64) + 1#64) + 7#64) (m := 1) (n := 39) (by decide),
+            ptsToUninit_add (addr := (((ab 0 + 1232#64) + 1#64) + 7#64) + 1#64) (m := 1) (n := 38) (by decide),
+            ptsToUninit_add (addr := ((((ab 0 + 1232#64) + 1#64) + 7#64) + 1#64) + 1#64) (m := 30) (n := 8) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      exact Entails.of_eq hEq.symm
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ ptsTo (ab 0 + 1233#64) .full pad7 ∗
+          ptsToU8 (ab 0 + 1240#64) .full 1#8 ∗ ptsToU8 (ab 0 + 1241#64) .full t ∗
+          ptsTo (ab 0 + 1242#64) .full tail30 ∗ ptsToUninit (ab 0 + 1272#64) 8) ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ hForg1232) ?_
+    exact Entails.trans (by sep_perm)
+      (hFinish249 0#64 (BitVec.zeroExtend 64 t) 9223372036854775816#64 8 (by decide) (by decide))
+  | badKeyLength n =>
+    dsimp only [CurvePubKeyResultOwn]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (∃ₛ pad7 tail16 : List (BitVec 8),
+          ⌜(ab 0 + 1232#64).toNat + 40 ≤ 2 ^ 64 ∧ pad7.length = 7 ∧ tail16.length = 16⌝ ∗
+          ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ ptsTo (ab 0 + 1232#64 + 1#64) .full pad7 ∗
+          ptsToU64 (ab 0 + 1232#64 + 8#64) .full 2#64 ∗
+          ptsToU64 (ab 0 + 1232#64 + 16#64) .full (BitVec.ofNat 64 n) ∗
+          ptsTo (ab 0 + 1232#64 + 24#64) .full tail16) ∗ _) ?_
+    refine sepExists_l fun pad7 => sepExists_l fun tail16 => pure_l fun ⟨_, hpad7, htail16⟩ => ?_
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    have hSplit2 : ptsToU64 (ab 0 + 1240#64) .full 2#64 =
+        ptsToU8 (ab 0 + 1240#64) .full 2#8 ∗ ptsTo (ab 0 + 1241#64) .full [0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8] := by
+      dsimp only [ptsToU64, ptsToU8]
+      simpa [leBytes64, BitVec.add_assoc, BitVec.reduceAdd] using
+        ptsTo_append (addr := ab 0 + 1240#64) (dq := .full) (bs1 := [2#8]) (bs2 := [0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8]) (by decide)
+    rw [hSplit2]
+    dsimp only [runWpBlock]; prog_enter; v5_ipm_do (repeat (first | prog_pure | prog_load)); dsimp only [wpOps]; prog_term
+    prog_enter; v5_ipm_do (repeat prog_pure); dsimp only [wpOps]; prog_term
+    prog_enter; v5_ipm_do (repeat (first | prog_pure | prog_load)); dsimp only [wpOps]; prog_term
+    have hForg1232 : (ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ ptsTo (ab 0 + 1233#64) .full pad7 ∗
+        (ptsToU8 (ab 0 + 1240#64) .full 2#8 ∗ ptsTo (ab 0 + 1241#64) .full [0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8]) ∗
+        ptsToU64 (ab 0 + 1248#64) .full (BitVec.ofNat 64 n) ∗
+        ptsTo (ab 0 + 1256#64) .full tail16 ∗ ptsToUninit (ab 0 + 1272#64) 8) ⊢
+        |==> ptsToUninit (ab 0 + 1232#64) 48 := by
+      rw [← hSplit2]
+      refine Entails.trans (sepConj_mono (bupd_forget_bytes (ab 0 + 1232#64) [1#8] rfl)
+        (sepConj_mono (bupd_forget_bytes (ab 0 + 1233#64) pad7 hpad7)
+          (sepConj_mono (bupd_forget_u64 (ab 0 + 1240#64) 2#64)
+            (sepConj_mono (bupd_forget_u64 (ab 0 + 1248#64) (BitVec.ofNat 64 n))
+              (sepConj_mono (bupd_forget_bytes (ab 0 + 1256#64) tail16 htail16) (AtomSep.bupd_intro _)))))) ?_
+      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))))) ?_
+      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))) ?_
+      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))) ?_
+      refine Entails.trans (sepConj_mono_right _ (bupd_merge _ _)) (Entails.trans (bupd_merge _ _) (bupd_mono ?_))
+      have hEq : ptsToUninit (ab 0 + 1232#64) 48 =
+          ptsToUninit (ab 0 + 1232#64) 1 ∗ ptsToUninit (ab 0 + 1233#64) 7 ∗
+          ptsToUninit (ab 0 + 1240#64) 8 ∗ ptsToUninit (ab 0 + 1248#64) 8 ∗
+          ptsToUninit (ab 0 + 1256#64) 16 ∗ ptsToUninit (ab 0 + 1272#64) 8 := by
+        rw [ptsToUninit_add (addr := ab 0 + 1232#64) (m := 1) (n := 47) (by decide),
+            ptsToUninit_add (addr := (ab 0 + 1232#64) + 1#64) (m := 7) (n := 40) (by decide),
+            ptsToUninit_add (addr := ((ab 0 + 1232#64) + 1#64) + 7#64) (m := 8) (n := 32) (by decide),
+            ptsToUninit_add (addr := (((ab 0 + 1232#64) + 1#64) + 7#64) + 8#64) (m := 8) (n := 24) (by decide),
+            ptsToUninit_add (addr := ((((ab 0 + 1232#64) + 1#64) + 7#64) + 8#64) + 8#64) (m := 16) (n := 8) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      exact Entails.of_eq hEq.symm
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ ptsTo (ab 0 + 1233#64) .full pad7 ∗
+          (ptsToU8 (ab 0 + 1240#64) .full 2#8 ∗ ptsTo (ab 0 + 1241#64) .full [0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8]) ∗
+          ptsToU64 (ab 0 + 1248#64) .full (BitVec.ofNat 64 n) ∗
+          ptsTo (ab 0 + 1256#64) .full tail16 ∗ ptsToUninit (ab 0 + 1272#64) 8) ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ hForg1232) ?_
+    exact Entails.trans (by sep_perm)
+      (hFinish249 (BitVec.ofNat 64 n &&& 18446744073709551360#64) (BitVec.ofNat 64 n)
+        9223372036854775817#64 9 (by decide) (by decide))
+  | _ =>
+    dsimp only [CurvePubKeyResultOwn]
+    exact Entails.trans (by sep_perm : _ ⊢ ⌜False⌝ ∗ _) (AtomSep.pure_sepConj_elim_left False.elim)
+
+/-- `B243 → B244 (dealloc spkSigBuf) → B251 → finish_b292_ok`: handles
+`kem::Key<Public>::deserialize kpkKeyRaw = .error err`. -/
+private theorem run_b243_kpk_err_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {maxCallee : Nat} {ab : AllocaId → BitVec 64}
+    {retPost tailPost : List Val → SepProp} [hRetBupd : AtomSep.IPM.ElimBupd (retPost [])]
+    (m : MallocngIface onExit pl)
+    (storesPtr sretPtr spkSigBuf kPtr sPtr rPtr lPtr bPtr : BitVec 64)
+    (kCap sCap rCap lCap bCap : Nat) (qTail : BitVec 128)
+    (w0 w1 w2 w3 w4 w5 : BitVec 64)
+    (rName lName : List (BitVec 8)) (rDev : BitVec 8) (st : StoresState)
+    (pa sa : Nat) (F : SepProp)
+    (hpl_d : CliStoresDropPlacement pl) (hctx_d : ctx ⊢ CliStoresDropLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (hAbBnd : (ab 0).toNat + 10736 ≤ 2 ^ 64) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64)
+    (hStack : 96 + m.freeStackNeed ≤ maxCallee) (hSpkSigNe : spkSigBuf ≠ 0#64)
+    (hk63 : kCap < 2 ^ 63) (hs63 : sCap < 2 ^ 63) (hr63 : rCap < 2 ^ 63)
+    (hlLe : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hlNe : lPtr ≠ 0#64) (hb63 : bCap < 2 ^ 63)
+    (hRet :
+      (ptsToUninit (ab 0) 10736 ∗ CliRunResultOwn pl m.Block sretPtr none ∗
+        ptsToUninit storesPtr 320 ∗ m.Heap pa sa ∗ F) ⊢ retPost []) :
+    (ptsToUninit (ab 0 + 224#64) 16 ∗ ptsToU64 (ab 0 + 272#64) .full spkSigBuf ∗
+      ptsToUninit (ab 0 + 280#64) 4 ∗ ptsToUninit (ab 0 + 284#64) 4 ∗
+      ptsToU64 (ab 0 + 288#64) .full 64#64 ∗ ptsToU64 (ab 0 + 296#64) .full kPtr ∗
+      ptsToUninit (ab 0 + 304#64) 16 ∗ ptsToU64 (ab 0 + 320#64) .full w2 ∗
+      ptsToUninit (ab 0 + 328#64) 8 ∗ ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap) ∗
+      ptsToU64 (ab 0 + 344#64) .full w0 ∗ ptsToUninit (ab 0 + 352#64) 8 ∗
+      ptsToU64 (ab 0 + 360#64) .full sPtr ∗ ptsToU64 (ab 0 + 368#64) .full (BitVec.ofNat 64 sCap) ∗
+      ptsToU64 (ab 0 + 376#64) .full w1 ∗ ptsToUninit (ab 0 + 384#64) 8 ∗
+      ptsToUninit (ab 0 + 392#64) 8 ∗ ptsToUninit (ab 0 + 400#64) 8 ∗
+      ptsToU64 (ab 0 + 408#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (ab 0 + 416#64) .full rPtr ∗
+      ptsToUninit (ab 0 + 424#64) 8 ∗ ptsToUninit (ab 0 + 432#64) 8 ∗
+      ptsToU64 (ab 0 + 440#64) .full lPtr ∗ ptsToU64 (ab 0 + 448#64) .full (BitVec.ofNat 64 bCap) ∗
+      ptsToU64 (ab 0 + 456#64) .full bPtr ∗ ptsToUninit (ab 0 + 464#64) 16 ∗
+      ptsToUninit (ab 0 + 544#64) 9 ∗ ptsToU128 (ab 0 + 608#64) .full qTail ∗
+      CliAddressOwn m.Block (ab 0 + 672#64) .full rName rDev ∗
+      ptsToUninit (ab 0 + 952#64) 7 ∗ ptsToUninit (ab 0 + 984#64) 6 ∗
+      ptsToU64 (ab 0 + 1232#64) .full w0 ∗ ptsToU64 (ab 0 + 1240#64) .full w1 ∗
+      ptsToU64 (ab 0 + 1248#64) .full w2 ∗ ptsToU64 (ab 0 + 1256#64) .full w3 ∗
+      ptsToU64 (ab 0 + 1264#64) .full w4 ∗ ptsToU64 (ab 0 + 1272#64) .full w5 ∗
+      ptsToUninit (ab 0 + 5968#64) 48 ∗ ptsToUninit (ab 0 + 9136#64) 48 ∗ InitFrame3Gap (ab 0) ∗
+      SpeDetached6 m.Block w0 w1 w2 w3 w4 w5 ∗
+      ptsToUninit spkSigBuf 64 ∗ m.Block spkSigBuf 64 ∗
+      RawHeapBuf m.Block kCap kPtr ∗ RawHeapBuf m.Block sCap sPtr ∗ RawHeapBuf m.Block rCap rPtr ∗
+      ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
+      RawHeapBuf m.Block bCap bPtr ∗
+      ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ m.Heap pa sa ∗ F) ⊢
+      runWpBlock (onExit := onExit) pl ctx maxCallee ab retPost tailPost 243
+        [Val.int .w64 storesPtr, Val.int .w64 sretPtr, Val.int .w64 (BitVec.ofNat 64 lCap)] := by
+  dsimp only [runWpBlock]; prog_enter
+  v5_ipm_do (repeat (first | prog_pure | prog_load | prog_store))
+  dsimp only [wpOps]; prog_term
+  -- Enter `B244`: `dealloc(spkSigBuf, 64, 1)`.
+  prog_enter; v5_ipm_do (prog_steps 12)
+  refine Entails.trans (by sep_perm :
+    _ ⊢ ptsToUninit spkSigBuf 64 ∗ m.Block spkSigBuf 64 ∗ m.Heap pa sa ∗ _) ?_
+  refine run_call_dealloc (maxCallee := maxCallee) m spkSigBuf 64 pa sa _ hpl_d hrt hm (by omega) hSpkSigNe rfl ?_
+  dsimp only [runWpOps]
+  v5_ipm_do (repeat prog_pure); dsimp only [wpOps]; prog_term
+  -- Enter `B251` → `B292`.
+  prog_enter; v5_ipm_do (repeat (first | prog_pure | prog_load)); dsimp only [wpOps]; prog_term
+  have hForgAll :
+      (ptsToU64 (ab 0 + 272#64) .full spkSigBuf ∗
+        (ptsToU64 (ab 0 + 288#64) .full 64#64 ∗ ptsToU64 (ab 0 + 296#64) .full kPtr) ∗
+        ptsToU64 (ab 0 + 320#64) .full w2 ∗
+        (ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap) ∗ ptsToU64 (ab 0 + 344#64) .full w0) ∗
+        ptsToU64 (ab 0 + 376#64) .full w1 ∗ ptsToU64 (ab 0 + 424#64) .full w5 ∗
+        (ptsToU64 (ab 0 + 1232#64) .full w0 ∗ ptsToU64 (ab 0 + 1240#64) .full w1 ∗
+          ptsToU64 (ab 0 + 1248#64) .full w2) ∗
+        (ptsToU64 (ab 0 + 1256#64) .full w3 ∗ ptsToU64 (ab 0 + 1264#64) .full w4 ∗
+          ptsToU64 (ab 0 + 1272#64) .full w5)) ⊢
+      |==> (ptsToUninit (ab 0 + 272#64) 8 ∗ ptsToUninit (ab 0 + 288#64) 16 ∗
+            ptsToUninit (ab 0 + 320#64) 8 ∗ ptsToUninit (ab 0 + 336#64) 16 ∗
+            ptsToUninit (ab 0 + 376#64) 8 ∗ ptsToUninit (ab 0 + 424#64) 8 ∗
+            ptsToUninit (ab 0 + 1232#64) 48) := by
+    refine Entails.trans (sepConj_mono (bupd_forget_u64 (ab 0 + 272#64) _)
+      (sepConj_mono (bupd_forget_u64_2 (ab 0 + 288#64) _ _)
+        (sepConj_mono (bupd_forget_u64 (ab 0 + 320#64) _)
+          (sepConj_mono (bupd_forget_u64_2 (ab 0 + 336#64) _ _)
+            (sepConj_mono (bupd_forget_u64 (ab 0 + 376#64) _)
+              (sepConj_mono (bupd_forget_u64 (ab 0 + 424#64) _)
+                (sepConj_mono (bupd_forget_u64_3 (ab 0 + 1232#64) _ _ _)
+                  (bupd_forget_u64_3 (ab 0 + 1256#64) _ _ _)))))))) ?_
+    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))))))) ?_
+    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))))) ?_
+    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (sepConj_mono_right _ (bupd_merge _ _))))) ?_
+    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))) ?_
+    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))) ?_
+    refine Entails.trans (sepConj_mono_right _ (bupd_merge _ _)) (Entails.trans (bupd_merge _ _) (bupd_mono ?_))
+    have h1232 : ptsToUninit (ab 0 + 1232#64) 48 =
+        ptsToUninit (ab 0 + 1232#64) 24 ∗ ptsToUninit (ab 0 + 1256#64) 24 := by
+      rw [ptsToUninit_add (addr := ab 0 + 1232#64) (m := 24) (n := 24) (by decide)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    rw [h1232]; sep_perm
+  refine Entails.trans (by sep_perm :
+    _ ⊢ (ptsToU64 (ab 0 + 272#64) .full spkSigBuf ∗
+        (ptsToU64 (ab 0 + 288#64) .full 64#64 ∗ ptsToU64 (ab 0 + 296#64) .full kPtr) ∗
+        ptsToU64 (ab 0 + 320#64) .full w2 ∗
+        (ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap) ∗ ptsToU64 (ab 0 + 344#64) .full w0) ∗
+        ptsToU64 (ab 0 + 376#64) .full w1 ∗ ptsToU64 (ab 0 + 424#64) .full w5 ∗
+        (ptsToU64 (ab 0 + 1232#64) .full w0 ∗ ptsToU64 (ab 0 + 1240#64) .full w1 ∗
+          ptsToU64 (ab 0 + 1248#64) .full w2) ∗
+        (ptsToU64 (ab 0 + 1256#64) .full w3 ∗ ptsToU64 (ab 0 + 1264#64) .full w4 ∗
+          ptsToU64 (ab 0 + 1272#64) .full w5)) ∗ _) ?_
+  refine Entails.trans (sepConj_mono_left _ hForgAll) ?_
+  refine @bupd_elim_l _ _ _ (elimBupd_runWpBlock_of_head_ok 292 (by decide) _) ?_
+  have hJoin304 : ptsToUninit (ab 0 + 304#64) 16 ∗ ptsToUninit (ab 0 + 320#64) 8 ∗
+      ptsToUninit (ab 0 + 328#64) 8 ∗ ptsToUninit (ab 0 + 336#64) 16 ∗
+      ptsToUninit (ab 0 + 352#64) 8 = ptsToUninit (ab 0 + 304#64) 56 := by
+    rw [ptsToUninit_add (addr := ab 0 + 304#64) (m := 16) (n := 40) (by decide),
+        ptsToUninit_add (addr := (ab 0 + 304#64) + 16#64) (m := 8) (n := 32) (by decide),
+        ptsToUninit_add (addr := ((ab 0 + 304#64) + 16#64) + 8#64) (m := 8) (n := 24) (by decide),
+        ptsToUninit_add (addr := (((ab 0 + 304#64) + 16#64) + 8#64) + 8#64) (m := 16) (n := 8) (by decide)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  have hJoin376 : ptsToUninit (ab 0 + 376#64) 8 ∗ ptsToUninit (ab 0 + 384#64) 8 =
+      ptsToUninit (ab 0 + 376#64) 16 := by
+    rw [ptsToUninit_add (addr := ab 0 + 376#64) (m := 8) (n := 8) (by decide)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  have hJoin424 : ptsToUninit (ab 0 + 424#64) 8 ∗ ptsToUninit (ab 0 + 432#64) 8 =
+      ptsToUninit (ab 0 + 424#64) 16 := by
+    rw [ptsToUninit_add (addr := ab 0 + 424#64) (m := 8) (n := 8) (by decide)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  refine Entails.trans (by sep_perm :
+    _ ⊢ ((ptsToUninit (ab 0 + 224#64) 16 ∗ ptsToUninit (ab 0 + 272#64) 8 ∗
+          ptsToUninit (ab 0 + 280#64) 4 ∗ ptsToUninit (ab 0 + 284#64) 4 ∗
+          ptsToUninit (ab 0 + 288#64) 16 ∗
+          ptsToUninit (ab 0 + 544#64) 9 ∗ ptsToUninit (ab 0 + 952#64) 7 ∗
+          ptsToUninit (ab 0 + 984#64) 6 ∗ InitFrame3Gap (ab 0)) ∗
+        (ptsToUninit (ab 0 + 304#64) 16 ∗ ptsToUninit (ab 0 + 320#64) 8 ∗
+          ptsToUninit (ab 0 + 328#64) 8 ∗ ptsToUninit (ab 0 + 336#64) 16 ∗
+          ptsToUninit (ab 0 + 352#64) 8) ∗
+        (ptsToUninit (ab 0 + 376#64) 8 ∗ ptsToUninit (ab 0 + 384#64) 8) ∗
+        (ptsToUninit (ab 0 + 424#64) 8 ∗ ptsToUninit (ab 0 + 432#64) 8)) ∗ _) ?_
+  rw [hJoin304, hJoin376, hJoin424]
+  refine Entails.trans (sepConj_mono_left _ (sepConj_mono (merge_init_frame3_to_2 (ab 0)) Entails.rfl)) ?_
+  refine Entails.trans ?_
+    (finish_b292_ok (maxCallee := maxCallee) m storesPtr sretPtr kPtr sPtr rPtr lPtr bPtr
+      kCap sCap rCap lCap bCap qTail w2 (w1 >>> 32) w1
+      (w3 >>> 56) w3 w0 w4 w5 (w3 >>> 32)
+      (BitVec.zeroExtend 64 (w3.truncate 32 >>> 8)) (w2 >>> 56) w0 w1 w2 w3 w4 w5
+      rName lName rDev st pa sa F
+      hpl_d hctx_d hrt hm hAbBnd hsret hStack hk63 hs63 hr63 hlLe hl63 hlNe hb63
+      (sroa_b251_err w0 w1 w2 w3 w4 w5) hRet)
+  sep_perm
+
+/-! ## 3. Stage B First Half (`B228 → B235`: `PublicKey::deserialize spk` + `spkSig` Copy) -/
+
+private theorem run_b228_to_b235_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {maxCallee : Nat} {ab : AllocaId → BitVec 64}
+    {retPost tailPost : List Val → SepProp} [hRetBupd : AtomSep.IPM.ElimBupd (retPost [])]
+    (m : MallocngIface onExit pl)
+    (hpkDeser : ∀ sretPtr slicePtr dqSlice bs,
+      AtomSep.AbiCallOk onExit (pl.symAddr ExtDepsProtocolLayout.publicKeyDeserializeSym) ctx
+        (publicKeyDeserializeSpec sretPtr slicePtr dqSlice bs))
+    (sretPtr storesPtr kPtr sPtr rPtr lPtr bPtr : BitVec 64)
+    (kCap sCap rCap lCap bCap pa6 sa6 physFloor slotsFloor : Nat) (qTail : BitVec 128)
+    (dqFs : Dfrac) (tree : FsTree)
+    (rName bundleDir lName regBs spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw opkFile : List (BitVec 8))
+    (rDev : BitVec 8) (regId spkId kpkId : BitVec 32) (optId : Option (BitVec 32))
+    (optPk : Option PublicKey) (ik : IdentityKey) (st : StoresState) (F : SepProp)
+    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (hAb : RunAbOk maxCallee ab) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64)
+    (hStack : 8600 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed ≤ maxCallee)
+    (hspkSplit : splitSigned spkFile = some (spkId, spkKeyRaw, spkSig))
+    (hkLe : kpkFile.length ≤ kCap) (hk63 : kCap < 2 ^ 63) (hkNe : kPtr ≠ 0#64)
+    (hsLe : spkFile.length ≤ sCap) (hs63 : sCap < 2 ^ 63) (hsNe : sPtr ≠ 0#64) (hsBnd : sPtr.toNat + sCap ≤ 2 ^ 64)
+    (hrLe : regBs.length ≤ rCap) (hr63 : rCap < 2 ^ 63) (hrNe : rPtr ≠ 0#64)
+    (hlLe : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hlNe : lPtr ≠ 0#64)
+    (hbLe : bundleDir.length ≤ bCap) (hb63 : bCap < 2 ^ 63) (hbNe : bPtr ≠ 0#64)
+    (hPaIn : mallocPhysCost 64 ≤ pa6) (hSaIn : mallocSlotsCost 64 ≤ sa6)
+    (hPaFl : physFloor ≤ pa6) (hSaFl : slotsFloor ≤ sa6)
+    (hErr :
+      (∃ err, PublicKey.deserialize spkKeyRaw = .error err) →
+      ∀ (pa' sa' : Nat), physFloor ≤ pa' → slotsFloor ≤ sa' →
+      (ptsToUninit (ab 0) 10736 ∗ CliRunResultOwn pl m.Block sretPtr none ∗
+        ptsToUninit storesPtr 320 ∗ openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa' sa' ∗ F) ⊢
+        retPost [])
+    (hB235 :
+      ∀ (spkPk : PublicKey) (spkSigBuf : BitVec 64),
+        PublicKey.deserialize spkKeyRaw = .ok spkPk →
+        spkSigBuf ≠ 0#64 → spkSigBuf.toNat + 64 ≤ 2 ^ 64 →
+        (ctx ∗ OpkHold (ab 0) optId optPk ∗
+          ptsToU64 (ab 0 + 240#64) .full (BitVec.zeroExtend 64 (word32OfBytesLE spkPk.bytes.toList 8)) ∗
+          ptsToU64 (ab 0 + 248#64) .full (word64OfBytesLE spkPk.bytes.toList 24) ∗
+          ptsToU64 (ab 0 + 256#64) .full (word64OfBytesLE spkPk.bytes.toList 16) ∗
+          ptsToU64 (ab 0 + 264#64) .full (word64OfBytesLE spkPk.bytes.toList 0) ∗
+          ptsToUninit (ab 0 + 272#64) 8 ∗ ptsToUninit (ab 0 + 280#64) 4 ∗
+          ptsToU64 (ab 0 + 288#64) .full 64#64 ∗ ptsToU64 (ab 0 + 296#64) .full kPtr ∗
+          ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+          ptsToU64 (ab 0 + 312#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗
+          ptsToU64 (ab 0 + 320#64) .full (kPtr + 4#64) ∗
+          ptsToU64 (ab 0 + 328#64) .full 64#64 ∗
+          ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap) ∗
+          ptsToU64 (ab 0 + 344#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗
+          ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToU32 (ab 0 + 356#64) .full regId ∗
+          ptsToU64 (ab 0 + 360#64) .full sPtr ∗ ptsToU64 (ab 0 + 368#64) .full (BitVec.ofNat 64 sCap) ∗
+          ptsToU64 (ab 0 + 376#64) .full (sPtr + 4#64) ∗
+          ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+          ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId) ∗
+          ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+          ptsToU64 (ab 0 + 408#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (ab 0 + 416#64) .full rPtr ∗
+          ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+          ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (ab 0 + 436#64) 4 ∗
+          ptsToU64 (ab 0 + 440#64) .full lPtr ∗ ptsToU64 (ab 0 + 448#64) .full (BitVec.ofNat 64 bCap) ∗
+          ptsToU64 (ab 0 + 456#64) .full bPtr ∗ ptsToUninit (ab 0 + 464#64) 16 ∗
+          ptsToU128 (ab 0 + 608#64) .full qTail ∗
+          CliAddressOwn m.Block (ab 0 + 672#64) .full rName rDev ∗
+          ptsToUninit (ab 0 + 1232#64) 48 ∗ ptsToUninit (ab 0 + 5968#64) 48 ∗
+          ptsToUninit (ab 0 + 9136#64) 48 ∗
+          ptsToUninit (ab 0) 224 ∗ ptsToUninit (ab 0 + 480#64) 64 ∗
+          ptsToUninit (ab 0 + 553#64) 55 ∗ ptsToUninit (ab 0 + 624#64) 48 ∗
+          ptsToUninit (ab 0 + 704#64) 248 ∗ ptsToUninit (ab 0 + 959#64) 25 ∗
+          ptsToUninit (ab 0 + 990#64) 242 ∗ ptsToUninit (ab 0 + 1280#64) 4688 ∗
+          ptsToUninit (ab 0 + 6016#64) 3120 ∗ ptsToUninit (ab 0 + 9184#64) 1552 ∗
+          ptsTo spkSigBuf .full spkSig ∗ m.Block spkSigBuf 64 ∗
+          ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile ∗
+          ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗
+          ptsTo rPtr .full regBs ∗ VecU8Tail m.Block rCap rPtr .full regBs ∗
+          ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
+          ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
+          ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
+          openatCap ∗ fsTreeOwn dqFs tree ∗
+          m.Heap (pa6 - mallocPhysCost 64) (sa6 - mallocSlotsCost 64) ∗ F) ⊢
+          runWpBlock (onExit := onExit) pl ctx maxCallee ab retPost tailPost 235
+            [Val.int .w64 storesPtr, Val.int .w64 sretPtr, Val.int .w64 (BitVec.ofNat 64 lCap),
+             Val.int .w64 (BitVec.ofNat 64 opkFile.length), Val.int .w64 spkSigBuf,
+             Val.int .w64 (BitVec.zeroExtend 64 (word32OfBytesLE spkPk.bytes.toList 12)),
+             Val.int .w64 (BitVec.zeroExtend 64 kpkId), Val.int .w64 (ab 0 + 896#64),
+             Val.int .w64 64#64, Val.int .w64 (word64OfBytesLE ik.publicKey.bytes.toList 16)]) :
+    (ctx ∗ OpkHold (ab 0) optId optPk ∗
+      ptsToUninit (ab 0 + 272#64) 8 ∗ ptsToUninit (ab 0 + 280#64) 4 ∗
+      ptsToUninit (ab 0 + 288#64) 8 ∗ ptsToU64 (ab 0 + 296#64) .full kPtr ∗
+      ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+      ptsToU64 (ab 0 + 312#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗
+      ptsToU64 (ab 0 + 320#64) .full (kPtr + 4#64) ∗
+      ptsToU64 (ab 0 + 328#64) .full 64#64 ∗
+      ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap) ∗
+      ptsToU64 (ab 0 + 344#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗
+      ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToU32 (ab 0 + 356#64) .full regId ∗
+      ptsToU64 (ab 0 + 360#64) .full sPtr ∗ ptsToU64 (ab 0 + 368#64) .full (BitVec.ofNat 64 sCap) ∗
+      ptsToU64 (ab 0 + 376#64) .full (sPtr + 4#64) ∗
+      ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+      ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId) ∗
+      ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+      ptsToU64 (ab 0 + 408#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (ab 0 + 416#64) .full rPtr ∗
+      ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+      ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (ab 0 + 436#64) 4 ∗
+      ptsToU64 (ab 0 + 440#64) .full lPtr ∗ ptsToU64 (ab 0 + 448#64) .full (BitVec.ofNat 64 bCap) ∗
+      ptsToU64 (ab 0 + 456#64) .full bPtr ∗ ptsToUninit (ab 0 + 464#64) 16 ∗
+      ptsToU128 (ab 0 + 608#64) .full qTail ∗
+      CliAddressOwn m.Block (ab 0 + 672#64) .full rName rDev ∗
+      ptsToUninit (ab 0 + 1232#64) 48 ∗ ptsToUninit (ab 0 + 5968#64) 48 ∗
+      ptsToUninit (ab 0 + 9136#64) 48 ∗ InitFrame3Gap (ab 0) ∗
+      ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile ∗
+      ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗
+      ptsTo rPtr .full regBs ∗ VecU8Tail m.Block rCap rPtr .full regBs ∗
+      ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
+      ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
+      ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa6 sa6 ∗ F) ⊢
+      runWpBlock (onExit := onExit) pl ctx maxCallee ab retPost tailPost 228
+        [Val.int .w64 storesPtr, Val.int .w64 sretPtr, Val.int .w64 (BitVec.ofNat 64 lCap),
+         Val.int .w64 (BitVec.ofNat 64 opkFile.length),
+         Val.int .w64 (BitVec.ofNat 64 spkKeyRaw.length),
+         Val.int .w64 (BitVec.zeroExtend 64 kpkId),
+         Val.int .w64 (ab 0 + 896#64), Val.int .w64 64#64,
+         Val.int .w64 (word64OfBytesLE ik.publicKey.bytes.toList 16)] := by
+  have hAbBnd : (ab 0).toNat + 10736 ≤ 2 ^ 64 := by have := hAb.2.2.2; omega
+  have hpl_d : CliStoresDropPlacement pl := hpl.storesDrop
+  have hctx_d : ctx ⊢ CliStoresDropLoadedCtx pl := cliAllLoadedCtx_to_storesDrop hctx
+  have hctx_mc : ctx ⊢ AtomSep.ObjLink.CodeAtomLoaded VerifiedLibraries.MuslRust.memcpyAtom pl :=
+    hrm_to_memcpy hctx
+  have hSpkEq := splitSigned_eq hspkSplit
+  have hSpkBnd : sPtr.toNat + spkFile.length ≤ 2 ^ 64 := by omega
+  have hSpkKey63 : spkKeyRaw.length < 2 ^ 63 := by omega
+  have hSpkKeyBnd : (sPtr + 4#64).toNat + spkKeyRaw.length ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+  have hSpkSigBnd : (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length).toNat + 64 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl,
+        BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+        Nat.mod_eq_of_lt (by omega)]; omega
+  have h1232Bnd40 : (ab 0 + 1232#64).toNat + 40 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, show (1232#64 : BitVec 64).toNat = 1232 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+  have h1232Bnd24 : (ab 0 + 1232#64).toNat + 24 ≤ 2 ^ 64 := by omega
+  have h1233Bnd32 : ((ab 0 + 1232#64) + 1#64).toNat + 32 ≤ 2 ^ 64 := by
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    rw [BitVec.toNat_add, show (1233#64 : BitVec 64).toNat = 1233 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+  have hSplit48 : ptsToUninit (ab 0 + 1232#64) 48 ⊢
+      ptsToUninit (ab 0 + 1232#64) 40 ∗ ptsToUninit (ab 0 + 1272#64) 8 :=
+    Entails.of_eq (by
+      rw [ptsToUninit_add (addr := ab 0 + 1232#64) (m := 40) (n := 8) (by decide)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd])
+  refine Entails.trans (by sep_perm : _ ⊢ ptsToUninit (ab 0 + 1232#64) 48 ∗ _) ?_
+  refine Entails.trans (sepConj_mono_left _ hSplit48) ?_
+  have hPtsSpkSplit := ptsTo_splitSigned_parts hspkSplit hSpkBnd
+  rw [hPtsSpkSplit]
+  dsimp only [runWpBlock]; prog_enter; v5_ipm_do (prog_steps 5)
+  have hPkOk := hpkDeser (ab 0 + 1232#64) (sPtr + 4#64) .full spkKeyRaw
+  refine Entails.trans ?_
+    (run_wp_abi_sret (onExit := onExit) (pl := pl) (ctx := ctx) (maxCallee := maxCallee) (ab := ab)
+      (sretPtr := ab 0 + 1232#64) (xs := [sPtr + 4#64, BitVec.ofNat 64 spkKeyRaw.length])
+      (abi := publicKeyDeserializeSpec (ab 0 + 1232#64) (sPtr + 4#64) .full spkKeyRaw)
+      47 2 2 (by dsimp only [publicKeyDeserializeSpec]; omega) hPkOk (runSymAddr_47 pl) (by decide)
+      rfl rfl (fun _ => rfl) (fun _ _ => rfl))
+  dsimp only [publicKeyDeserializeSpec, runRegsOfSret, List.getD, List.getElem?_cons_zero,
+    List.getElem?_cons_succ, Option.getD]
+  refine Entails.trans (by sep_perm :
+    _ ⊢ (ptsToUninit (ab 0 + 1232#64) 40 ∗ ptsTo (sPtr + 4#64) .full spkKeyRaw) ∗ _) ?_
+  refine sepConj_mono (pure_sepConj_intro_left ⟨rfl, rfl, rfl, hSpkKey63, h1232Bnd40, hSpkKeyBnd⟩ Entails.rfl)
+    (AtomSep.sepImp_intro ?_)
+  dsimp only [runWpOps]
+  cases hpk : PublicKey.deserialize spkKeyRaw with
+  | error err =>
+    have hErrPeek : CurvePubKeyResultOwn (ab 0 + 1232#64) .full (.error err) ⊢
+        ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗
+          (ptsToU8 (ab 0 + 1232#64) .full 1#8 -∗ CurvePubKeyResultOwn (ab 0 + 1232#64) .full (.error err)) := by
+      cases err with
+      | noKeyTypeIdentifier =>
+        dsimp only [CurvePubKeyResultOwn]
+        refine AtomSep.sepExists_elim fun p7 => AtomSep.sepExists_elim fun t24 =>
+          AtomSep.pure_sepConj_elim_left fun hp => ?_
+        refine Entails.trans (by sep_perm : _ ⊢ ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ _)
+          (sepConj_mono Entails.rfl (AtomSep.sepImp_intro ?_))
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ p7)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ t24)
+        exact pure_sepConj_intro_left hp (by sep_perm)
+      | badKeyType t =>
+        dsimp only [CurvePubKeyResultOwn]
+        refine AtomSep.sepExists_elim fun p7 => AtomSep.sepExists_elim fun t30 =>
+          AtomSep.pure_sepConj_elim_left fun hp => ?_
+        refine Entails.trans (by sep_perm : _ ⊢ ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ _)
+          (sepConj_mono Entails.rfl (AtomSep.sepImp_intro ?_))
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ p7)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ t30)
+        exact pure_sepConj_intro_left hp (by sep_perm)
+      | badKeyLength n =>
+        dsimp only [CurvePubKeyResultOwn]
+        refine AtomSep.sepExists_elim fun p7 => AtomSep.sepExists_elim fun t16 =>
+          AtomSep.pure_sepConj_elim_left fun hp => ?_
+        refine Entails.trans (by sep_perm : _ ⊢ ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗ _)
+          (sepConj_mono Entails.rfl (AtomSep.sepImp_intro ?_))
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ p7)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ t16)
+        exact pure_sepConj_intro_left hp (by sep_perm)
+      | _ =>
+        dsimp only [CurvePubKeyResultOwn]
+        exact AtomSep.pure_elim False.elim
+    refine Entails.trans (by sep_perm : _ ⊢ CurvePubKeyResultOwn (ab 0 + 1232#64) .full (.error err) ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ hErrPeek) ?_
+    v5_ipm_do (repeat (first | prog_pure | prog_load)); dsimp only [wpOps]; prog_term
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗
+          (ptsToU8 (ab 0 + 1232#64) .full 1#8 -∗ CurvePubKeyResultOwn (ab 0 + 1232#64) .full (.error err))) ∗
+        (ptsTo sPtr .full (spkFile.take 4) ∗ ptsTo (sPtr + 4#64) .full spkKeyRaw ∗
+          ptsTo (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) .full spkSig) ∗ _) ?_
+    rw [← hPtsSpkSplit]
+    refine Entails.trans (sepConj_mono_left _
+      (Entails.trans (Entails.of_eq (AtomSep.sepConj_comm _ _)) (AtomSep.sepImp_elim Entails.rfl))) ?_
+    -- Forget `OpkHold`, middle stack slots, and `VecU8Tail → RawHeapBuf` for `k, s, r, b`.
+    have hForgMid : (ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+        ptsToU64 (ab 0 + 312#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗
+        ptsToU64 (ab 0 + 320#64) .full (kPtr + 4#64) ∗
+        ptsToU64 (ab 0 + 328#64) .full 64#64 ∗
+        ptsToU64 (ab 0 + 344#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗
+        ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToU32 (ab 0 + 356#64) .full regId ∗
+        ptsToU64 (ab 0 + 376#64) .full (sPtr + 4#64) ∗
+        ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+        ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId) ∗
+        ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+        ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+        ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (ab 0 + 436#64) 4) ⊢
+        |==> (ptsToUninit (ab 0 + 304#64) 32 ∗ ptsToUninit (ab 0 + 344#64) 16 ∗
+              ptsToUninit (ab 0 + 376#64) 32 ∗ ptsToUninit (ab 0 + 424#64) 16) := by
+      refine Entails.trans (by sep_perm :
+        _ ⊢ ((ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+              ptsToU64 (ab 0 + 312#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗
+              ptsToU64 (ab 0 + 320#64) .full (kPtr + 4#64)) ∗
+            ptsToU64 (ab 0 + 328#64) .full 64#64 ∗
+            ptsToU64 (ab 0 + 344#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗
+            ptsToU32 (ab 0 + 356#64) .full regId ∗
+            (ptsToU64 (ab 0 + 376#64) .full (sPtr + 4#64) ∗
+              ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+              ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId)) ∗
+            ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+            ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+            ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32)) ∗ _) ?_
+      refine Entails.trans (sepConj_mono_left _
+        (Entails.trans (sepConj_mono (bupd_forget_u64_3 (ab 0 + 304#64) _ _ _)
+          (sepConj_mono (bupd_forget_u64 (ab 0 + 328#64) _)
+            (sepConj_mono (bupd_forget_u64 (ab 0 + 344#64) _)
+              (sepConj_mono (bupd_forget_u32 (ab 0 + 356#64) _)
+                (sepConj_mono (bupd_forget_u64_3 (ab 0 + 376#64) _ _ _)
+                  (sepConj_mono (bupd_forget_u64 (ab 0 + 400#64) _)
+                    (sepConj_mono (bupd_forget_u64 (ab 0 + 424#64) _) (bupd_forget_u32 (ab 0 + 432#64) _))))))))
+          (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))))))
+            (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))))))
+              (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))))
+                (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))))
+                  (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))
+                    (Entails.trans (sepConj_mono_right _ (bupd_merge _ _)) (bupd_merge _ _)))))))))
+        (Entails.trans (AtomSep.bupd_frame_r _ _) (bupd_mono ?_))
+      have hE1 : ptsToUninit (ab 0 + 304#64) 32 = ptsToUninit (ab 0 + 304#64) 24 ∗ ptsToUninit (ab 0 + 328#64) 8 := by
+        rw [ptsToUninit_add (addr := ab 0 + 304#64) (m := 24) (n := 8) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      have hE2 : ptsToUninit (ab 0 + 344#64) 16 =
+          ptsToUninit (ab 0 + 344#64) 8 ∗ ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToUninit (ab 0 + 356#64) 4 := by
+        rw [ptsToUninit_add (addr := ab 0 + 344#64) (m := 8) (n := 8) (by decide),
+            ptsToUninit_add (addr := (ab 0 + 344#64) + 8#64) (m := 4) (n := 4) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      have hE3 : ptsToUninit (ab 0 + 376#64) 32 = ptsToUninit (ab 0 + 376#64) 24 ∗ ptsToUninit (ab 0 + 400#64) 8 := by
+        rw [ptsToUninit_add (addr := ab 0 + 376#64) (m := 24) (n := 8) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      have hE4 : ptsToUninit (ab 0 + 424#64) 16 =
+          ptsToUninit (ab 0 + 424#64) 8 ∗ ptsToUninit (ab 0 + 432#64) 4 ∗ ptsToUninit (ab 0 + 436#64) 4 := by
+        rw [ptsToUninit_add (addr := ab 0 + 424#64) (m := 8) (n := 8) (by decide),
+            ptsToUninit_add (addr := (ab 0 + 424#64) + 8#64) (m := 4) (n := 4) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      rw [hE1, hE2, hE3, hE4]; sep_perm
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (OpkHold (ab 0) optId optPk ∗
+          (ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+            ptsToU64 (ab 0 + 312#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗
+            ptsToU64 (ab 0 + 320#64) .full (kPtr + 4#64) ∗
+            ptsToU64 (ab 0 + 328#64) .full 64#64 ∗
+            ptsToU64 (ab 0 + 344#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗
+            ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToU32 (ab 0 + 356#64) .full regId ∗
+            ptsToU64 (ab 0 + 376#64) .full (sPtr + 4#64) ∗
+            ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+            ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId) ∗
+            ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+            ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+            ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (ab 0 + 436#64) 4) ∗
+          (ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile) ∗
+          (ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile) ∗
+          (ptsTo rPtr .full regBs ∗ VecU8Tail m.Block rCap rPtr .full regBs) ∗
+          (ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir)) ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _
+      (Entails.trans (sepConj_mono (bupd_forget_opkHold (ab 0) optId optPk)
+        (Entails.trans (sepConj_mono hForgMid
+          (Entails.trans (sepConj_mono (bupd_vecTail_to_raw m.Block kCap kPtr kpkFile hkLe hkNe)
+            (Entails.trans (sepConj_mono (bupd_vecTail_to_raw m.Block sCap sPtr spkFile hsLe hsNe)
+              (Entails.trans (sepConj_mono (bupd_vecTail_to_raw m.Block rCap rPtr regBs hrLe hrNe)
+                (bupd_vecTail_to_raw m.Block bCap bPtr bundleDir hbLe hbNe)) (bupd_merge _ _)))
+              (bupd_merge _ _))) (bupd_merge _ _))) (bupd_merge _ _))) (bupd_merge _ _))) ?_
+    refine @bupd_elim_l _ _ _ (elimBupd_runWpBlock_of_head_ok 229 (by decide) _) ?_
+    refine Entails.trans (by sep_perm : _ ⊢ ctx ∗ _) (Entails.trans (AtomSep.sepConj_elim_right _ _) ?_)
+    exact Entails.trans (by sep_perm)
+      (run_b229_spk_err_ok m storesPtr sretPtr kPtr sPtr rPtr lPtr bPtr kCap sCap rCap lCap bCap
+        spkKeyRaw.length qTail rName lName rDev st err pa6 sa6 (openatCap ∗ fsTreeOwn dqFs tree ∗ F)
+        hpl_d hctx_d hrt hm hAbBnd hsret (by omega) hk63 hs63 hr63 hlLe hl63 hlNe hb63
+        (Entails.trans (by sep_perm) (hErr ⟨err, hpk⟩ pa6 sa6 hPaFl hSaFl)))
+  | ok spkPk =>
+    dsimp only [CurvePubKeyResultOwn]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (∃ₛ pad7 : List (BitVec 8),
+          ⌜(ab 0 + 1232#64).toNat + 40 ≤ 2 ^ 64 ∧ pad7.length = 7⌝ ∗
+          ptsToU8 (ab 0 + 1232#64) .full 0#8 ∗
+          PublicKeyAt (ab 0 + 1232#64 + 1#64) .full spkPk ∗
+          ptsTo (ab 0 + 1232#64 + 33#64) .full pad7) ∗ _) ?_
+    refine sepExists_l fun pad7 => pure_l fun ⟨_, hpad7⟩ => ?_
+    have hSplitPk := ptsTo_spk32_split (ab 0 + 1232#64) spkPk h1233Bnd32
+    simp only [BitVec.add_assoc, BitVec.reduceAdd] at hSplitPk ⊢
+    refine Entails.trans (by sep_perm : _ ⊢ PublicKeyAt (ab 0 + 1233#64) .full spkPk ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ hSplitPk) ?_
+    v5_ipm_do (repeat (first | prog_pure | prog_load)); dsimp only [wpOps]; prog_term
+    -- Enter `B232`: carve `240..272` from `InitFrame3Gap`, store `spkPk` fields, call `try_allocate_in`.
+    unfold InitFrame3Gap
+    have hSplit240 : ptsToUninit (ab 0 + 240#64) 32 ⊢
+        ptsToUninit (ab 0 + 240#64) 8 ∗ ptsToUninit (ab 0 + 248#64) 8 ∗
+        ptsToUninit (ab 0 + 256#64) 8 ∗ ptsToUninit (ab 0 + 264#64) 8 :=
+      Entails.of_eq (by
+        rw [ptsToUninit_add (addr := ab 0 + 240#64) (m := 8) (n := 24) (by decide),
+            ptsToUninit_add (addr := (ab 0 + 240#64) + 8#64) (m := 8) (n := 16) (by decide),
+            ptsToUninit_add (addr := ((ab 0 + 240#64) + 8#64) + 8#64) (m := 8) (n := 8) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd])
+    refine Entails.trans (by sep_perm : _ ⊢ ptsToUninit (ab 0 + 240#64) 32 ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ hSplit240) ?_
+    prog_enter; v5_ipm_do (prog_steps 34)
+    -- Forget `1232..1280` → `24 + 24` uninit before `try_allocate_in(ab 0 + 1232, 64, 1, 1)`.
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (ptsToU8 (ab 0 + 1232#64) .full 0#8 ∗
+          ptsToU64 (ab 0 + 1233#64) .full (word64OfBytesLE spkPk.bytes.toList 0) ∗
+          ptsToU32 (ab 0 + 1241#64) .full (word32OfBytesLE spkPk.bytes.toList 8) ∗
+          ptsToU32 (ab 0 + 1245#64) .full (word32OfBytesLE spkPk.bytes.toList 12) ∗
+          ptsToU64 (ab 0 + 1249#64) .full (word64OfBytesLE spkPk.bytes.toList 16) ∗
+          ptsToU64 (ab 0 + 1257#64) .full (word64OfBytesLE spkPk.bytes.toList 24) ∗
+          ptsTo (ab 0 + 1265#64) .full pad7 ∗ ptsToUninit (ab 0 + 1272#64) 8) ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ (by
+      have h := bupd_forget_1232_48_spkOk (ab 0 + 1232#64)
+        (word64OfBytesLE spkPk.bytes.toList 0) (word64OfBytesLE spkPk.bytes.toList 16)
+        (word64OfBytesLE spkPk.bytes.toList 24) (word32OfBytesLE spkPk.bytes.toList 8)
+        (word32OfBytesLE spkPk.bytes.toList 12) pad7 hpad7
+      simp only [BitVec.add_assoc, BitVec.reduceAdd] at h; exact h)) ?_
+    refine @bupd_elim_l _ _ _ (MainRun1a.run_wpOps_elimBupd_call (by decide)) ?_
+    have hTaOk := cli_try_allocate_in_fresh_atom_ok m (ab 0 + 1232#64) 64 1 1 pa6 sa6
+      hpl.parse (cliAllLoadedCtx_to_parse hctx) hrt hm
+    refine Entails.trans ?_
+      (run_wp_abi_0 (onExit := onExit) (pl := pl) (ctx := ctx) (maxCallee := maxCallee) (ab := ab)
+        (xs := [ab 0 + 1232#64, 64#64, 1#64, 1#64])
+        (abi := cliTryAllocateInFreshSpec m.Heap m.Block (ab 0 + 1232#64) 64 1 1 pa6 sa6 m.mallocStackNeed)
+        70 1 4 (by dsimp only [cliTryAllocateInFreshSpec]; omega) hTaOk (runSymAddr_70 pl) (by decide)
+        rfl rfl (fun _ => rfl) (fun _ _ => rfl))
+    dsimp only [cliTryAllocateInFreshSpec, runRegsOfGprs, List.getD, List.getElem?_cons_zero,
+      List.getElem?_cons_succ, Option.getD]
+    refine Entails.trans (by sep_perm : _ ⊢ (ptsToUninit (ab 0 + 1232#64) 24 ∗ m.Heap pa6 sa6) ∗ _) ?_
+    refine sepConj_mono (pure_sepConj_intro_left
+      ⟨rfl, rfl, rfl, rfl, h1232Bnd24, by decide, by decide, Or.inl rfl, by decide, by decide,
+       by decide, hPaIn, hSaIn⟩ Entails.rfl) (AtomSep.sepImp_intro ?_)
+    dsimp only [runWpOps]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (∃ₛ newPtr : BitVec 64,
+          ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧ newPtr.toNat + 1 * 64 ≤ USER_VA_LIMIT ∧
+            newPtr.toNat + 1 * 64 ≤ 2 ^ 64⌝ ∗
+          ptsToU64 (ab 0 + 1232#64) .full 0#64 ∗
+          ptsToU64 (ab 0 + 1232#64 + 8#64) .full 64#64 ∗
+          ptsToU64 (ab 0 + 1232#64 + 16#64) .full newPtr ∗
+          ptsToUninit newPtr (1 * 64) ∗ m.Block newPtr (1 * 64) ∗
+          m.Heap (pa6 - mallocPhysCost (1 * 64)) (sa6 - mallocSlotsCost (1 * 64))) ∗ _) ?_
+    refine sepExists_l fun spkSigBuf => pure_l fun ⟨hSigNe, _, _, hSigBnd⟩ => ?_
+    simp only [Nat.one_mul, BitVec.add_assoc, BitVec.reduceAdd] at hSigBnd ⊢
+    v5_ipm_do (repeat (first | prog_pure | prog_load | prog_store)); dsimp only [wpOps]; prog_term
+    simp only [show (0#64 - 1#64 == 0#64) = false by decide, Bool.false_eq_true, ↓reduceIte]
+    -- `B233 → B234 (memcpy 64 B) → B235`.
+    prog_enter; v5_ipm_do (repeat (first | prog_pure | prog_load)); dsimp only [wpOps]; prog_term
+    prog_enter; v5_ipm_do (prog_steps 6)
+    refine Entails.trans (by rw [← BitVec.add_assoc sPtr]; sep_perm :
+      _ ⊢ ptsToUninit spkSigBuf 64 ∗
+          ptsTo (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) .full spkSig ∗ _) ?_
+    refine run_call_memcpy spkSigBuf (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) .full spkSig 64 _
+      hpl.hrm hctx_mc hSpkEq.2.2.1 hSigBnd hSpkSigBnd (by decide)
+      (by simp [ProofLib.V4.envGetList, BitVec.add_assoc]) ?_
+    dsimp only [runWpOps, wpOps]; prog_term
+    -- Forget `1232..1280` (`try_allocate_in` Ok) and rejoin `ptsTo sPtr .full spkFile`.
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (ptsToU64 (ab 0 + 1232#64) .full 0#64 ∗ ptsToU64 (ab 0 + 1240#64) .full 64#64 ∗
+          ptsToU64 (ab 0 + 1248#64) .full spkSigBuf ∗ ptsToUninit (ab 0 + 1256#64) 24) ∗
+        (ptsTo sPtr .full (spkFile.take 4) ∗ ptsTo (sPtr + 4#64) .full spkKeyRaw ∗
+          ptsTo (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) .full spkSig) ∗ _) ?_
+    rw [← hPtsSpkSplit]
+    refine Entails.trans (sepConj_mono_left _ (by
+      have h := bupd_forget_1232_48_tryAlloc (ab 0 + 1232#64) 0#64 64#64 spkSigBuf
+      simp only [BitVec.add_assoc, BitVec.reduceAdd] at h; exact h)) ?_
+    refine @bupd_elim_l _ _ _ (elimBupd_runWpBlock_of_head_ok 235 (by decide) _) ?_
+    exact Entails.trans (by dsimp only [Val.encodeLE, Val.as64]; rw [← BitVec.add_assoc kPtr]; sep_perm)
+      (hB235 spkPk spkSigBuf hpk hSigNe hSigBnd)
+
+/-! ## 4. Stage B Second Half (`B235 → B253`: `kem::deserialize` + `kpkSig` Copy + OPK Reloc) -/
+
+private theorem run_b235_to_b253_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {maxCallee : Nat} {ab : AllocaId → BitVec 64}
+    {retPost tailPost : List Val → SepProp} [hRetBupd : AtomSep.IPM.ElimBupd (retPost [])]
+    (m : MallocngIface onExit pl) (deps : CliMainRunLeafDeps onExit pl ctx m)
+    (sretPtr storesPtr spkSigBuf kPtr sPtr rPtr lPtr bPtr : BitVec 64)
+    (kCap sCap rCap lCap bCap pa7 sa7 physFloor slotsFloor : Nat) (qTail : BitVec 128)
+    (dqFs : Dfrac) (tree : FsTree)
+    (rName bundleDir lName regBs spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw kpkSig opkFile : List (BitVec 8))
+    (rDev : BitVec 8) (regId spkId kpkId : BitVec 32) (optId : Option (BitVec 32))
+    (optPk : Option PublicKey) (spkPk : PublicKey) (ik : IdentityKey) (st : StoresState) (F : SepProp)
+    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (hAb : RunAbOk maxCallee ab) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64)
+    (hStack : 8600 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed ≤ maxCallee)
+    (hkpkSplit : splitSigned kpkFile = some (kpkId, kpkKeyRaw, kpkSig))
+    (hSpkSig64 : spkSig.length = 64) (hoLt64 : opkFile.length < 2 ^ 64)
+    (hOptRel : (opkFile = [] ∧ optId = none ∧ optPk = none) ∨
+      (∃ opkId opkPk, opkFile ≠ [] ∧ optId = some opkId ∧ optPk = some opkPk))
+    (hSpkSigNe : spkSigBuf ≠ 0#64) (_hSpkSigBnd : spkSigBuf.toNat + 64 ≤ 2 ^ 64)
+    (hkLe : kpkFile.length ≤ kCap) (hk63 : kCap < 2 ^ 63) (hkNe : kPtr ≠ 0#64) (hkBnd : kPtr.toNat + kCap ≤ 2 ^ 64)
+    (hsLe : spkFile.length ≤ sCap) (hs63 : sCap < 2 ^ 63) (hsNe : sPtr ≠ 0#64)
+    (hrLe : regBs.length ≤ rCap) (hr63 : rCap < 2 ^ 63) (hrNe : rPtr ≠ 0#64)
+    (hlLe : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hlNe : lPtr ≠ 0#64)
+    (hbLe : bundleDir.length ≤ bCap) (hb63 : bCap < 2 ^ 63) (hbNe : bPtr ≠ 0#64)
+    (hPaIn : mallocPhysCost 1568 + mallocPhysCost 64 ≤ pa7)
+    (hSaIn : mallocSlotsCost 1568 + mallocSlotsCost 64 ≤ sa7)
+    (hPaFl : physFloor ≤ pa7 - mallocPhysCost 1568)
+    (hSaFl : slotsFloor ≤ sa7 - mallocSlotsCost 1568)
+    (hErr :
+      (∃ err, kemPublicKeyDecode kpkKeyRaw = .error err) →
+      ∀ (pa' sa' : Nat), physFloor ≤ pa' → slotsFloor ≤ sa' →
+      (ptsToUninit (ab 0) 10736 ∗ CliRunResultOwn pl m.Block sretPtr none ∗
+        ptsToUninit storesPtr 320 ∗ openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa' sa' ∗ F) ⊢
+        retPost [])
+    (hB253 :
+      ∀ (kpkRaw : List (BitVec 8)) (kpkBoxPtr kpkSigBuf : BitVec 64),
+        kemPublicKeyDecode kpkKeyRaw = .ok kpkRaw →
+        kpkRaw.length < 2 ^ 63 → kpkBoxPtr ≠ 0#64 → kpkBoxPtr.toNat + kpkRaw.length ≤ 2 ^ 64 →
+        kpkSigBuf ≠ 0#64 → kpkSigBuf.toNat + 64 ≤ 2 ^ 64 →
+        (ctx ∗ OpkStageBHold (ab 0) optId optPk ∗
+          ptsToU64 (ab 0 + 240#64) .full (BitVec.zeroExtend 64 (word32OfBytesLE spkPk.bytes.toList 8)) ∗
+          ptsToU64 (ab 0 + 248#64) .full (word64OfBytesLE spkPk.bytes.toList 24) ∗
+          ptsToU64 (ab 0 + 256#64) .full (word64OfBytesLE spkPk.bytes.toList 16) ∗
+          ptsToU64 (ab 0 + 264#64) .full (word64OfBytesLE spkPk.bytes.toList 0) ∗
+          ptsToU64 (ab 0 + 272#64) .full spkSigBuf ∗
+          ptsToUninit (ab 0 + 280#64) 4 ∗
+          ptsToU64 (ab 0 + 288#64) .full 64#64 ∗ ptsToU64 (ab 0 + 296#64) .full kPtr ∗
+          ptsToUninit (ab 0 + 304#64) 8 ∗
+          ptsToU64 (ab 0 + 312#64) .full kpkSigBuf ∗
+          ptsToU64 (ab 0 + 320#64) .full (BitVec.ofNat 64 kpkRaw.length) ∗
+          ptsToU64 (ab 0 + 328#64) .full 64#64 ∗
+          ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap) ∗
+          ptsToU64 (ab 0 + 344#64) .full 64#64 ∗
+          ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToU32 (ab 0 + 356#64) .full regId ∗
+          ptsToU64 (ab 0 + 360#64) .full sPtr ∗ ptsToU64 (ab 0 + 368#64) .full (BitVec.ofNat 64 sCap) ∗
+          ptsToU64 (ab 0 + 376#64) .full kpkBoxPtr ∗
+          ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+          ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId) ∗
+          ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+          ptsToU64 (ab 0 + 408#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (ab 0 + 416#64) .full rPtr ∗
+          ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+          ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (ab 0 + 436#64) 4 ∗
+          ptsToU64 (ab 0 + 440#64) .full lPtr ∗ ptsToU64 (ab 0 + 448#64) .full (BitVec.ofNat 64 bCap) ∗
+          ptsToU64 (ab 0 + 456#64) .full bPtr ∗ ptsToUninit (ab 0 + 464#64) 16 ∗
+          ptsToU128 (ab 0 + 608#64) .full qTail ∗
+          CliAddressOwn m.Block (ab 0 + 672#64) .full rName rDev ∗
+          ptsToUninit (ab 0 + 1232#64) 48 ∗ ptsToUninit (ab 0 + 5968#64) 48 ∗
+          ptsToUninit (ab 0 + 9136#64) 48 ∗ InitFrame4Gap (ab 0) ∗
+          ptsTo spkSigBuf .full spkSig ∗ m.Block spkSigBuf 64 ∗
+          ptsTo kpkSigBuf .full kpkSig ∗ m.Block kpkSigBuf 64 ∗
+          (if kpkRaw.length = 0 then emp else ptsTo kpkBoxPtr .full kpkRaw ∗ m.Block kpkBoxPtr kpkRaw.length) ∗
+          RawHeapBuf m.Block kCap kPtr ∗ RawHeapBuf m.Block sCap sPtr ∗ RawHeapBuf m.Block rCap rPtr ∗
+          ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
+          ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
+          ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
+          openatCap ∗ fsTreeOwn dqFs tree ∗
+          m.Heap (pa7 - mallocPhysCost 1568 - mallocPhysCost 64)
+            (sa7 - mallocSlotsCost 1568 - mallocSlotsCost 64) ∗ F) ⊢
+          runWpBlock (onExit := onExit) pl ctx maxCallee ab retPost tailPost 253
+            [Val.int .w64 storesPtr, Val.int .w64 sretPtr, Val.int .w64 (BitVec.ofNat 64 lCap),
+             Val.int .w64 (if optId.isSome then 1#64 else 0#64),
+             Val.int .w64 (if optId.isSome then 1#64 else 0#64),
+             Val.int .w64 (BitVec.zeroExtend 64 (word32OfBytesLE spkPk.bytes.toList 12)),
+             Val.int .w64 (BitVec.zeroExtend 64 kpkId),
+             Val.int .w64 (ab 0 + 896#64), Val.int .w64 64#64,
+             Val.int .w64 (word64OfBytesLE ik.publicKey.bytes.toList 16)]) :
+    (ctx ∗ OpkHold (ab 0) optId optPk ∗
+      ptsToU64 (ab 0 + 240#64) .full (BitVec.zeroExtend 64 (word32OfBytesLE spkPk.bytes.toList 8)) ∗
+      ptsToU64 (ab 0 + 248#64) .full (word64OfBytesLE spkPk.bytes.toList 24) ∗
+      ptsToU64 (ab 0 + 256#64) .full (word64OfBytesLE spkPk.bytes.toList 16) ∗
+      ptsToU64 (ab 0 + 264#64) .full (word64OfBytesLE spkPk.bytes.toList 0) ∗
+      ptsToUninit (ab 0 + 272#64) 8 ∗ ptsToUninit (ab 0 + 280#64) 4 ∗
+      ptsToU64 (ab 0 + 288#64) .full 64#64 ∗ ptsToU64 (ab 0 + 296#64) .full kPtr ∗
+      ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+      ptsToU64 (ab 0 + 312#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗
+      ptsToU64 (ab 0 + 320#64) .full (kPtr + 4#64) ∗
+      ptsToU64 (ab 0 + 328#64) .full 64#64 ∗
+      ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap) ∗
+      ptsToU64 (ab 0 + 344#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗
+      ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToU32 (ab 0 + 356#64) .full regId ∗
+      ptsToU64 (ab 0 + 360#64) .full sPtr ∗ ptsToU64 (ab 0 + 368#64) .full (BitVec.ofNat 64 sCap) ∗
+      ptsToU64 (ab 0 + 376#64) .full (sPtr + 4#64) ∗
+      ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+      ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId) ∗
+      ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+      ptsToU64 (ab 0 + 408#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (ab 0 + 416#64) .full rPtr ∗
+      ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+      ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (ab 0 + 436#64) 4 ∗
+      ptsToU64 (ab 0 + 440#64) .full lPtr ∗ ptsToU64 (ab 0 + 448#64) .full (BitVec.ofNat 64 bCap) ∗
+      ptsToU64 (ab 0 + 456#64) .full bPtr ∗ ptsToUninit (ab 0 + 464#64) 16 ∗
+      ptsToU128 (ab 0 + 608#64) .full qTail ∗
+      CliAddressOwn m.Block (ab 0 + 672#64) .full rName rDev ∗
+      ptsToUninit (ab 0 + 1232#64) 48 ∗ ptsToUninit (ab 0 + 5968#64) 48 ∗
+      ptsToUninit (ab 0 + 9136#64) 48 ∗
+      ptsToUninit (ab 0) 224 ∗ ptsToUninit (ab 0 + 480#64) 64 ∗
+      ptsToUninit (ab 0 + 553#64) 55 ∗ ptsToUninit (ab 0 + 624#64) 48 ∗
+      ptsToUninit (ab 0 + 704#64) 248 ∗ ptsToUninit (ab 0 + 959#64) 25 ∗
+      ptsToUninit (ab 0 + 990#64) 242 ∗ ptsToUninit (ab 0 + 1280#64) 4688 ∗
+      ptsToUninit (ab 0 + 6016#64) 3120 ∗ ptsToUninit (ab 0 + 9184#64) 1552 ∗
+      ptsTo spkSigBuf .full spkSig ∗ m.Block spkSigBuf 64 ∗
+      ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile ∗
+      ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗
+      ptsTo rPtr .full regBs ∗ VecU8Tail m.Block rCap rPtr .full regBs ∗
+      ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
+      ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
+      ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa7 sa7 ∗ F) ⊢
+      runWpBlock (onExit := onExit) pl ctx maxCallee ab retPost tailPost 235
+        [Val.int .w64 storesPtr, Val.int .w64 sretPtr, Val.int .w64 (BitVec.ofNat 64 lCap),
+         Val.int .w64 (BitVec.ofNat 64 opkFile.length), Val.int .w64 spkSigBuf,
+         Val.int .w64 (BitVec.zeroExtend 64 (word32OfBytesLE spkPk.bytes.toList 12)),
+         Val.int .w64 (BitVec.zeroExtend 64 kpkId), Val.int .w64 (ab 0 + 896#64),
+         Val.int .w64 64#64, Val.int .w64 (word64OfBytesLE ik.publicKey.bytes.toList 16)] := by
+  have hAbBnd : (ab 0).toNat + 10736 ≤ 2 ^ 64 := by have := hAb.2.2.2; omega
+  have hpl_d : CliStoresDropPlacement pl := hpl.storesDrop
+  have hctx_d : ctx ⊢ CliStoresDropLoadedCtx pl := cliAllLoadedCtx_to_storesDrop hctx
+  have hctx_mc : ctx ⊢ AtomSep.ObjLink.CodeAtomLoaded VerifiedLibraries.MuslRust.memcpyAtom pl :=
+    hrm_to_memcpy hctx
+  have hKpkEq := splitSigned_eq hkpkSplit
+  have hKpkBnd : kPtr.toNat + kpkFile.length ≤ 2 ^ 64 := by omega
+  have hKpkKey63 : kpkKeyRaw.length < 2 ^ 63 := by omega
+  have hKpkKeyBnd : (kPtr + 4#64).toNat + kpkKeyRaw.length ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+  have hKpkSigBnd : (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length).toNat + 64 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl,
+        BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+        Nat.mod_eq_of_lt (by omega)]; omega
+  have h1232Bnd48 : (ab 0 + 1232#64).toNat + 48 ≤ 2 ^ 64 := by
+    rw [BitVec.toNat_add, show (1232#64 : BitVec 64).toNat = 1232 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
+  have h1232Bnd24 : (ab 0 + 1232#64).toNat + 24 ≤ 2 ^ 64 := by omega
+  have hPtsKpkSplit := ptsTo_splitSigned_parts hkpkSplit hKpkBnd
+  rw [hPtsKpkSplit]
+  dsimp only [runWpBlock]; prog_enter; v5_ipm_do (prog_steps 8)
+  have hKemOk := deps.kem_pub_deserialize_ok (ab 0 + 1232#64) (kPtr + 4#64) .full kpkKeyRaw pa7 sa7
+  refine Entails.trans ?_
+    (run_wp_abi_1 (onExit := onExit) (pl := pl) (ctx := ctx) (maxCallee := maxCallee) (ab := ab)
+      (xs := [ab 0 + 1232#64, kPtr + 4#64, BitVec.ofNat 64 kpkKeyRaw.length])
+      (abi := kemPublicKeyDeserializeSpec m (ab 0 + 1232#64) (kPtr + 4#64) .full kpkKeyRaw pa7 sa7)
+      71 8 3 (by dsimp only [kemPublicKeyDeserializeSpec]; omega) hKemOk (runSymAddr_71 pl) (by decide)
+      rfl rfl (fun _ => rfl) (fun _ _ => rfl))
+  dsimp only [kemPublicKeyDeserializeSpec, runRegsOfGprs, List.getD, List.getElem?_cons_zero,
+    List.getElem?_cons_succ, Option.getD]
+  refine Entails.trans (by sep_perm :
+    _ ⊢ (ptsToUninit (ab 0 + 1232#64) 48 ∗ ptsTo (kPtr + 4#64) .full kpkKeyRaw ∗ m.Heap pa7 sa7) ∗ _) ?_
+  refine sepConj_mono (pure_sepConj_intro_left
+    ⟨rfl, rfl, rfl, hKpkKey63, h1232Bnd48, hKpkKeyBnd, by omega, by omega⟩ Entails.rfl)
+    (AtomSep.sepForall_intro fun _ => AtomSep.sepImp_intro ?_)
+  dsimp only [runWpOps]
+  cases hkem : kemPublicKeyDecode kpkKeyRaw with
+  | error err =>
+    dsimp only [ResultNeg2Own]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ Protocol.DefsLayout.SignalProtocolErrorOwn m.Block (ab 0 + 1232#64) .full err ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ (Entails.trans (speOwn_to_any m.Block _ .full err)
+      (speAnyOwn_detach6 m.Block (ab 0 + 1232#64)))) ?_
+    refine sepExists_l fun w0 => sepExists_l fun w1 => sepExists_l fun w2 =>
+      sepExists_l fun w3 => sepExists_l fun w4 => sepExists_l fun w5 =>
+      pure_l fun ⟨_, hw0Ne2, _⟩ => ?_
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    v5_ipm_do (repeat (first | prog_pure | prog_load | prog_store)); dsimp only [wpOps]; prog_term
+    have hw0Add2 : (w0 + 2#64 == 0#64) = false := by
+      cases hEq : (w0 + 2#64 == 0#64) with
+      | false => rfl
+      | true =>
+        exfalso; apply hw0Ne2
+        have hZ : w0 + 2#64 = 0#64 := beq_iff_eq.mp hEq
+        calc w0 = (w0 + 2#64) - 2#64 := by bv_omega
+          _ = 0#64 - 2#64 := by rw [hZ]
+          _ = resultOkNeg2Word := by decide
+    simp only [hw0Add2, Bool.not_false, ↓reduceIte]
+    -- Rejoin `kpkFile`, forget `OpkHold`, `240..272`, unused slots, `spkSig` bytes, and `k,s,r,b` tails.
+    have hForg240 : (ptsToU64 (ab 0 + 240#64) .full (BitVec.zeroExtend 64 (word32OfBytesLE spkPk.bytes.toList 8)) ∗
+        ptsToU64 (ab 0 + 248#64) .full (word64OfBytesLE spkPk.bytes.toList 24) ∗
+        ptsToU64 (ab 0 + 256#64) .full (word64OfBytesLE spkPk.bytes.toList 16) ∗
+        ptsToU64 (ab 0 + 264#64) .full (word64OfBytesLE spkPk.bytes.toList 0)) ⊢
+        |==> ptsToUninit (ab 0 + 240#64) 32 := by
+      refine Entails.trans (by sep_perm :
+        _ ⊢ (ptsToU64 (ab 0 + 240#64) .full (BitVec.zeroExtend 64 (word32OfBytesLE spkPk.bytes.toList 8)) ∗
+              ptsToU64 (ab 0 + 248#64) .full (word64OfBytesLE spkPk.bytes.toList 24)) ∗
+            (ptsToU64 (ab 0 + 256#64) .full (word64OfBytesLE spkPk.bytes.toList 16) ∗
+              ptsToU64 (ab 0 + 264#64) .full (word64OfBytesLE spkPk.bytes.toList 0))) ?_
+      refine Entails.trans (sepConj_mono (bupd_forget_u64_2 (ab 0 + 240#64) _ _)
+        (bupd_forget_u64_2 (ab 0 + 256#64) _ _)) (Entails.trans (bupd_merge _ _) (bupd_mono ?_))
+      have hEq : ptsToUninit (ab 0 + 240#64) 32 =
+          ptsToUninit (ab 0 + 240#64) 16 ∗ ptsToUninit (ab 0 + 256#64) 16 := by
+        rw [ptsToUninit_add (addr := ab 0 + 240#64) (m := 16) (n := 16) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      exact Entails.of_eq hEq.symm
+    have hForgMid : (ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+        ptsToU64 (ab 0 + 312#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗
+        ptsToU64 (ab 0 + 328#64) .full 64#64 ∗
+        ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToU32 (ab 0 + 356#64) .full regId ∗
+        ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+        ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId) ∗
+        ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+        ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+        ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (ab 0 + 436#64) 4) ⊢
+        |==> (ptsToUninit (ab 0 + 304#64) 16 ∗ ptsToUninit (ab 0 + 328#64) 8 ∗
+              ptsToUninit (ab 0 + 352#64) 8 ∗ ptsToUninit (ab 0 + 384#64) 8 ∗
+              ptsToUninit (ab 0 + 392#64) 8 ∗ ptsToUninit (ab 0 + 400#64) 8 ∗
+              ptsToUninit (ab 0 + 424#64) 8 ∗ ptsToUninit (ab 0 + 432#64) 8) := by
+      refine Entails.trans (by sep_perm :
+        _ ⊢ ((ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+              ptsToU64 (ab 0 + 312#64) .full (BitVec.ofNat 64 kpkKeyRaw.length)) ∗
+            ptsToU64 (ab 0 + 328#64) .full 64#64 ∗ ptsToU32 (ab 0 + 356#64) .full regId ∗
+            ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+            ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId) ∗
+            ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+            ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+            ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32)) ∗ _) ?_
+      refine Entails.trans (sepConj_mono_left _
+        (Entails.trans (sepConj_mono (bupd_forget_u64_2 (ab 0 + 304#64) _ _)
+          (sepConj_mono (bupd_forget_u64 (ab 0 + 328#64) _)
+            (sepConj_mono (bupd_forget_u32 (ab 0 + 356#64) _)
+              (sepConj_mono (bupd_forget_u64 (ab 0 + 384#64) _)
+                (sepConj_mono (bupd_forget_u64 (ab 0 + 392#64) _)
+                  (sepConj_mono (bupd_forget_u64 (ab 0 + 400#64) _)
+                    (sepConj_mono (bupd_forget_u64 (ab 0 + 424#64) _) (bupd_forget_u32 (ab 0 + 432#64) _))))))))
+          (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))))))
+            (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))))))
+              (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))))
+                (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))))
+                  (Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))
+                    (Entails.trans (sepConj_mono_right _ (bupd_merge _ _)) (bupd_merge _ _)))))))))
+        (Entails.trans (AtomSep.bupd_frame_r _ _) (bupd_mono ?_))
+      have hE1 : ptsToUninit (ab 0 + 352#64) 8 = ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToUninit (ab 0 + 356#64) 4 := by
+        rw [ptsToUninit_add (addr := ab 0 + 352#64) (m := 4) (n := 4) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      have hE2 : ptsToUninit (ab 0 + 432#64) 8 = ptsToUninit (ab 0 + 432#64) 4 ∗ ptsToUninit (ab 0 + 436#64) 4 := by
+        rw [ptsToUninit_add (addr := ab 0 + 432#64) (m := 4) (n := 4) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      rw [hE1, hE2]; sep_perm
+    have hSpkSigLen : spkSig.length = 64 := hSpkSig64
+    refine Entails.trans (by dsimp only [Val.encodeLE, Val.as64]; rw [← BitVec.add_assoc kPtr]; sep_perm :
+      _ ⊢ (ptsTo kPtr .full (kpkFile.take 4) ∗ ptsTo (kPtr + 4#64) .full kpkKeyRaw ∗
+          ptsTo (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) .full kpkSig) ∗ _) ?_
+    rw [← hPtsKpkSplit]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (OpkHold (ab 0) optId optPk ∗
+          (ptsToU64 (ab 0 + 240#64) .full (BitVec.zeroExtend 64 (word32OfBytesLE spkPk.bytes.toList 8)) ∗
+            ptsToU64 (ab 0 + 248#64) .full (word64OfBytesLE spkPk.bytes.toList 24) ∗
+            ptsToU64 (ab 0 + 256#64) .full (word64OfBytesLE spkPk.bytes.toList 16) ∗
+            ptsToU64 (ab 0 + 264#64) .full (word64OfBytesLE spkPk.bytes.toList 0)) ∗
+          (ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+            ptsToU64 (ab 0 + 312#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗
+            ptsToU64 (ab 0 + 328#64) .full 64#64 ∗
+            ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToU32 (ab 0 + 356#64) .full regId ∗
+            ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+            ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId) ∗
+            ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+            ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+            ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (ab 0 + 436#64) 4) ∗
+          ptsTo spkSigBuf .full spkSig ∗
+          (ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile) ∗
+          (ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile) ∗
+          (ptsTo rPtr .full regBs ∗ VecU8Tail m.Block rCap rPtr .full regBs) ∗
+          (ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir)) ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _
+      (Entails.trans (sepConj_mono (bupd_forget_opkHold (ab 0) optId optPk)
+        (Entails.trans (sepConj_mono hForg240
+          (Entails.trans (sepConj_mono hForgMid
+            (Entails.trans (sepConj_mono (bupd_forget_bytes spkSigBuf spkSig hSpkSigLen)
+              (Entails.trans (sepConj_mono (bupd_vecTail_to_raw m.Block kCap kPtr kpkFile hkLe hkNe)
+                (Entails.trans (sepConj_mono (bupd_vecTail_to_raw m.Block sCap sPtr spkFile hsLe hsNe)
+                  (Entails.trans (sepConj_mono (bupd_vecTail_to_raw m.Block rCap rPtr regBs hrLe hrNe)
+                    (bupd_vecTail_to_raw m.Block bCap bPtr bundleDir hbLe hbNe)) (bupd_merge _ _)))
+                  (bupd_merge _ _))) (bupd_merge _ _))) (bupd_merge _ _))) (bupd_merge _ _)))
+          (bupd_merge _ _))) (bupd_merge _ _))) ?_
+    refine @bupd_elim_l _ _ _ (elimBupd_runWpBlock_of_head_ok 243 (by decide) _) ?_
+    refine Entails.trans (by sep_perm : _ ⊢ ctx ∗ _) (Entails.trans (AtomSep.sepConj_elim_right _ _) ?_)
+    have hPack3Gap : (ptsToUninit (ab 0) 224 ∗ ptsToUninit (ab 0 + 240#64) 32 ∗
+        ptsToUninit (ab 0 + 480#64) 64 ∗ ptsToUninit (ab 0 + 553#64) 55 ∗
+        ptsToUninit (ab 0 + 624#64) 48 ∗ ptsToUninit (ab 0 + 704#64) 248 ∗
+        ptsToUninit (ab 0 + 959#64) 25 ∗ ptsToUninit (ab 0 + 990#64) 242 ∗
+        ptsToUninit (ab 0 + 1280#64) 4688 ∗ ptsToUninit (ab 0 + 6016#64) 3120 ∗
+        ptsToUninit (ab 0 + 9184#64) 1552) ⊢ InitFrame3Gap (ab 0) := by
+      unfold InitFrame3Gap; sep_perm
+    exact Entails.trans (by sep_perm)
+      (Entails.trans (sepConj_mono_left _ hPack3Gap)
+        (Entails.trans (by sep_perm)
+          (run_b243_kpk_err_ok m storesPtr sretPtr spkSigBuf kPtr sPtr rPtr lPtr bPtr
+            kCap sCap rCap lCap bCap qTail w0 w1 w2 w3 w4 w5 rName lName rDev st
+            (pa7 - mallocPhysCost 1568) (sa7 - mallocSlotsCost 1568)
+            (openatCap ∗ fsTreeOwn dqFs tree ∗ F)
+            hpl_d hctx_d hrt hm hAbBnd hsret (by omega) hSpkSigNe hk63 hs63 hr63 hlLe hl63 hlNe hb63
+            (Entails.trans (by sep_perm)
+              (hErr ⟨err, hkem⟩ (pa7 - mallocPhysCost 1568) (sa7 - mallocSlotsCost 1568) hPaFl hSaFl)))))
+  | ok kpkRaw =>
+    dsimp only [ResultNeg2Own, RustBoxSliceOwn]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (∃ₛ pad24 : List (BitVec 8),
+          ⌜(ab 0 + 1232#64).toNat + 48 ≤ 2 ^ 64 ∧ 16 ≤ 40 ∧ pad24.length = 40 - 16⌝ ∗
+          ptsToU64 (ab 0 + 1232#64) .full resultOkNeg2Word ∗
+          (∃ₛ kpkBoxPtr : BitVec 64,
+            ⌜(ab 0 + 1232#64 + 8#64).toNat + 16 ≤ 2 ^ 64 ∧ kpkRaw.length < 2 ^ 63 ∧
+              kpkBoxPtr ≠ 0#64 ∧ kpkBoxPtr.toNat + kpkRaw.length ≤ 2 ^ 64⌝ ∗
+            ptsToU64 (ab 0 + 1232#64 + 8#64) .full kpkBoxPtr ∗
+            ptsToU64 (ab 0 + 1232#64 + 8#64 + 8#64) .full (BitVec.ofNat 64 kpkRaw.length) ∗
+            (if kpkRaw.length = 0 then emp
+             else ptsTo kpkBoxPtr .full kpkRaw ∗ (if Dfrac.full = Dfrac.full then m.Block kpkBoxPtr kpkRaw.length else emp))) ∗
+          ptsTo (ab 0 + 1232#64 + BitVec.ofNat 64 (8 + 16)) .full pad24) ∗ _) ?_
+    refine sepExists_l fun pad24 => pure_l fun ⟨_, _, hpad24⟩ => ?_
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (∃ₛ kpkBoxPtr : BitVec 64,
+          ⌜(ab 0 + 1232#64 + 8#64).toNat + 16 ≤ 2 ^ 64 ∧ kpkRaw.length < 2 ^ 63 ∧
+            kpkBoxPtr ≠ 0#64 ∧ kpkBoxPtr.toNat + kpkRaw.length ≤ 2 ^ 64⌝ ∗
+          ptsToU64 (ab 0 + 1232#64 + 8#64) .full kpkBoxPtr ∗
+          ptsToU64 (ab 0 + 1232#64 + 8#64 + 8#64) .full (BitVec.ofNat 64 kpkRaw.length) ∗
+          (if kpkRaw.length = 0 then emp
+           else ptsTo kpkBoxPtr .full kpkRaw ∗ (if Dfrac.full = Dfrac.full then m.Block kpkBoxPtr kpkRaw.length else emp))) ∗ _) ?_
+    refine sepExists_l fun kpkBoxPtr => pure_l fun ⟨_, hKpkRaw63, hKpkBoxNe, hKpkBoxBnd⟩ => ?_
+    simp only [↓reduceIte, BitVec.add_assoc, BitVec.reduceAdd]
+    v5_ipm_do (repeat (first | prog_pure | prog_load | prog_store)); dsimp only [wpOps]; prog_term
+    simp only [show (!(resultOkNeg2Word + 2#64 == 0#64)) = false by decide,
+      Bool.false_eq_true, ↓reduceIte]
+    -- Enter `B236`: forget `1232..1280` (`kemOk`) → `24 + 24`, call `try_allocate_in(ab 0 + 1232, 64, 1, 1)`.
+    prog_enter; v5_ipm_do (prog_steps 7)
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (ptsToU64 (ab 0 + 1232#64) .full resultOkNeg2Word ∗
+          ptsToU64 (ab 0 + 1240#64) .full kpkBoxPtr ∗
+          ptsToU64 (ab 0 + 1248#64) .full (BitVec.ofNat 64 kpkRaw.length) ∗
+          ptsTo (ab 0 + 1256#64) .full pad24) ∗ _) ?_
+    refine Entails.trans (sepConj_mono_left _ (by
+      have h := bupd_forget_1232_48_kemOk (ab 0 + 1232#64) resultOkNeg2Word kpkBoxPtr
+        (BitVec.ofNat 64 kpkRaw.length) pad24 hpad24
+      simp only [BitVec.add_assoc, BitVec.reduceAdd] at h; exact h)) ?_
+    refine @bupd_elim_l _ _ _ (MainRun1a.run_wpOps_elimBupd_call (by decide)) ?_
+    have hTaOk := cli_try_allocate_in_fresh_atom_ok m (ab 0 + 1232#64) 64 1 1
+      (pa7 - mallocPhysCost 1568) (sa7 - mallocSlotsCost 1568)
+      hpl.parse (cliAllLoadedCtx_to_parse hctx) hrt hm
+    refine Entails.trans ?_
+      (run_wp_abi_0 (onExit := onExit) (pl := pl) (ctx := ctx) (maxCallee := maxCallee) (ab := ab)
+        (xs := [ab 0 + 1232#64, 64#64, 1#64, 1#64])
+        (abi := cliTryAllocateInFreshSpec m.Heap m.Block (ab 0 + 1232#64) 64 1 1
+          (pa7 - mallocPhysCost 1568) (sa7 - mallocSlotsCost 1568) m.mallocStackNeed)
+        70 1 4 (by dsimp only [cliTryAllocateInFreshSpec]; omega) hTaOk (runSymAddr_70 pl) (by decide)
+        rfl rfl (fun _ => rfl) (fun _ _ => rfl))
+    dsimp only [cliTryAllocateInFreshSpec, runRegsOfGprs, List.getD, List.getElem?_cons_zero,
+      List.getElem?_cons_succ, Option.getD]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (ptsToUninit (ab 0 + 1232#64) 24 ∗
+          m.Heap (pa7 - mallocPhysCost 1568) (sa7 - mallocSlotsCost 1568)) ∗ _) ?_
+    refine sepConj_mono (pure_sepConj_intro_left
+      ⟨rfl, rfl, rfl, rfl, h1232Bnd24, by decide, by decide, Or.inl rfl, by decide, by decide,
+       by decide, by simp only [Nat.one_mul]; omega, by simp only [Nat.one_mul]; omega⟩ Entails.rfl) (AtomSep.sepImp_intro ?_)
+    dsimp only [runWpOps]
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (∃ₛ newPtr : BitVec 64,
+          ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧ newPtr.toNat + 1 * 64 ≤ USER_VA_LIMIT ∧
+            newPtr.toNat + 1 * 64 ≤ 2 ^ 64⌝ ∗
+          ptsToU64 (ab 0 + 1232#64) .full 0#64 ∗
+          ptsToU64 (ab 0 + 1232#64 + 8#64) .full 64#64 ∗
+          ptsToU64 (ab 0 + 1232#64 + 16#64) .full newPtr ∗
+          ptsToUninit newPtr (1 * 64) ∗ m.Block newPtr (1 * 64) ∗
+          m.Heap (pa7 - mallocPhysCost 1568 - mallocPhysCost (1 * 64))
+            (sa7 - mallocSlotsCost 1568 - mallocSlotsCost (1 * 64))) ∗ _) ?_
+    refine sepExists_l fun kpkSigBuf => pure_l fun ⟨hKsigNe, _, _, hKsigBnd⟩ => ?_
+    simp only [Nat.one_mul, BitVec.add_assoc, BitVec.reduceAdd] at hKsigBnd ⊢
+    v5_ipm_do (repeat (first | prog_pure | prog_load | prog_store)); dsimp only [wpOps]; prog_term
+    simp only [show (0#64 - 1#64 == 0#64) = false by decide, Bool.false_eq_true, ↓reduceIte]
+    -- `B237 → B238 (memcpy 64 B) → B239`.
+    prog_enter; v5_ipm_do (repeat (first | prog_pure | prog_load | prog_store)); dsimp only [wpOps]; prog_term
+    prog_enter; v5_ipm_do (prog_steps 7)
+    refine Entails.trans (by rw [← BitVec.add_assoc kPtr]; sep_perm :
+      _ ⊢ ptsToUninit kpkSigBuf 64 ∗
+          ptsTo (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) .full kpkSig ∗ _) ?_
+    refine run_call_memcpy kpkSigBuf (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) .full kpkSig 64 _
+      hpl.hrm hctx_mc hKpkEq.2.2.1 hKsigBnd hKpkSigBnd (by decide)
+      (by simp [ProofLib.V4.envGetList, BitVec.add_assoc]) ?_
+    dsimp only [runWpOps, wpOps]; prog_term
+    -- Rejoin `kpkFile`, carve `704..952` for `B240`, and branch on `opkFile.length == 0` in `B239`.
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (ptsTo kPtr .full (kpkFile.take 4) ∗ ptsTo (kPtr + 4#64) .full kpkKeyRaw ∗
+          ptsTo (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) .full kpkSig) ∗
+        ptsToUninit (ab 0 + 704#64) 248 ∗ _) ?_
+    rw [← hPtsKpkSplit]
+    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_left _ (carve_704_for_stageB (ab 0)))) ?_
+    prog_enter; v5_ipm_do (repeat prog_pure); dsimp only [wpOps]; prog_term
+    rcases hOptRel with ⟨hEmpty, rfl, rfl⟩ | ⟨opkId, opkPk, hNe, rfl, rfl⟩
+    · -- `opkFile = []` → `B252 → B253`.
+      subst hEmpty
+      simp only [List.length_nil, show (BitVec.ofNat 64 0 == 0#64) = true by decide, ↓reduceIte]
+      prog_enter; v5_ipm_do (repeat prog_pure); dsimp only [wpOps]; prog_term
+      -- Forget `1232..1280`, `304`, and `k, s, r` tails to `RawHeapBuf`; repack `OpkStageBHold none none` & `InitFrame4Gap`.
+      dsimp only [OpkHold]
+      refine Entails.trans (by sep_perm :
+        _ ⊢ ((ptsToU64 (ab 0 + 1232#64) .full 0#64 ∗ ptsToU64 (ab 0 + 1240#64) .full 64#64 ∗
+              ptsToU64 (ab 0 + 1248#64) .full kpkSigBuf ∗ ptsToUninit (ab 0 + 1256#64) 24) ∗
+            ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+            (ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile) ∗
+            (ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile) ∗
+            (ptsTo rPtr .full regBs ∗ VecU8Tail m.Block rCap rPtr .full regBs)) ∗ _) ?_
+      refine Entails.trans (sepConj_mono_left _
+        (Entails.trans (sepConj_mono (by
+            have h := bupd_forget_1232_48_tryAlloc (ab 0 + 1232#64) 0#64 64#64 kpkSigBuf
+            simp only [BitVec.add_assoc, BitVec.reduceAdd] at h; exact h)
+          (Entails.trans (sepConj_mono (bupd_forget_u64 (ab 0 + 304#64) _)
+            (Entails.trans (sepConj_mono (bupd_vecTail_to_raw m.Block kCap kPtr kpkFile hkLe hkNe)
+              (Entails.trans (sepConj_mono (bupd_vecTail_to_raw m.Block sCap sPtr spkFile hsLe hsNe)
+                (bupd_vecTail_to_raw m.Block rCap rPtr regBs hrLe hrNe)) (bupd_merge _ _)))
+              (bupd_merge _ _))) (bupd_merge _ _))) (bupd_merge _ _))) ?_
+      refine @bupd_elim_l _ _ _ (elimBupd_runWpBlock_of_head_ok 253 (by decide) _) ?_
+      refine Entails.trans (by sep_perm :
+        _ ⊢ (ptsToUninit (ab 0) 224 ∗
+            ptsToUninit (ab 0 + 480#64) 64 ∗ ptsToUninit (ab 0 + 544#64) 9 ∗ ptsToUninit (ab 0 + 553#64) 55 ∗
+            ptsToUninit (ab 0 + 624#64) 48 ∗
+            ptsToUninit (ab 0 + 704#64) 64 ∗ ptsToUninit (ab 0 + 774#64) 26 ∗ ptsToUninit (ab 0 + 809#64) 87 ∗
+            ptsToUninit (ab 0 + 903#64) 49 ∗ ptsToUninit (ab 0 + 952#64) 7 ∗ ptsToUninit (ab 0 + 959#64) 25 ∗
+            ptsToUninit (ab 0 + 984#64) 6 ∗ ptsToUninit (ab 0 + 990#64) 242 ∗
+            ptsToUninit (ab 0 + 1280#64) 4688 ∗ ptsToUninit (ab 0 + 6016#64) 3120 ∗
+            ptsToUninit (ab 0 + 9184#64) 1552) ∗ _) ?_
+      refine Entails.trans (sepConj_mono_left _ (merge_frame4_gap (ab 0))) ?_
+      exact Entails.trans (by dsimp only [OpkStageBHold, Val.encodeLE, Val.as64]; sep_perm)
+        (hB253 kpkRaw kpkBoxPtr kpkSigBuf hkem hKpkRaw63 hKpkBoxNe hKpkBoxBnd hKsigNe hKsigBnd)
+    · -- `opkFile ≠ []` → `B240 → B253`.
+      have hLenPos : 0 < opkFile.length := List.length_pos_of_ne_nil hNe
+      have hLenNe0 : (BitVec.ofNat 64 opkFile.length == 0#64) = false := by
+        cases hEq : (BitVec.ofNat 64 opkFile.length == 0#64) with
+        | false => rfl
+        | true =>
+          have h0 : (BitVec.ofNat 64 opkFile.length).toNat = 0 := by rw [beq_iff_eq.mp hEq]; rfl
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hoLt64] at h0; omega
+      simp only [hLenNe0, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [OpkHold]
+      refine Entails.trans (by sep_perm :
+        _ ⊢ (∃ₛ (b0 b1 b2 b3 b4 b5 b6 b7 b8 : BitVec 8) (w9 : BitVec 32) (h13 : BitVec 16)
+              (q15 q23 : BitVec 64) (b31 : BitVec 8),
+            ⌜opkPk.bytes.toList = [b0, b1, b2, b3, b4, b5, b6] ++ [b7] ++ [b8] ++
+                leBytes32 w9 ++ leBytes16 h13 ++ leBytes64 q15 ++ leBytes64 q23 ++ [b31]⌝ ∗
+            ptsToU32 (ab 0 + 224#64) .full (b8.zeroExtend 32) ∗
+            ptsToU32 (ab 0 + 228#64) .full (b7.zeroExtend 32) ∗
+            ptsToU64 (ab 0 + 232#64) .full q15 ∗
+            ptsToU32 (ab 0 + 284#64) .full opkId ∗
+            ptsToU64 (ab 0 + 544#64) .full q23 ∗
+            ptsToU8 (ab 0 + 552#64) .full b31 ∗
+            ptsTo (ab 0 + 952#64) .full [b0, b1, b2, b3, b4, b5, b6] ∗
+            ptsToU32 (ab 0 + 984#64) .full w9 ∗
+            ptsToU16 (ab 0 + 988#64) .full h13) ∗ _) ?_
+      refine sepExists_l fun b0 => sepExists_l fun b1 => sepExists_l fun b2 => sepExists_l fun b3 =>
+        sepExists_l fun b4 => sepExists_l fun b5 => sepExists_l fun b6 => sepExists_l fun b7 =>
+        sepExists_l fun b8 => sepExists_l fun w9 => sepExists_l fun h13 => sepExists_l fun q15 =>
+        sepExists_l fun q23 => sepExists_l fun b31 => pure_l fun hOpkEq => ?_
+      -- Split `952..959` (`[b0..b6]`) for the two overlapping u32 loads at `952` and `955`!
+      have hSplit952a : ptsTo (ab 0 + 952#64) .full [b0, b1, b2, b3, b4, b5, b6] =
+          ptsToU32 (ab 0 + 952#64) .full (ofLe32 b0 b1 b2 b3) ∗ ptsTo (ab 0 + 956#64) .full [b4, b5, b6] := by
+        dsimp only [ptsToU32]; rw [leBytes32_ofLe32]
+        simpa [BitVec.add_assoc, BitVec.reduceAdd] using
+          ptsTo_append (addr := ab 0 + 952#64) (dq := .full) (bs1 := [b0, b1, b2, b3]) (bs2 := [b4, b5, b6]) (by simp)
+      have hSplit952b : ptsToU32 (ab 0 + 952#64) .full (ofLe32 b0 b1 b2 b3) ∗ ptsTo (ab 0 + 956#64) .full [b4, b5, b6] =
+          ptsTo (ab 0 + 952#64) .full [b0, b1, b2] ∗ ptsToU32 (ab 0 + 955#64) .full (ofLe32 b3 b4 b5 b6) := by
+        rw [← hSplit952a]
+        dsimp only [ptsToU32]; rw [leBytes32_ofLe32]
+        simpa [BitVec.add_assoc, BitVec.reduceAdd] using
+          ptsTo_append (addr := ab 0 + 952#64) (dq := .full) (bs1 := [b0, b1, b2]) (bs2 := [b3, b4, b5, b6]) (by simp)
+      have hSplit896 : ptsToUninit (ab 0 + 896#64) 7 ⊢
+          ptsToUninit (ab 0 + 896#64) 4 ∗ ptsToUninit (ab 0 + 900#64) 3 :=
+        Entails.of_eq (by
+          rw [ptsToUninit_add (addr := ab 0 + 896#64) (m := 4) (n := 3) (by decide)]
+          simp only [BitVec.add_assoc, BitVec.reduceAdd])
+      have hSplit768 : ptsToUninit (ab 0 + 768#64) 6 ⊢
+          ptsToUninit (ab 0 + 768#64) 4 ∗ ptsToUninit (ab 0 + 772#64) 2 :=
+        Entails.of_eq (by
+          rw [ptsToUninit_add (addr := ab 0 + 768#64) (m := 4) (n := 2) (by decide)]
+          simp only [BitVec.add_assoc, BitVec.reduceAdd])
+      have hSplit800 : ptsToUninit (ab 0 + 800#64) 9 ⊢
+          ptsToUninit (ab 0 + 800#64) 8 ∗ ptsToUninit (ab 0 + 808#64) 1 :=
+        Entails.of_eq (by
+          rw [ptsToUninit_add (addr := ab 0 + 800#64) (m := 8) (n := 1) (by decide)]
+          simp only [BitVec.add_assoc, BitVec.reduceAdd])
+      refine Entails.trans (by sep_perm :
+        _ ⊢ ptsToUninit (ab 0 + 896#64) 7 ∗ ptsToUninit (ab 0 + 768#64) 6 ∗
+          ptsToUninit (ab 0 + 800#64) 9 ∗ _) ?_
+      refine Entails.trans (sepConj_mono hSplit896 (sepConj_mono hSplit768 (sepConj_mono hSplit800 Entails.rfl))) ?_
+      rw [hSplit952a]
+      -- `B240`: first 3 ops load `952` (`ofLe32 b0 b1 b2 b3`), then re-chunk `952` to `955` for op 5 (`ofLe32 b3 b4 b5 b6`)!
+      prog_enter; v5_ipm_do (prog_steps 3)
+      refine Entails.trans (by sep_perm :
+        _ ⊢ (ptsToU32 (ab 0 + 952#64) .full (ofLe32 b0 b1 b2 b3) ∗ ptsTo (ab 0 + 956#64) .full [b4, b5, b6]) ∗ _) ?_
+      rw [hSplit952b]
+      -- Next 14 ops through `store .w32` at `896` (`[b0, b1, b2, b3]`), then re-chunk `896..900` → `896..899 + 899..903`!
+      v5_ipm_do (prog_steps 14)
+      have hAsInt32 : ∀ v : BitVec 32, Val.asInt W.w32 (Val.int W.w32 v) = v := fun _ => rfl
+      have hAsInt16 : ∀ v : BitVec 16, Val.asInt W.w16 (Val.int W.w16 v) = v := fun _ => rfl
+      have hAsInt8 : ∀ v : BitVec 8, Val.asInt W.w8 (Val.int W.w8 v) = v := fun _ => rfl
+      have hTr32 : ∀ v : BitVec 32, BitVec.truncate 32 (BitVec.zeroExtend 64 v) = v := fun v => by
+        apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+      have hTr16 : ∀ v : BitVec 16, BitVec.truncate 16 (BitVec.zeroExtend 64 v) = v := fun v => by
+        apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+      have hTr8 : ∀ v : BitVec 8, BitVec.truncate 8 (BitVec.zeroExtend 64 v) = v := fun v => by
+        apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+      have hRe896 : (ptsToU32 (ab 0 + 896#64) .full (ofLe32 b0 b1 b2 b3) ∗ ptsToUninit (ab 0 + 900#64) 3) ⊢
+          |==> (ptsTo (ab 0 + 896#64) .full [b0, b1, b2] ∗ ptsToUninit (ab 0 + 899#64) 4) := by
+        have hS : ptsToU32 (ab 0 + 896#64) .full (ofLe32 b0 b1 b2 b3) =
+            ptsTo (ab 0 + 896#64) .full [b0, b1, b2] ∗ ptsTo (ab 0 + 899#64) .full [b3] := by
+          dsimp only [ptsToU32]; rw [leBytes32_ofLe32]
+          simpa [BitVec.add_assoc, BitVec.reduceAdd] using
+            ptsTo_append (addr := ab 0 + 896#64) (dq := .full) (bs1 := [b0, b1, b2]) (bs2 := [b3]) (by simp)
+        rw [hS]
+        refine Entails.trans (by sep_perm :
+          _ ⊢ ptsTo (ab 0 + 896#64) .full [b0, b1, b2] ∗
+              (ptsTo (ab 0 + 899#64) .full [b3] ∗ ptsToUninit (ab 0 + 900#64) 3)) ?_
+        refine Entails.trans (sepConj_mono_right _
+          (Entails.trans (sepConj_mono_left _ (bupd_forget_bytes (ab 0 + 899#64) [b3] rfl))
+            (Entails.trans (AtomSep.bupd_frame_r _ _) (bupd_mono ?_)))) (AtomSep.bupd_frame_l _ _)
+        have hEq : ptsToUninit (ab 0 + 899#64) 4 = ptsToUninit (ab 0 + 899#64) 1 ∗ ptsToUninit (ab 0 + 900#64) 3 := by
+          rw [ptsToUninit_add (addr := ab 0 + 899#64) (m := 1) (n := 3) (by decide)]
+          simp only [BitVec.add_assoc, BitVec.reduceAdd]
+        exact Entails.of_eq hEq.symm
+      refine Entails.trans (by dsimp only [Val.encodeLE]; simp only [hAsInt32]; sep_perm :
+        _ ⊢ (ptsToU32 (ab 0 + 896#64) .full (ofLe32 b0 b1 b2 b3) ∗ ptsToUninit (ab 0 + 900#64) 3) ∗ _) ?_
+      refine Entails.trans (sepConj_mono_left _ hRe896) ?_
+      refine @bupd_elim_l _ _ _ (MainRun1b.elimBupd_runWpOps_of_pureThenBupd _ _ (by decide)) ?_
+      -- Finish remaining ops of `B240` → `B253`.
+      v5_ipm_do (repeat (first | prog_pure | prog_load | prog_store)); dsimp only [wpOps]; prog_term
+      -- Join `896..903`, forget `544..553`, `952..959`, `984..990`, `1232..1280`, `304`, and `k,s,r` tails!
+      have hJoin896 : ptsTo (ab 0 + 896#64) .full [b0, b1, b2] ∗
+          ptsToU32 (ab 0 + 899#64) .full (ofLe32 b3 b4 b5 b6) =
+          ptsTo (ab 0 + 896#64) .full [b0, b1, b2, b3, b4, b5, b6] := by
+        dsimp only [ptsToU32]; rw [leBytes32_ofLe32]
+        simpa [BitVec.add_assoc, BitVec.reduceAdd] using
+          (ptsTo_append (addr := ab 0 + 896#64) (dq := .full) (bs1 := [b0, b1, b2]) (bs2 := [b3, b4, b5, b6]) (by simp)).symm
+      have hForgOldOpk : (ptsToU64 (ab 0 + 544#64) .full q23 ∗ ptsToU8 (ab 0 + 552#64) .full b31 ∗
+          (ptsTo (ab 0 + 952#64) .full [b0, b1, b2] ∗ ptsToU32 (ab 0 + 955#64) .full (ofLe32 b3 b4 b5 b6)) ∗
+          ptsToU32 (ab 0 + 984#64) .full w9 ∗ ptsToU16 (ab 0 + 988#64) .full h13) ⊢
+          |==> (ptsToUninit (ab 0 + 544#64) 9 ∗ ptsToUninit (ab 0 + 952#64) 7 ∗
+                ptsToUninit (ab 0 + 984#64) 6) := by
+        rw [← hSplit952b, ← hSplit952a]
+        refine Entails.trans (sepConj_mono (bupd_forget_u64 (ab 0 + 544#64) _)
+          (sepConj_mono (bupd_forget_bytes (ab 0 + 552#64) [b31] rfl)
+            (sepConj_mono (bupd_forget_bytes (ab 0 + 952#64) _ rfl)
+              (sepConj_mono (bupd_forget_u32 (ab 0 + 984#64) _)
+                (bupd_forget_bytes (ab 0 + 988#64) (leBytes16 h13) rfl))))) ?_
+        refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _)))) ?_
+        refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (bupd_merge _ _))) ?_
+        refine Entails.trans (sepConj_mono_right _ (bupd_merge _ _)) (Entails.trans (bupd_merge _ _) (bupd_mono ?_))
+        have hE1 : ptsToUninit (ab 0 + 544#64) 9 = ptsToUninit (ab 0 + 544#64) 8 ∗ ptsToUninit (ab 0 + 552#64) 1 := by
+          rw [ptsToUninit_add (addr := ab 0 + 544#64) (m := 8) (n := 1) (by decide)]
+          simp only [BitVec.add_assoc, BitVec.reduceAdd]
+        have hE2 : ptsToUninit (ab 0 + 984#64) 6 = ptsToUninit (ab 0 + 984#64) 4 ∗ ptsToUninit (ab 0 + 988#64) 2 := by
+          rw [ptsToUninit_add (addr := ab 0 + 984#64) (m := 4) (n := 2) (by decide)]
+          simp only [BitVec.add_assoc, BitVec.reduceAdd]
+        rw [hE1, hE2]; sep_perm
+      have hPackOpkB :
+          (ptsToU32 (ab 0 + 224#64) .full (b8.zeroExtend 32) ∗
+            ptsToU32 (ab 0 + 228#64) .full (b7.zeroExtend 32) ∗
+            ptsToU64 (ab 0 + 232#64) .full q15 ∗
+            ptsToU32 (ab 0 + 284#64) .full opkId ∗
+            ptsToU32 (ab 0 + 768#64) .full w9 ∗
+            ptsToU16 (ab 0 + 772#64) .full h13 ∗
+            ptsToU64 (ab 0 + 800#64) .full q23 ∗
+            ptsToU8 (ab 0 + 808#64) .full b31 ∗
+            ptsTo (ab 0 + 896#64) .full [b0, b1, b2, b3, b4, b5, b6]) ⊢
+          OpkStageBHold (ab 0) (some opkId) (some opkPk) := by
+        unfold OpkStageBHold
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ b0)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ b1)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ b2)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ b3)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ b4)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ b5)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ b6)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ b7)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ b8)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ w9)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ h13)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ q15)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ q23)
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ b31)
+        exact pure_sepConj_intro_left hOpkEq Entails.rfl
+      refine Entails.trans (by
+          dsimp only [Val.encodeLE, Val.as64]
+          simp only [hAsInt32, hAsInt16, hAsInt8, BitVec.add_assoc]
+          sep_perm :
+        _ ⊢ ((ptsToU64 (ab 0 + 544#64) .full q23 ∗ ptsToU8 (ab 0 + 552#64) .full b31 ∗
+              (ptsTo (ab 0 + 952#64) .full [b0, b1, b2] ∗ ptsToU32 (ab 0 + 955#64) .full (ofLe32 b3 b4 b5 b6)) ∗
+              ptsToU32 (ab 0 + 984#64) .full w9 ∗ ptsToU16 (ab 0 + 988#64) .full h13) ∗
+            (ptsToU64 (ab 0 + 1232#64) .full 0#64 ∗ ptsToU64 (ab 0 + 1240#64) .full 64#64 ∗
+              ptsToU64 (ab 0 + 1248#64) .full kpkSigBuf ∗ ptsToUninit (ab 0 + 1256#64) 24) ∗
+            ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+            (ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile) ∗
+            (ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile) ∗
+            (ptsTo rPtr .full regBs ∗ VecU8Tail m.Block rCap rPtr .full regBs)) ∗
+          (ptsToU32 (ab 0 + 224#64) .full (b8.zeroExtend 32) ∗
+            ptsToU32 (ab 0 + 228#64) .full (b7.zeroExtend 32) ∗
+            ptsToU64 (ab 0 + 232#64) .full q15 ∗
+            ptsToU32 (ab 0 + 284#64) .full opkId ∗
+            ptsToU32 (ab 0 + 768#64) .full w9 ∗
+            ptsToU16 (ab 0 + 772#64) .full h13 ∗
+            ptsToU64 (ab 0 + 800#64) .full q23 ∗
+            ptsToU8 (ab 0 + 808#64) .full b31 ∗
+            (ptsTo (ab 0 + 896#64) .full [b0, b1, b2] ∗
+              ptsToU32 (ab 0 + 899#64) .full (ofLe32 b3 b4 b5 b6))) ∗ _) ?_
+      rw [hJoin896]
+      refine Entails.trans (sepConj_mono
+        (Entails.trans (sepConj_mono hForgOldOpk
+          (Entails.trans (sepConj_mono (by
+              have h := bupd_forget_1232_48_tryAlloc (ab 0 + 1232#64) 0#64 64#64 kpkSigBuf
+              simp only [BitVec.add_assoc, BitVec.reduceAdd] at h; exact h)
+            (Entails.trans (sepConj_mono (bupd_forget_u64 (ab 0 + 304#64) _)
+              (Entails.trans (sepConj_mono (bupd_vecTail_to_raw m.Block kCap kPtr kpkFile hkLe hkNe)
+                (Entails.trans (sepConj_mono (bupd_vecTail_to_raw m.Block sCap sPtr spkFile hsLe hsNe)
+                  (bupd_vecTail_to_raw m.Block rCap rPtr regBs hrLe hrNe)) (bupd_merge _ _)))
+                (bupd_merge _ _))) (bupd_merge _ _))) (bupd_merge _ _))) (bupd_merge _ _))
+        (sepConj_mono_left _ hPackOpkB)) ?_
+      refine @bupd_elim_l _ _ _ (elimBupd_runWpBlock_of_head_ok 253 (by decide) _) ?_
+      refine Entails.trans (by sep_perm :
+        _ ⊢ (ptsToUninit (ab 0) 224 ∗
+            ptsToUninit (ab 0 + 480#64) 64 ∗ ptsToUninit (ab 0 + 544#64) 9 ∗ ptsToUninit (ab 0 + 553#64) 55 ∗
+            ptsToUninit (ab 0 + 624#64) 48 ∗
+            ptsToUninit (ab 0 + 704#64) 64 ∗ ptsToUninit (ab 0 + 774#64) 26 ∗ ptsToUninit (ab 0 + 809#64) 87 ∗
+            ptsToUninit (ab 0 + 903#64) 49 ∗ ptsToUninit (ab 0 + 952#64) 7 ∗ ptsToUninit (ab 0 + 959#64) 25 ∗
+            ptsToUninit (ab 0 + 984#64) 6 ∗ ptsToUninit (ab 0 + 990#64) 242 ∗
+            ptsToUninit (ab 0 + 1280#64) 4688 ∗ ptsToUninit (ab 0 + 6016#64) 3120 ∗
+            ptsToUninit (ab 0 + 9184#64) 1552) ∗ _) ?_
+      refine Entails.trans (sepConj_mono_left _ (merge_frame4_gap (ab 0))) ?_
+      exact Entails.trans (by sep_perm)
+        (hB253 kpkRaw kpkBoxPtr kpkSigBuf hkem hKpkRaw63 hKpkBoxNe hKpkBoxBnd hKsigNe hKsigBnd)
+
+/-! ## 5. Top Stage B Composition (`B228 → B253`) -/
+
+/-- Phys cost of Stage B (`B228 → B253`): two 64-byte signature copies + 1568-byte Kyber pubkey. -/
+@[expose] def INIT_STAGEB_PHYS : Nat :=
+  mallocPhysCost 64 + mallocPhysCost 1568 + mallocPhysCost 64
+
+/-- Slots cost of Stage B (`B228 → B253`). -/
+@[expose] def INIT_STAGEB_SLOTS : Nat :=
+  mallocSlotsCost 64 + mallocSlotsCost 1568 + mallocSlotsCost 64
+
+/-- Full Stage B (`B228 → B253`): deserializes `spkKeyRaw` and `kpkKeyRaw`, copies both 64-byte
+signatures into fresh heap buffers, relocates `OpkHold` into `OpkStageBHold`, and either unwinds
+cleanly on deserialize error or reaches `B253`. -/
+theorem run_b228_to_b253_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {maxCallee : Nat} {ab : AllocaId → BitVec 64}
+    {retPost tailPost : List Val → SepProp} [hRetBupd : AtomSep.IPM.ElimBupd (retPost [])]
+    (m : MallocngIface onExit pl) (deps : CliMainRunLeafDeps onExit pl ctx m)
+    (hpkDeser : ∀ sretPtr slicePtr dqSlice bs,
+      AtomSep.AbiCallOk onExit (pl.symAddr ExtDepsProtocolLayout.publicKeyDeserializeSym) ctx
+        (publicKeyDeserializeSpec sretPtr slicePtr dqSlice bs))
+    (sretPtr storesPtr kPtr sPtr rPtr lPtr bPtr : BitVec 64)
+    (kCap sCap rCap lCap bCap pa6 sa6 physFloor slotsFloor : Nat) (qTail : BitVec 128)
+    (dqFs : Dfrac) (tree : FsTree)
+    (rName bundleDir lName regBs spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw kpkSig opkFile : List (BitVec 8))
+    (rDev : BitVec 8) (regId spkId kpkId : BitVec 32) (optId : Option (BitVec 32))
+    (optPk : Option PublicKey) (ik : IdentityKey) (st : StoresState) (F : SepProp)
+    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (hAb : RunAbOk maxCallee ab) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64)
+    (hStack : 8600 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed ≤ maxCallee)
+    (hspkSplit : splitSigned spkFile = some (spkId, spkKeyRaw, spkSig))
+    (hkpkSplit : splitSigned kpkFile = some (kpkId, kpkKeyRaw, kpkSig))
+    (hOptRel : (opkFile = [] ∧ optId = none ∧ optPk = none) ∨
+      (∃ opkId opkPk, opkFile ≠ [] ∧ optId = some opkId ∧ optPk = some opkPk))
+    (hoLt64 : opkFile.length < 2 ^ 64)
+    (hkLe : kpkFile.length ≤ kCap) (hk63 : kCap < 2 ^ 63) (hkNe : kPtr ≠ 0#64) (hkBnd : kPtr.toNat + kCap ≤ 2 ^ 64)
+    (hsLe : spkFile.length ≤ sCap) (hs63 : sCap < 2 ^ 63) (hsNe : sPtr ≠ 0#64) (hsBnd : sPtr.toNat + sCap ≤ 2 ^ 64)
+    (hrLe : regBs.length ≤ rCap) (hr63 : rCap < 2 ^ 63) (hrNe : rPtr ≠ 0#64)
+    (hlLe : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63) (hlNe : lPtr ≠ 0#64)
+    (hbLe : bundleDir.length ≤ bCap) (hb63 : bCap < 2 ^ 63) (hbNe : bPtr ≠ 0#64)
+    (hPaIn : INIT_STAGEB_PHYS ≤ pa6) (hSaIn : INIT_STAGEB_SLOTS ≤ sa6)
+    (hPaFl : physFloor ≤ pa6 - INIT_STAGEB_PHYS) (hSaFl : slotsFloor ≤ sa6 - INIT_STAGEB_SLOTS)
+    (hErr :
+      ((∃ err, PublicKey.deserialize spkKeyRaw = .error err) ∨
+       ((∃ spkPk, PublicKey.deserialize spkKeyRaw = .ok spkPk) ∧
+        (∃ err, kemPublicKeyDecode kpkKeyRaw = .error err))) →
+      ∀ (pa' sa' : Nat), physFloor ≤ pa' → slotsFloor ≤ sa' →
+      (ptsToUninit (ab 0) 10736 ∗ CliRunResultOwn pl m.Block sretPtr none ∗
+        ptsToUninit storesPtr 320 ∗ openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa' sa' ∗ F) ⊢
+        retPost [])
+    (hB253 :
+      ∀ (spkPk : PublicKey) (kpkRaw : List (BitVec 8)) (spkSigBuf kpkBoxPtr kpkSigBuf : BitVec 64),
+        PublicKey.deserialize spkKeyRaw = .ok spkPk →
+        kemPublicKeyDecode kpkKeyRaw = .ok kpkRaw →
+        spkSigBuf ≠ 0#64 → spkSigBuf.toNat + 64 ≤ 2 ^ 64 →
+        kpkRaw.length < 2 ^ 63 → kpkBoxPtr ≠ 0#64 → kpkBoxPtr.toNat + kpkRaw.length ≤ 2 ^ 64 →
+        kpkSigBuf ≠ 0#64 → kpkSigBuf.toNat + 64 ≤ 2 ^ 64 →
+        (ctx ∗ OpkStageBHold (ab 0) optId optPk ∗
+          ptsToU64 (ab 0 + 240#64) .full (BitVec.zeroExtend 64 (word32OfBytesLE spkPk.bytes.toList 8)) ∗
+          ptsToU64 (ab 0 + 248#64) .full (word64OfBytesLE spkPk.bytes.toList 24) ∗
+          ptsToU64 (ab 0 + 256#64) .full (word64OfBytesLE spkPk.bytes.toList 16) ∗
+          ptsToU64 (ab 0 + 264#64) .full (word64OfBytesLE spkPk.bytes.toList 0) ∗
+          ptsToU64 (ab 0 + 272#64) .full spkSigBuf ∗
+          ptsToUninit (ab 0 + 280#64) 4 ∗
+          ptsToU64 (ab 0 + 288#64) .full 64#64 ∗ ptsToU64 (ab 0 + 296#64) .full kPtr ∗
+          ptsToUninit (ab 0 + 304#64) 8 ∗
+          ptsToU64 (ab 0 + 312#64) .full kpkSigBuf ∗
+          ptsToU64 (ab 0 + 320#64) .full (BitVec.ofNat 64 kpkRaw.length) ∗
+          ptsToU64 (ab 0 + 328#64) .full 64#64 ∗
+          ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap) ∗
+          ptsToU64 (ab 0 + 344#64) .full 64#64 ∗
+          ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToU32 (ab 0 + 356#64) .full regId ∗
+          ptsToU64 (ab 0 + 360#64) .full sPtr ∗ ptsToU64 (ab 0 + 368#64) .full (BitVec.ofNat 64 sCap) ∗
+          ptsToU64 (ab 0 + 376#64) .full kpkBoxPtr ∗
+          ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+          ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId) ∗
+          ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+          ptsToU64 (ab 0 + 408#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (ab 0 + 416#64) .full rPtr ∗
+          ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+          ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (ab 0 + 436#64) 4 ∗
+          ptsToU64 (ab 0 + 440#64) .full lPtr ∗ ptsToU64 (ab 0 + 448#64) .full (BitVec.ofNat 64 bCap) ∗
+          ptsToU64 (ab 0 + 456#64) .full bPtr ∗ ptsToUninit (ab 0 + 464#64) 16 ∗
+          ptsToU128 (ab 0 + 608#64) .full qTail ∗
+          CliAddressOwn m.Block (ab 0 + 672#64) .full rName rDev ∗
+          ptsToUninit (ab 0 + 1232#64) 48 ∗ ptsToUninit (ab 0 + 5968#64) 48 ∗
+          ptsToUninit (ab 0 + 9136#64) 48 ∗ InitFrame4Gap (ab 0) ∗
+          ptsTo spkSigBuf .full spkSig ∗ m.Block spkSigBuf 64 ∗
+          ptsTo kpkSigBuf .full kpkSig ∗ m.Block kpkSigBuf 64 ∗
+          (if kpkRaw.length = 0 then emp else ptsTo kpkBoxPtr .full kpkRaw ∗ m.Block kpkBoxPtr kpkRaw.length) ∗
+          RawHeapBuf m.Block kCap kPtr ∗ RawHeapBuf m.Block sCap sPtr ∗ RawHeapBuf m.Block rCap rPtr ∗
+          ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
+          ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
+          ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
+          openatCap ∗ fsTreeOwn dqFs tree ∗
+          m.Heap (pa6 - INIT_STAGEB_PHYS) (sa6 - INIT_STAGEB_SLOTS) ∗ F) ⊢
+          runWpBlock (onExit := onExit) pl ctx maxCallee ab retPost tailPost 253
+            [Val.int .w64 storesPtr, Val.int .w64 sretPtr, Val.int .w64 (BitVec.ofNat 64 lCap),
+             Val.int .w64 (if optId.isSome then 1#64 else 0#64),
+             Val.int .w64 (if optId.isSome then 1#64 else 0#64),
+             Val.int .w64 (BitVec.zeroExtend 64 (word32OfBytesLE spkPk.bytes.toList 12)),
+             Val.int .w64 (BitVec.zeroExtend 64 kpkId),
+             Val.int .w64 (ab 0 + 896#64), Val.int .w64 64#64,
+             Val.int .w64 (word64OfBytesLE ik.publicKey.bytes.toList 16)]) :
+    (ctx ∗ OpkHold (ab 0) optId optPk ∗
+      ptsToUninit (ab 0 + 272#64) 8 ∗ ptsToUninit (ab 0 + 280#64) 4 ∗
+      ptsToUninit (ab 0 + 288#64) 8 ∗ ptsToU64 (ab 0 + 296#64) .full kPtr ∗
+      ptsToU64 (ab 0 + 304#64) .full (kPtr + 4#64 + BitVec.ofNat 64 kpkKeyRaw.length) ∗
+      ptsToU64 (ab 0 + 312#64) .full (BitVec.ofNat 64 kpkKeyRaw.length) ∗
+      ptsToU64 (ab 0 + 320#64) .full (kPtr + 4#64) ∗
+      ptsToU64 (ab 0 + 328#64) .full 64#64 ∗
+      ptsToU64 (ab 0 + 336#64) .full (BitVec.ofNat 64 kCap) ∗
+      ptsToU64 (ab 0 + 344#64) .full (sPtr + 4#64 + BitVec.ofNat 64 spkKeyRaw.length) ∗
+      ptsToUninit (ab 0 + 352#64) 4 ∗ ptsToU32 (ab 0 + 356#64) .full regId ∗
+      ptsToU64 (ab 0 + 360#64) .full sPtr ∗ ptsToU64 (ab 0 + 368#64) .full (BitVec.ofNat 64 sCap) ∗
+      ptsToU64 (ab 0 + 376#64) .full (sPtr + 4#64) ∗
+      ptsToU64 (ab 0 + 384#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 0) ∗
+      ptsToU64 (ab 0 + 392#64) .full (BitVec.zeroExtend 64 spkId) ∗
+      ptsToU64 (ab 0 + 400#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 24) ∗
+      ptsToU64 (ab 0 + 408#64) .full (BitVec.ofNat 64 rCap) ∗ ptsToU64 (ab 0 + 416#64) .full rPtr ∗
+      ptsToU64 (ab 0 + 424#64) .full (word64OfBytesLE ik.publicKey.bytes.toList 8) ∗
+      ptsToU32 (ab 0 + 432#64) .full (rDev.zeroExtend 32) ∗ ptsToUninit (ab 0 + 436#64) 4 ∗
+      ptsToU64 (ab 0 + 440#64) .full lPtr ∗ ptsToU64 (ab 0 + 448#64) .full (BitVec.ofNat 64 bCap) ∗
+      ptsToU64 (ab 0 + 456#64) .full bPtr ∗ ptsToUninit (ab 0 + 464#64) 16 ∗
+      ptsToU128 (ab 0 + 608#64) .full qTail ∗
+      CliAddressOwn m.Block (ab 0 + 672#64) .full rName rDev ∗
+      ptsToUninit (ab 0 + 1232#64) 48 ∗ ptsToUninit (ab 0 + 5968#64) 48 ∗
+      ptsToUninit (ab 0 + 9136#64) 48 ∗ InitFrame3Gap (ab 0) ∗
+      ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile ∗
+      ptsTo sPtr .full spkFile ∗ VecU8Tail m.Block sCap sPtr .full spkFile ∗
+      ptsTo rPtr .full regBs ∗ VecU8Tail m.Block rCap rPtr .full regBs ∗
+      ptsTo bPtr .full bundleDir ∗ VecU8Tail m.Block bCap bPtr .full bundleDir ∗
+      ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
+      ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
+      openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa6 sa6 ∗ F) ⊢
+      runWpBlock (onExit := onExit) pl ctx maxCallee ab retPost tailPost 228
+        [Val.int .w64 storesPtr, Val.int .w64 sretPtr, Val.int .w64 (BitVec.ofNat 64 lCap),
+         Val.int .w64 (BitVec.ofNat 64 opkFile.length),
+         Val.int .w64 (BitVec.ofNat 64 spkKeyRaw.length),
+         Val.int .w64 (BitVec.zeroExtend 64 kpkId),
+         Val.int .w64 (ab 0 + 896#64), Val.int .w64 64#64,
+         Val.int .w64 (word64OfBytesLE ik.publicKey.bytes.toList 16)] := by
+  dsimp only [INIT_STAGEB_PHYS, INIT_STAGEB_SLOTS] at hPaIn hSaIn hPaFl hSaFl hB253
+  refine run_b228_to_b235_ok m hpkDeser sretPtr storesPtr kPtr sPtr rPtr lPtr bPtr
+    kCap sCap rCap lCap bCap pa6 sa6 physFloor slotsFloor qTail dqFs tree
+    rName bundleDir lName regBs spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw opkFile
+    rDev regId spkId kpkId optId optPk ik st F
+    hpl hctx hrt hm hAb hsret hStack hspkSplit hkLe hk63 hkNe hsLe hs63 hsNe hsBnd
+    hrLe hr63 hrNe hlLe hl63 hlNe hbLe hb63 hbNe (by omega) (by omega) (by omega) (by omega)
+    (fun hE => hErr (Or.inl hE)) ?_
+  intro spkPk spkSigBuf hspkOk hSigNe hSigBnd
+  refine run_b235_to_b253_ok m deps sretPtr storesPtr spkSigBuf kPtr sPtr rPtr lPtr bPtr
+    kCap sCap rCap lCap bCap (pa6 - mallocPhysCost 64) (sa6 - mallocSlotsCost 64)
+    physFloor slotsFloor qTail dqFs tree
+    rName bundleDir lName regBs spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw kpkSig opkFile
+    rDev regId spkId kpkId optId optPk spkPk ik st F
+    hpl hctx hrt hm hAb hsret hStack hkpkSplit (splitSigned_eq hspkSplit).2.2.1 hoLt64 hOptRel hSigNe hSigBnd
+    hkLe hk63 hkNe hkBnd hsLe hs63 hsNe hrLe hr63 hrNe hlLe hl63 hlNe hbLe hb63 hbNe
+    (by omega) (by omega) (by omega) (by omega)
+    (fun hE => hErr (Or.inr ⟨⟨spkPk, hspkOk⟩, hE⟩)) ?_
+  intro kpkRaw kpkBoxPtr kpkSigBuf hkemOk hKpkRaw63 hKpkBoxNe hKpkBoxBnd hKsigNe hKsigBnd
+  have hSubP : pa6 - mallocPhysCost 64 - mallocPhysCost 1568 - mallocPhysCost 64 =
+      pa6 - (mallocPhysCost 64 + mallocPhysCost 1568 + mallocPhysCost 64) := by omega
+  have hSubS : sa6 - mallocSlotsCost 64 - mallocSlotsCost 1568 - mallocSlotsCost 64 =
+      sa6 - (mallocSlotsCost 64 + mallocSlotsCost 1568 + mallocSlotsCost 64) := by omega
+  rw [hSubP, hSubS]
+  exact hB253 spkPk kpkRaw spkSigBuf kpkBoxPtr kpkSigBuf hspkOk hkemOk
+    hSigNe hSigBnd hKpkRaw63 hKpkBoxNe hKpkBoxBnd hKsigNe hKsigBnd
 
 end LibsignalBinary.Proofs.Cli.MainRunInit4

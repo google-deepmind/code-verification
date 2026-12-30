@@ -330,10 +330,10 @@ private lemma isQueryBoundP_simOraclesDF'Paper (Δ qep : ℕ)
     unfold DeliverForge.simChallDF'Paper DeliverForge.transmitQueryDF
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases s.epMgmt Δ qep P false with
-    | none => trivial
+    | none => simp only [StateT.run_pure]; exact isQueryBoundP_pure _ _ _
     | some s₁ =>
       dsimp only; cases s₁.safeCh Δ P
-      · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure]; trivial
+      · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure]; exact isQueryBoundP_pure _ _ _
       · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
           stateT_lift_runDF', bind_assoc, pure_bind]
         rw [queryDF_eq_liftM', isQueryBoundP_query_bind_iff]
@@ -358,7 +358,7 @@ private lemma isQueryBoundP_simOraclesDF'Paper (Δ qep : ℕ)
     unfold DeliverForge.simCorrDFPaper DeliverForge.corrQueryDF
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases s.corrAllowedPaper P
-    · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure]; trivial
+    · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure]; exact isQueryBoundP_pure _ _ _
     · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
         stateT_lift_runDF', bind_assoc, pure_bind]
       rw [queryDF_eq_liftM', isQueryBoundP_query_bind_iff]

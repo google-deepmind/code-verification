@@ -21,9 +21,8 @@
 #     outer `crates/con-ron/src/driver.rs`, `0` diff and `0` untracked files in
 #     `crates/con-ron-core`). The toolchain's bundled `con-ron` hardcodes a `1 GiB` worker stack
 #     that overflows on deep ARM64 separation-logic term DAGs;
-#   - `COMPARATOR_OLEAN_EXPORT`: parallel Rust `sdiehl/olean-export` (`v0.9.1`, `unsafe_code =
-#     "deny"`, plus 1-line `comparator/patches/olean-export-mdata.patch` emitting `"data":{}` on
-#     `mdata` records as required by `LeanExport.Parse`);
+#   - `COMPARATOR_OLEAN_EXPORT`: parallel Rust `sdiehl/olean-export` (`v0.10.0`, `unsafe_code =
+#     "deny"`, Lean 4.37/4.38 `.olean` format 4 support and upstream `"data":{}` on `mdata`);
 #   - `COMPARATOR_NANO_LEAN`: `sdiehl/nano-lean` (`nl-fast` `v0.4.1`, `unsafe_code = "deny"`, used
 #     by `comparator/bench/run_slices.sh`; skipped when `--no-nl-fast` or
 #     `COMPARATOR_INSTALL_NL_FAST=0` is set, e.g. in release jobs that do not run slices).
@@ -36,11 +35,11 @@
 # Usage: comparator/install-tools.sh [--no-nl-fast] [OUT_DIR]
 set -euo pipefail
 
-COMPARATOR_TOOLCHAIN='leanprover/lean4:v4.36.0'
+COMPARATOR_TOOLCHAIN='leanprover/lean4:v4.37.0'
 # leanprover/con-ron (unmodified Aeneas-verified `crates/con-ron-core`, 2^62 loop fuel).
 CON_RON_REV='de06320fcdce1ee999bb7a751725e5840d54c3fe'
-# sdiehl/olean-export, tag v0.9.1 (supports Lean 4.26..=4.36).
-OLEAN_EXPORT_REV='053e3d6adba388f9601b9f07a939307a528b0a17'
+# sdiehl/olean-export, v0.10.0 (supports Lean 4.37/4.38 `.olean` format 4; upstream `mdata` fix).
+OLEAN_EXPORT_REV='632bfc72578967bfc998b723ce89e8eac9e47b90'
 # sdiehl/nano-lean, tag v0.4.1.
 NANO_LEAN_REV='f77c168c02c57becb204242bf6e977d4d33425db'
 
@@ -220,10 +219,8 @@ if [[ -n "$(git -C "$out/con-ron-src" status --porcelain -- crates/con-ron-core)
   exit 1
 fi
 
-# 2. `olean-export` v0.9.1 (`unsafe_code = "deny"`) + 1-line `mdata` `"data":{}` JSON format fix.
+# 2. `olean-export` v0.10.0 (`unsafe_code = "deny"`, Lean 4.37/4.38 format 4 + upstream `mdata` fix).
 fetch_rev https://github.com/sdiehl/olean-export.git "$OLEAN_EXPORT_REV" "$out/olean-export-src"
-git -C "$out/olean-export-src" apply --check "$repo_root/comparator/patches/olean-export-mdata.patch"
-git -C "$out/olean-export-src" apply "$repo_root/comparator/patches/olean-export-mdata.patch"
 
 # 3. `nano-lean` (`nl-fast` v0.4.1, `unsafe_code = "deny"`), optional for release jobs.
 if [[ "$install_nl_fast" == "1" ]]; then

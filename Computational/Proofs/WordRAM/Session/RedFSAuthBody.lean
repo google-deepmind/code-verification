@@ -121,11 +121,11 @@ theorem exprWork_idKeyLitExpr_le (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
     (.pbytesLit 32 (CryptoVerification.E2E.vecU8 ik.publicKey.bytes)) ()
   have h2 := sessDynKit_wf_pure_le hw64 hw192 hfin qc .idKeyOfPbytes
     (CryptoVerification.E2E.vecU8 ik.publicKey.bytes)
-  simp only [atomicSessionOps, atomicFig8Ops, ReductionDsl.atomicFsOps, ReductionDsl.Ops.sum,
+  dsimp only [atomicSessionOps, atomicFig8Ops, ReductionDsl.atomicFsOps, ReductionDsl.Ops.sum,
     ReductionDsl.atomicPureOps, ReductionDsl.Ops.ioW, ReductionDsl.AtomicPureOp.cost,
     ReductionDsl.AtomicPureOp.dom, ReductionDsl.AtomicPureOp.cod, ReductionDsl.AtomicPureOp.eval,
-    ReductionDsl.Ty.io, atomicSig, ReductionDsl.AtomicSort.io, Sum.elim, hpbLen,
-    PNat.val_ofNat] at h1 h2
+    ReductionDsl.Ty.io, atomicSig, ReductionDsl.AtomicSort.io, Sum.elim] at h1 h2
+  simp only [hpbLen, PNat.val_ofNat] at h1 h2
   have h1' : (sessDynKit hw64 hw192 RAMMacros.none hfin qc).W.f
       (.inl (.inl (.inl (.inl (.pbytesLit 32 (CryptoVerification.E2E.vecU8 ik.publicKey.bytes)))))) () ≤
       1377 * 70 := h1.trans (by norm_num)

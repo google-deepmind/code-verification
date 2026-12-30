@@ -632,7 +632,8 @@ private theorem deliverRSessionTracked_kemFail_eq {ℓ : ℕ} {RCoins : Type} [S
     (cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes) :
     deliverRSessionTracked (kemFailSessionTracker (ℓ := ℓ) C K) sm cfg =
       deliverRTrackHalted C.F K sm cfg := by
-  funext ⟨Q, w⟩; unfold deliverRSessionTracked deliverRTrackHalted; dsimp only
+  refine QueryImpl.ext fun ⟨Q, w⟩ => ?_
+  unfold deliverRSessionTracked deliverRTrackHalted; dsimp only
   rw [deliverRM_smSchemeTrackState_eq]; ext s ⟨tr, hw⟩; unfold kemFailSessionTracker
   simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_pure, rawPure_run,
     liftStateT_run_state_loc, bind_assoc, pure_bind]
@@ -659,7 +660,7 @@ theorem oracleImplRSessionTracked_recvTail_eq_trackHalted {ℓ : ℕ} {RCoins : 
         (smRecvTailToSpec (ℓ := ℓ) tail) =
       oracleImplRTrackHalted C.F K sm 3 qep cfg (smRecvTailToSpec (ℓ := ℓ) tail) := by
   rcases tail with dl | (ij | cr)
-  · exact congrFun (deliverRSessionTracked_kemFail_eq C K sm cfg) dl
+  · exact congrArg (· dl) (deliverRSessionTracked_kemFail_eq C K sm cfg)
   · exact injectRM_smSchemeTrackState_eq sm 3 qep cfg ij
   · rfl
 

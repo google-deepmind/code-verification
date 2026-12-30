@@ -1280,7 +1280,7 @@ theorem prfCkSendReductionAuth1Key_bounded (S : Setup) (b : QueryBudget)
 @[expose] def authM5CkCutImpl (S : Setup) (P : Primitives) (idx : Nat)
     (chal? : Option (Bytes × Bytes)) :
     QueryImpl (authSpec S) (StateT (AuthM5CkState S) ProbComp) :=
-  fun q => StateT.mk (authM5CkCutStep S P idx chal? q)
+  QueryImpl.mk fun q => StateT.mk (authM5CkCutStep S P idx chal? q)
 
 @[expose] def authM5CkCutExp (S : Setup) (P : Primitives) (idx : Nat)
     (chal? : Option (Bytes × Bytes)) (A : AuthAdversary S) : ProbComp Bool := do
@@ -1560,7 +1560,7 @@ private theorem simulateQ_prfCkSendReduction_dist (S : Setup) (P : Primitives) (
   let projCk : AuthM5CkState S → AuthM5CkState S := fun s => { s with mst := cacheAuthAdvKeysM5 P s.mst }
   exact simulateQ_proj_inv_obs_m5 projCk (fun s => ValidAuthM5 S P s.mst)
     (authM5CkCutImpl S P idx (some (mkSeedChal, ck1_1Chal)))
-    (fun gq => StateT.mk (fun s => simulateQ (primBaseImpl P) (prfCkSendStepPrim S idx mkSeedChal ck1_1Chal gq s)))
+    (QueryImpl.mk fun gq => StateT.mk (fun s => simulateQ (primBaseImpl P) (prfCkSendStepPrim S idx mkSeedChal ck1_1Chal gq s)))
     (fun gq s hV => ⟨simulateQ_prfCkSendStepPrim S P idx mkSeedChal ck1_1Chal gq s hV,
       authM5CkCutStep_preserves_valid S P idx (some (mkSeedChal, ck1_1Chal)) gq s hV⟩)
     A.1.run (AuthM5CkState.empty S secb) (validAuthM5_empty S P secb)
@@ -1613,44 +1613,43 @@ theorem authM5SendStep_eq_prepare (st : AuthM5Stage) {S : Setup} (P : Primitives
           rename_i pair; rcases pair with ⟨_, pE⟩; dsimp only
           rcases Bool.eq_false_or_eq_true pE.corrupted with hC | hC <;> simp only [hC]
         all_goals (
-          cases m0 != m1 <;> (
+          cases m0 != m1 <;>
             simp only [Bool.not_false, Bool.not_true, Bool.true_and, Bool.false_and,
-              Bool.false_eq_true, ↓reduceIte, pure_bind]
-            all_goals (
-              cases koskBundleOk P st0.principals st0.spkBundles st0.opkEntries st0.advKeys bundle
+              Bool.false_eq_true, ↓reduceIte, pure_bind] <;> (
+            cases koskBundleOk P st0.principals st0.spkBundles st0.opkEntries st0.advKeys bundle
+            · simp only [Bool.not_false, ↓reduceIte, pure_bind]
+            · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind_assoc]
+              refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
+              cases (P.sigVerify (resolveSigPk P st0.principals bundle.ikB) (encodeEC bundle.spkB) bundle.spkSig &&
+                  P.sigVerify (resolveSigPk P st0.principals bundle.ikB) (encodeKEM bundle.pqspkB) bundle.pqspkSig)
               · simp only [Bool.not_false, ↓reduceIte, pure_bind]
-              · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind_assoc]
-                refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
-                cases (P.sigVerify (resolveSigPk P st0.principals bundle.ikB) (encodeEC bundle.spkB) bundle.spkSig &&
-                    P.sigVerify (resolveSigPk P st0.principals bundle.ikB) (encodeKEM bundle.pqspkB) bundle.pqspkSig)
-                · simp only [Bool.not_false, ↓reduceIte, pure_bind]
-                · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-                  cases P.kemEncaps bundle.pqspkB _ with
-                  | none => simp only [pure_bind]
-                  | some _ =>
-                    dsimp only
-                    simp only [Option.isSome_none, Option.isSome_some, Bool.true_and, Bool.false_and,
-                      Bool.true_or, Bool.false_or]
-                    unfold sampleSendDrKeyPure sampleSendRkPure
-                    cases (checkBundleSpkHonIdeal P st0.principals st0.spkBundles bundle &&
-                      (checkBundleProvenanceExact P st0.principals st0.spkBundles st0.opkEntries bundle).2.2) <;> (
-                      simp only [Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-                      first
-                      | (cases st.idealCkSend
-                         · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]
-                           refine bind_congr fun dk => bind_congr fun _ => bind_congr fun _ => ?_
-                           cases P.spqrInitSend dk.pqrKey _ with
-                           | none => rfl
-                           | some _ => dsimp only; cases st.idealMkSend <;> simp only [Bool.false_eq_true, ↓reduceIte, pure_bind] <;> rfl
-                         · simp only [↓reduceIte, bind_assoc, pure_bind]
-                           refine bind_congr fun dk => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
-                           cases P.spqrInitSend dk.pqrKey _ with
-                           | none => rfl
-                           | some _ => dsimp only; cases st.idealMkSend <;> simp only [Bool.false_eq_true, ↓reduceIte, pure_bind] <;> rfl)
-                      | (refine bind_congr fun dkp => bind_congr fun _ => ?_
-                         cases P.spqrInitSend dkp.1.pqrKey _ with
+              · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                cases P.kemEncaps bundle.pqspkB _ with
+                | none => simp only [pure_bind]
+                | some _ =>
+                  dsimp only
+                  simp only [Option.isSome_none, Option.isSome_some, Bool.true_and, Bool.false_and,
+                    Bool.true_or, Bool.false_or]
+                  unfold sampleSendDrKeyPure sampleSendRkPure
+                  cases (checkBundleSpkHonIdeal P st0.principals st0.spkBundles bundle &&
+                    (checkBundleProvenanceExact P st0.principals st0.spkBundles st0.opkEntries bundle).2.2) <;> (
+                    simp only [Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
+                    first
+                    | (cases st.idealCkSend
+                       · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]
+                         refine bind_congr fun dk => bind_congr fun _ => bind_congr fun _ => ?_
+                         cases P.spqrInitSend dk.pqrKey _ with
                          | none => rfl
-                         | some _ => dsimp only; rfl)))))
+                         | some _ => dsimp only; cases st.idealMkSend <;> simp only [Bool.false_eq_true, ↓reduceIte, pure_bind] <;> rfl
+                       · simp only [↓reduceIte, bind_assoc, pure_bind]
+                         refine bind_congr fun dk => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
+                         cases P.spqrInitSend dk.pqrKey _ with
+                         | none => rfl
+                         | some _ => dsimp only; cases st.idealMkSend <;> simp only [Bool.false_eq_true, ↓reduceIte, pure_bind] <;> rfl)
+                    | (refine bind_congr fun dkp => bind_congr fun _ => ?_
+                       cases P.spqrInitSend dkp.1.pqrKey _ with
+                       | none => rfl
+                       | some _ => dsimp only; rfl))))
     · simp only [↓reduceIte, pure_bind]
   · simp only [↓reduceIte, pure_bind]
 
@@ -1769,7 +1768,7 @@ private theorem authM5CkCutExp_zero_eq_g3_6 (S : Setup) (P : Primitives) (A : Au
         obtain ⟨hMk, hCk⟩ := hInv s (hId ▸ List.mem_of_find?_eq_some hm)
         dsimp only; cases (P.pow8 p.msg.ephAPk == P.pow8 s.ephAPk); · rfl
         simp only [↓reduceIte, pure_bind, hMk, hCk]; rfl), fun x hx => ?_⟩
-  unfold authM5CkCutImpl at hx; simp only [StateT.run_mk] at hx; cases gq with
+  simp only [authM5CkCutImpl, QueryImpl.mk_apply, StateT.run_mk] at hx; cases gq with
   | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ =>
     dsimp only [authM5CkCutStep] at hx
     split at hx; · simp only [support_pure, Set.mem_singleton_iff] at hx; subst hx; exact hInv
@@ -1986,7 +1985,7 @@ private theorem authM5CkCutExp_real_chal (S : Setup) (P : Primitives) (idx : Nat
   apply OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool); intro secb _
   let proj : AuthM5CkState S → AuthM5CkState S := fun s => { s with mst := clearIdealCk1_0 s.mst }
   let stepClear : Option (Bytes × Bytes) → QueryImpl (authSpec S) (StateT (AuthM5CkState S) ProbComp) :=
-    fun chal? q => StateT.mk (fun s => Prod.map id proj <$> authM5CkCutStep S P idx chal? q s)
+    fun chal? => QueryImpl.mk fun q => StateT.mk (fun s => Prod.map id proj <$> authM5CkCutStep S P idx chal? q s)
   have hUseClear : ∀ chal?,
       ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5CkState S) ProbComp) +
         stepClear chal?) A.run).run (AuthM5CkState.empty S secb) >>=

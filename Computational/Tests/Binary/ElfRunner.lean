@@ -770,12 +770,119 @@ def execGetrandomDet (s : State) : State :=
     else s.setStatus (.Exception "unmodeled getrandom partial-fault short read")
   else ((s.setMem (s.mem.writeBytes buf (List.replicate count.toNat 0#8))).writeReg64 Reg.x0 count).advancePC
 
+/-- Deterministic executable witness for `execPread64Rel` (zero bytes on `.opaqueFile`). -/
+def execPread64Det (s : State) : State :=
+  let args := arm64Args s; let mem := s.mem; let os := s.os
+  let (rawFd, buf, count, posR) := (args.a0.truncate 32, args.a1, args.a2, args.a3)
+  let vaLim := arm64Abi.userVaLimit.toNat
+  let ret := SyscallResult.retVal mem os; let trap := SyscallResult.trap mem os
+  applySyscallResult s <|
+    if posR.slt 0#64 then ret (-EINVAL)
+    else match os.fs.lookupFd rawFd with
+      | .errno err => ret (-err)
+      | .trap msg  => trap msg
+      | .ok (fd, desc) =>
+        match desc.kind with
+        | .oPath => ret (-EBADF)
+        | .socket _ => ret (-ESPIPE)
+        | .stdio =>
+          match os.fs.stdioKindOf fd desc with
+          | .pipe | .tty => ret (-ESPIPE)
+          | .regFile => if !desc.accMode.canRead then ret (-EBADF) else trap "unmodeled pread64 on regFile stdio fd"
+        | .localDir =>
+          if !desc.accMode.canRead then ret (-EBADF)
+          else if decide (buf.toNat + count.toNat > vaLim) then ret EFAULT_RET
+          else if decide (posR.toNat + count.toNat > MAX_LFS_FILESIZE) then ret (-EINVAL)
+          else ret (-EISDIR)
+        | .localFile | .memfd =>
+          if !desc.accMode.canRead then ret (-EBADF)
+          else if decide (buf.toNat + count.toNat > vaLim) then ret EFAULT_RET
+          else if decide (posR.toNat + count.toNat > MAX_LFS_FILESIZE) then ret (-EINVAL)
+          else
+            let pos := posR.toNat; let count' := min count.toNat MAX_RW_COUNT
+            let chunk := match os.fs.tree.inodes desc.ino with
+              | some { content := .opaqueFile sz, .. } => List.replicate (min count' (sz - pos)) 0#8
+              | _ => ((os.fs.fdBytes desc).drop pos).take count'
+            if mem.canWrite buf chunk.length then
+              SyscallResult.retVal (mem.writeBytes buf chunk) os (BitVec.ofNat 64 chunk.length)
+            else if !mem.canWrite buf 1 then ret EFAULT_RET
+            else trap "unmodeled partial-fault short read"
+        | _ => trap "unmodeled non-file fd"
+
+/-- Deterministic executable witness for `execPpollRel` (zero remaining timeout; `-EINTR` on null-timeout socket waits). -/
+def execPpollDet (s : State) : State :=
+  let args := arm64Args s; let mem := s.mem; let os := s.os
+  let (ufds, nfds, tsp, sigmask, sigsetsize) :=
+    (args.a0, (args.a1.truncate 32).toNat, args.a2, args.a3, args.a4)
+  let vaLim := arm64Abi.userVaLimit.toNat
+  let ret := SyscallResult.retVal mem os; let trap := SyscallResult.trap mem os
+  let finishTsp (isZero : Bool) (m1 : Memory) (r : BitVec 64) : SyscallResult :=
+    if tsp == 0#64 || isZero then SyscallResult.retVal m1 os r
+    else if !mem.canWrite tsp 16 then
+      if !mem.canWrite tsp 1 then SyscallResult.retVal m1 os r
+      else trap "unmodeled ppoll partial tsp writeback fault"
+    else SyscallResult.retVal (m1.writeBytes tsp (List.replicate 16 0#8)) os r
+  let checkPostTsp (isZero : Bool) : SyscallResult :=
+    if sigmask != 0#64 && sigsetsize != 8#64 then ret (-EINVAL)
+    else if sigmask != 0#64 then
+      if !decide (sigmask.toNat + 8 ≤ 2 ^ 64) || !mem.allPerm (·.r) sigmask 8 then ret EFAULT_RET
+      else trap "unmodeled ppoll (non-null sigmask)"
+    else if nfds > FsState.maxOpenFds then finishTsp isZero mem (-EINVAL)
+    else if nfds == 0 then
+      if !decide (ufds.toNat ≤ vaLim) then finishTsp isZero mem EFAULT_RET
+      else if isZero then ret 0#64
+      else if tsp == 0#64 then trap "unmodeled ppoll (null timeout)"
+      else finishTsp false mem 0#64
+    else if !decide (ufds.toNat + nfds * 8 ≤ 2 ^ 64) || !mem.allPerm (·.r) ufds (nfds * 8) then
+      finishTsp isZero mem EFAULT_RET
+    else if !mem.canRead ufds (nfds * 8) then trap "ppoll ufds in lazy-free memory"
+    else
+      let revErr := if !anyPpollReventsWritable mem ufds nfds then finishTsp isZero mem EFAULT_RET
+        else trap "unmodeled ppoll partial revents fault"
+      let runRel : SyscallResult :=
+        let allRelOk := (List.range nfds).all fun i =>
+          let e := ufds + BitVec.ofNat 64 (i * 8); let fd := mem.read32 e; let ev := mem.read16 (e + 4#64)
+          fd.slt 0#32 || match os.fs.fds (fd.zeroExtend 64) with
+            | none | some { kind := .oPath, .. } => true
+            | some { kind := .socket sock, .. } =>
+              sock.isPollable && (ev &&& ~~~(POLLIN ||| POLLOUT ||| POLLERR ||| POLLHUP)) == 0#16
+            | _ => false
+        let hasSock := (List.range nfds).any fun i =>
+          let fd := mem.read32 (ufds + BitVec.ofNat 64 (i * 8))
+          !fd.slt 0#32 && match os.fs.fds (fd.zeroExtend 64) with
+            | some { kind := .socket sock, .. } => sock.isPollable | _ => false
+        if allRelOk && hasSock then
+          if !allPpollReventsWritable mem ufds nfds then revErr
+          else if tsp == 0#64 && !isZero then
+            SyscallResult.retVal (writePollRevents mem ufds (List.replicate nfds 0#16)) os (-EINTR)
+          else
+            let revs := (List.range nfds).map fun i =>
+              let fd := mem.read32 (ufds + BitVec.ofNat 64 (i * 8))
+              if fd.slt 0#32 then 0#16 else match os.fs.fds (fd.zeroExtend 64) with
+                | none | some { kind := .oPath, .. } => POLLNVAL | _ => 0#16
+            finishTsp isZero (writePollRevents mem ufds revs) (BitVec.ofNat 64 (revs.countP (· != 0#16)))
+        else if tsp == 0#64 then trap "unmodeled ppoll (null timeout)"
+        else if !isZero then trap "unmodeled ppoll (non-zero timeout)"
+        else trap "unmodeled ppoll"
+      if isZero then match evalPpollEntries os.fs mem ufds nfds 0 0 with
+        | some (m', cnt) => if !allPpollReventsWritable mem ufds nfds then revErr
+          else SyscallResult.retVal m' os (BitVec.ofNat 64 cnt)
+        | none => runRel
+      else runRel
+  applySyscallResult s <|
+    if tsp == 0#64 then checkPostTsp false
+    else match readTimespec mem tsp with
+      | .errno e => ret (-e) | .trap msg => trap msg
+      | .ok (tvSec, tvNsec) =>
+        if tvSec.slt 0#64 || tvNsec.slt 0#64 || !decide (tvNsec.toNat < NSEC_PER_SEC) then ret (-EINVAL)
+        else checkPostTsp (tvSec == 0#64 && tvNsec == 0#64)
+
 /-- Complete 32-syscall deterministic witness table mirroring `Syscall.standardTable`. -/
 def standardDetTable : List (BitVec 64 × (State → State)) :=
   [(SYS_READ, execRead), (SYS_WRITE, execWrite), (SYS_READV, execReadv), (SYS_WRITEV, execWritev),
    (SYS_EXIT, execExit), (SYS_EXIT_GROUP, execExit), (SYS_FCNTL, execFcntl), (SYS_IOCTL, execIoctl),
-   (SYS_OPENAT, execOpenat), (SYS_CLOSE, execClose), (SYS_LSEEK, execLseek), (SYS_PREAD64, execPread64),
-   (SYS_FSTAT, execFstat), (SYS_PPOLL, execPpoll), (SYS_BRK, execBrk), (SYS_MUNMAP, execMunmap),
+   (SYS_OPENAT, execOpenat), (SYS_CLOSE, execClose), (SYS_LSEEK, execLseek), (SYS_PREAD64, execPread64Det),
+   (SYS_FSTAT, execFstat), (SYS_PPOLL, execPpollDet), (SYS_BRK, execBrk), (SYS_MUNMAP, execMunmap),
    (SYS_MREMAP, execMremapDet), (SYS_MMAP, execMmapDet), (SYS_MPROTECT, execMprotect),
    (SYS_MADVISE, execMadvise), (SYS_TKILL, execTkill), (SYS_TGKILL, execTgkill),
    (SYS_SIGALTSTACK, execSigaltstack), (SYS_RT_SIGACTION, execRtSigaction),

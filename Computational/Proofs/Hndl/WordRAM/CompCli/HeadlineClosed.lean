@@ -204,8 +204,8 @@ private theorem injectRM_smSchemeTrackState_eq_hc {τ Key St Msg Coins RCoins C 
     [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     injectRM (smSchemeTrackState (τ := τ) sm) Δ qep cfg =
-      fun q => liftStateT (CryptoGames.SM.injectR sm Δ qep cfg q) := by
-  funext ⟨P, c⟩; ext s tr
+      QueryImpl.mk fun q => liftStateT (CryptoGames.SM.injectR sm Δ qep cfg q) := by
+  apply QueryImpl.ext; rintro ⟨P, c⟩; ext s tr
   rw [liftStateT_run_state_hc]
   unfold injectRM CryptoGames.SM.injectR smSchemeTrackState
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
@@ -228,7 +228,7 @@ private theorem transmitRSessionTracked_kemFailCoreTracker_eq_hc
     transmitRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K)
         sm Δ qep cfg =
       transmitRTrackHalted F K sm Δ qep cfg := by
-  funext ⟨P, m, r⟩; funext s ⟨tr, hw⟩
+  apply QueryImpl.ext; rintro ⟨P, m, r⟩; funext s ⟨tr, hw⟩
   unfold transmitRSessionTracked transmitRTrackHalted kemFailCoreTracker
   dsimp only
   change StateT.run (StateT.run _ s) (tr, hw) = StateT.run (StateT.run _ s) (tr, hw)
@@ -255,7 +255,7 @@ private theorem challRSessionTracked_kemFailCoreTracker_eq_hc
     challRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K)
         sm Δ qep cfg =
       challRTrackHalted F K sm Δ qep cfg := by
-  funext ⟨P, m₀, m₁, r⟩; funext s ⟨tr, hw⟩
+  apply QueryImpl.ext; rintro ⟨P, m₀, m₁, r⟩; funext s ⟨tr, hw⟩
   unfold challRSessionTracked challRTrackHalted kemFailCoreTracker
   dsimp only
   change StateT.run (StateT.run _ s) (tr, hw) = StateT.run (StateT.run _ s) (tr, hw)
@@ -284,7 +284,7 @@ private theorem deliverRSessionTracked_kemFailCoreTracker_eq_hc
     (cfg : ConfigR St Msg C) :
     deliverRSessionTracked (kemFailCoreTracker (St := St) (Msg := Msg) (C := C) F K) sm cfg =
       deliverRTrackHalted F K sm cfg := by
-  funext ⟨Q, w⟩
+  apply QueryImpl.ext; rintro ⟨Q, w⟩
   unfold deliverRSessionTracked deliverRTrackHalted kemFailCoreTracker
   simp only [deliverRM_smSchemeTrackState_eq_hc]
   funext s ⟨tr, hw⟩
@@ -341,7 +341,7 @@ private theorem isQueryBoundP_or_add_hc {ι : Type} {spec : OracleSpec ι} {α :
     (h₁ : oa.IsQueryBoundP p₁ n₁) (h₂ : oa.IsQueryBoundP p₂ n₂) :
     oa.IsQueryBoundP p (n₁ + n₂) := by
   induction oa using OracleComp.inductionOn generalizing n₁ n₂ with
-  | pure _ => trivial
+  | pure _ => exact OracleComp.isQueryBoundP_pure _ _ _
   | query_bind t mx ih =>
     rw [isQueryBoundP_query_bind_iff] at h₁ h₂ ⊢
     refine ⟨?_, fun u => ?_⟩

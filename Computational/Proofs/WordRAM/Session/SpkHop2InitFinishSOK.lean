@@ -669,8 +669,10 @@ private theorem ok_initV1BraidStAtomicE_v0 (ctx : SpkLiftCtx ℓ w Pt C K Dh enc
       (fun _ x => (aEnc ℓ Pt (.bytes 32) x.2.2).length ≤ 1024) (2 ^ 22) :=
     ok_noGrowPow ctx 22 _ (by cases isAlice <;> rfl) (fun ρ _ _ => by
       rcases ρ with _ | ⟨kv, _⟩
-      change (aEnc ℓ Pt (.bytes 32) (AtomicPureOp.eval ℓ Pt .bv256ToBytes32 kv)).length ≤ 1024
-      rw [aEnc_bytes_length]; simp [AtomicPureOp.eval, CryptoGames.HMAC.keyToBytes32]) (by cases isAlice <;> rfl)
+      change (aEnc ℓ Pt (.bytes 32) (CryptoGames.HMAC.keyToBytes32 kv)).length ≤ 1024
+      rw [aEnc_bytes_length]
+      dsimp only [CryptoGames.HMAC.keyToBytes32]
+      rw [List.length_ofFn]; omega) (by cases isAlice <;> rfl)
   have hempty : ∀ {Γ'} {P0 : Env Γ' → Prop}, ctx.OK P0 (.ret (sessPureOp (.bytesLit 32 []) .unit))
       (fun _ out => (aEnc ℓ Pt (.bytes 32) out).length ≤ 2 ^ 20) (2 ^ 21) := fun {_} {_} =>
     ok_noGrowPow ctx 21 _ rfl (fun _ _ _ => by change (aEnc ℓ Pt (.bytes 32) []).length ≤ 2 ^ 20; rw [aEnc_bytes_length]; decide) rfl

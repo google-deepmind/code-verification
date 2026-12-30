@@ -37,7 +37,8 @@ variable {A M C' S κ : Type} [DecidableEq κ]
 
 @[expose] def slotLiftOtccaK (sk : ℕ × A → κ)
     (impl : QueryImpl (FSAEAD.Thm5.IndexedOtccaSpec A M C') (StateT S ProbComp)) :
-    QueryImpl (AEADScheme.otccaSpec (ℕ × A) M C') (StateT (κ → S) ProbComp)
+    QueryImpl (AEADScheme.otccaSpec (ℕ × A) M C') (StateT (κ → S) ProbComp) where
+  toFun
   | .inl (h, msg) => StateT.mk fun σ => do
       let (r, s') ← (impl (.inr (.inl (h, msg)))).run (σ (sk h))
       pure (r, Function.update σ (sk h) s')

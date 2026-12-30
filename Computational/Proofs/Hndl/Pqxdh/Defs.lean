@@ -51,7 +51,7 @@ identities (`.initPrin` via `pqxdhKeyIndImpl1KeyReal`) and delegates every other
 including concrete `P.hkdfDerive96` (`useRo = false`) and `.revealDhSecrets` — to
 `pqxdhKeyIndImpl false S P`. -/
 @[expose] def pqxdhKeyIndImpl1KeyHndl (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .initPrin u => pqxdhKeyIndImpl1KeyReal S P (.initPrin u)
   | q => pqxdhKeyIndImpl false S P q
@@ -122,7 +122,7 @@ oracle rejecting `ct == ctStar` (and non-`kyberCtLen` ciphertexts) to `A`, and r
   let some (ss0, ctStar) := P.kemEncaps pk r | do let coin ← $ᵗ Bool; return coin
   let ss1 ← sampleBytes32
   let ssStar := if b then ss0 else ss1
-  let decImpl : QueryImpl kemCcaSpec ProbComp := fun (.decaps ct) =>
+  let decImpl : QueryImpl kemCcaSpec ProbComp := QueryImpl.mk fun (.decaps ct) =>
     if ct == ctStar || ct.length != kyberCtLen then pure none else pure (P.kemDecaps sk ct)
   let b' ← simulateQ (primBaseImpl P + decImpl) (A.run pk ctStar ssStar)
   return (b' == b)
@@ -159,7 +159,7 @@ key `ss` versus a lazy random function into uniform 96-byte `DRKey` values. -/
   let b ← $ᵗ Bool
   let ss ← sampleBytes32
   let impl : QueryImpl hkdfPrfSpec (StateT (List (Bytes × DRKey)) ProbComp) :=
-    fun (.eval pfx) => do
+    QueryImpl.mk fun (.eval pfx) => do
       if b then
         return P.hkdfDerive96 (pfx ++ ss)
       else

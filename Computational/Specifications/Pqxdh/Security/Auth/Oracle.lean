@@ -160,7 +160,7 @@ def consumeMatchingSentNoOPK (P : Primitives) (r : RecvdNoOPKEvent) :
 /-- Two-key `Auth` oracle implementation (DEV-PQ13), parameterized by random-oracle mode `useRo`
     and authentication flag `checkAuth`. -/
 def pqxdhAuthImpl (useRo checkAuth : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := fun q => do
+    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := QueryImpl.mk fun q => do
   let st ← get
   match q with
   | .initPrin u =>

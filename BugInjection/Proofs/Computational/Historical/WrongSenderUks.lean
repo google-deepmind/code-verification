@@ -18,7 +18,7 @@ import GeneratedLean.CryptoAtoms
 import GeneratedLean.ProtocolAtoms
 import GeneratedLean.SpqrAtoms
 import GeneratedLean.CliAtoms
-import ProofLib.Process.StaticCarve
+import ProofLib.Arm64.Process.StaticCarve
 import LibsignalBinary.Proofs.LinkBase
 import LibsignalBinary.Proofs.Runtime.Top
 import LibsignalBinary.Proofs.Wire.Top
@@ -44,7 +44,7 @@ import BugInjection.Proofs.Computational.Tier1a.MutantCarveHelpers
 import BugInjection.Proofs.Computational.Tier1a.OtrMutSendDriver
 import BugInjection.Proofs.Computational.Tier1a.SendMutPure
 import BugInjection.Proofs.Computational.Tier1a.Witnesses
-import BugInjection.Proofs.Computational.Tier1a.WrongSenderNewDecomp
+import BugInjection.Proofs.Computational.Tier1a.MutantAtoms
 
 /-!
 # Computational Disproof Carrier for `Historical/WrongSenderUks`
@@ -141,7 +141,7 @@ open BugInjection.Proofs.Computational.Tier1a.SendMutPure (
 open BugInjection.Proofs.Computational.Tier1a.Witnesses (
   refute_aliceSt0_send_ne_wire
 )
-open BugInjection.Proofs.Computational.Tier1a.WrongSenderNewDecomp (
+open BugInjection.Proofs.Computational.Tier1a.MutantAtoms (
   wrongSenderNewAtom
 )
 

@@ -11,7 +11,7 @@
 Usage (from any directory): Computational/scripts/check_computational_deps.py [--root REPO]
 
 The rules apply to the git-tracked `.lean` files (and the untracked ones git does not ignore)
-outside `arm64-semantics/`, `.GeneratedLean/` and the `RELEASE_EXCLUDE` archives, except
+outside `asm-verify/`, `.GeneratedLean/` and the `RELEASE_EXCLUDE` archives, except
 `lakefile.lean`. A module is local if its first component is a top-level directory or file of the
 repository; any other module (Mathlib, VCVio, the engine, Lean core, `GeneratedLean`, ...) belongs
 to an external package. "The umbrella" is `Computational.lean` (module `Computational`).
@@ -100,7 +100,7 @@ import re
 import subprocess
 import sys
 
-EXCLUDE = ("arm64-semantics/", ".GeneratedLean/")
+EXCLUDE = ("asm-verify/", ".GeneratedLean/")
 # The comparator challenge and solution (`comparator/README.md`, rules 1 and 3).
 COMPARATOR_CHALLENGE_DIR = "comparator/ComparatorChallenge/"
 COMPARATOR_SOLUTION_DIR = "comparator/ComparatorSolution/"

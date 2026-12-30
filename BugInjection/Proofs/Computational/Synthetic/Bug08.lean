@@ -11,7 +11,7 @@ module
 
 public import BugInjection.Framework.ComputationalDisproof
 public import GeneratedLean.BugInjectionMutant
-import ProofLib
+import ProofLib.Arm64
 import LibsignalBinary.Proofs.Runtime.Top
 import LibsignalBinary.Proofs.Wire.Top
 import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx
@@ -65,7 +65,7 @@ open LibsignalBinary.Proofs.Cli.RatchetDefs (rd_ctx_memcpy_code tryDecryptWithSt
 open LibsignalBinary.Proofs.Cli.Ratchet (
   ratchetSmallPool_of_ratchetDecrypt ratchetSmallPool_withFrame ratchet_decrypt_signal_of_try_ok
 )
-open LibsignalBinary.Proofs.Cli.MainExecStartup2 (cliAbortRunEnv_with_fsEntries)
+open LibsignalBinary.Proofs.Cli.MainExecStartup2 (cliAbortRunEnv_with_fsTree)
 open LibsignalBinary.Proofs.Cli.MainExecStartup (cliShaHwStorageInv)
 open LibsignalBinary.Proofs.Cli.MainBridge8 (
   mainValidPhys_default_le mainValidSlots_default_le
@@ -234,7 +234,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
          bug08ProtocolOps bug08StoresSpqrOps bug08Hops
          (LibsignalBinary.Proofs.Cli.MainExecStartup2.CliAbortRunEnv abortTidEnv)
          sr smp rp lp sp ip np dsm dr dl df dt ent sm sa_opt rn rd ln ld c1 c2 c3 tp' pa sa
-         hplStart.cliAll.hrm hrtDec_ctx hm_ctx hproto hs (cliAbortRunEnv_with_fsEntries abortTidEnv)
+         hplStart.cliAll.hrm hrtDec_ctx hm_ctx hproto hs (cliAbortRunEnv_with_fsTree abortTidEnv)
          (fun sretP stateP senderP receiverP smP nextP dS dR dSm dTp sd0 sm0 smA mT sT
              sNm sDv rNm rDv tp'' pA sA =>
            htd_addr ▸ bug08_try_decrypt_dh_ok m realCrypto.F realPqxdhPrims.K bug08ProtocolOps

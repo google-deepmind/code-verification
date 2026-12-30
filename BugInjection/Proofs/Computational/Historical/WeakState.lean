@@ -18,7 +18,7 @@ import GeneratedLean.CryptoAtoms
 import GeneratedLean.ProtocolAtoms
 import GeneratedLean.SpqrAtoms
 import GeneratedLean.CliAtoms
-import ProofLib.Process.StaticCarve
+import ProofLib.Arm64.Process.StaticCarve
 import LibsignalBinary.Proofs.LinkBase
 import LibsignalBinary.Proofs.Runtime.Top
 import LibsignalBinary.Proofs.Wire.Top

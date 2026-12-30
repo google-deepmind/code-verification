@@ -51,9 +51,10 @@ variable {PQC : Type} [SampleableType PQC] {ℓ : ℕ}
 
 /-- Stateless query implementation for the real (`b = false`) branch of `extractPRF F encPt`. -/
 @[expose] def purePrfImpl (F : ShaCompress) (encPt : Pt → Bytes) (rk0 : BitVec 256) :
-    QueryImpl (unifSpec + prfSpec Pt (BitVec 256)) ProbComp
-  | .inl u => QueryImpl.ofLift unifSpec ProbComp u
-  | .inr T => pure ((extractPRF F encPt).tag rk0 T)
+    QueryImpl (unifSpec + prfSpec Pt (BitVec 256)) ProbComp where
+  toFun
+    | .inl u => QueryImpl.ofLift unifSpec ProbComp u
+    | .inr T => pure ((extractPRF F encPt).tag rk0 T)
 
 omit [Zero Pt] [SampleableType Pt] in
 theorem simulateQ_prf_false_run' {α : Type} (F : ShaCompress) (encPt : Pt → Bytes)
@@ -107,7 +108,7 @@ theorem simulateQ_run_stateT {ι₁ ι₂ : Type}
     (oimpl : QueryImpl ospec₁ (StateT S (OracleComp ospec₂)))
     (oa : OracleComp ospec₁ α) (s : S) :
     simulateQ impl ((simulateQ oimpl oa).run s) =
-      (simulateQ (fun t => StateT.mk fun st => simulateQ impl ((oimpl t).run st)) oa).run s := by
+      (simulateQ (QueryImpl.mk fun t => StateT.mk fun st => simulateQ impl ((oimpl t).run st)) oa).run s := by
   induction oa using OracleComp.inductionOn generalizing s with
   | pure _ => rfl
   | query_bind _ _ ih =>

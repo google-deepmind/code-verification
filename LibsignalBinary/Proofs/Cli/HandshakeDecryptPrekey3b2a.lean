@@ -9,33 +9,25 @@ limitations under the License.
 
 module
 
-public import ProofLib -- proof-setup: allow-public-import
-public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
+public import ProofLib.Arm64.V5
+public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Cli.HrmSpecs -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.ExtDepsPlacement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsTypes -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.HandshakeBase -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpecs
-import LibsignalBinary.Proofs.Cli.HandshakeClone0
-import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
-import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
-import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
-import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a1
+import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a2
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1
-import GeneratedLean.CliAtoms
 
 /-!
 # `message_decrypt_prekey` Stage B Store Tail Part 2a: `save_identity` (`Cli.HandshakeDecryptPrekey3b2a`)
 
-Proves `mdp_save_id_from_3508` (`+0x3508 -> +0x0060 -> +0x02b0 -> +0x02fc`) in
-[LibsignalBinary](../../../README.md).
+ProofLib V5 proof of `mdp_save_id_b563` (`b563 → b4 → b39..b43 → b44`, `+0x3508 → +0x02fc`)
+migrated to `v0.92.0 FsTree` in [LibsignalBinary](../../../README.md).
 -/
 
 set_option autoImplicit false
@@ -46,329 +38,317 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b2a
 
-open Arm64
+open Arm64 (FsTree word32OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
-open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs AbiCallOk
-  Reaches StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
-  ptsToUninit fdCredit fsEntries emp_sepConj sepConj_assoc sepConj_mono
-  sepConj_elim_right pure_sepConj_intro_left sepExists_intro ptsTo_append)
+open AtomSep (
+  SepProp SepPersistent Dfrac Entails emp
+  ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit fsTreeOwn
+  emp_sepConj sepConj_assoc sepConj_mono sepConj_mono_right
+  pure_sepConj_intro_left sepExists_intro ptsTo_append
+)
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
+open ProofLib.V4 (AllocaId Val wpOps)
+open ProofLib.Arm64.V5 (aapcs64GprVals)
+open GeneratedLean.VDec.CliV5HsMsgDecryptPrekeyDecomp (cliHsMsgDecryptPrekey_hints)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoGames.LibsignalSessionApi (PreKeySignalMessage)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open LibsignalBinary.Generated.Cli (lanon_003f00a79e91920624d59726495b7b90_51Atom)
-open LibsignalBinary.Proofs.Protocol.DefsLayout (resultOkNeg2Word RustVecU8Own)
+open LibsignalBinary.Proofs.Protocol.DefsLayout (
+  resultOkNeg2Word RustVecU8Own SignalMessageOwn RustBoxSliceOwn PublicKeyAt IdentityKeyAt
+)
 open LibsignalBinary.Proofs.Cli.HrmSpecs (DirChanges)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx)
-open LibsignalBinary.Proofs.Cli.ExtDepsTypes (CliAddressRef CliAddressOwn
-  PreKeySignalMessageOwn DirOwn)
+open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
+  CliAddressRef CliAddressOwn PreKeySignalMessageOwn OptPreKeyIdAt OptKyberPayloadOwn DirOwn
+)
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocol (CliProtocolModelOps)
 open LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout (
-  saveIdentityFutVtAtom dirUpsert DirValidRead identitiesDirBytes
-  evalPeerIdentity PollReadyBoolResultOwn)
+  saveIdentityFutVtAtom saveIdentityPollAtom DynFutureVtableLoaded
+  dirUpsert DirValidRead identitiesDirBytes evalPeerIdentity PollReadyBoolResultOwn
+)
 open LibsignalBinary.Proofs.Cli.ExtDepsStoresSpecs (
-  saveIdentitySpec boxed32Ptr3TraitSpec saveIdentityPollSpec
-  boxed32Ptr3TraitSpec_frameX16 boxed32Ptr3TraitSpec_frameX30
-  saveIdentityPollSpec_frameX16 saveIdentityPollSpec_frameX30)
-open LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr (CliStoresSpqrOps CliExtStoresSpqr)
-open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (shiftAtomPl shiftAtomPl_atomAddr_self)
-open LibsignalBinary.Proofs.Cli.HandshakeBase (messageDecryptPrekeyClosureAtom)
-open LibsignalBinary.Proofs.Cli.HandshakeClone0 (pure_eq_emp)
-open LibsignalBinary.Proofs.Cli.RatchetEncrypt1 (reaches_blr_call)
-open LibsignalBinary.Proofs.Cli.RatchetEncrypt2 (reaches_forget_ptsTo_len)
-open LibsignalBinary.Proofs.Cli.RatchetEncrypt3 (readSlice_zero_leBytes128_pair
-  word128OfBytesLE_leBytes128_pair_0 word128OfBytesLE_leBytes128_pair_16 reaches_apply_sub)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (SimdV10To15Eq
-  simdV10To15Eq_step boxedFut32Ptr3_to_raw vt_slot_save_id)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (MdpArgs MdpArgsValid simdV10To15Eq_upd
-  reaches_pers_extract reaches_bupd_sub reaches_with_fut_vt sepImp_mp_swap reaches_with_mdpSub)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (MdpArgsBlock uninit_merge
-  reaches_forget_at reaches_exit_sub)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a1 (mdpWin34a4Atom mdpWin34a4Atom_ok
-  reaches_forget_stack_hdr)
+  saveIdentitySpec boxed16SelfTraitSpec boxed24AddrTraitSpec boxed32Ptr3TraitSpec saveIdentityPollSpec
+)
+open LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr (CliStoresSpqrOps)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (boxedFut32Ptr3_to_raw vt_slot_save_id)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (
+  MdpArgs MdpArgsValid MdpEnv MdpHab mdpMcs mdpSymAddr mdpWpBlock mdpWpOps
+  mdpRegsOfGprs mdpRegsOfSret ab0_bound mdp_envs_rhs mdp_wp_ind_2 mdp_wp_ind_sret
+  mdp_wpBlock_elimBupd_of_pures_load mdp_reclaim_ptsTo_post sepImp_mp_swap
+)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (MdpArgsBlock)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a2 (uninit_merge_off)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1 (mdpWin0060Atom mdpWin025cAtom
-  mdpWin0060Atom_ok mdpWin025cAtom_ok regs_eq_of_fields split_vec24_4_16_4
-  MdpFutDropSite mdp_fut_drop_025c)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1 (
+  split_vec24_4_16_4 MdpFutDropSite mdp_fut_drop_v5
+)
 
-attribute [local simp]
-  boxed32Ptr3TraitSpec_frameX16 boxed32Ptr3TraitSpec_frameX30
-  saveIdentityPollSpec_frameX16 saveIdentityPollSpec_frameX30
-  readSlice_zero_leBytes128_pair word128OfBytesLE_leBytes128_pair_0 word128OfBytesLE_leBytes128_pair_16
+/-! ## 1. `save_identity` (`b563 → b4 → b39..b43 → b44`) -/
 
-/-! ## 1. `save_identity` (`+0x3508 -> +0x0060 -> +0x02b0 -> +0x02fc`) -/
+private def HeldCtx (P : SepProp) : SepProp := P
 
-set_option maxHeartbeats 400000 in
-/-- Steps `+0x3508 -> +0x0060 -> +0x02b0 -> +0x02fc`: materializes `RustVecU8Own` at
-`a.futPtr + 0x280`, executes `save_identity` + synchronous `poll` + future drop, and coalesces all
-`spF` stack scratch into `ptsToUninit spF 0xc80` entering `+0x02fc`. -/
-theorem mdp_save_id_from_3508 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (a : MdpArgs)
+local instance instMdpElimBupdBlk39 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
+    {ab : AllocaId → BitVec 64} {retPost tailPost : List Val → SepProp} {args : List Val} :
+    AtomSep.IPM.ElimBupd (mdpWpBlock pl ctx m pops sops ab retPost tailPost 39 args) :=
+  mdp_wpBlock_elimBupd_of_pures_load
+    [(.const .w64 720#64, []), (.bin .add .w64, [6, 0])] .w64 0 _ (by rfl) (by rfl)
+
+local instance instMdpElimBupdBlk44 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
+    {ab : AllocaId → BitVec 64} {retPost tailPost : List Val → SepProp} {args : List Val} :
+    AtomSep.IPM.ElimBupd (mdpWpBlock pl ctx m pops sops ab retPost tailPost 44 args) :=
+  mdp_wpBlock_elimBupd_of_pures_load
+    [(.const .w64 664#64, []), (.bin .add .w64, [5, 0])] .w32 0 _ (by rfl) (by rfl)
+
+set_option maxHeartbeats 600000 in
+/-- Steps `b563 → b4 → b39..b43 → b44` (`+0x3508 → +0x02fc`): materializes `RustVecU8Own` at
+`a.futPtr + 0x280`, executes `save_identity` + synchronous `poll` + future drop, and reclaims the
+temporary `0x2c0` (36B) and `0x3f0` (48B) scratch slots entering `b44`. -/
+theorem mdp_save_id_b563 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
-    {abortPre Rest : SepProp} (hs : CliExtStoresSpqr onExit pl ctx m F K pops sops abortPre)
-    {rb0 rb : MachineRegs} {rem pa sa : Nat} {dqCt dqR dqFs : Dfrac}
-    {entries : FsPath → Option FsEntry} {pm : PreKeySignalMessage}
+    {abortP : SepProp} (E : MdpEnv ctx m F K pops sops abortP)
+    {sp0 : BitVec 64} {ab : AllocaId → BitVec 64} (hab : MdpHab sp0 ab)
+    (retPost tailPost : List Val → SepProp) (a : MdpArgs)
+    {pa sa : Nat} {dqCt dqR dqFs : Dfrac}
+    {tree : FsTree} {pm : PreKeySignalMessage}
     {innerAddrs : Option (List (BitVec 8))} {rName : List (BitVec 8)} {rDev : BitVec 8}
-    {chIdPeers : DirChanges} {pt vecBs24 pko20 : List (BitVec 8)} {post : BitVec 64 → SepProp}
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (ha : MdpArgsValid a) (hid_80 : a.identityStorePtr.toNat + 80 ≤ 2 ^ 64)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hf_le : 3312 ≤ rb0.sp.toNat)
-    (hrem : 48 + m.mallocStackNeed + m.freeStackNeed + sops.pollStack ≤ rem)
-    (hrn_len : rName.length ≤ 8180)
-    (hch_cap : chIdPeers.length ≤ 64)
-    (hv_peers : DirValidRead entries identitiesDirBytes chIdPeers rName)
-    (hpeer_some : ∃ peerOpt, evalPeerIdentity entries chIdPeers rName = some peerOpt)
+    {chIdPeers : DirChanges} {pt vecBs24 : List (BitVec 8)}
+    (_ha : MdpArgsValid a) (hid_80 : a.identityStorePtr.toNat + 80 ≤ 2 ^ 64)
+    (hrn_len : rName.length ≤ 8180) (hch_cap : chIdPeers.length ≤ 64)
+    (hv_peers : DirValidRead tree identitiesDirBytes chIdPeers rName)
+    (hpeer_some : ∃ peerOpt, evalPeerIdentity tree.entries chIdPeers rName = some peerOpt)
     (hpa : mallocPhysCost 32 + sops.pollPhys ≤ pa)
     (hsa : mallocSlotsCost 32 + sops.pollSlots ≤ sa)
-    (hvec24 : vecBs24.length = 24)
-    (hsp : rb.sp = rb0.sp - 0xcf0#64) (hx19 : rb.x19 = a.futPtr) (hx20 : rb.x20 = a.pollSretPtr)
-    (hw22 : rb.x22.truncate 32 = word32OfBytesLE vecBs24 0)
-    (hx26 : rb.x26 = (rb0.sp - 0xcf0#64) + 0x380#64)
-    (hx27 : rb.x27 = (rb0.sp - 0xcf0#64) + 0x220#64) (hx28 : rb.x28 = a.cxPtr)
-    (hsimd : SimdV10To15Eq rb0 rb)
-    (hok : ∀ pa2 sa2 (rOut : MachineRegs),
-      pa - mallocPhysCost 32 - sops.pollPhys ≤ pa2 →
-      sa - mallocSlotsCost 32 - sops.pollSlots ≤ sa2 →
-      rOut.sp = rb0.sp - 0xcf0#64 → rOut.x19 = a.futPtr → rOut.x20 = a.pollSretPtr →
-      rOut.x26 = (rb0.sp - 0xcf0#64) + 0x380#64 → rOut.x27 = (rb0.sp - 0xcf0#64) + 0x220#64 →
-      rOut.x28 = a.cxPtr → SimdV10To15Eq rb0 rOut →
-      let spF := rb0.sp - 0xcf0#64
-      Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x02fc#64)
-        (ctx ∗ regsOwn rOut ∗ StackBelow spF rem ∗
-          MdpArgsBlock pl (a.futPtr + 0x70#64) a ∗
-          RustVecU8Own m.Block (a.futPtr + 0x280#64) .full pt ∗
-          ptsTo (a.futPtr + 0x298#64) .full pko20 ∗ ptsToUninit (a.futPtr + 0x2ac#64) 20 ∗
-          ptsToUninit (a.futPtr + 0x2c0#64) 1 ∗ ptsToUninit (a.futPtr + 0x2c1#64) 0x517 ∗
-          ptsToUninit spF 0xc80 ∗
-          PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
-          CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
-          DirOwn m.Block (a.identityStorePtr + 40#64)
-            (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
-            (dirUpsert chIdPeers rName pm.identityKey.publicKey.serialize) ∗
-          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Rest) post) :
-    let spF := rb0.sp - 0xcf0#64
-    Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x3508#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow spF rem ∗
+    (hvec24 : vecBs24.length = 24) :
+    (ctx ∗
+     MdpArgsBlock pl (a.futPtr + 0x70#64) a ∗
+     ptsToUninit (a.futPtr + 0x280#64) 24 ∗
+     ptsToUninit (a.futPtr + 0x2c8#64) 16 ∗
+     ptsToU64 (ab 0 + 0x60#64) .full a.remoteAddrPtr ∗
+     ptsToU64 (ab 0 + 0xb0#64) .full (a.ctPtr + 0xc8#64) ∗
+     ptsToU128 (ab 0 + 0x260#64) .full (word128OfBytesLE (vecBs24.drop 4) 0) ∗
+     ptsToU32 (ab 0 + 0x270#64) .full (word32OfBytesLE (vecBs24.drop 20) 0) ∗
+     ptsToUninit (ab 0 + 0x2c0#64) 36 ∗
+     ptsToUninit (ab 0 + 0x3f0#64) 48 ∗
+     (ptsTo (a.futPtr + 0x280#64) .full vecBs24 -∗
+       RustVecU8Own m.Block (a.futPtr + 0x280#64) .full pt) ∗
+     PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
+     CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
+     DirOwn m.Block (a.identityStorePtr + 40#64)
+       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
+     openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa sa ∗
+     (∀ₛ (pa2 sa2 : Nat),
+       (⌜pa - mallocPhysCost 32 - sops.pollPhys ≤ pa2 ∧
+         sa - mallocSlotsCost 32 - sops.pollSlots ≤ sa2⌝ ∗
+        ctx ∗
         MdpArgsBlock pl (a.futPtr + 0x70#64) a ∗
-        ptsToUninit (a.futPtr + 0x280#64) 24 ∗
-        ptsTo (a.futPtr + 0x298#64) .full pko20 ∗ ptsToUninit (a.futPtr + 0x2ac#64) 20 ∗
-        ptsToUninit (a.futPtr + 0x2c0#64) 1 ∗ ptsToUninit (a.futPtr + 0x2c1#64) 0x517 ∗
-        ptsToUninit spF 0x58 ∗ ptsToU64 (spF + 0x58#64) .full (a.futPtr + 0xf8#64) ∗
-        ptsToU64 (spF + 0x60#64) .full a.remoteAddrPtr ∗ ptsToU64 (spF + 0x68#64) .full (a.futPtr + 0xe0#64) ∗
-        ptsToUninit (spF + 0x70#64) 0x18 ∗ ptsToU64 (spF + 0x88#64) .full a.localAddrPtr ∗
-        ptsToUninit (spF + 0x90#64) 0x18 ∗ ptsToU64 (spF + 0xa8#64) .full a.ctPtr ∗
-        ptsToU64 (spF + 0xb0#64) .full (a.ctPtr + 0xc8#64) ∗
-        ptsToU32 (spF + 0xb8#64) .full (pm.message.messageVersion.zeroExtend 32) ∗
-        ptsToUninit (spF + 0xbc#64) 4 ∗ ptsToU64 (spF + 0xc0#64) .full a.cxPtr ∗
-        ptsToUninit (spF + 0xc8#64) 0x198 ∗
-        ptsToU128 (spF + 0x260#64) .full (word128OfBytesLE (vecBs24.drop 4) 0) ∗
-        ptsToU32 (spF + 0x270#64) .full (word32OfBytesLE (vecBs24.drop 20) 0) ∗
-        ptsToUninit (spF + 0x274#64) 0x13c ∗
-        ptsToU64 (spF + 0x3b0#64) .full a.remoteAddrPtr ∗ ptsToUninit (spF + 0x3b8#64) 4 ∗
-        ptsToU8 (spF + 0x3bc#64) .full 3#8 ∗ ptsToUninit (spF + 0x3bd#64) 3 ∗
-        ptsToU64 (spF + 0x3c0#64) .full (spF + 0x3bc#64) ∗ ptsToU64 (spF + 0x3c8#64) .full a.ctPtr ∗
-        ptsToU64 (spF + 0x3d0#64) .full (spF + 0x3b0#64) ∗
-        ptsToUninit (spF + 0x3d8#64) 0x8a8 ∗
-        (ptsTo (a.futPtr + 0x280#64) .full vecBs24 -∗
-          RustVecU8Own m.Block (a.futPtr + 0x280#64) .full pt) ∗
+        RustVecU8Own m.Block (a.futPtr + 0x280#64) .full pt ∗
+        ptsToUninit (a.futPtr + 0x2c8#64) 16 ∗
+        ptsToU64 (ab 0 + 0x60#64) .full a.remoteAddrPtr ∗
+        ptsToU64 (ab 0 + 0xb0#64) .full (a.ctPtr + 0xc8#64) ∗
+        ptsToU128 (ab 0 + 0x260#64) .full (word128OfBytesLE (vecBs24.drop 4) 0) ∗
+        ptsToU32 (ab 0 + 0x270#64) .full (word32OfBytesLE (vecBs24.drop 20) 0) ∗
+        ptsToUninit (ab 0 + 0x2c0#64) 36 ∗
+        ptsToUninit (ab 0 + 0x3f0#64) 48 ∗
         PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
         CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
         DirOwn m.Block (a.identityStorePtr + 40#64)
-          (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
-        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Rest) post := by
-  intro spF
-  have hfut_bnd : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
-  have hsp_bnd : spF.toNat + 0xc80 ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega
-  have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; bv_omega
-  have h3f0_al : (spF + 0x3f0#64).toNat % 8 = 0 := by dsimp only [spF]; bv_omega
-  have h3f0_48 : (spF + 0x3f0#64).toNat + 48 ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega
-  refine reaches_pers_extract (vt_slot_save_id hctx) ?_
-  sep_rw [← uninit_merge_off a.futPtr 0x280 4 20 0x284 24,
-    ← uninit_merge_off a.futPtr 0x284 16 4 0x294 20,
-    ← uninit_merge_off a.futPtr 0x2c1 7 0x510 0x2c8 0x517,
-    ← uninit_merge_off a.futPtr 0x2c8 8 0x508 0x2d0 0x510,
-    ← uninit_merge_off a.futPtr 0x2d0 8 0x500 0x2d8 0x508,
-    ← uninit_merge_off spF 0x274 0x4c 0xf0 0x2c0 0x13c,
-    ← uninit_merge_off spF 0x2c0 32 0xd0 0x2e0 0xf0,
-    ← uninit_merge_off spF 0x2e0 4 0xcc 0x2e4 0xd0,
-    ← uninit_merge_off spF 0x3d8 0x18 0x890 0x3f0 0x8a8,
-    ← uninit_merge_off spF 0x3f0 48 0x860 0x420 0x890]
-  dsimp only [MdpArgsBlock]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  refine reaches_with_mdpSub mdpWin34a4Atom 0x34a4 0x64 hpl hctx mdpWin34a4Atom_ok rfl
-    (by sep_frame; exact Entails.rfl) fun hsub _ => ?_
-  have _ := hsub
-  have hr : rb = { rb with sp := spF, x19 := a.futPtr, x20 := a.pollSretPtr,
-                           x26 := spF + 0x380#64, x27 := spF + 0x220#64, x28 := a.cxPtr } := by
-    cases rb; dsimp only at hsp hx19 hx20 hx26 hx27 hx28 ⊢; rw [hsp, hx19, hx20, hx26, hx27, hx28]
-  rw [hr]; dsimp only [spF]; sym_steps 10; sym_step; sym_bind_regs rCallS
-  have hpack_pt : (ptsToU32 (a.futPtr + 0x280#64) .full (rb.x22.truncate 32) ∗
-      ptsToU128 (a.futPtr + 0x284#64) .full (word128OfBytesLE (vecBs24.drop 4) 0) ∗
-      ptsToU32 (a.futPtr + 0x294#64) .full (word32OfBytesLE (vecBs24.drop 20) 0) ∗
-      (ptsTo (a.futPtr + 0x280#64) .full vecBs24 -∗
-        RustVecU8Own m.Block (a.futPtr + 0x280#64) .full pt)) ⊢
-      RustVecU8Own m.Block (a.futPtr + 0x280#64) .full pt := by
-    rw [hw22]
-    have hv := (split_vec24_4_16_4 (a.futPtr + 0x280#64) hvec24).symm
-    simp only [BitVec.add_assoc, BitVec.reduceAdd] at hv
-    refine Entails.trans (by sep_perm)
-      (Entails.trans (sepConj_mono (Entails.of_eq hv) Entails.rfl) (sepImp_mp_swap _ _))
-  refine reaches_apply_sub hpack_pt (by dsimp only [ptsToU32, ptsToU128]; sep_frame; exact Entails.rfl) ?_
-  have hsimdCS : SimdV10To15Eq rb0 rCallS := simdV10To15Eq_upd hsimd
-  refine reaches_blr_call (rb := rCallS) (cap := rem)
-    (nextPc := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin34a4Atom.id 0x34a4).atomAddr mdpWin34a4Atom.id + 0x90#64)
-    (AbiCallOk.mono_ctx (sepConj_elim_right _ _)
-      (hs.save_identity_ok a.identityStorePtr a.remoteAddrPtr (a.ctPtr + 0xc8#64) pa sa))
-    hspF_al rfl (by dsimp [saveIdentitySpec, boxed32Ptr3TraitSpec]; omega)
-    (by dsimp only [saveIdentitySpec, boxed32Ptr3TraitSpec]
-        rw [pure_eq_emp ⟨rfl, rfl, rfl, by omega, by omega⟩, emp_sepConj]
-        sep_frame; exact Entails.rfl) fun rS1 hcsS1 => ?_
-  dsimp only [saveIdentitySpec, boxed32Ptr3TraitSpec]; sym_open_inv as ⟨hvt_s1⟩
-  have hsimdS1 : SimdV10To15Eq rb0 rS1 := simdV10To15Eq_step hsimdCS hcsS1
-  rw [regs_eq_of_fields rS1
-    { rS1 with sp := rb0.sp - 0xcf0#64, x1 := pl.atomAddr saveIdentityFutVtAtom.id,
-               x19 := a.futPtr, x20 := a.pollSretPtr, x26 := (rb0.sp - 0xcf0#64) + 0x380#64,
-               x27 := (rb0.sp - 0xcf0#64) + 0x220#64, x28 := a.cxPtr }
-    (hsp := hcsS1.sp_eq) (h1 := hvt_s1) (h19 := hcsS1.x19_eq) (h20 := hcsS1.x20_eq)
-    (h26 := hcsS1.x26_eq) (h27 := hcsS1.x27_eq) (h28 := hcsS1.x28_eq)]
-  sym_steps 3; sym_bind_regs r0060
-  refine reaches_exit_sub pl ctx 0x0060#64 ?_ (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega)
-  refine reaches_with_fut_vt hs.vt_save_identity ?_
-  dsimp only [CliAddressOwn]; sym_open_inv as ⟨pad7R, hrem32, hl7R⟩
-  dsimp only [PreKeySignalMessageOwn]; sym_open_inv as ⟨pad7Pm, hct248, hpad7Pm⟩
-  have href_in : (RustVecU8Own m.Block a.remoteAddrPtr dqR rName ∗ ptsToU8 (a.remoteAddrPtr + 24#64) dqR rDev) ⊢
-      CliAddressRef m.Block a.remoteAddrPtr dqR rName rDev := by
-    unfold CliAddressRef; rw [pure_eq_emp hrem32, emp_sepConj]; exact Entails.rfl
-  refine reaches_apply_sub href_in (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_with_mdpSub mdpWin0060Atom 0x0060 0x00 hpl hctx mdpWin0060Atom_ok rfl
-    (by sep_frame; exact Entails.rfl) fun hsub2 _ => ?_
-  have _ := hsub2
-  sym_steps 3; sym_step; sym_bind_regs rPollS
-  have hsimdPS : SimdV10To15Eq rb0 rPollS := simdV10To15Eq_upd (simdV10To15Eq_upd hsimdS1)
-  refine reaches_blr_call (rb := rPollS) (cap := rem)
-    (nextPc := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0060Atom.id 0x0060).atomAddr mdpWin0060Atom.id + 0x10#64)
-    (AbiCallOk.mono_ctx (sepConj_elim_right _ _)
-      (hs.poll_save_identity_ok ((rb0.sp - 0xcf0#64) + 0x3f0#64) rS1.x0 a.identityStorePtr
-        a.remoteAddrPtr (a.ctPtr + 0xc8#64) dqR dqCt dqFs entries chIdPeers rName rDev pm.identityKey
-        (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32)))
-    hspF_al rfl (by dsimp [saveIdentityPollSpec]; omega)
-    (by dsimp only [saveIdentityPollSpec]
-        rw [pure_eq_emp ⟨rfl, rfl, h3f0_al, h3f0_48, hid_80, hrn_len, hch_cap, hv_peers, by omega, by omega⟩, emp_sepConj]
-        sep_frame; exact Entails.rfl) fun rS2 hcsS2 => ?_
-  dsimp only [saveIdentityPollSpec, CliAddressRef]
-  sym_open_inv as ⟨pa2, sa2, hpa2, hsa2, _⟩
+          (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
+          (dirUpsert chIdPeers rName pm.identityKey.publicKey.serialize) ∗
+        openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa2 sa2) -∗
+       mdpWpBlock pl ctx m pops sops ab retPost tailPost 44
+         [.int .w64 a.futPtr, .int .w64 a.pollSretPtr,
+          .int .w64 (ab 0 + 0x380#64), .int .w64 (ab 0 + 0x220#64),
+          .int .w64 a.cxPtr])) ⊢
+    mdpWpBlock pl ctx m pops sops ab retPost tailPost 563
+      [.int .w64 a.futPtr, .int .w64 a.pollSretPtr,
+       .int .w64 (ab 0 + 0x380#64), .int .w64 (ab 0 + 0x220#64),
+       .int .w64 a.cxPtr,
+       .int .w64 ((word32OfBytesLE vecBs24 0).zeroExtend 64)] := by
+  have h3f0_al : (ab 0 + 0x3f0#64).toNat % 8 = 0 := by rcases hab with ⟨_, _, h1, h2, _⟩; bv_omega
+  have h3f0_48 : (ab 0 + 0x3f0#64).toNat + 48 ≤ 2 ^ 64 := ab0_bound hab (off := 0x3f0) (len := 48) (by decide)
+  have hheld_save_vt :=
+    Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx)) (sepConj_mono_right _ (vt_slot_save_id E.hctx))
+  change HeldCtx ctx ⊢ HeldCtx ctx ∗ _ at hheld_save_vt
+  have hheld_poll_vt : HeldCtx ctx ⊢
+      HeldCtx ctx ∗ ptsToU64 (pl.atomAddr saveIdentityFutVtAtom.id + 24#64) .discarded
+        (pl.atomAddr saveIdentityPollAtom.id) := by
+    dsimp only [HeldCtx]
+    exact Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx))
+      (sepConj_mono_right _ (Entails.trans E.hs.vt_save_identity
+        (by dsimp only [DynFutureVtableLoaded]; sep_cancel)))
+  have hu280_split : ptsToUninit (a.futPtr + 0x280#64) 24 =
+      (ptsToUninit (a.futPtr + 0x280#64) 4 ∗
+       ptsToUninit (a.futPtr + 0x284#64) 16 ∗
+       ptsToUninit (a.futPtr + 0x294#64) 4) := by
+    rw [← uninit_merge_off a.futPtr 0x280 4 20 0x284 24,
+        ← uninit_merge_off a.futPtr 0x284 16 4 0x294 20]
+  have hu2c8_split : ptsToUninit (a.futPtr + 0x2c8#64) 16 =
+      (ptsToUninit (a.futPtr + 0x2c8#64) 8 ∗ ptsToUninit (a.futPtr + 0x2d0#64) 8) :=
+    (uninit_merge_off a.futPtr 0x2c8 8 8 0x2d0 16).symm
+  have htrunc24 : ((word32OfBytesLE vecBs24 0).zeroExtend 64).truncate 32 = word32OfBytesLE vecBs24 0 := by
+    bv_solve
+  ipm enter as [hctx, hargs, hu280, hu2c8, h60, hb0, h260, h270, hu2c0, hu3f0, hpt_wand, hpm, hrem, hdir, hopen, hfs, hheap, hk]
+  ipm have hheld consuming [hctx] by (Entails.rfl : ctx ⊢ HeldCtx ctx)
+  ipm have [hheld, hvt_save] consuming [hheld] by hheld_save_vt
+  ipm have [hu280_4, hu284_16, hu294_4] consuming [hu280] by Entails.of_eq hu280_split
+  ipm have [hu2c8_8, hu2d0_8] consuming [hu2c8] by Entails.of_eq hu2c8_split
+  -- Unfold MdpArgsBlock to expose a.futPtr + 0x98 and + 0xa0
+  ipm have [ha0, ha1, ha2, ha3, ha4, ha5, ha6, ha7, ha8, ha9, ha10, ha11, ha12, ha13] consuming [hargs] by
+    (by dsimp only [MdpArgsBlock]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; exact Entails.rfl :
+      MdpArgsBlock pl (a.futPtr + 0x70#64) a ⊢ _)
+  -- Step b563 up to callInd save_identity
+  v5_ipm_do (prog_enter; prog_steps)
+  -- Repack RustVecU8Own at a.futPtr + 0x280
+  rw [htrunc24] at *
+  have hv24_pack :
+      (ptsToU32 (a.futPtr + 0x280#64) .full (word32OfBytesLE vecBs24 0) ∗
+       ptsToU128 (a.futPtr + 0x284#64) .full (word128OfBytesLE (vecBs24.drop 4) 0) ∗
+       ptsToU32 (a.futPtr + 0x294#64) .full (word32OfBytesLE (vecBs24.drop 20) 0)) =
+      ptsTo (a.futPtr + 0x280#64) .full vecBs24 := by
+    have h := (split_vec24_4_16_4 (a.futPtr + 0x280#64) hvec24).symm
+    simp only [BitVec.add_assoc, BitVec.reduceAdd] at h; exact h
+  ipm have hvec_raw consuming [H11, H, H1] by Entails.of_eq hv24_pack
+  ipm have hpt_own consuming [hvec_raw, hpt_wand] by sepImp_mp_swap _ _
+  -- Indirect call: save_identity (cc=8, nA=3, nR=2)
+  mdp_ind 8, 3, 2, (E.hs.save_identity_ok a.identityStorePtr a.remoteAddrPtr (a.ctPtr + 0xc8#64) pa sa),
+    saveIdentitySpec, [hheap] by
+    ipm goal split left []
+    · ipm goal pure; exact ⟨rfl, rfl, rfl, by omega, by omega⟩
+    · ipm frame
+  ipm intro pure futPtr; ipm intro pure vtPtr; ipm intro hsave_post
+  ipm have [pure hvt_eq, hfut32, hheap1] from hyp hsave_post
+  subst hvt_eq
+  -- Finish b563 stores (0x2c8, 0x2d0) and branch to b4
+  mdp_step_ops
+  -- Repack MdpArgsBlock
+  ipm have hargs consuming [ha0, ha1, ha2, ha3, ha4, ha5, ha6, ha7, ha8, ha9, ha10, ha11, ha12, ha13] by
+    (by dsimp only [MdpArgsBlock]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; exact Entails.rfl :
+      _ ⊢ MdpArgsBlock pl (a.futPtr + 0x70#64) a)
+  -- Project poll fn ptr from HeldCtx before b4
+  ipm have [hheld, hvt_poll] consuming [hheld] by hheld_poll_vt
+  -- Unpack CliAddressOwn and PreKeySignalMessageOwn for saveIdentityPollSpec
+  ipm have ⟨pure pad7R, pure hrem_p, hr_vec, hr_dev, hr_pad⟩ consuming [hrem] by
+    (by dsimp only [CliAddressOwn]; exact Entails.rfl :
+      CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ⊢ _)
+  rcases hrem_p with ⟨hrem32, hl7R⟩
+  ipm have haddr_ref consuming [hr_vec, hr_dev] by
+    (by unfold CliAddressRef; exact pure_sepConj_intro_left hrem32 Entails.rfl :
+      (RustVecU8Own m.Block a.remoteAddrPtr dqR rName ∗ ptsToU8 (a.remoteAddrPtr + 24#64) dqR rDev) ⊢
+      CliAddressRef m.Block a.remoteAddrPtr dqR rName rDev)
+  ipm have ⟨pure pad7Pm, pure hpm_p, hpm_msg, hpm_pk, hpm_ser, hpm_kp, hpm_bk, hpm_ik, hpm_reg, hpm_spk, hpm_ver, hpm_pad⟩ consuming [hpm] by
+    (by dsimp only [PreKeySignalMessageOwn]; exact Entails.rfl :
+      PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ⊢ _)
+  rcases hpm_p with ⟨hct248, hpad7Pm⟩
+  -- Step b4 up to callInd poll_save_identity
+  v5_ipm_do (prog_enter; prog_steps)
+  mdp_ind_sret 1, 2,
+    (E.hs.poll_save_identity_ok (ab 0 + 0x3f0#64) futPtr a.identityStorePtr a.remoteAddrPtr
+      (a.ctPtr + 0xc8#64) dqR dqCt dqFs tree chIdPeers rName rDev pm.identityKey
+      (pa - mallocPhysCost 32) (sa - mallocSlotsCost 32)),
+    saveIdentityPollSpec, [hu3f0, hfut32, hdir, haddr_ref, hpm_ik, hopen, hfs, hheap1] by
+    ipm goal split left []
+    · ipm goal pure
+      exact ⟨rfl, rfl, h3f0_al, h3f0_48, hid_80, hrn_len, hch_cap, hv_peers, by omega, by omega⟩
+    · ipm frame
   rcases hpeer_some with ⟨peerOpt, hpeer_eq⟩
   rw [hpeer_eq]
-  dsimp only [PollReadyBoolResultOwn]
-  sym_open_inv as ⟨tail39, _, hl39⟩
+  ipm intro hpoll_post
+  ipm have ⟨pure pa2, pure sa2, pure hp2_p, hpoll_res, hfut32_1, haddr_ref1, hpm_ik1, hopen1, hfs1, hheap2⟩ from hyp hpoll_post
+  rcases hp2_p with ⟨hpa2, hsa2⟩
+  ipm have [hpoll_bool, hdir1] consuming [hpoll_res] by
+    (Entails.rfl : (PollReadyBoolResultOwn m.Block (ab 0 + 0x3f0#64) (some _) ∗ _) ⊢ _)
+  ipm have ⟨pure tail39, pure hbool_p, h3f0_w0, h3f8_b, h3f9_t39⟩ consuming [hpoll_bool] by
+    (by dsimp only [PollReadyBoolResultOwn]; exact Entails.rfl :
+      PollReadyBoolResultOwn m.Block (ab 0 + 0x3f0#64) (some _) ⊢ _)
+  rcases hbool_p with ⟨_, hl39⟩
   let replaced := match peerOpt with | some known => known != pm.identityKey | none => false
   let bs40 : List (BitVec 8) := (if replaced then 1#8 else 0#8) :: tail39
   have hbs40 : bs40.length = 40 := by simp [bs40, hl39]
-  have hjoin40 : (ptsToU8 (((rb0.sp - 0xcf0#64) + 0x3f0#64) + 8#64) .full (if replaced then 1#8 else 0#8) ∗
-      ptsTo (((rb0.sp - 0xcf0#64) + 0x3f0#64) + 9#64) .full tail39) =
-      ptsTo ((rb0.sp - 0xcf0#64) + 0x3f8#64) .full bs40 := by
+  have hjoin40 :
+      (ptsToU8 ((ab 0 + 0x3f0#64) + 8#64) .full (if replaced then 1#8 else 0#8) ∗
+       ptsTo ((ab 0 + 0x3f0#64) + 9#64) .full tail39) =
+      ptsTo (ab 0 + 0x3f8#64) .full bs40 := by
     dsimp only [ptsToU8, bs40]
-    have h := ptsTo_append (addr := (rb0.sp - 0xcf0#64) + 0x3f8#64) (dq := .full)
+    have h := ptsTo_append (addr := ab 0 + 0x3f8#64) (dq := .full)
       (bs1 := [if replaced then 1#8 else 0#8]) (bs2 := tail39) (by simp [hl39])
     rw [List.singleton_append,
         show BitVec.ofNat 64 ([if replaced then 1#8 else 0#8] : List (BitVec 8)).length = 1#64 from rfl] at h
-    rw [show ((rb0.sp - 0xcf0#64) + 0x3f0#64) + 8#64 = (rb0.sp - 0xcf0#64) + 0x3f8#64 by bv_omega,
-        show ((rb0.sp - 0xcf0#64) + 0x3f0#64) + 9#64 = ((rb0.sp - 0xcf0#64) + 0x3f8#64) + 1#64 by bv_omega]
+    rw [show (ab 0 + 0x3f0#64) + 8#64 = ab 0 + 0x3f8#64 by bv_solve,
+        show (ab 0 + 0x3f0#64) + 9#64 = (ab 0 + 0x3f8#64) + 1#64 by bv_solve]
     exact h.symm
-  dsimp only [replaced] at hjoin40; sep_rw [hjoin40]
-  refine reaches_bupd_sub
-    (boxedFut32Ptr3_to_raw m.Block rS1.x0 a.identityStorePtr a.remoteAddrPtr (a.ctPtr + 0xc8#64) 1#8)
-    (by sep_frame; exact Entails.rfl) ?_
-  have hsimdS2 : SimdV10To15Eq rb0 rS2 := simdV10To15Eq_step hsimdPS hcsS2
-  rw [regs_eq_of_fields rS2
-    { rS2 with sp := rb0.sp - 0xcf0#64, x19 := a.futPtr, x20 := a.pollSretPtr,
-               x26 := (rb0.sp - 0xcf0#64) + 0x380#64, x27 := (rb0.sp - 0xcf0#64) + 0x220#64, x28 := a.cxPtr }
-    (hsp := hcsS2.sp_eq) (h19 := hcsS2.x19_eq) (h20 := hcsS2.x20_eq)
-    (h26 := hcsS2.x26_eq) (h27 := hcsS2.x27_eq) (h28 := hcsS2.x28_eq)]
-  dsimp only [resultOkNeg2Word]; sym_steps 3; sym_bind_regs r02b0
-  refine reaches_exit_sub pl ctx 0x02b0#64 ?_
-  have hrepack_env : (LibsignalBinary.Proofs.Protocol.DefsLayout.SignalMessageOwn m.Block a.ctPtr dqCt pm.message innerAddrs ∗
-      ExtDepsTypes.OptPreKeyIdAt (a.ctPtr + 0x78#64) dqCt pm.preKeyId ∗
-      LibsignalBinary.Proofs.Protocol.DefsLayout.RustBoxSliceOwn m.Block (a.ctPtr + 0x80#64) dqCt pm.serialized ∗
-      ExtDepsTypes.OptKyberPayloadOwn m.Block (a.ctPtr + 0x90#64) dqCt pm.kyberPayload ∗
-      LibsignalBinary.Proofs.Protocol.DefsLayout.PublicKeyAt (a.ctPtr + 0xa8#64) dqCt pm.baseKey ∗
-      LibsignalBinary.Proofs.Protocol.DefsLayout.IdentityKeyAt (a.ctPtr + 0xc8#64) dqCt pm.identityKey ∗
-      ptsToU32 (a.ctPtr + 0xe8#64) dqCt pm.registrationId ∗
-      ptsToU32 (a.ctPtr + 0xec#64) dqCt pm.signedPreKeyId ∗
-      ptsToU8 (a.ctPtr + 0xf0#64) dqCt pm.messageVersion ∗
-      ptsTo (a.ctPtr + 0xf1#64) dqCt pad7Pm ∗
-      RustVecU8Own m.Block a.remoteAddrPtr dqR rName ∗
-      ptsToU8 (a.remoteAddrPtr + 24#64) dqR rDev ∗
-      ptsTo (a.remoteAddrPtr + 25#64) dqR pad7R) ⊢
-      (PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
-        CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev) := by
-    have hpm : (LibsignalBinary.Proofs.Protocol.DefsLayout.SignalMessageOwn m.Block a.ctPtr dqCt pm.message innerAddrs ∗
-        ExtDepsTypes.OptPreKeyIdAt (a.ctPtr + 0x78#64) dqCt pm.preKeyId ∗
-        LibsignalBinary.Proofs.Protocol.DefsLayout.RustBoxSliceOwn m.Block (a.ctPtr + 0x80#64) dqCt pm.serialized ∗
-        ExtDepsTypes.OptKyberPayloadOwn m.Block (a.ctPtr + 0x90#64) dqCt pm.kyberPayload ∗
-        LibsignalBinary.Proofs.Protocol.DefsLayout.PublicKeyAt (a.ctPtr + 0xa8#64) dqCt pm.baseKey ∗
-        LibsignalBinary.Proofs.Protocol.DefsLayout.IdentityKeyAt (a.ctPtr + 0xc8#64) dqCt pm.identityKey ∗
-        ptsToU32 (a.ctPtr + 0xe8#64) dqCt pm.registrationId ∗
-        ptsToU32 (a.ctPtr + 0xec#64) dqCt pm.signedPreKeyId ∗
-        ptsToU8 (a.ctPtr + 0xf0#64) dqCt pm.messageVersion ∗
-        ptsTo (a.ctPtr + 0xf1#64) dqCt pad7Pm) ⊢
-        PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs := by
-      dsimp only [PreKeySignalMessageOwn]
-      refine Entails.trans ?_ (sepExists_intro _ pad7Pm)
-      exact pure_sepConj_intro_left ⟨hct248, hpad7Pm⟩ Entails.rfl
-    have hadr : (RustVecU8Own m.Block a.remoteAddrPtr dqR rName ∗
-        ptsToU8 (a.remoteAddrPtr + 24#64) dqR rDev ∗
-        ptsTo (a.remoteAddrPtr + 25#64) dqR pad7R) ⊢
-        CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev := by
-      dsimp only [CliAddressOwn]
-      refine Entails.trans ?_ (sepExists_intro _ pad7R)
-      exact pure_sepConj_intro_left ⟨hrem32, hl7R⟩ Entails.rfl
-    exact Entails.trans (by sep_perm) (sepConj_mono hpm hadr)
-  refine reaches_apply_sub hrepack_env (by sep_frame; exact Entails.rfl) ?_
-  refine Reaches.mono_pre
-    (by dsimp only [MdpFutDropSite.dstOff, MdpFutDropSite.futSz, MdpFutDropSite.vtAtom, ptsToU64]
-        simp only [BitVec.add_assoc, BitVec.reduceAdd]
-        sep_frame; exact Entails.rfl)
-    (mdp_fut_drop_025c .saveId m a hs (rb0 := rb0) (rb := r02b0) (rem := rem) (pa := pa2) (sa := sa2)
-      (futPtr := rS1.x0) (w23 := -2#64) (tail40 := bs40)
-      hpl hctx hm ha hsp0 hf_le (by omega) hbs40 rfl rfl rfl rfl rfl rfl rfl
-      (simdV10To15Eq_upd hsimdS2) fun r02f4 f_sp f_19 f_20 _ f_23 f_26 f_27 f_28 f_simd => ?_)
-  dsimp only [MdpFutDropSite.exitOff, MdpFutDropSite.dstOff]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  refine reaches_with_mdpSub mdpWin025cAtom 0x25c 0x98 hpl hctx mdpWin025cAtom_ok rfl
-    (by sep_frame; exact Entails.rfl) fun hsub3 _ => ?_
-  have _ := hsub3
-  rw [regs_eq_of_fields r02f4
-    { r02f4 with sp := rb0.sp - 0xcf0#64, x19 := a.futPtr, x20 := a.pollSretPtr,
-                 x23 := -2#64, x26 := (rb0.sp - 0xcf0#64) + 0x380#64, x27 := (rb0.sp - 0xcf0#64) + 0x220#64, x28 := a.cxPtr }
-    (hsp := f_sp) (h19 := f_19) (h20 := f_20) (h23 := f_23) (h26 := f_26) (h27 := f_27) (h28 := f_28)]
-  sym_steps 2; sym_bind_regs r02fc; refine reaches_exit_sub pl ctx 0x02fc#64 ?_
-  refine reaches_forget_stack_hdr (rb0.sp - 0xcf0#64) a (pm.message.messageVersion.zeroExtend 32) hsp_bnd
-    (by dsimp only [ptsToU8, ptsToU32, ptsToU64]; sep_frame; exact Entails.rfl) ?_
-  refine reaches_forget_at ((rb0.sp - 0xcf0#64) + 0x260#64) 16 ?_
-  refine reaches_forget_at ((rb0.sp - 0xcf0#64) + 0x270#64) 4 ?_
-  refine reaches_forget_ptsTo_len ((rb0.sp - 0xcf0#64) + 0x2c0#64)
-    (bs := leBytes128 (word128OfBytesLE (bs40.drop 4) 0) ++ leBytes128 (word128OfBytesLE (bs40.drop 20) 0))
-    32 rfl (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_forget_at ((rb0.sp - 0xcf0#64) + 0x2e0#64) 4 ?_
-  sep_rw [uninit_merge_off a.futPtr 0x2c1 7 16 0x2c8 23,
-    uninit_merge_off a.futPtr 0x2c1 23 0x500 0x2d8 0x517,
-    uninit_merge (rb0.sp - 0xcf0#64) 0xc8 0x198 0x260,
-    uninit_merge (rb0.sp - 0xcf0#64) 0x260 16 0x270,
-    uninit_merge (rb0.sp - 0xcf0#64) 0x270 4 0x274,
-    uninit_merge (rb0.sp - 0xcf0#64) 0x274 0x4c 0x2c0,
-    uninit_merge (rb0.sp - 0xcf0#64) 0x2c0 32 0x2e0,
-    uninit_merge (rb0.sp - 0xcf0#64) 0x2e0 4 0x2e4,
-    uninit_merge (rb0.sp - 0xcf0#64) 0x2e4 0xcc 0x3b0,
-    uninit_merge (rb0.sp - 0xcf0#64) 0x3b0 0x28 0x3d8,
-    uninit_merge (rb0.sp - 0xcf0#64) 0x3d8 0x18 0x3f0,
-    uninit_merge (rb0.sp - 0xcf0#64) 0x3f0 48 0x420,
-    uninit_merge (rb0.sp - 0xcf0#64) 0x420 0x860 0xc80]
-  exact Reaches.mono_pre
-    (by dsimp only [MdpArgsBlock, ptsToU64]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_perm)
-    (hok pa2 sa2 r02fc (by omega) (by omega) rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd f_simd))
+  ipm have h3f8_40 consuming [h3f8_b, h3f9_t39] by Entails.of_eq hjoin40
+  -- Finish b4: loads w0 = resultOkNeg2Word (-2#64) -> jumps to b39!
+  have hneg2_eq : ptsToU64 (ab 0 + 0x3f0#64) .full resultOkNeg2Word ⊢ ptsToU64 (ab 0 + 0x3f0#64) .full (-2#64) :=
+    Entails.rfl
+  ipm have h3f0_w0' consuming [h3f0_w0] by hneg2_eq
+  mdp_step_ops
+  simp only [show (!(-2#64 + 3#64 == 0#64)) = true by decide, ↓reduceIte]
+  -- Now at b39 (ElimBupd): convert BoxedFuture32Ptr3Own to BoxedFutRawOwn and repack addr + pm
+  ipm update hfut_raw consuming [hfut32_1] by
+    boxedFut32Ptr3_to_raw m.Block futPtr a.identityStorePtr a.remoteAddrPtr (a.ctPtr + 0xc8#64) 1#8
+  ipm have [pure _href_p, hr_vec1, hr_dev1] consuming [haddr_ref1] by
+    (by unfold CliAddressRef; exact Entails.rfl :
+      CliAddressRef m.Block a.remoteAddrPtr dqR rName rDev ⊢ _)
+  have hrem_pack :
+      (RustVecU8Own m.Block a.remoteAddrPtr dqR rName ∗
+       ptsToU8 (a.remoteAddrPtr + 24#64) dqR rDev ∗
+       ptsTo (a.remoteAddrPtr + 25#64) dqR pad7R) ⊢
+      CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev := by
+    dsimp only [CliAddressOwn]
+    refine Entails.trans ?_ (sepExists_intro _ pad7R)
+    exact pure_sepConj_intro_left ⟨hrem32, hl7R⟩ Entails.rfl
+  ipm have hrem1 consuming [hr_vec1, hr_dev1, hr_pad] by hrem_pack
+  have hpm_pack :
+      (SignalMessageOwn m.Block a.ctPtr dqCt pm.message innerAddrs ∗
+       OptPreKeyIdAt (a.ctPtr + 120#64) dqCt pm.preKeyId ∗
+       RustBoxSliceOwn m.Block (a.ctPtr + 128#64) dqCt pm.serialized ∗
+       OptKyberPayloadOwn m.Block (a.ctPtr + 144#64) dqCt pm.kyberPayload ∗
+       PublicKeyAt (a.ctPtr + 168#64) dqCt pm.baseKey ∗
+       IdentityKeyAt (a.ctPtr + 200#64) dqCt pm.identityKey ∗
+       ptsToU32 (a.ctPtr + 232#64) dqCt pm.registrationId ∗
+       ptsToU32 (a.ctPtr + 236#64) dqCt pm.signedPreKeyId ∗
+       ptsToU8 (a.ctPtr + 240#64) dqCt pm.messageVersion ∗
+       ptsTo (a.ctPtr + 241#64) dqCt pad7Pm) ⊢
+      PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs := by
+    dsimp only [PreKeySignalMessageOwn]
+    refine Entails.trans ?_ (sepExists_intro _ pad7Pm)
+    exact pure_sepConj_intro_left ⟨hct248, hpad7Pm⟩ Entails.rfl
+  ipm have hpm1 consuming [hpm_msg, hpm_pk, hpm_ser, hpm_kp, hpm_bk, hpm_ik1, hpm_reg, hpm_spk, hpm_ver, hpm_pad] by hpm_pack
+  have hheld_out : HeldCtx ctx ⊢ ctx := Entails.rfl
+  ipm have hctx consuming [hheld] by hheld_out
+  -- Call 3b1.mdp_fut_drop_v5 .saveId (b39..b43)
+  ipm goal apply by mdp_fut_drop_v5 .saveId E ab retPost tailPost a (pa := pa2) (sa := sa2)
+    (futPtr := futPtr) (w23 := -2#64) (tail40 := bs40) hbs40
+  ipm goal split left [hctx]; · ipm goal exact hctx
+  ipm goal split left [H1]; · ipm goal exact H1
+  ipm goal split left [H]; · ipm goal exact H
+  ipm goal split left [hfut_raw]; · ipm goal exact hfut_raw
+  ipm goal split left [hu2c0]; · ipm goal exact hu2c0
+  ipm goal split left [h3f0_w0']; · ipm goal exact h3f0_w0'
+  ipm goal split left [h3f8_40]; · ipm goal exact h3f8_40
+  ipm goal split left [hheap2]; · ipm goal exact hheap2
+  ipm intro hdrop_post
+  ipm have [hctx2, hu2c8_2, h2c0_36, hu3f0_2, hheap3] from hyp hdrop_post
+  -- Step b43 -> b44 (since -2 + 2 == 0)
+  v5_ipm_do (prog_enter; prog_steps)
+  simp only [show (!(-2#64 + 2#64 == 0#64)) = false by decide, Bool.false_eq_true, ↓reduceIte]
+  -- At b44 (ElimBupd): reclaim ab 0 + 0x2c0 (36B)
+  have h2c0_len : (bs40.drop 4).length = 36 := by simp [hbs40]
+  ipm goal apply by mdp_reclaim_ptsTo_post (p := ab 0 + 0x2c0#64) h2c0_len
+  ipm goal split left [h2c0_36]; · ipm goal exact h2c0_36
+  ipm intro hu2c0_2
+  ipm have hk1 consuming [hk] by AtomSep.sepForall_elim _ pa2
+  ipm have hk2 consuming [hk1] by AtomSep.sepForall_elim _ sa2
+  ipm goal apply hyp hk2
+  ipm goal split left []
+  · ipm goal pure; exact ⟨by omega, by omega⟩
+  · ipm frame
 
 end LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b2a

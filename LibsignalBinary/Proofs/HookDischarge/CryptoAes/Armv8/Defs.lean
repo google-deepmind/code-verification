@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64
-public import ProofLib
+public import ProofLib.Arm64
 
 /-!
 # Shared Pure Models & Memory Layouts for ARMv8 Hardware AES-256 (`CryptoAes.Armv8.Defs`)

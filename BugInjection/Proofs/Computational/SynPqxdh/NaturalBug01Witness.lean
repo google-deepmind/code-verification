@@ -510,18 +510,18 @@ private theorem defaultHrmModelOps_initEval (pops : CliProtocolModelOps)
       handshakeInitEval realCrypto.F realPqxdhPrims.K pops sops := rfl
 
 private theorem cliRunDom_init_of (hops : CliHrmModelOps)
-    (entries : Arm64.FsPath → Option Arm64.FsEntry)
+    (tree : Arm64.FsTree)
     (rName : List (BitVec 8)) (rDev : BitVec 8) (dir : List (BitVec 8))
     (lName : List (BitVec 8)) (lDev : BitVec 8)
     (b : LibsignalBinary.Proofs.Cli.ExtDepsTypes.PreKeyBundleData)
     (inp tape : List (BitVec 8))
-    (hdvr : LibsignalBinary.Proofs.Cli.StoresDefs.DirValidRead entries [] []
+    (hdvr : LibsignalBinary.Proofs.Cli.StoresDefs.DirValidRead tree [] []
       LibsignalBinary.Proofs.Cli.MainRunDefs.addressFileBytes)
-    (hown : LibsignalBinary.Proofs.Cli.MainRunDefs.resolveOwnAddress? entries [] = some (lName, lDev))
-    (hball : LibsignalBinary.Proofs.Cli.MainRunDefs.BundleAllValidRead entries dir)
-    (hbd : LibsignalBinary.Proofs.Cli.MainRunDefs.readBundleData? entries dir rDev = some b)
-    (hdom : hops.initDom entries rName rDev lName lDev [] [] [] b tape) :
-    cliRunDom hops entries (.init rName rDev dir) {} inp tape := by
+    (hown : LibsignalBinary.Proofs.Cli.MainRunDefs.resolveOwnAddress? tree.entries [] = some (lName, lDev))
+    (hball : LibsignalBinary.Proofs.Cli.MainRunDefs.BundleAllValidRead tree dir)
+    (hbd : LibsignalBinary.Proofs.Cli.MainRunDefs.readBundleData? tree.entries dir rDev = some b)
+    (hdom : hops.initDom tree rName rDev lName lDev [] [] [] b tape) :
+    cliRunDom hops tree (.init rName rDev dir) {} inp tape := by
   unfold cliRunDom
   refine ⟨hdvr, ?_⟩
   dsimp only
@@ -774,7 +774,7 @@ on `natBug01InitInp` and yields a `sessions/` file strictly distinct from the cl
 outcome. -/
 theorem natBug01_init_exec :
     cliExecPre (cliRunDom natBug01Hops) (cliRunEval natBug01Hops)
-      natBug01InitCmd natBug01InitFs0.entries synTInit.toList [] ∧
+      natBug01InitCmd natBug01InitFs0.tree synTInit.toList [] ∧
     cliExecEval (cliRunEval natBug01Hops) natBug01InitCmd natBug01InitFs0 synTInit.toList [] ≠
       pqxdhExpectedOutcome realPEParams natBug01InitInp
         (pqInitModel synX realPEParams synStA0 synBundleB synTInit) := by
@@ -945,7 +945,7 @@ theorem natBug01_init_exec :
     rw [hsdMut_eq]; exact encodeRecordStructure_nil_eq x_out g_mut
   -- 1. Prove `handshakeInitDom` under `natBug01ProtocolOps` (using `synKyberPk_encaps_terminates`)
   have hdom_init : handshakeInitDom realCrypto.F realPqxdhPrims.K natBug01ProtocolOps
-      cliStoresSpqrOps natBug01InitFs0.entries rName rDev lName lDev [] [] [] bd synTInit.toList := by
+      cliStoresSpqrOps natBug01InitFs0.tree rName rDev lName lDev [] [] [] bd synTInit.toList := by
     have hplen : ∀ Q : CryptoGames.Party, (bytesOfString (partyAddress Q).name).length ≤ 8180 := by
       intro Q; cases Q <;> decide
     refine ⟨hplen .B, hplen .A, by dsimp [bd, bundleDataOfFields]; simp,
@@ -964,13 +964,16 @@ theorem natBug01_init_exec :
             rw [hfs_eq]
             dsimp only [synStA0, addrOfParty, CryptoGames.Party.other]
             exact hg) hne,
-      (fun _ _ hls => by rw [hload_none] at hls; cases hls),
+      (fun _ _ hls => by
+        rw [show natBug01InitFs0.tree.entries = natBug01InitFs0.entries from rfl] at hls
+        rw [hload_none] at hls; cases hls),
       ?_, Or.inr (by
         have hbd_kpk : bd.kyberPreKeyPublicRaw = synKyberPkVec.toList := rfl
         rw [hbd_kpk]; exact synKyberPk_encaps_terminates), ⟨trivial, trivial⟩⟩
     intro prev curr ourIk ourIdSk dh4Opt sendRk sendCk pqState localRegId hls _ _ baseKp' tape1
     rcases hls with hls | ⟨_, rfl, rfl⟩
-    · rw [hload_none] at hls; cases hls
+    · rw [show natBug01InitFs0.tree.entries = natBug01InitFs0.entries from rfl] at hls
+      rw [hload_none] at hls; cases hls
     · rw [hnat_ke, hnat_dk, hnat_cc, hnat_pp]
       have hic32 : (initKemCoins tape1).length = 32 := by simp [initKemCoins]
       have hbd_len : bd.kyberPreKeyPublicRaw.length = 1568 := synBundleB.kpkPub.toList_length
@@ -1058,13 +1061,13 @@ theorem natBug01_init_exec :
     ⟨⟨synBundleB.idPub⟩⟩ x_out g_mut (by rw [← hencMut_eq]; exact hlenMut_fs)
   dsimp only [natBug01InitCmd] at hcomMut
   rw [hfs_eq] at hcomMut
-  have hcomMut1 : LibsignalBinary.Proofs.Cli.MainExecDefs.CommitStoresValid natBug01InitFs0.entries
+  have hcomMut1 : LibsignalBinary.Proofs.Cli.MainExecDefs.CommitStoresValid natBug01InitFs0.tree
       { identityPeers := [(rName, bd.identityKey.publicKey.serialize)],
         sessions := [(addressTextBytes rName rDev,
           encodeRecordUnderExtras (fun _ => x_out) g_mut)] } := hcomMut.1
   have hcomMut2 : fsView { natBug01InitFs0 with
-      entries := LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresEntries
-        natBug01InitFs0.entries
+      tree := LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree
+        natBug01InitFs0.tree
         { identityPeers := [(rName, bd.identityKey.publicKey.serialize)],
           sessions := [(addressTextBytes rName rDev,
             encodeRecordUnderExtras (fun x => x_out) g_mut)] } } =
@@ -1087,10 +1090,10 @@ theorem natBug01_init_exec :
       lName lDev bd [] synTInit.toList [] [(rName, bd.identityKey.publicKey.serialize)]
       [(addressTextBytes rName rDev, encodeRecordUnderExtras (fun _ => x_out) g_mut)]
       hst_ev.1 hrd (hinit_eval_eq.symm ▸ hev_mut)
-  have hrun_dom : cliRunDom natBug01Hops natBug01InitFs0.entries
+  have hrun_dom : cliRunDom natBug01Hops natBug01InitFs0.tree
       (cmdToCallVal natBug01InitCmd rName rDev) {} (cmdEffInput natBug01InitCmd [])
       synTInit.toList :=
-    cliRunDom_init_of natBug01Hops natBug01InitFs0.entries rName rDev (bytesOfString bundleDir)
+    cliRunDom_init_of natBug01Hops natBug01InitFs0.tree rName rDev (bytesOfString bundleDir)
       lName lDev bd [] synTInit.toList (hdvr.1 [] nofun) hst_ev.1 hb_all hrd
       (hinit_dom_eq.symm ▸ hdom_init)
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run

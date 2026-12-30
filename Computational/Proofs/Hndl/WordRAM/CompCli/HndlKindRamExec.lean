@@ -371,6 +371,22 @@ private theorem h_out_bank_bounds {w outVal : ℕ} {bits : List Bool}
 
 section ObsHelpers
 
+private theorem restrictAnsAt_apply_inl {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (u : ℕ) :
+    restrictAnsAt (spec := spec) ansBudget (.inl u) =
+      (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt spec ansBudget) (.inl u) :
+        OracleComp (unifSpec + MainSecurity.specAnsAt spec ansBudget) (unifSpec.Range u)) := rfl
+
+private theorem restrictAnsAt_apply_inr {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (q : spec.Domain) :
+    restrictAnsAt (spec := spec) ansBudget (.inr q) =
+      Subtype.val <$>
+        (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt spec ansBudget) (.inr q) :
+          OracleComp (unifSpec + MainSecurity.specAnsAt spec ansBudget)
+            { a : spec.Range q // ShortAnsAt spec ansBudget q a }) := rfl
+
 private def hndlObsLiftImplClamped {S : Setup} {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     (P : FB3AParams) (MP : ModelPrimBundle ℓ Pt) (ansK : KeyIndQuery S → ℕ) :
@@ -381,7 +397,7 @@ private def hndlObsLiftImplClamped {S : Setup} {ℓ : ℕ} {Pt : Type}
       (OracleComp (unifSpec + MainSecurity.specAnsAt (keyIndSpec S) ansK))).liftTarget
       (StateT (FB3AObsState P)
         (OracleComp (unifSpec + MainSecurity.specAnsAt (keyIndSpec S) ansK))) +
-    fun gq => StateT.mk fun st =>
+    QueryImpl.mk fun gq => StateT.mk fun st =>
       simulateQ (restrictAnsAt (spec := keyIndSpec S) ansK)
         ((fb3aObsHandleImpl P S MP gq).run st)
 
@@ -406,7 +422,7 @@ private theorem hndlObsLift_restrict_eq {S : Setup} {ℓ : ℕ} {Pt : Type}
               (spec := unifSpec + MainSecurity.specAnsAt (keyIndSpec S) ansK) (.inl u) :
               OracleComp (unifSpec + MainSecurity.specAnsAt (keyIndSpec S) ansK) _)) >>=
             fun p => (simulateQ (hndlObsLiftImplClamped P MP ansK) (mx p.1)).run p.2
-        simp only [bind_map_left, simulateQ_bind, simulateQ_spec_query, restrictAnsAt]
+        simp only [bind_map_left, simulateQ_bind, simulateQ_spec_query, restrictAnsAt_apply_inl]
         exact congrArg _ (funext fun v => ih v st)
       · change simulateQ (restrictAnsAt (spec := keyIndSpec S) ansK)
             ((fb3aObsHandleImpl P S MP gq).run st >>= fun p =>
@@ -2182,8 +2198,7 @@ private theorem hndlAdv_query_qb_next {r_A w T_A : ℕ} {p_A : RAMProgram r_A}
       (BitCodec.encode gq).length + ans0 gq
     rw [hEnc]; simp; omega
   have hRawA := fb3aRamExec_query_raw (spec := G_in) w T_A c_A hpA hpreA hFitsInA hDecA
-  rw [hRawA, simulateQ_bind, simulateQ_spec_query] at hBnd
-  simp only [restrictAnsAt, bind_map_left] at hBnd
+  rw [hRawA, simulateQ_bind, simulateQ_spec_query, restrictAnsAt_apply_inr, bind_map_left] at hBnd
   have hqb := ((isQueryBoundP_query_bind_iff _ _ _ _).1 hBnd).2 ⟨ans, hShort⟩
   dsimp only [hQueryNext] at hCondA ⊢
   by_cases hp : p gq = true

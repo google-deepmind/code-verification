@@ -416,13 +416,13 @@ theorem hop1_phaseOK_and_kernelEq (S : Setup) (ℓ qep : ℕ) (b : QueryBudget)
       bhQueryKind counts W0.InvN W0.Reach () qTot W0.fS hFsLe hReachI hReachS hInitOK hStepOK hFinOK
       (fun _ => cliGameAdversaryReassoc A) (fun _ => hIsRight) (fun _ => hKindA)
       (fun _ => allGameQueries_of_allQueriesFit hFitA)
-  have hImplBridge : eW.impl = wireBridge J := funext fun q => by
+  have hImplBridge : eW.impl = wireBridge J := QueryImpl.ext fun q => by
     have hbc := adapterBridgeCompatJR S ℓ w hw0 q; dsimp only [ws, adapterWire] at hbc
     rwa [simulateQ_unifBridge_id] at hbc
   have hAnsOpt : AnswersInOpt (liftImpl (restrictHonest honestW') ∘ₛ wireBridge J) qcSpec.A := by
     have hComp : liftImpl (restrictHonest honestW') ∘ₛ wireBridge J =
         liftImpl (restrictHonest honestW' ∘ₛ eW.impl) := by
-      rw [← hImplBridge]; funext q; simp [QueryImpl.compose, liftImpl, simulateQ_liftImpl]
+      rw [← hImplBridge]; exact QueryImpl.ext fun q => simulateQ_liftImpl (restrictHonest honestW') (eW.impl q)
     rw [hComp]; exact answersInOpt_liftImpl _ qcSpec.A hAnsHonest'
   have hOptEq := transducer_eval_eq_opt_of_kernel P_sat R w RAMMacros.none
     (ws.withBridge (wireBridgeT J)) (wireBridgeT_toQueryImpl J) qcSpec.A

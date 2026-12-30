@@ -119,7 +119,10 @@ private theorem bits_consts :
 local notation "pkLit" => pkLitExpr ℓ Pt C encT
 
 @[simp] theorem pkLitExpr_eval {Γ : List (Ty S)} (pk : PublicKey) (ρ : Env Γ) :
-    (pkLit pk).eval ρ = pk := by rcases pk with ⟨_⟩; simp [pkLitExpr, AtomicPureOp.eval, u8Vec_vecU8]
+    (pkLit pk).eval ρ = pk := by
+  rcases pk with ⟨_⟩
+  dsimp only [pkLitExpr, opPure_eval, Expr.eval, AtomicPureOp.eval]
+  simp [u8Vec_vecU8]
 
 theorem pkLitExpr_cost {Γ : List (Ty S)} (pk : PublicKey) :
     (pkLitExpr ℓ Pt C encT (Γ := Γ) pk).cost = 98 := by
@@ -132,7 +135,9 @@ local notation "idLit" => idKeyLitExpr ℓ Pt C encT
 
 @[simp] theorem idKeyLitExpr_eval {Γ : List (Ty S)} (ik : IdentityKey) (ρ : Env Γ) :
     (idLit ik).eval ρ = ik := by
-  rcases ik with ⟨⟨_⟩⟩; simp [idKeyLitExpr, AtomicPureOp.eval, u8Vec_vecU8]
+  rcases ik with ⟨⟨_⟩⟩
+  dsimp only [idKeyLitExpr, opPure_eval, Expr.eval, AtomicPureOp.eval]
+  simp [u8Vec_vecU8]
 
 theorem idKeyLitExpr_cost {Γ : List (Ty S)} (ik : IdentityKey) :
     (idKeyLitExpr ℓ Pt C encT (Γ := Γ) ik).cost = 98 := by
@@ -150,7 +155,12 @@ theorem optBytesEqExpr_eval {Γ : List (Ty S)} (x y : Expr O Γ (.opt (B 32))) (
       (Expr.renameM (Δ := B 32 :: Γ) (fun ⦃_⦄ v => Var.succ v) y).eval (.cons z ρ) = y.eval ρ :=
     fun z => Expr.renameM_eval (Δ := B 32 :: Γ) y (ρ₁ := ρ) (ρ₂ := .cons z ρ) (fun _ _ => rfl)
   dsimp only [optBytesEqExpr, Expr.eval]
-  cases hx : x.eval ρ <;> cases hy : y.eval ρ <;> simp [hr, hy, AtomicPureOp.eval, Expr.eval]
+  cases hx : x.eval ρ <;> cases hy : y.eval ρ
+  · rfl
+  · rfl
+  · simp [hr, hy]
+  · simp only [hr, hy, Expr.eval, opPure_eval, env_get_zero, env_get_succ]
+    dsimp only [AtomicPureOp.eval]; rfl
 
 theorem optBytesEqExpr_cost {Γ : List (Ty S)} (x y : Expr O Γ (.opt (B 32))) :
     (optBytesEqExpr ℓ Pt C encT x y).cost ≤ x.cost + y.cost + 70 := by
@@ -171,7 +181,8 @@ theorem optPtEqExpr_eval [DecidableEq Pt] (hinj : Function.Injective encT)
     fun z => Expr.renameM_eval (Δ := PtT :: Γ) y (ρ₁ := ρ) (ρ₂ := .cons z ρ) (fun _ _ => rfl)
   dsimp only [optPtEqExpr, Expr.eval]
   cases hx : x.eval ρ <;> cases hy : y.eval ρ <;> simp [hr, hy]
-  simp only [opPtEncPk_eval, AtomicPureOp.eval, Expr.eval]
+  simp only [opPtEncPk_eval, Expr.eval]
+  dsimp only [AtomicPureOp.eval]
   apply Bool.eq_iff_iff.mpr; simp [beq_iff_eq, hinj.eq_iff]
 
 theorem optPtEqExpr_cost {Γ : List (Ty S)} (x y : Expr O Γ (.opt PtT)) :
@@ -298,7 +309,7 @@ theorem lPubOfExpr_eval {Γ : List (Ty S)} (cV : Expr O Γ wireSaltCtT) (ρ : En
   dsimp only [lPubOfExpr, Expr.eval]; rw [hcv, opPure_eval]
   rw [show (opP .bytesAppend8 (.pair (.fst (.fst (.var .zero)))
       (opP (.bytesLit 8 (List.replicate 8 0#8)) .unit))).eval (.cons ((ser, tag), saltBv) ρ) =
-      ser ++ List.replicate 8 0#8 by simp [opPure_eval, AtomicPureOp.eval, Expr.eval],
+      ser ++ List.replicate 8 0#8 from rfl,
     atomicPureOps_signalMsgParse_lossless]
   dsimp only [wireSaltCtOfV, lPubOf, signalWireCodec, macLength]
   cases SignalMessage.tryFrom protoSignalCodec (ser ++ List.replicate 8 0#8) with
@@ -562,10 +573,8 @@ theorem tryFrom_append_sfx8 (codec : SignalMessageProtoCodec) (ser mac₁ mac₂
     cases codec.decode (List.drop 1 (hd :: tl)) with
     | none => rfl
     | some p =>
-      rcases p with ⟨_ | rk, _ | ctr, _, _ | ct, _, _⟩
-      all_goals dsimp only
-      all_goals try rfl
-      all_goals cases PublicKey.deserialize rk <;> rfl
+      rcases p with ⟨_ | rk, _ | ctr, _, _ | ct, _, _⟩ <;>
+        first | rfl | (dsimp only; cases PublicKey.deserialize rk <;> rfl)
 
 theorem macIds_ite_mod2 (idOf : Party → IdentityKey) (t : ℕ) :
     (let p := if t % 2 = 1 then (idOf .A, idOf .B) else (idOf .B, idOf .A)
@@ -789,7 +798,8 @@ theorem aeadKDecExpr_eval (mk : DerivedMessageKeys)
       by_cases ht : t % 2 = 1 <;> simp [idsE, ρ₁, ρ₀, Expr.eval, ht]
     have happTag : AtomicPureOp.bytesAppend8.eval ℓ Pt
         (ser, AtomicPureOp.u64LeBytes.eval ℓ Pt tag) = ser ++ toLEBytes 8 tag := by
-      simp [AtomicPureOp.eval, List.take_of_length_le (Nat.le_of_eq (toLEBytes8_length tag))]
+      dsimp only [AtomicPureOp.eval]
+      simp [List.take_of_length_le (Nat.le_of_eq (toLEBytes8_length tag))]
     have htfTag := tryFrom_append_sfx8 protoSignalCodec ser (toLEBytes 8 tag)
       (List.replicate 8 0#8) (toLEBytes8_length tag) (by simp [macLength])
     rw [htf] at htfTag; dsimp only [Except.map] at htfTag
@@ -887,7 +897,8 @@ theorem aeadRDecExpr_eval (seed : BitVec 256)
       (lAeadR C CPSC ℓ encT idOf).dec seed (slotAdOfV adV) (wireSaltCtOfV cV) := by
   unfold aeadRDecExpr
   simp only [Expr.eval, env_get_zero, env_get_succ, opSym_eval, opPure_eval,
-    AtomicSymOp.eval, AtomicPureOp.eval, saltOfSlotAdExpr_eval]
+    AtomicSymOp.eval, saltOfSlotAdExpr_eval]
+  dsimp only [AtomicPureOp.eval]
   by_cases hs : cV.2 = salt32V (slotAdOfV adV).2.2.salt
   · have hsalt : (wireSaltCtOfV cV).2 = (slotAdOfV adV).2.2.salt := by
       dsimp only [wireSaltCtOfV]; rw [hs, salt32OfV_salt32V]
@@ -1026,7 +1037,8 @@ private theorem sampleU64Comp_coinSimEquiv {ι : Type} {T : OracleSpec.{0, 0} ι
       (I.liftP ($ᵗ (BitVec 64) : ProbComp (BitVec 64))) := by
   refine (CoinSimEquiv.of_eq ?_).trans (coinSimEquiv_liftP I sample_u64_of_bv128_evalDistEq)
   simp only [sampleU64Comp, Comp.eval, opPure_eval, Expr.eval,
-    AtomicPureOp.eval, PNat.val_ofNat, hU, liftP_bind ℓ Pt, liftP_pure ℓ Pt]; rfl
+    hU, liftP_bind ℓ Pt, liftP_pure ℓ Pt]
+  dsimp only [AtomicPureOp.eval]; rfl
 
 private theorem sampleU64Comp_cost {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface S T}
     (sampU : ∀ {Γ : List (Ty S)} (b : AtomicBaseUnif), Comp O I Γ (.base b.sort))

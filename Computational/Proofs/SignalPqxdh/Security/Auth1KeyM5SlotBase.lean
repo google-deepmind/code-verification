@@ -615,9 +615,10 @@ structure AuthM5WrapState (S : Setup) (Extra : Type) where
     (onBKey : Extra → PreparedAuthM5Recv S → BKey S → DRKey → Bytes → ProbComp Extra)
     (e0 : Extra) (A : AuthAdversary S) : ProbComp (AuthM5WrapState S Extra) := do
   let secb ← $ᵗ Bool
-  let impl :=
+  let impl : QueryImpl (unifSpec + authSpec S) (StateT (AuthM5WrapState S Extra) ProbComp) :=
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5WrapState S Extra) ProbComp) +
-    (fun q => StateT.mk (authM5WrapStep P onBKey q))
+    (QueryImpl.mk fun q => StateT.mk (authM5WrapStep P onBKey q) :
+      QueryImpl (authSpec S) (StateT (AuthM5WrapState S Extra) ProbComp))
   let (_, finalSt) ← (simulateQ impl A.run).run (AuthM5WrapState.empty e0 secb)
   return finalSt
 
@@ -723,8 +724,8 @@ theorem runAuthM5Wrap_proj_evalDist {S : Setup} {E1 E2 : Type} (P : Primitives)
   let proj : AuthM5WrapState S E1 → AuthM5WrapState S E2 := fun st =>
     { mst := st.mst, nonB2RootKeys := st.nonB2RootKeys, extra := projE st.extra }
   have h := evalDist_proj_inv_obs_m5 (proj := proj) (Inv := fun s => Inv s.extra)
-    (impl1 := fun q => StateT.mk (authM5WrapStep P on1 q))
-    (impl2 := fun q => StateT.mk (authM5WrapStep P on2 q))
+    (impl1 := QueryImpl.mk fun q => StateT.mk (authM5WrapStep P on1 q))
+    (impl2 := QueryImpl.mk fun q => StateT.mk (authM5WrapStep P on2 q))
     (fun gq wSt hI => ⟨fun f => by
       simp only [StateT.run_mk]; unfold authM5WrapStep
       cases gq with
@@ -789,7 +790,7 @@ theorem runAuthM5Wrap_recvBound_inv {S : Setup} {Extra : Type} (P : Primitives) 
   simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hst
   rcases hst with ⟨secb, _, res, hRes, rfl⟩
   exact simulateQ_isQueryBoundP_inv_m5 isAuthRecvQuery (fun _ h => h) (fun k w => Inv k w.extra)
-    (fun h => hMono h) (fun q => StateT.mk (authM5WrapStep P onBKey q))
+    (fun h => hMono h) (QueryImpl.mk fun q => StateT.mk (authM5WrapStep P onBKey q))
     (fun gq k wSt hI hPos y hy => by
       rcases authM5WrapStep_support P onBKey gq wSt y hy with ⟨hEq, _⟩ | ⟨hRq, p, bk, dk, ck, _, _, he'⟩
       · rw [hEq]
@@ -856,36 +857,37 @@ private theorem authM5MonBSendStep_eq_unif_of_lt_with_cnt {S : Setup} (P : Primi
           rename_i pair; rcases pair with ⟨_, pE⟩; dsimp only
           rcases Bool.eq_false_or_eq_true pE.corrupted with hC | hC <;> simp only [hC]
         all_goals (
-          cases m0 != m1 <;> (
-            simp only [Bool.not_false, Bool.not_true, Bool.true_and, Bool.false_and,
-              Bool.false_eq_true, ↓reduceIte, pure_bind, map_pure, projMonBToUnif]
-            all_goals (
-              cases koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle
-              · simp only [Bool.not_false, ↓reduceIte, pure_bind, map_pure]
-              · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, map_bind, bind_assoc]
-                refine bind_congr fun ekASk => bind_congr fun kemCoins => bind_congr fun ephASk => bind_congr fun spqrCoins => ?_
-                cases (P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeEC bundle.spkB) bundle.spkSig &&
-                    P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeKEM bundle.pqspkB) bundle.pqspkSig)
-                · simp only [Bool.not_false, ↓reduceIte, pure_bind, map_pure]
-                · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-                  cases P.kemEncaps bundle.pqspkB kemCoins with
-                  | none => simp only [pure_bind, map_pure]
-                  | some km =>
-                    rcases km with ⟨ss, kemCt⟩; dsimp only
-                    simp only [Option.isSome_none, Option.isSome_some, Bool.true_and, Bool.false_and,
-                      Bool.true_or, Bool.false_or]
-                    unfold sampleSendDrKeyPure sampleSendRkPure finishUnifSendPure
-                    cases (checkBundleSpkHonIdeal P st.principals st.spkBundles bundle &&
-                      (checkBundleProvenanceExact P st.principals st.spkBundles st.opkEntries bundle).2.2) <;> (
-                      simp only [decide_eq_true hLt, Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-                        finishAuthM5SendNoP_eq P, map_bind, bind_assoc, pure_bind]
-                      first
-                      | (refine bind_congr fun dk => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
-                         cases P.spqrInitSend dk.pqrKey spqrCoins with
-                         | none => simp only [pure_bind, map_pure]; try rfl
-                         | some _ => dsimp only; simp only [map_bind, bind_assoc]; exact bind_congr fun _ => bind_congr fun _ => by simp only [pure_bind, map_pure]; try rfl)
-                      | (refine bind_congr fun dkp => bind_congr fun rkp => ?_
-                         cases P.spqrInitSend dkp.1.pqrKey spqrCoins <;> (simp only [pure_bind, map_pure]; try rfl))))))
+          cases m0 != m1 <;> simp only [Bool.not_false, Bool.not_true, Bool.true_and, Bool.false_and,
+            Bool.false_eq_true, ↓reduceIte, pure_bind, map_pure, projMonBToUnif])
+        all_goals (
+          cases koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle
+          · simp only [Bool.not_false, ↓reduceIte, pure_bind, map_pure]
+          · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, map_bind, bind_assoc]
+            refine bind_congr fun ekASk => bind_congr fun kemCoins => bind_congr fun ephASk => bind_congr fun spqrCoins => ?_
+            cases (P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeEC bundle.spkB) bundle.spkSig &&
+                P.sigVerify (resolveSigPk P st.principals bundle.ikB) (encodeKEM bundle.pqspkB) bundle.pqspkSig)
+            · simp only [Bool.not_false, ↓reduceIte, pure_bind, map_pure]
+            · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+              cases P.kemEncaps bundle.pqspkB kemCoins with
+              | none => simp only [pure_bind, map_pure]
+              | some km =>
+                rcases km with ⟨ss, kemCt⟩; dsimp only
+                simp only [Option.isSome_none, Option.isSome_some, Bool.true_and, Bool.false_and,
+                  Bool.true_or, Bool.false_or]
+                unfold sampleSendDrKeyPure sampleSendRkPure finishUnifSendPure
+                cases (checkBundleSpkHonIdeal P st.principals st.spkBundles bundle &&
+                  (checkBundleProvenanceExact P st.principals st.spkBundles st.opkEntries bundle).2.2) <;> (
+                  simp only [decide_eq_true hLt, Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+                    finishAuthM5SendNoP_eq P, map_bind, bind_assoc, pure_bind]
+                  first
+                  | (refine bind_congr fun dk => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
+                     cases P.spqrInitSend dk.pqrKey spqrCoins with
+                     | none => simp only [pure_bind, map_pure]; rfl
+                     | some _ => dsimp only; simp only [map_bind, bind_assoc]; exact bind_congr fun _ => bind_congr fun _ => by simp only [pure_bind, map_pure])
+                  | (refine bind_congr fun dkp => bind_congr fun rkp => ?_
+                     cases P.spqrInitSend dkp.1.pqrKey spqrCoins with
+                     | none => simp only [pure_bind, map_pure]; rfl
+                     | some _ => simp only [pure_bind, map_pure])))
     · simp only [↓reduceIte, pure_bind, map_pure, projMonBToUnif]
   · simp only [↓reduceIte, pure_bind, map_pure, projMonBToUnif]
 
@@ -947,7 +949,9 @@ private theorem authM5MonBStep_recv_eq_unif_with_cnt {S : Setup} (P : Primitives
           · simp only [hC, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
             cases P.spqrInitRecv _ msg.pqRatchetMsg with | none => simp | some _ => dsimp only; cases P.aeadDec _ _ _ <;> simp
           · simp only [Bool.eq_false_iff.mpr hC, Bool.not_false, ↓reduceIte]
-            cases bSt.nonB2RootKeys.contains _ <;> (simp only [Bool.false_eq_true, ↓reduceIte, map_pure, Bool.or_false, pure_bind]; try rfl)
+            cases bSt.nonB2RootKeys.contains _
+            · simp only [Bool.false_eq_true, ↓reduceIte, map_pure, pure_bind]; rfl
+            · simp only [↓reduceIte, map_pure, Bool.or_false]
     rw [map_bind, map_bind]
     exact (bind_congr fun _ => by simp [projMonBToUnif, AuthM5RecvTag.finishPure]).trans
       ((bind_map_left ..).symm.trans (congrArg (· >>= _) hEq))
@@ -991,7 +995,7 @@ theorem evalDist_monB_end_eq_unifSend (S : Setup) (P : Primitives) (b : QueryBud
   have hProj := simulateQ_proj_bound_obs_m5 isAuthSendQuery (fun _ h => by omega)
     (proj := projMonBToUnif) (Inv := fun rem bSt => bSt.sendCount + rem ≤ S.N_send_tot)
     (impl1 := pqxdhAuthM5MonBImpl S.N_send_tot S P)
-    (impl2 := fun q => StateT.mk (authM5WrapStep P (onBKeyUnif P) q))
+    (impl2 := QueryImpl.mk fun q => StateT.mk (authM5WrapStep P (onBKeyUnif P) q))
     (fun gq rem bSt hInv hPos => by
       have hStepWithCnt :
           (fun r : AuthResponse × AuthM5MonBState S => (r.1, projMonBToUnif r.2, r.2.sendCount)) <$>
@@ -1014,12 +1018,12 @@ theorem evalDist_monB_end_eq_unifSend (S : Setup) (P : Primitives) (b : QueryBud
           simp only [isAuthSendQuery, ↓reduceIte]; unfold authM5MonBStep authM5WrapStep; dsimp only [projMonBToUnif]
           simp only [map_bind]; exact bind_congr fun _ => by simp
       refine ⟨?_, fun x hx => ?_⟩
-      · simp only [pqxdhAuthM5MonBImpl, StateT.run_mk]
+      · simp only [pqxdhAuthM5MonBImpl, QueryImpl.mk_apply, StateT.run_mk]
         have h := congrArg ((fun y : AuthResponse × AuthM5WrapState S Bool × Nat => (y.1, y.2.1)) <$> ·) hStepWithCnt
         rw [Functor.map_map, Functor.map_map] at h
         change Prod.map id projMonBToUnif <$> _ = id <$> _ at h
         rw [id_map] at h; exact h.symm
-      · simp only [pqxdhAuthM5MonBImpl, StateT.run_mk] at hx
+      · simp only [pqxdhAuthM5MonBImpl, QueryImpl.mk_apply, StateT.run_mk] at hx
         have hm : (x.1, projMonBToUnif x.2, x.2.sendCount) ∈ support
             ((fun r : AuthResponse × AuthM5WrapState S Bool =>
                 (r.1, r.2, if isAuthSendQuery (.inr gq) then bSt.sendCount + 1 else bSt.sendCount)) <$>
@@ -1347,9 +1351,10 @@ structure AuthM5SlotState (S : Setup) where
 @[expose] def runAuthM5SlotHalt (mode : SlotTargetMode) (S : Setup) (P : Primitives)
     (A : AuthAdversary S) (cSlot : Nat) : ProbComp Bool := do
   let secb ← $ᵗ Bool
-  let impl :=
+  let impl : QueryImpl (unifSpec + authSpec S) (StateT (AuthM5SlotState S) ProbComp) :=
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5SlotState S) ProbComp) +
-    (fun q => StateT.mk (authM5SlotHaltStep mode S P cSlot q))
+    (QueryImpl.mk fun q => StateT.mk (authM5SlotHaltStep mode S P cSlot q) :
+      QueryImpl (authSpec S) (StateT (AuthM5SlotState S) ProbComp))
   let (_, finalSt) ← (simulateQ impl A.run).run (AuthM5SlotState.empty S secb)
   return finalSt.forgedSlot
 
@@ -1546,7 +1551,6 @@ private theorem authM5RecvTag_finishPure_erase {S : Setup} (P : Primitives)
           rcases sp with ⟨_, sE⟩; dsimp only
           cases hC : sE.corrupted <;> (
             simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true]
-            try split
             rfl)
 
 private theorem pqxdhAuthImpl1KeyG_other_rrc_eq {S : Setup} (P : Primitives)
@@ -1964,8 +1968,8 @@ theorem evalDist_wrap_eq_slotHalt {S : Setup} {Extra : Type}
     (frozen1 := fun w => frozenW w.nonB2RootKeys w.extra)
     (frozen2 := fun h => h.halted = true)
     (obs1 := fun w => forgedOf w.extra) (obs2 := fun h => h.forgedSlot)
-    (impl1 := fun q => StateT.mk (authM5WrapStep P onBKey q))
-    (impl2 := fun q => StateT.mk (authM5SlotHaltStep mode S P cSlot q))
+    (impl1 := QueryImpl.mk fun q => StateT.mk (authM5WrapStep P onBKey q))
+    (impl2 := QueryImpl.mk fun q => StateT.mk (authM5SlotHaltStep mode S P cSlot q))
     hFrozenW
     (fun gq sSt hF x hx => by
       simp only [StateT.run_mk, authM5SlotHaltStep, hF, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hx
@@ -2537,8 +2541,8 @@ theorem evalDist_slotEager_eq_slotHalt (D : ProbComp Bytes) (S : Setup) (P : Pri
         mst := r.2, nonB2RootKeys := nonB2', bornKeys := born', targetKey? := tk',
         targetMkSeed? := ms', targetMkCache := mkc', halted := false, forgedSlot := sSt.forgedSlot || fS })
   have hMain := evalDist_defer_once_branch_m5 (QSpec := authSpec S) D used Inv
-    (eager := fun ms q => StateT.mk (authM5SlotHaltStep (.eagerMkSeed ms) S P cSlot q))
-    (lazy := fun q => StateT.mk (authM5SlotHaltStep (.sampleMkSeed D) S P cSlot q))
+    (eager := fun ms => QueryImpl.mk fun q => StateT.mk (authM5SlotHaltStep (.eagerMkSeed ms) S P cSlot q))
+    (lazy := QueryImpl.mk fun q => StateT.mk (authM5SlotHaltStep (.sampleMkSeed D) S P cSlot q))
     (fun ms gq sSt hI hU => by
       simp only [StateT.run_mk]
       have hLenNe : (sSt.bornKeys.length == cSlot) = false := beq_false_of_ne (Nat.ne_of_gt (hI.2 hU))

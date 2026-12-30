@@ -75,7 +75,7 @@ variable [SampleableType Ciphertext]
 /-- One-time `encrypt(m)`: `b = false` returns `cipher.enc key m`; `b = true` returns a uniform
 ciphertext `$ᵗ Ciphertext`. Subsequent queries return `none`. -/
 def indcpaEncrypt (cipher : CipherScheme Key Message Ciphertext) :
-    QueryImpl (indcpaSpec Message Ciphertext) (StateT (INDCPAState Key) ProbComp) := fun m => do
+    QueryImpl (indcpaSpec Message Ciphertext) (StateT (INDCPAState Key) ProbComp) := QueryImpl.mk fun m => do
   let st ← get
   if st.queried then return none
   let c ← if st.b then liftM ($ᵗ Ciphertext) else pure (cipher.enc st.key m)
@@ -127,7 +127,7 @@ variable [DecidableEq Input] [SampleableType Tag]
 /-- PRF evaluation oracle: `b = false` returns `mac.tag key x`; `b = true` returns a lazily sampled
 random function on `Input → Tag`. -/
 def prfEval (mac : MACScheme Key Input Tag) :
-    QueryImpl (prfSpec Input Tag) (StateT (PRFState Key Input Tag) ProbComp) := fun x => do
+    QueryImpl (prfSpec Input Tag) (StateT (PRFState Key Input Tag) ProbComp) := QueryImpl.mk fun x => do
   let st ← get
   if st.b then
     match st.table.lookup x with
@@ -212,7 +212,7 @@ abbrev MakesAtMostDecQueries (B : OTCCAAdversary AD M C) (qd : ℕ) : Prop :=
 def cipherRedImpl [SampleableType T] :
     QueryImpl (unifSpec + otccaSpec AD M (C × T))
       (OracleComp (unifSpec + CipherScheme.indcpaSpec M C)) :=
-  fun q => match q with
+  QueryImpl.mk fun q => match q with
   | .inl n => query (spec := unifSpec + CipherScheme.indcpaSpec M C) (.inl n)
   | .inr (.inl ⟨_a, m⟩) => do
     let c? ← CipherScheme.encryptQuery m
@@ -228,7 +228,7 @@ def cipherRedImpl [SampleableType T] :
 def challRedImpl (cipher : CipherScheme KE M C) (ke : KE) :
     QueryImpl (unifSpec + otccaSpec AD M (C × T))
       (StateT Bool (OracleComp (unifSpec + MACScheme.prfSpec (AD × C) T))) :=
-  fun q => match q with
+  QueryImpl.mk fun q => match q with
   | .inl n => StateT.lift (query (spec := unifSpec + MACScheme.prfSpec (AD × C) T) (.inl n))
   | .inr (.inl ⟨a, m⟩) => do
     let queried ← get
@@ -250,7 +250,7 @@ def forgeRedImpl [DecidableEq AD] [DecidableEq C] [DecidableEq T]
     (cipher : CipherScheme KE M C) (ke : KE) (j : ℕ) :
     QueryImpl (unifSpec + otccaSpec AD M (C × T))
       (StateT (ForgeState AD C T) (OracleComp (unifSpec + MACScheme.prfSpec (AD × C) T))) :=
-  fun q => match q with
+  QueryImpl.mk fun q => match q with
   | .inl n => StateT.lift (query (spec := unifSpec + MACScheme.prfSpec (AD × C) T) (.inl n))
   | .inr (.inl ⟨a, m⟩) => do
     let st ← get

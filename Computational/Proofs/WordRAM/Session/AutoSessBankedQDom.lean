@@ -49,8 +49,9 @@ import Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionEngine
 import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
 import Computational.Proofs.WordRAM.Compile.GsuppFits
 import Computational.Proofs.WordRAM.Compile.LiftOpsOn
+import Computational.Proofs.WordRAM.Session.DynFsHolesBase
 import Computational.Proofs.WordRAM.Session.ElimDynTransferBase
-import Computational.Proofs.WordRAM.Session.ElimDynTransferEval
+import Computational.Proofs.WordRAM.Session.LiftCompileSessPt
 import Computational.Proofs.WordRAM.Session.LinkSlices
 import Computational.Proofs.WordRAM.Session.NatFieldsFit
 import Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift
@@ -136,10 +137,7 @@ open Computational.Proofs.WordRAM.Session.DynIdBase (IdsT appendEnv dynExtOps dy
   ren3)
 open Computational.Proofs.WordRAM.Session.DynIdsCompile (auxTailRen dynFig8SingleRed)
 open Computational.Proofs.WordRAM.Session.DynSessionSlices (DynSinglePair)
-open Computational.Proofs.WordRAM.Session.ElimDynTransferBase (reSampC_elimDynComp
-  reSampC_instDynComp wireEval_renameM_eq)
-open Computational.Proofs.WordRAM.Session.ElimDynTransferEval (pureOpEmbSession
-  wireEval_liftC_elimDynComp_eq)
+open Computational.Proofs.WordRAM.Session.ElimDynTransferBase (wireEval_renameM_eq)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (dropSamplePtC fig8ToSessOps inlOpsC inlOpsE
   inlOpsE_eval inlOpsRed isSamplePt liftSessBaseRed noSamp noSamplePt_liftC ptStbl sessBaseIface
   sessPtIface sessReSampFn withAtomicSmp withBaseSmp)
@@ -151,6 +149,7 @@ open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (fig8SmRTSer fig8SmRTS
   fig8SmRTSer_bits_arm2 fig8SmRTSer_bits_inl_none)
 open Computational.Proofs.WordRAM.Session.Fig8WireBij (ckaToQ ckaWireBij fsHdrToQ
   fsaeadHeaderWireBij lctOfV_lctV lpubOfV_lpubV prngToQ prngWireBij)
+open Computational.Proofs.WordRAM.Session.LiftCompileSessPt (sessBaseReSampFn)
 open Computational.Proofs.WordRAM.Session.LiftReC (liftReC liftReC_bind liftReC_renameM liftReE)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
 open Computational.Proofs.WordRAM.Session.LinkSlices (fsAnsCap)
@@ -1304,7 +1303,7 @@ private theorem dummyRed_re_props {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
     wireQDom_pure J _, fun _ _ _ _ _ _ => wireQDom_pure J _, fun _ _ _ _ _ => wireQDom_pure J _⟩
   cases mem_gsupp_pure hv; exact ⟨fig8TightDFArm0_none tq, trivial⟩
 
-attribute [local irreducible] sessReSampFn WireQDom gsupp
+attribute [local irreducible] sessBaseReSampFn WireQDom gsupp
 
 /-- Static `.unit`-input counterpart of `DynOuterDFTightExtra` stated directly over `R₀.σ` and
 `liftReC` so concrete `R₀` ASTs never reduce through `reSampR`. -/
@@ -1515,209 +1514,6 @@ theorem DynSinglePair.to_dynOuterDFTightExtra {ℓ w n q : ℕ} {Pt : Type} [Bit
     fun k tq s hk htq hs => by rw [hHdlRe]; exact hQDS k tq s hk htq hs,
     fun k s b hk hs => by rw [hFinRe]; exact hQDF k s b hk hs⟩
 
-private def inlOpsExtE {ℓ : ℕ} {Pt : Type} {O₁ O₂ : Ops (atomicSig ℓ Pt)} :
-    {Γ : List (Ty (atomicSig ℓ Pt))} → {t : Ty (atomicSig ℓ Pt)} →
-    Expr (dynExtOps O₁) Γ t → Expr (dynExtOps (Ops.sum O₁ O₂)) Γ t
-  | _, _, .var v => .var v | _, _, .unit => .unit | _, _, .bool b => .bool b
-  | _, _, .nat n => .nat n | _, _, .none => .none | _, _, .nil => .nil
-  | _, _, .mulK k a => .mulK k (inlOpsExtE a) | _, _, .divK k a => .divK k (inlOpsExtE a)
-  | _, _, .modK k a => .modK k (inlOpsExtE a) | _, _, .not a => .not (inlOpsExtE a)
-  | _, _, .fst a => .fst (inlOpsExtE a) | _, _, .snd a => .snd (inlOpsExtE a)
-  | _, _, .inl a => .inl (inlOpsExtE a) | _, _, .inr a => .inr (inlOpsExtE a)
-  | _, _, .some a => .some (inlOpsExtE a) | _, _, .len a => .len (inlOpsExtE a) | _, _, .tconst a => .tconst (inlOpsExtE a)
-  | _, _, .add a b => .add (inlOpsExtE a) (inlOpsExtE b) | _, _, .sub a b => .sub (inlOpsExtE a) (inlOpsExtE b)
-  | _, _, .lt a b => .lt (inlOpsExtE a) (inlOpsExtE b) | _, _, .eqN a b => .eqN (inlOpsExtE a) (inlOpsExtE b)
-  | _, _, .and a b => .and (inlOpsExtE a) (inlOpsExtE b) | _, _, .pair a b => .pair (inlOpsExtE a) (inlOpsExtE b)
-  | _, _, .cons a b => .cons (inlOpsExtE a) (inlOpsExtE b) | _, _, .take a b => .take (inlOpsExtE a) (inlOpsExtE b)
-  | _, _, .appendL K a b => .appendL K (inlOpsExtE a) (inlOpsExtE b) | _, _, .tget a b => .tget (inlOpsExtE a) (inlOpsExtE b)
-  | _, _, .letE a b => .letE (inlOpsExtE a) (inlOpsExtE b) | _, _, .ite c a b => .ite (inlOpsExtE c) (inlOpsExtE a) (inlOpsExtE b)
-  | _, _, .caseOpt c a b => .caseOpt (inlOpsExtE c) (inlOpsExtE a) (inlOpsExtE b)
-  | _, _, .caseSum c a b => .caseSum (inlOpsExtE c) (inlOpsExtE a) (inlOpsExtE b)
-  | _, _, .tset c a b => .tset (inlOpsExtE c) (inlOpsExtE a) (inlOpsExtE b)
-  | _, _, .findB K l p => .findB K (inlOpsExtE l) (inlOpsExtE p) | _, _, .anyB K l p => .anyB K (inlOpsExtE l) (inlOpsExtE p)
-  | _, _, .mapB K l f => .mapB K (inlOpsExtE l) (inlOpsExtE f)
-  | _, _, .foldrB K l z f => .foldrB K (inlOpsExtE l) (inlOpsExtE z) (inlOpsExtE f)
-  | _, _, .op (Sum.inl o) a => @Expr.op _ (dynExtOps (Ops.sum O₁ O₂)) _ (Sum.inl (Sum.inl o)) (inlOpsExtE a)
-  | _, _, .op (Sum.inr (.idKey isB)) a => @Expr.op _ (dynExtOps (Ops.sum O₁ O₂)) _ (Sum.inr (.idKey isB)) (inlOpsExtE a)
-  | _, _, .op (Sum.inr (.lIds66 odd)) a => @Expr.op _ (dynExtOps (Ops.sum O₁ O₂)) _ (Sum.inr (.lIds66 odd)) (inlOpsExtE a)
-
-private def inlOpsExtC {ℓ : ℕ} {Pt : Type} {O₁ O₂ : Ops (atomicSig ℓ Pt)}
-    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T} :
-    {Γ : List (Ty (atomicSig ℓ Pt))} → {t : Ty (atomicSig ℓ Pt)} →
-    Comp (dynExtOps O₁) I Γ t → Comp (dynExtOps (Ops.sum O₁ O₂)) I Γ t
-  | _, _, .ret e => .ret (inlOpsExtE e) | _, _, .sample s e => .sample s (inlOpsExtE e)
-  | _, _, .query g e => .query g (inlOpsExtE e) | _, _, .bind c k => .bind (inlOpsExtC c) (inlOpsExtC k)
-  | _, _, .ite b c d => .ite (inlOpsExtE b) (inlOpsExtC c) (inlOpsExtC d)
-  | _, _, .caseOpt e n s => .caseOpt (inlOpsExtE e) (inlOpsExtC n) (inlOpsExtC s)
-  | _, _, .caseSum e l r => .caseSum (inlOpsExtE e) (inlOpsExtC l) (inlOpsExtC r)
-  | _, _, .iter n e b => .iter n (inlOpsExtE e) (inlOpsExtC b)
-  | _, _, .findM K l p => .findM K (inlOpsExtE l) (inlOpsExtC p) | _, _, .anyM K l p => .anyM K (inlOpsExtE l) (inlOpsExtC p)
-  | _, _, .mapM K l f => .mapM K (inlOpsExtE l) (inlOpsExtC f)
-  | _, _, .consumeFirstM K l p mk => .consumeFirstM K (inlOpsExtE l) (inlOpsExtC p) (inlOpsExtE mk)
-  | _, _, .foldM K l z f => .foldM K (inlOpsExtE l) (inlOpsExtE z) (inlOpsExtC f)
-
-section TagFwdAux
-
-variable {ℓ : ℕ} {Pt : Type} [SampleableType Pt] {O : Ops (atomicSig ℓ Pt)}
-variable {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
-
-private def extPtSampFn {I₀ : Iface (atomicSig ℓ Pt) T} {J : Iface (atomicSig ℓ Pt) T'}
-    (f : SampFn (withBaseSmp J)) : SampFn (withAtomicSmp I₀)
-  | .bool, x => f .bool x | .index n, x => f (.index n) x
-  | .base .bv128, x => f (.base .bv128) x | .base .bv256, x => f (.base .bv256) x
-  | .base .bv512, x => f (.base .bv512) x | .base .pt, x => (atomicSamplers ℓ Pt).samp (.base .pt) x
-
-private def reSampStbl {S : Sig} {I : Iface S T} (f : SampFn I) (stbl : SampQTbl I T') : SampQTbl (reSampI I f) T' :=
-  fun s => match stbl s with | none => none | some sq => some { q := sq.q, dec := sq.dec }
-
-private theorem isSome_reSampStbl {S : Sig} {I : Iface S T} (f : SampFn I) (stbl : SampQTbl I T') (s : I.smp.Samp) :
-    (reSampStbl f stbl s).isSome = (stbl s).isSome := by dsimp only [reSampStbl]; cases stbl s <;> rfl
-
-private def toLiftF {I₀ : Iface (atomicSig ℓ Pt) T} (fPt : SampFn (withAtomicSmp I₀))
-    (Emb : TEmbed T T') (tbl : OpQTbl O T') (stbl : SampQTbl (withAtomicSmp I₀) T') :
-    {Γ : List (Ty (atomicSig ℓ Pt))} → {t : Ty (atomicSig ℓ Pt)} →
-    Comp O (withOpQ (withAtomicSmp I₀) Emb tbl stbl) Γ t →
-    Comp O (withOpQ (reSampI (withAtomicSmp I₀) fPt) Emb tbl (reSampStbl fPt stbl)) Γ t
-  | _, _, .ret e => .ret e
-  | _, _, .bind c k => .bind (toLiftF fPt Emb tbl stbl c) (toLiftF fPt Emb tbl stbl k)
-  | _, _, .ite b c d => .ite b (toLiftF fPt Emb tbl stbl c) (toLiftF fPt Emb tbl stbl d)
-  | _, _, .caseOpt e n s => .caseOpt e (toLiftF fPt Emb tbl stbl n) (toLiftF fPt Emb tbl stbl s)
-  | _, _, .caseSum e l r => .caseSum e (toLiftF fPt Emb tbl stbl l) (toLiftF fPt Emb tbl stbl r)
-  | _, _, .sample s e => .sample (I := withOpQ (reSampI (withAtomicSmp I₀) fPt) Emb tbl (reSampStbl fPt stbl)) s e
-  | _, _, .query (Sum.inl g) e => .query (I := withOpQ (reSampI (withAtomicSmp I₀) fPt) Emb tbl (reSampStbl fPt stbl)) (Sum.inl g) e
-  | _, _, .query (Sum.inr (Sum.inl ⟨s, hs⟩)) e =>
-      .query (I := withOpQ (reSampI (withAtomicSmp I₀) fPt) Emb tbl (reSampStbl fPt stbl))
-        (Sum.inr (Sum.inl ⟨s, (isSome_reSampStbl fPt stbl s).trans hs⟩)) e
-  | _, _, .query (Sum.inr (Sum.inr g)) e => .query (I := withOpQ (reSampI (withAtomicSmp I₀) fPt) Emb tbl (reSampStbl fPt stbl)) (Sum.inr (Sum.inr g)) e
-  | _, _, .iter n e b => .iter n e (toLiftF fPt Emb tbl stbl b)
-  | _, _, .findM K l p => .findM K l (toLiftF fPt Emb tbl stbl p)
-  | _, _, .anyM K l p => .anyM K l (toLiftF fPt Emb tbl stbl p)
-  | _, _, .mapM K l g => .mapM K l (toLiftF fPt Emb tbl stbl g)
-  | _, _, .consumeFirstM K l p mk => .consumeFirstM K l (toLiftF fPt Emb tbl stbl p) mk
-  | _, _, .foldM K l z g => .foldM K l z (toLiftF fPt Emb tbl stbl g)
-
-private theorem toLiftF_renameM {I₀ : Iface (atomicSig ℓ Pt) T} (fPt : SampFn (withAtomicSmp I₀))
-    (Emb : TEmbed T T') (tbl : OpQTbl O T') (stbl : SampQTbl (withAtomicSmp I₀) T') :
-    ∀ {Γ Δ : List (Ty (atomicSig ℓ Pt))} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty (atomicSig ℓ Pt)}
-      (d : Comp O (withOpQ (withAtomicSmp I₀) Emb tbl stbl) Γ t),
-      toLiftF fPt Emb tbl stbl (d.renameM ξ) = (toLiftF fPt Emb tbl stbl d).renameM ξ := by
-  intro Γ Δ ξ t d; induction d generalizing Δ with
-  | sample _ _ => rfl
-  | query qg _ => rcases qg with _ | (⟨_, _⟩ | _) <;> rfl
-  | _ => simp [Comp.renameM, toLiftF, *]
-
-private theorem toLiftF_liftE {I₀ : Iface (atomicSig ℓ Pt) T} (fPt : SampFn (withAtomicSmp I₀))
-    (Emb : TEmbed T T') (tbl : OpQTbl O T') (stbl : SampQTbl (withAtomicSmp I₀) T') :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr O Γ t),
-      toLiftF fPt Emb tbl stbl (liftE (withAtomicSmp I₀) Emb tbl stbl e) =
-        liftE (reSampI (withAtomicSmp I₀) fPt) Emb tbl (reSampStbl fPt stbl) e := by
-  intro Γ t e; induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => rfl
-  | op o a ih => dsimp only [liftE]; split_ifs <;> [ (dsimp only [toLiftF]; rw [ih]; rfl) ; (unfold guardQ; split_ifs <;> simp [toLiftF, ih]) ]
-  | _ => dsimp only [liftE, guardQ]; split_ifs <;> simp [toLiftF, Comp.wk1, Comp.wk2, toLiftF_renameM, *]
-
-private theorem toLiftF_liftC {I₀ : Iface (atomicSig ℓ Pt) T} (fPt : SampFn (withAtomicSmp I₀))
-    (Emb : TEmbed T T') (tbl : OpQTbl O T') (stbl : SampQTbl (withAtomicSmp I₀) T') :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp O (withAtomicSmp I₀) Γ t),
-      toLiftF fPt Emb tbl stbl (liftC (withAtomicSmp I₀) Emb tbl stbl c) =
-        liftC (reSampI (withAtomicSmp I₀) fPt) Emb tbl (reSampStbl fPt stbl) (reSampC fPt c) := by
-  intro Γ t c; induction c with
-  | ret e => exact toLiftF_liftE fPt Emb tbl stbl e
-  | sample s e =>
-      dsimp only [reSampC, liftC, guardQ]
-      have hEq := isSome_reSampStbl fPt stbl s
-      by_cases hs : (stbl s).isSome = true
-      · erw [dite_eq_left hs, dite_eq_left (hEq.trans hs)]
-        by_cases hq : qFree tbl e = true <;> [ (erw [ite_eq_left hq, ite_eq_left hq]; rfl) ; (erw [ite_eq_right hq, ite_eq_right hq]; simp only [toLiftF, toLiftF_liftE]; rfl) ]
-      · erw [dite_eq_right hs, dite_eq_right (by rwa [hEq])]
-        by_cases hq : qFree tbl e = true <;> [ (erw [ite_eq_left hq, ite_eq_left hq]; rfl) ; (erw [ite_eq_right hq, ite_eq_right hq]; simp only [toLiftF, toLiftF_liftE]; rfl) ]
-  | query g e =>
-      dsimp only [reSampC, liftC, guardQ]
-      by_cases hq : qFree tbl e = true <;> [ (erw [ite_eq_left hq, ite_eq_left hq]; rfl) ; (erw [ite_eq_right hq, ite_eq_right hq]; simp only [toLiftF, toLiftF_liftE]; rfl) ]
-  | bind _ _ _ _ => simp [reSampC, liftC, toLiftF, *]
-  | _ => dsimp only [reSampC, liftC, guardQ]; split_ifs <;> simp [toLiftF, Comp.wk1, toLiftF_liftE, toLiftF_renameM, *]
-
-private def tagFwd {I₀ : Iface (atomicSig ℓ Pt) T} {Emb : TEmbed T T'} {tbl : OpQTbl O T'}
-    {stbl : SampQTbl (withAtomicSmp I₀) T'} (f : SampFn (withBaseSmp (withOpQ (withAtomicSmp I₀) Emb tbl stbl))) :
-    QueryImpl (unifSpec + wireSpec (withOpQ (reSampI (withAtomicSmp I₀) (extPtSampFn (I₀ := I₀) f)) Emb tbl
-        (reSampStbl (extPtSampFn (I₀ := I₀) f) stbl)))
-      (OracleComp (unifSpec + wireSpec (reSampI (withBaseSmp (withOpQ (withAtomicSmp I₀) Emb tbl stbl)) f))) :=
-  let J := reSampI (withBaseSmp (withOpQ (withAtomicSmp I₀) Emb tbl stbl)) f
-  fun
-  | Sum.inl u => liftM ((unifSpec + wireSpec J).query (Sum.inl u))
-  | Sum.inr ⟨Sum.inl g, x⟩ => liftM ((unifSpec + wireSpec J).query (Sum.inr ⟨Sum.inl g, x⟩))
-  | Sum.inr ⟨Sum.inr (Sum.inl ⟨s, hs⟩), x⟩ => liftM ((unifSpec + wireSpec J).query
-      (Sum.inr ⟨Sum.inr (Sum.inl ⟨s, (isSome_reSampStbl (extPtSampFn (I₀ := I₀) f) stbl s).symm.trans hs⟩), x⟩))
-  | Sum.inr ⟨Sum.inr (Sum.inr g), x⟩ => liftM ((unifSpec + wireSpec J).query (Sum.inr ⟨Sum.inr (Sum.inr g), x⟩))
-
-private theorem wireCoins_tagFwd {I₀ : Iface (atomicSig ℓ Pt) T} {Emb : TEmbed T T'} {tbl : OpQTbl O T'}
-    {stbl : SampQTbl (withAtomicSmp I₀) T'} (f : SampFn (withBaseSmp (withOpQ (withAtomicSmp I₀) Emb tbl stbl)))
-    {α : Type} (p : ProbComp α) :
-    simulateQ (wireCoins (reSampI (withBaseSmp (withOpQ (withAtomicSmp I₀) Emb tbl stbl)) f)) p =
-      simulateQ (tagFwd (O := O) f)
-        (simulateQ (wireCoins (withOpQ (reSampI (withAtomicSmp I₀) (extPtSampFn (I₀ := I₀) f)) Emb tbl
-          (reSampStbl (extPtSampFn (I₀ := I₀) f) stbl))) p) := by
-  rw [← QueryImpl.simulateQ_compose]; congr 1
-
-private theorem wireEval_dropSamplePt_eq_tagFwd {I₀ : Iface (atomicSig ℓ Pt) T} {Emb : TEmbed T T'}
-    {tbl : OpQTbl O T'} {stbl : SampQTbl (withAtomicSmp I₀) T'}
-    (f : SampFn (withBaseSmp (withOpQ (withAtomicSmp I₀) Emb tbl stbl))) :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      (d : Comp O (withAtomicSmp (withOpQ (withAtomicSmp I₀) Emb tbl stbl)) Γ t)
-      (hd : noSamp isSamplePt d = true) (ρ : Env Γ),
-      wireEval (reSampC f (dropSamplePtC d hd)) ρ =
-        simulateQ (tagFwd f) (wireEval (toLiftF (extPtSampFn (I₀ := I₀) f) Emb tbl stbl d) ρ) := by
-  intro Γ t d; induction d with
-  | ret _ => intros; simp [dropSamplePtC, reSampC, toLiftF, wireEval]
-  | query g e =>
-      intro _ ρ; rcases g with g | (⟨s, hs⟩ | g)
-      · dsimp only [dropSamplePtC, reSampC, toLiftF, wireEval]
-        exact (simulateQ_HasQuery_query (impl := tagFwd f) (Sum.inr ⟨Sum.inl g, e.eval ρ⟩)).symm
-      · dsimp only [dropSamplePtC, reSampC, toLiftF, wireEval]
-        exact (simulateQ_HasQuery_query (impl := tagFwd f)
-          (Sum.inr ⟨Sum.inr (Sum.inl ⟨s, (isSome_reSampStbl _ stbl s).trans hs⟩), e.eval ρ⟩)).symm
-      · dsimp only [dropSamplePtC, reSampC, toLiftF, wireEval]
-        exact (simulateQ_HasQuery_query (impl := tagFwd f) (Sum.inr ⟨Sum.inr (Sum.inr g), e.eval ρ⟩)).symm
-  | sample s _ => intro hd _; rcases s with _ | _ | (_ | _ | _ | _) <;> first | exact wireCoins_tagFwd f _ | (solve | cases hd)
-  | bind _ _ ihc ihk => intro _ ρ; simp only [dropSamplePtC, reSampC, toLiftF, wireEval, ihc _ ρ, simulateQ_bind]; exact bind_congr fun x => ihk _ (.cons x ρ)
-  | ite _ _ _ ihc ihd => intro _ ρ; simp only [dropSamplePtC, reSampC, toLiftF, wireEval]; split_ifs <;> [exact ihc _ ρ; exact ihd _ ρ]
-  | caseOpt e _ _ ihn ihs => intro _ ρ; simp only [dropSamplePtC, reSampC, toLiftF, wireEval]; cases e.eval ρ <;> [exact ihn _ ρ; exact ihs _ _]
-  | caseSum e _ _ ihl ihr => intro _ ρ; simp only [dropSamplePtC, reSampC, toLiftF, wireEval]; cases e.eval ρ <;> [exact ihl _ _; exact ihr _ _]
-  | iter n e _ ih =>
-      intro hd ρ; dsimp only [dropSamplePtC, reSampC, toLiftF, wireEval]; generalize e.eval ρ = a
-      induction n generalizing a with
-      | zero => simp [ReductionDsl.iterM]
-      | succ n ihN => simp only [ReductionDsl.iterM, ih hd (.cons a ρ), simulateQ_bind]; exact bind_congr (ihN hd)
-  | findM K l _ ih =>
-      intro hd ρ; dsimp only [dropSamplePtC, reSampC, toLiftF, wireEval]; generalize (l.eval ρ).take K = xs
-      induction xs with
-      | nil => simp [ReductionDsl.findML]
-      | cons x xs ihX => simp only [ReductionDsl.findML, ih hd (.cons x ρ), simulateQ_bind]; exact bind_congr fun b => by cases b <;> simp [ihX]
-  | anyM K l _ ih =>
-      intro hd ρ; dsimp only [dropSamplePtC, reSampC, toLiftF, wireEval]; generalize (l.eval ρ).take K = xs
-      induction xs with
-      | nil => simp [ReductionDsl.anyML]
-      | cons x xs ihX => simp only [ReductionDsl.anyML, ih hd (.cons x ρ), simulateQ_bind]; exact bind_congr fun b => by cases b <;> simp [ihX]
-  | mapM K l _ ih =>
-      intro hd ρ; dsimp only [dropSamplePtC, reSampC, toLiftF, wireEval]; generalize (l.eval ρ).take K = xs
-      induction xs with
-      | nil => simp [ReductionDsl.mapML]
-      | cons x xs ihX => simp only [ReductionDsl.mapML, ih hd (.cons x ρ), simulateQ_bind]; exact bind_congr fun _ => by simp [ihX]
-  | consumeFirstM K l _ mk ih =>
-      intro hd ρ; dsimp only [dropSamplePtC, reSampC, toLiftF, wireEval]; generalize (l.eval ρ).take K = xs
-      induction xs with
-      | nil => simp [ReductionDsl.consumeFirstML]
-      | cons x xs ihX =>
-          simp only [ReductionDsl.consumeFirstML, ih hd (.cons x ρ), simulateQ_bind]
-          exact bind_congr fun b => by cases b <;> [ (simp only [Bool.false_eq_true, ↓reduceIte, ihX, simulateQ_bind]; exact bind_congr fun _ => by simp); simp ]
-  | foldM K l z _ ih =>
-      intro hd ρ; dsimp only [dropSamplePtC, reSampC, toLiftF, wireEval]; generalize (l.eval ρ).take K = xs; generalize z.eval ρ = z0
-      induction xs generalizing z0 with
-      | nil => simp [ReductionDsl.foldML]
-      | cons x xs ihX => simp only [ReductionDsl.foldML, ih hd (.cons x (.cons z0 ρ)), simulateQ_bind]; exact bind_congr ihX
-
-end TagFwdAux
-
 theorem wireEval_liftReC_elimDynComp_eq {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
     (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
@@ -1728,68 +1524,8 @@ theorem wireEval_liftReC_elimDynComp_eq {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] 
     let LiftF := pureOpLiftFig8 ℓ Pt C Dh encPt encT lam
     wireEval (liftReC C K Dh encPt encT decT lam I hw0 (elimDynComp LiftF c))
         (appendEnv ρ (.cons (idA, idB) .nil)) =
-      wireEval (liftReC C K Dh encPt encT decT lam I hw0 (instDynComp LiftF idA idB c)) ρ := by
-  intro LiftF
-  have hElimE : ∀ {Γ' t'} (e : Expr (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) Γ' t'),
-      inlOpsE (O₂ := ReductionDsl.atomicSpqrKemOps ℓ Pt C K)
-        (inlOpsE (O₂ := Ops.sum (ReductionDsl.atomicPtDecOps ℓ decT) (ReductionDsl.atomicCurveCheckOps ℓ decT encT))
-          (elimDynExpr LiftF e)) =
-        elimDynExpr (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) (inlOpsExtE (inlOpsExtE e)) := by
-    intro Γ' t' e; induction e with
-    | op o a iha =>
-        rcases o with o | (isB | odd)
-        · dsimp only [inlOpsExtE, elimDynExpr, inlOpsE]; erw [iha]; rfl
-        · cases isB <;> simp only [inlOpsExtE, elimDynExpr, inlOpsE, Bool.false_eq_true, ↓reduceIte, iha]
-        · cases odd <;> (dsimp only [inlOpsExtE, elimDynExpr, inlOpsE]; rw [iha]; rfl)
-    | _ => simp only [inlOpsExtE, elimDynExpr, inlOpsE, *]
-  have hInstE : ∀ {Γ' t'} (e : Expr (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) Γ' t'),
-      inlOpsE (O₂ := ReductionDsl.atomicSpqrKemOps ℓ Pt C K)
-        (inlOpsE (O₂ := Ops.sum (ReductionDsl.atomicPtDecOps ℓ decT) (ReductionDsl.atomicCurveCheckOps ℓ decT encT))
-          (instDynExpr LiftF idA idB e)) =
-        instDynExpr (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB (inlOpsExtE (inlOpsExtE e)) := by
-    intro Γ' t' e; induction e with
-    | op o a iha =>
-        rcases o with o | (isB | odd)
-        · dsimp only [inlOpsExtE, instDynExpr, inlOpsE]; erw [iha]; rfl
-        · cases isB <;> (simp only [inlOpsExtE, instDynExpr, ← iha]; rfl)
-        · cases odd <;> (simp only [inlOpsExtE, instDynExpr, ← iha]; rfl)
-    | _ => simp only [inlOpsExtE, instDynExpr, inlOpsE, *]
-  have hElimC : ∀ {Γ' t'} (c' : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) (withAtomicSmp I) Γ' t'),
-      inlOpsC (O₂ := ReductionDsl.atomicSpqrKemOps ℓ Pt C K)
-        (inlOpsC (O₂ := Ops.sum (ReductionDsl.atomicPtDecOps ℓ decT) (ReductionDsl.atomicCurveCheckOps ℓ decT encT))
-          (elimDynComp LiftF c')) =
-        elimDynComp (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) (inlOpsExtC (inlOpsExtC c')) := by
-    intro Γ' t' c'; induction c' <;> simp only [inlOpsExtC, elimDynComp, inlOpsC, *]
-  have hInstC : ∀ {Γ' t'} (c' : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) (withAtomicSmp I) Γ' t'),
-      inlOpsC (O₂ := ReductionDsl.atomicSpqrKemOps ℓ Pt C K)
-        (inlOpsC (O₂ := Ops.sum (ReductionDsl.atomicPtDecOps ℓ decT) (ReductionDsl.atomicCurveCheckOps ℓ decT encT))
-          (instDynComp LiftF idA idB c')) =
-        instDynComp (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB (inlOpsExtC (inlOpsExtC c')) := by
-    intro Γ' t' c'; induction c' <;> simp only [inlOpsExtC, instDynComp, inlOpsC, *]
-  let emb := pureOpEmbSession ℓ Pt C K Dh encPt encT decT lam
-  let Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W
-  let tbl := sessTblL ℓ Pt W C K Dh encPt encT decT lam
-  let stbl := ptStbl ℓ Pt W I
-  let J := withOpQ (withAtomicSmp I) Emb tbl stbl
-  let f : SampFn (withBaseSmp J) := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-  let fPt : SampFn (withAtomicSmp I) := extPtSampFn (I₀ := I) f
-  let I_f := reSampI (withAtomicSmp I) fPt
-  let c_sess := inlOpsExtC (O₂ := ReductionDsl.atomicSpqrKemOps ℓ Pt C K)
-    (inlOpsExtC (O₂ := Ops.sum (ReductionDsl.atomicPtDecOps ℓ decT) (ReductionDsl.atomicCurveCheckOps ℓ decT encT)) c)
-  let c_f : Comp (dynExtOps (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)) I_f Γ t := reSampC fPt c_sess
-  let d_elim := liftC (withAtomicSmp I) Emb tbl stbl (inlOpsC (O₂ := ReductionDsl.atomicSpqrKemOps ℓ Pt C K) (inlOpsC (elimDynComp LiftF c)))
-  let hd_elim := noSamplePt_liftC W I tbl (inlOpsC (O₂ := ReductionDsl.atomicSpqrKemOps ℓ Pt C K) (inlOpsC (elimDynComp LiftF c)))
-  let d_inst := liftC (withAtomicSmp I) Emb tbl stbl (inlOpsC (O₂ := ReductionDsl.atomicSpqrKemOps ℓ Pt C K) (inlOpsC (instDynComp LiftF idA idB c)))
-  let hd_inst := noSamplePt_liftC W I tbl (inlOpsC (O₂ := ReductionDsl.atomicSpqrKemOps ℓ Pt C K) (inlOpsC (instDynComp LiftF idA idB c)))
-  have hc_elim : liftReC C K Dh encPt encT decT lam I hw0 (elimDynComp LiftF c) = reSampC f (dropSamplePtC (J := J) d_elim hd_elim) := rfl
-  have hc_inst : liftReC C K Dh encPt encT decT lam I hw0 (instDynComp LiftF idA idB c) = reSampC f (dropSamplePtC (J := J) d_inst hd_inst) := rfl
-  rw [hc_elim, hc_inst, wireEval_dropSamplePt_eq_tagFwd f d_elim hd_elim _, wireEval_dropSamplePt_eq_tagFwd f d_inst hd_inst _]
-  have hElimEq : toLiftF fPt Emb tbl stbl d_elim = liftC I_f Emb tbl (reSampStbl fPt stbl) (elimDynComp (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) c_f) := by
-    dsimp only [d_elim, c_f, c_sess]; rw [hElimC c, toLiftF_liftC, reSampC_elimDynComp]
-  have hInstEq : toLiftF fPt Emb tbl stbl d_inst = liftC I_f Emb tbl (reSampStbl fPt stbl) (instDynComp (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB c_f) := by
-    dsimp only [d_inst, c_f, c_sess]; rw [hInstC c, toLiftF_liftC, reSampC_instDynComp]
-  rw [hElimEq, hInstEq]
-  exact congrArg (simulateQ (tagFwd f)) (wireEval_liftC_elimDynComp_eq emb I_f Emb tbl (reSampStbl fPt stbl) (fun _ => rfl) idA idB c_f ρ)
+      wireEval (liftReC C K Dh encPt encT decT lam I hw0 (instDynComp LiftF idA idB c)) ρ :=
+  DynFsHolesBase.wireEval_liftReC_elimDynComp_eq C K Dh encPt encT decT lam I hw0 idA idB c ρ
 
 /-- Lifts `IdOuterDFTightExtra` across `elimDynRed` from static `(idA, idB)` instantiations. -/
 theorem IdOuterDFTightExtra.to_elimDynRed {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]

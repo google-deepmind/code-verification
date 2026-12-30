@@ -95,15 +95,18 @@ open LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpFrontArgs MdpFrontArgsValid MdpArgsBlock MdpPpiEnv simdV10To15Eq_upd
-  sepImp_mp_swap reaches_pers_extract reaches_bupd_sub reaches_with_fut_vt
-)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a (
-  reaches_bind_framed
-)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (sepImp_mp_swap)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (MdpArgsBlock)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (MdpPpiEnv)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2b
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2e
+open BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey1 (
+  MdpFrontArgsValid reaches_bind_framed reaches_bupd_sub
+  reaches_pers_extract reaches_with_fut_vt
+  readSlice_7_0_4 readSlice_7_3_4 readSlice_8_1_4 readSlice_8_4_4
+  writeSlice_7_0 writeSlice_7_3 leBytes32_word32_4 zext64_trunc32
+  trunc8_zext64 orr_wzr_trunc32 word128_leBytes128_pair_0 word128_leBytes128_pair_16
+)
 open BugInjection.Proofs.Computational.Tier1a.MdpCommon
 open BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms
 open BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyBase
@@ -122,7 +125,25 @@ attribute [local simp]
   writeSlice_7_0 writeSlice_7_3 leBytes32_word32_4 zext64_trunc32 trunc8_zext64
   orr_wzr_trunc32 word128_leBytes128_pair_0 word128_leBytes128_pair_16
 
-/-! ## 1. Local `OptPreKeyIdAt` Unpacker -/
+/-! ## 1. Local `OptPreKeyIdAt` & 32-Byte Copy Helpers -/
+
+private theorem readSlice_0_32 {bs : List (BitVec 8)} (h : bs.length = 32) :
+    AtomSep.Pure.readSlice bs 0 32 = bs := by
+  unfold AtomSep.Pure.readSlice; rw [List.drop_zero, List.take_of_length_le (by omega)]
+
+private theorem leBytes128_pair32_eq {bs : List (BitVec 8)} (h : bs.length = 32) :
+    leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
+  have h16 : (bs.drop 16).take 16 = bs.drop 16 := List.take_of_length_le (by simp [h])
+  rw [h16, List.take_append_drop]
+
+private theorem leBytes128_drop16_eq {bs : List (BitVec 8)} (h : bs.length = 32) :
+    leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE (bs.drop 16) 0) = bs := by
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by simp [h]), List.drop_zero, List.drop_zero]
+  have h16 : (bs.drop 16).take 16 = bs.drop 16 := List.take_of_length_le (by simp [h])
+  rw [h16, List.take_append_drop]
 
 private theorem ws_optPreKeyId_none_join (p : BitVec 64) (dq : Dfrac) :
     OptPreKeyIdAt p dq none ⊢
@@ -345,21 +366,21 @@ private theorem ws_stage_bob_pre_1064 {onExit : ProcessOutcome → Prop}
      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hsimdSa⟩
     (Entails.trans (by
       dsimp only [WsStagedBobKeys, MdpPpiEnv, ptsToU64, ptsToU8, ptsToU128]
-      try rw [readSlice_0_32 (bs := ourIk.publicKey.bytes.toList) ourIk.publicKey.bytes.2]
-      try rw [readSlice_0_32 (bs := ourIdSk.bytes.toList) ourIdSk.bytes.2]
-      try rw [readSlice_0_32 (bs := ourSpkKp.publicKey.bytes.toList)
+      rw [readSlice_0_32 (bs := ourIk.publicKey.bytes.toList) ourIk.publicKey.bytes.2]
+      rw [readSlice_0_32 (bs := ourIdSk.bytes.toList) ourIdSk.bytes.2]
+      rw [readSlice_0_32 (bs := ourSpkKp.publicKey.bytes.toList)
         ourSpkKp.publicKey.bytes.2]
-      try rw [readSlice_0_32 (bs := ourSpkKp.privateKey.bytes.toList)
+      rw [readSlice_0_32 (bs := ourSpkKp.privateKey.bytes.toList)
         ourSpkKp.privateKey.bytes.2]
-      try rw [leBytes128_pair32_eq (bs := ourIk.publicKey.bytes.toList)
+      rw [leBytes128_pair32_eq (bs := ourIk.publicKey.bytes.toList)
         ourIk.publicKey.bytes.2]
-      try rw [leBytes128_pair32_eq (bs := ourIdSk.bytes.toList) ourIdSk.bytes.2]
-      try rw [leBytes128_pair32_eq (bs := ourSpkKp.publicKey.bytes.toList)
+      rw [leBytes128_pair32_eq (bs := ourIdSk.bytes.toList) ourIdSk.bytes.2]
+      rw [leBytes128_pair32_eq (bs := ourSpkKp.publicKey.bytes.toList)
         ourSpkKp.publicKey.bytes.2]
-      try rw [leBytes128_pair32_eq (bs := ourSpkKp.privateKey.bytes.toList)
+      rw [leBytes128_pair32_eq (bs := ourSpkKp.privateKey.bytes.toList)
         ourSpkKp.privateKey.bytes.2]
-      try rw [leBytes128_pair32_eq (bs := kemBs) hlKem]
-      try rw [leBytes128_drop16_eq (bs := pm.identityKey.publicKey.bytes.toList)
+      rw [leBytes128_pair32_eq (bs := kemBs) hlKem]
+      rw [leBytes128_drop16_eq (bs := pm.identityKey.publicKey.bytes.toList)
         pm.identityKey.publicKey.bytes.2]
       simp only [trunc8_zext64, show BitVec.truncate 8 0#64 = 0#8 from rfl]
       sep_frame; exact Entails.rfl) (sepConj_elim_left _ _))
@@ -570,9 +591,11 @@ private theorem ws_step6a_bob_tail {onExit : ProcessOutcome → Prop}
        IdentityKeyAt (a.ctPtr + 0xc8#64) dqCt pm.identityKey)
       (PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs))
     (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_forget_recipientParams_keep_kem m.Block (a.futPtr + 0x658#64)
-    (a.ctPtr + 0x90#64) ourIk ourIdSk ourSpkKp pm.identityKey pm.baseKey
-    kpkPub kpkSec none selfSess (by sep_frame; exact Entails.rfl) ?_
+  refine reaches_bupd_sub
+    (forget_recipientParams_keep_kem m.Block (a.futPtr + 0x658#64)
+      (a.ctPtr + 0x90#64) ourIk ourIdSk ourSpkKp pm.identityKey pm.baseKey
+      kpkPub kpkSec none selfSess)
+    (by sep_frame; exact Entails.rfl) ?_
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
   rw [hbob]; dsimp only [SessionStructureResultOwn]
   refine reaches_apply_sub
@@ -623,7 +646,7 @@ private theorem ws_step6a_bob_tail {onExit : ProcessOutcome → Prop}
       (by rw [show rCallLr.sp = spF from rfl]
           dsimp only [getLocalRegistrationIdSpec, boxed16SelfTraitSpec]
           rw [pure_eq_emp ⟨rfl, by omega, by omega⟩, emp_sepConj]
-          sep_frame; try exact Entails.rfl) fun rLr1 hcsLr1 => ?_
+          sep_frame; exact Entails.rfl) fun rLr1 hcsLr1 => ?_
     rw [show rCallLr.sp = spF from rfl]
     dsimp only [getLocalRegistrationIdSpec, boxed16SelfTraitSpec]
     sym_open_inv as ⟨hvt_lr⟩
@@ -649,7 +672,7 @@ theorem ws_step6a_idkp_and_bob {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps}
     {sops : CliStoresSpqrOps} {abortPre Keep : SepProp}
     {rb0 r5 : MachineRegs} {rem pa5 sa5 : Nat} {idFut : BitVec 64}
-    {dqCt dqLoc dqRem dqIdOwn dqFs : Dfrac} {entries : FsPath → Option FsEntry}
+    {dqCt dqLoc dqRem dqIdOwn dqFs : Dfrac} {tree : FsTree}
     {chIdOwn : DirChanges} {lName rName : List (BitVec 8)} {lDev rDev : BitVec 8}
     {pm : PreKeySignalMessage} {kp : KyberPayload} {innerAddrs : Option (List (BitVec 8))}
     {curr : Option ProtoSessionData}
@@ -668,8 +691,8 @@ theorem ws_step6a_idkp_and_bob {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (hpa5 : 300000 + pops.callPhys + sops.keyPollPhys ≤ pa5)
     (hsa5 : 64 + pops.callSlots + sops.keyPollSlots ≤ sa5)
     (hkp : pm.kyberPayload = some kp)
-    (hv_id : DirValidRead entries [] chIdOwn idKeyPairFileBytes)
-    (hid : evalGetIdentityKeyPair entries chIdOwn = some (ourIk, ourIdSk))
+    (hv_id : DirValidRead tree [] chIdOwn idKeyPairFileBytes)
+    (hid : evalGetIdentityKeyPair tree.entries chIdOwn = some (ourIk, ourIdSk))
     (hdec_ok : Kyber1024DecapsTerminates kpkSec)
     (hbob_pre : pops.bobPre ourIk ourIdSk ourSpkKp pm.identityKey pm.baseKey
       kp.ciphertext none)
@@ -710,7 +733,7 @@ theorem ws_step6a_idkp_and_bob {onExit : ProcessOutcome → Prop} {pl : LinkPlac
          CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗
          CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗
          DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-         openatCap ∗ fsEntries dqFs entries ∗
+         openatCap ∗ fsTreeOwn dqFs tree ∗
          WsStageAStack a spF ∗ m.Heap paL saL ∗ Keep) post) :
     let spF := rb0.sp - 0xce0#64
     Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x075c#64)
@@ -732,7 +755,7 @@ theorem ws_step6a_idkp_and_bob {onExit : ProcessOutcome → Prop} {pl : LinkPlac
        CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗
        CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗
        DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-       openatCap ∗ fsEntries dqFs entries ∗
+       openatCap ∗ fsTreeOwn dqFs tree ∗
        WsStageAStack a spF ∗ m.Heap pa5 sa5 ∗ Keep) post := by
   dsimp only [WsStageAStack]; set spF := rb0.sp - 0xce0#64
   let selfSess : Bool := isSameAccountBool ourIk lName pm.identityKey rName
@@ -758,13 +781,13 @@ theorem ws_step6a_idkp_and_bob {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   have hsimdPI : SimdV10To15Eq rb0 rPollI := simdV10To15Eq_upd hsimd5
   refine reaches_mdp_blr rPollI rem
     (hs.poll_get_id_kp_ok (spF + 0x3e0#64) idFut a.identityStorePtr
-        dqIdOwn dqFs entries chIdOwn pa5 sa5)
+        dqIdOwn dqFs tree chIdOwn pa5 sa5)
     hspF_al (by dsimp [getIdentityKeyPairPollSpec]; omega)
     (by rw [show rPollI.sp = spF from rfl]
         dsimp only [getIdentityKeyPairPollSpec]
         rw [pure_eq_emp ⟨rfl, rfl, h3e0_al, h3e0_72, hv_id, by omega, by omega⟩,
           emp_sepConj]
-        sep_frame; try exact Entails.rfl) fun rI2 hcsI2 => ?_
+        sep_frame; exact Entails.rfl) fun rI2 hcsI2 => ?_
   rw [show rPollI.sp = spF from rfl]
   dsimp only [getIdentityKeyPairPollSpec]; sym_open_inv as ⟨paI, saI, hpaI, hsaI⟩
   have hsimdI2 : SimdV10To15Eq rb0 rI2 := simdV10To15Eq_step hsimdPI hcsI2
@@ -873,7 +896,7 @@ theorem ws_step6b_local_reg_promote {onExit : ProcessOutcome → Prop}
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps}
     {sops : CliStoresSpqrOps} {abortPre Keep : SepProp}
     {rb0 rLr : MachineRegs} {rem paL saL : Nat} {localRegFut : BitVec 64}
-    {dqCt dqIdOwn dqFs : Dfrac} {entries : FsPath → Option FsEntry}
+    {dqCt dqIdOwn dqFs : Dfrac} {tree : FsTree}
     {chIdOwn : DirChanges} {localRegId : BitVec 32}
     {pm : PreKeySignalMessage} {kp : KyberPayload} {innerAddrs : Option (List (BitVec 8))}
     {curr : Option ProtoSessionData}
@@ -891,8 +914,8 @@ theorem ws_step6b_local_reg_promote {onExit : ProcessOutcome → Prop}
     (hsaL : pops.callSlots + sops.pollSlots ≤ saL)
     (hacb : pops.archiveCurrBounded curr)
     (hkp : pm.kyberPayload = some kp) (hopk_none : pm.preKeyId = none)
-    (hv_reg : DirValidRead entries [] chIdOwn regIdFileBytes)
-    (hlr : evalGetLocalRegId entries chIdOwn = some localRegId)
+    (hv_reg : DirValidRead tree [] chIdOwn regIdFileBytes)
+    (hlr : evalGetLocalRegId tree.entries chIdOwn = some localRegId)
     (hspL : rLr.sp = rb0.sp - 0xce0#64) (hx0 : rLr.x0 = localRegFut)
     (hx1 : rLr.x1 = pl.atomAddr getLocalRegistrationIdFutVtAtom.id)
     (hx19 : rLr.x19 = a.futPtr) (hx21 : rLr.x21 = a.futPtr + 0x390#64)
@@ -926,7 +949,7 @@ theorem ws_step6b_local_reg_promote {onExit : ProcessOutcome → Prop}
          ptsToUninit (a.futPtr + 0x4f3#64) 0x2e5 ∗
          PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
          DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-         openatCap ∗ fsEntries dqFs entries ∗
+         openatCap ∗ fsTreeOwn dqFs tree ∗
          ptsToUninit spF 0x90 ∗
          ptsToU64 (spF + 0x90#64) .full (a.futPtr + 0x398#64) ∗
          ptsToUninit (spF + 0x98#64) 8 ∗
@@ -952,7 +975,7 @@ theorem ws_step6b_local_reg_promote {onExit : ProcessOutcome → Prop}
        ptsToUninit (a.futPtr + 0x798#64) 0x40 ∗
        PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
        DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗
-       openatCap ∗ fsEntries dqFs entries ∗
+       openatCap ∗ fsTreeOwn dqFs tree ∗
        WsStageAStack a spF ∗ m.Heap paL saL ∗ Keep) post := by
   dsimp only [WsStageAOuter, WsStep6BobPost, WsStageAStack]; set spF := rb0.sp - 0xce0#64
   let bobSd : ProtoSessionData :=
@@ -979,13 +1002,13 @@ theorem ws_step6b_local_reg_promote {onExit : ProcessOutcome → Prop}
   have hsimdPL : SimdV10To15Eq rb0 rPollL := simdV10To15Eq_upd hsimdL
   refine reaches_mdp_blr rPollL rem
     (hs.poll_get_local_reg_ok (spF + 0x3e0#64) localRegFut a.identityStorePtr
-        dqIdOwn dqFs entries chIdOwn paL saL)
+        dqIdOwn dqFs tree chIdOwn paL saL)
     hspF_al (by dsimp [getLocalRegistrationIdPollSpec]; omega)
     (by rw [show rPollL.sp = spF from rfl]
         dsimp only [getLocalRegistrationIdPollSpec]
         rw [pure_eq_emp ⟨rfl, rfl, h3e0_al, h3e0_48, hv_reg, by omega, by omega⟩,
           emp_sepConj]
-        sep_frame; try exact Entails.rfl) fun rL2 hcsL2 => ?_
+        sep_frame; exact Entails.rfl) fun rL2 hcsL2 => ?_
   rw [show rPollL.sp = spF from rfl]
   dsimp only [getLocalRegistrationIdPollSpec]; sym_open_inv as ⟨paM, saM, hpaM, hsaM⟩
   have hsimdL2 : SimdV10To15Eq rb0 rL2 := simdV10To15Eq_step hsimdPL hcsL2

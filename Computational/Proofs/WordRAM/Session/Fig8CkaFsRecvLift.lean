@@ -13,7 +13,7 @@ public import Computational.Proofs.SessionCostedFig8.Bundles  -- proof-setup: al
 public import Computational.Proofs.WordRAM.Session.Fig8CkaOpLift  -- proof-setup: allow-public-import aeadDecExpr/fsRecvExpr helpers, optPtBitsLe, and SessOK appear in exported signatures
 import Computational.Proofs.WordRAM.Compile.CompMFTable
 import Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Parametric `liftReE` `SessOK` Certificates for `aeadDecExpr` & `fsRecvExpr` (`Fig8CkaFsRecvLift`)

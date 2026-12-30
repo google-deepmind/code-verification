@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Native.PqPhaseCodec  -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Kind-Weighted Heap Invariant `NatInvAt` & Native Phase `DesSerOK` (`PqPhaseCodecAt`) -/
 

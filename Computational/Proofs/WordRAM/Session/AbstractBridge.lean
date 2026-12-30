@@ -110,7 +110,15 @@ private def restrictImplStateT {ι σ : Type} {spec : OracleSpec ι}
     (ansBudget : spec.Domain → ℕ) (impl : QueryImpl spec (StateT σ ProbComp))
     (hFit : ∀ q s x, x ∈ support ((impl q).run s) → ShortAnsAt spec ansBudget q x.1) :
     QueryImpl (specAnsAt spec ansBudget) (StateT σ ProbComp) :=
-  fun q s => (fun x => (⟨x.1.1, hFit q s x.1 x.2⟩, x.1.2)) <$> MonadAttach.attach ((impl q).run s)
+  QueryImpl.mk fun q s => (fun x => (⟨x.1.1, hFit q s x.1 x.2⟩, x.1.2)) <$> MonadAttach.attach ((impl q).run s)
+
+private theorem restrictImplStateT_apply {ι σ : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (ansBudget : spec.Domain → ℕ) (impl : QueryImpl spec (StateT σ ProbComp))
+    (hFit : ∀ q s x, x ∈ support ((impl q).run s) → ShortAnsAt spec ansBudget q x.1)
+    (q : spec.Domain) (s : σ) :
+    (restrictImplStateT ansBudget impl hFit q).run s =
+      (fun x => (⟨x.1.1, hFit q s x.1 x.2⟩, x.1.2)) <$> MonadAttach.attach ((impl q).run s) := rfl
 
 private theorem simulateQ_stateT_factor_restrictAnsAt {ι σ α : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -127,10 +135,12 @@ private theorem simulateQ_stateT_factor_restrictAnsAt {ι σ α : Type} {spec : 
   | query_bind q mx ih =>
     rcases q with u | t
     · simp [restrictAnsAt, StateT.run_monadLift]; exact bind_congr fun r => ih r s
-    · simp [restrictAnsAt]; dsimp only [StateT.run, restrictImplStateT]
-      rw [bind_map_left]; conv_lhs => rw [← WeaklyLawfulMonadAttach.map_attach (x := impl t s)]
+    · have hR : restrictAnsAt (spec := spec) ansBudget (.inr t) =
+          Subtype.val <$> liftM ((unifSpec + specAnsAt spec ansBudget).query (.inr t)) := rfl
+      simp [hR, restrictImplStateT_apply]
+      conv_lhs => rw [← WeaklyLawfulMonadAttach.map_attach (x := (impl t).run s)]
       rw [bind_map_left]
-      exact bind_congr fun x => by simpa [StateT.run, restrictImplStateT] using ih x.1.1 x.1.2
+      exact bind_congr fun x => by simpa using ih x.1.1 x.1.2
 
 private theorem run'_eq_of_shortAns {ι σ α : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -185,15 +195,31 @@ private abbrev SlotMWState :=
 
 private def slotMultiWireChallImpl {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (ids : IdentityKey × IdentityKey) :
-    QueryImpl (unifSpec + SlotG Pt ℓ) (StateT SlotMWState ProbComp)
+    QueryImpl (unifSpec + SlotG Pt ℓ) (StateT SlotMWState ProbComp) where
+  toFun
   | .inl u => StateT.mk fun s => (fun r => (r, s)) <$> (liftM (unifSpec.query u) : ProbComp _)
   | .inr (.inl qEnc) => multiSlotWireChallImpl C ℓ encT (.inl (qEnc, ids))
   | .inr (.inr qDec) => multiSlotWireChallImpl C ℓ encT (.inr (qDec, ids))
 
+private theorem slotMultiWireChallImpl_inl {Pt : Type} [DecidableEq Pt]
+    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (ids : IdentityKey × IdentityKey) (u) :
+    slotMultiWireChallImpl C ℓ encT ids (.inl u) =
+      StateT.mk fun s => (fun r => (r, s)) <$> (liftM (unifSpec.query u) : ProbComp _) := rfl
+
+private theorem slotMultiWireChallImpl_inr_inl {Pt : Type} [DecidableEq Pt]
+    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (ids : IdentityKey × IdentityKey) (qEnc) :
+    slotMultiWireChallImpl C ℓ encT ids (.inr (.inl qEnc)) =
+      multiSlotWireChallImpl C ℓ encT (.inl (qEnc, ids)) := rfl
+
+private theorem slotMultiWireChallImpl_inr_inr {Pt : Type} [DecidableEq Pt]
+    (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (ids : IdentityKey × IdentityKey) (qDec) :
+    slotMultiWireChallImpl C ℓ encT ids (.inr (.inr qDec)) =
+      multiSlotWireChallImpl C ℓ encT (.inr (qDec, ids)) := rfl
+
 private theorem slotMultiWireChallImpl_coinUnif {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (ids : IdentityKey × IdentityKey) :
     CoinUnif (advCoin (SlotG Pt ℓ)) (slotMultiWireChallImpl C ℓ encT ids) := fun _ _ => by
-  simp [advCoin, slotMultiWireChallImpl, ProbComp.uniformFin_def]
+  simp [advCoin, slotMultiWireChallImpl_inl, ProbComp.uniformFin_def]
 
 private theorem simulateQ_slotMultiWireChallImpl_eq {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (ids : IdentityKey × IdentityKey)
@@ -207,10 +233,10 @@ private theorem simulateQ_slotMultiWireChallImpl_eq {Pt : Type} [DecidableEq Pt]
   | pure _ => simp [prependIdsSlot]
   | query_bind q mx ih =>
     rcases q with u | (qEnc | qDec)
-    · simp [prependIdsSlot, slotMultiWireChallImpl, StateT.run_monadLift, bind_map_left]
+    · simp [prependIdsSlot, slotMultiWireChallImpl_inl, StateT.run_monadLift, bind_map_left]
       exact bind_congr fun r => ih r s
-    · simp [prependIdsSlot, slotMultiWireChallImpl]; exact bind_congr fun p => ih p.1 p.2
-    · simp [prependIdsSlot, slotMultiWireChallImpl]; exact bind_congr fun p => ih p.1 p.2
+    · simp [prependIdsSlot, slotMultiWireChallImpl_inr_inl]; exact bind_congr fun p => ih p.1 p.2
+    · simp [prependIdsSlot, slotMultiWireChallImpl_inr_inr]; exact bind_congr fun p => ih p.1 p.2
 
 private theorem slotMultiWireChallImpl_wfitOn {Pt : Type} [DecidableEq Pt] [BitCodec Pt]
     (C : Crypto) (ℓ n : ℕ) (encT : Pt → PublicKey) (ids : IdentityKey × IdentityKey)

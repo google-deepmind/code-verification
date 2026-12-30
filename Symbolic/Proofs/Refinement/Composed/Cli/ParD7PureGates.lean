@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Refinement.Composed.Cli.Model -- proof-setup: allow-public-import
+import Symbolic.Proofs.Refinement.Composed.Cli.SDet.FilesOfAlg
 
 /-!
 # Flat-Bundle Directory Round-Trip and Injectivity Lemmas
@@ -80,7 +81,34 @@ theorem filesOf_publicBundleOf (b : PreKeyBundleFields) :
         CryptoVerification.E2E.kyberKey b.kpkPub ++ b.kpkSig.toList) ∧
     filesOf ((publicBundleOf b).files bundleDir) (bundleDir ++ "/" ++ "one-time-pre-key") =
       (b.opk.map fun (id, k) => CryptoVerification.SignalSession.le32 id ++ djbKey k) := by
-  rcases b with ⟨_, _ | ⟨_, _⟩, _, _, _, _, _, _, _⟩ <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  have hreg : SDet.RegularFileList ((publicBundleOf b).files bundleDir) := by
+    intro f hf
+    simp only [publicBundleOf, PublicBundle.files, List.mem_append, List.mem_cons,
+      List.not_mem_nil, or_false] at hf
+    rcases hf with (rfl | rfl | rfl | rfl) | hot_mem
+    · exact (SDet.regularFile_two' (d := "bundle")) _ List.mem_cons_self
+    · exact (SDet.regularFile_two' (d := "bundle")) _ List.mem_cons_self
+    · exact (SDet.regularFile_two' (d := "bundle")) _ List.mem_cons_self
+    · exact (SDet.regularFile_two' (d := "bundle")) _ List.mem_cons_self
+    · cases ho : b.opk with
+      | none => simp [ho] at hot_mem
+      | some p =>
+        simp only [ho, Option.map_some, List.mem_singleton] at hot_mem; subst hot_mem
+        exact (SDet.regularFile_two' (d := "bundle")) _ List.mem_cons_self
+  have h_ik : Arm64.normalizePath (bundleDir ++ "/identity-key") = ["bundle", "identity-key"] := by decide
+  have h_reg : Arm64.normalizePath (bundleDir ++ "/registration-id") = ["bundle", "registration-id"] := by decide
+  have h_spk : Arm64.normalizePath (bundleDir ++ "/signed-pre-key") = ["bundle", "signed-pre-key"] := by decide
+  have h_kpk : Arm64.normalizePath (bundleDir ++ "/kyber-pre-key") = ["bundle", "kyber-pre-key"] := by decide
+  have h_opk : Arm64.normalizePath (bundleDir ++ "/one-time-pre-key") = ["bundle", "one-time-pre-key"] := by decide
+  have h_ik' : Arm64.normalizePath (bundleDir ++ "/" ++ "identity-key") = ["bundle", "identity-key"] := by decide
+  have h_reg' : Arm64.normalizePath (bundleDir ++ "/" ++ "registration-id") = ["bundle", "registration-id"] := by decide
+  have h_spk' : Arm64.normalizePath (bundleDir ++ "/" ++ "signed-pre-key") = ["bundle", "signed-pre-key"] := by decide
+  have h_kpk' : Arm64.normalizePath (bundleDir ++ "/" ++ "kyber-pre-key") = ["bundle", "kyber-pre-key"] := by decide
+  have h_opk' : Arm64.normalizePath (bundleDir ++ "/" ++ "one-time-pre-key") = ["bundle", "one-time-pre-key"] := by decide
+  simp only [SDet.filesOf_eq_optFold hreg]
+  rcases b with ⟨_, _ | ⟨_, _⟩, _, _, _, _, _, _, _⟩ <;>
+    simp [publicBundleOf, PublicBundle.files, h_ik, h_reg, h_spk, h_kpk, h_opk,
+      h_ik', h_reg', h_spk', h_kpk', h_opk']
 
 theorem bundleFilesFlat_publicBundleOf (b : PreKeyBundleFields) :
     BundleFilesFlat ((publicBundleOf b).files bundleDir) := by

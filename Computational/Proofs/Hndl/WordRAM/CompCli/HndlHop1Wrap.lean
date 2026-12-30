@@ -19,7 +19,7 @@ public import Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge -- p
 public import Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight -- proof-setup: allow-public-import relocTransducer1BitsTight appears in public static bounds
 public import Computational.Proofs.Hndl.CompCli.Defs
 public import Computational.Specifications.Assumptions.HndlAssumptions
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import Computational.Proofs.E2E.Dsl.AtomicLiftDefs
 import Computational.Proofs.E2E.Dsl.CliAdapterCosted
 import Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs
@@ -341,7 +341,7 @@ theorem eqOnAnsPred_simMPrimAdv_of_restrictHonest_hndl {w : ℕ} (S : Setup) (�
   let TgtSpec := unifSpec + specAnsPred (BhGA S ℓ) (hndlBhGoodAns w S ℓ b qStart)
   let evalHonestMPrim :
       QueryImpl (unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ) honestW)
-        (OracleComp TgtSpec)
+        (OracleComp TgtSpec) := QueryImpl.mk fun
     | .inl u => (query (spec := TgtSpec) (.inl u) : OracleComp TgtSpec (unifSpec.Range u))
     | .inr (.inl (.inl p)) =>
         (fun x : { a // MonadAttach.CanReturn (_root_.SignalPqxdh.primImpl MP.P p) a } =>
@@ -362,20 +362,20 @@ theorem eqOnAnsPred_simMPrimAdv_of_restrictHonest_hndl {w : ℕ} (S : Setup) (�
         (simulateQ (simMPrimAdv ℓ X25519Pt MP (BhGA S ℓ)) Y) =
       simulateQ evalHonestMPrim (simulateQ (restrictHonest honestW) Y) := fun Y => by
     rw [← QueryImpl.simulateQ_compose, ← QueryImpl.simulateQ_compose]
-    congr 1; funext q
+    congr 1; apply QueryImpl.ext; intro q
     rcases q with u | ((p | p) | bq)
-    · simp [QueryImpl.compose, simMPrimAdv, restrictAnsPred, restrictHonest, evalHonestMPrim]
-    · simp only [QueryImpl.compose, simMPrimAdv, restrictHonest, simulateQ_map,
+    · simp [QueryImpl.compose, QueryImpl.mk_apply, simMPrimAdv, restrictAnsPred, restrictHonest, evalHonestMPrim]
+    · simp only [QueryImpl.compose, QueryImpl.mk_apply, simMPrimAdv, restrictHonest, simulateQ_map,
         simulateQ_spec_query, evalHonestMPrim, Functor.map_map]
       rw [simulateQ_restrictAnsPred_liftM_probComp_h, ← liftM_map]
       change liftM _ = liftM (Subtype.val <$> MonadAttach.attach _)
       rw [WeaklyLawfulMonadAttach.map_attach]
-    · simp only [QueryImpl.compose, simMPrimAdv, restrictHonest, simulateQ_map,
+    · simp only [QueryImpl.compose, QueryImpl.mk_apply, simMPrimAdv, restrictHonest, simulateQ_map,
         simulateQ_spec_query, evalHonestMPrim, Functor.map_map]
       rw [simulateQ_restrictAnsPred_liftM_probComp_h, ← liftM_map]
       change liftM _ = liftM (Subtype.val <$> MonadAttach.attach _)
       rw [WeaklyLawfulMonadAttach.map_attach]
-    · simp [QueryImpl.compose, simMPrimAdv, restrictAnsPred, restrictHonest, evalHonestMPrim,
+    · simp [QueryImpl.compose, QueryImpl.mk_apply, simMPrimAdv, restrictAnsPred, restrictHonest, evalHonestMPrim,
         Functor.map_map]; rfl
   dsimp only; unfold eqOnAnsPred; rw [hFactor Y₁, hFactor Y₂, hEqH]
 
@@ -766,7 +766,7 @@ theorem hndlHop1FsPrologue_dispatch {S : Setup} {ℓ r w qStart corrBase T S_mem
     {memOK : Finset ℕ → Prop}
     (hMemMono : ∀ s₁ s₂ : Finset ℕ, s₁ ⊆ s₂ → memOK s₂ → memOK s₁)
     (p : RAMProgram (r + 8))
-    (hPre : ∀ j < 112, p[j]? = (hndlHop1FsPrologue (r := r) w qStart corrBase)[j]?)
+    (hPre : ∀ j < 73, p[j]? = (hndlHop1FsPrologue (r := r) w qStart corrBase)[j]?)
     (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
     (hQStartPow : qStart ≤ 2 ^ (w - 2))
     (hFitCorrEnd : Fits w (corrBase + qStart))
@@ -1498,7 +1498,7 @@ private theorem ramRunWithin_supportAnsAt_subset_of_canon {ι : Type} {W : Oracl
       have hN := hNext st hst
       cases st with
       | fault => exact False.elim hN
-      | halt _ _ => exact hRest
+      | halt _ _ => simpa only [simulateQ_pure, support_pure, Set.mem_singleton_iff] using hRest
       | next _ => exact ramRunWithin_supportAnsAt_subset_of_canon hLaw hEq hCanQ (hCanN _ hst) hN o hRest
 
 private theorem out_head_eq_isSome_of_encEq {S : Setup} {ℓ : ℕ} (i : ℕ)
@@ -1739,16 +1739,43 @@ private theorem ramPhaseHaltsStepAt_support_restrictHonest {ι : Type} {W : Orac
   subst hz; exact ⟨hm, hp⟩
 
 private def guardPostCorrBhStep (S : Setup) (ℓ : ℕ) :
-    QueryImpl (unifSpec + BhCliG S ℓ) (StateT (ℕ → Bool) (OracleComp (unifSpec + BhCliG S ℓ)))
-  | .inr (.inr ⟨i, .inr P⟩) => do
-      let r ← StateT.lift (query (spec := unifSpec + BhCliG S ℓ) (.inr (.inr ⟨i, .inr P⟩)))
-      if r.isSome then modify (fun c => Function.update c i true)
-      return r
-  | .inr (.inr ⟨i, .inl sq⟩) => do
+    QueryImpl (unifSpec + BhCliG S ℓ) (StateT (ℕ → Bool) (OracleComp (unifSpec + BhCliG S ℓ))) where
+  toFun
+    | .inr (.inr ⟨i, .inr P⟩) => do
+        let r ← StateT.lift (query (spec := unifSpec + BhCliG S ℓ) (.inr (.inr ⟨i, .inr P⟩)))
+        if r.isSome then modify (fun c => Function.update c i true)
+        return r
+    | .inr (.inr ⟨i, .inl sq⟩) => do
+        let c ← get
+        if c i then return bhSmDefaultWithSpqr (.inl sq)
+        else StateT.lift (query (spec := unifSpec + BhCliG S ℓ) (.inr (.inr ⟨i, .inl sq⟩)))
+    | q => StateT.lift (query (spec := unifSpec + BhCliG S ℓ) q)
+
+private theorem guardPostCorrBhStep_inl (S : Setup) (ℓ : ℕ) (u : unifSpec.Domain) :
+    guardPostCorrBhStep S ℓ (.inl u) =
+      StateT.lift (query (spec := unifSpec + BhCliG S ℓ) (.inl u)) := rfl
+
+private theorem guardPostCorrBhStep_inr_inl (S : Setup) (ℓ : ℕ)
+    (t : (keyIndSpec S + CryptoVerification.E2E.bhDrCtlSpec S).Domain) :
+    guardPostCorrBhStep S ℓ (.inr (.inl t)) =
+      StateT.lift (query (spec := unifSpec + BhCliG S ℓ) (.inr (.inl t))) := rfl
+
+private theorem guardPostCorrBhStep_inr_inr_inl (S : Setup) (ℓ : ℕ) (i : ℕ)
+    (sq : ((_root_.CryptoGames.Party × _root_.CryptoGames.CBC.Plain ℓ × Option (BitVec 512) ⊕
+            _root_.CryptoGames.Party × _root_.CryptoGames.CBC.Plain ℓ × _root_.CryptoGames.CBC.Plain ℓ × Option (BitVec 512)) ⊕
+          _root_.CryptoGames.Party × CryptoVerification.E2E.Bytes) ⊕
+        _root_.CryptoGames.Party × CryptoVerification.E2E.Bytes) :
+    guardPostCorrBhStep S ℓ (.inr (.inr ⟨i, .inl sq⟩)) = (do
       let c ← get
       if c i then return bhSmDefaultWithSpqr (.inl sq)
-      else StateT.lift (query (spec := unifSpec + BhCliG S ℓ) (.inr (.inr ⟨i, .inl sq⟩)))
-  | q => StateT.lift (query (spec := unifSpec + BhCliG S ℓ) q)
+      else StateT.lift (query (spec := unifSpec + BhCliG S ℓ) (.inr (.inr ⟨i, .inl sq⟩)))) := rfl
+
+private theorem guardPostCorrBhStep_inr_inr_inr (S : Setup) (ℓ : ℕ) (i : ℕ)
+    (P : _root_.CryptoGames.Party) :
+    guardPostCorrBhStep S ℓ (.inr (.inr ⟨i, .inr P⟩)) = (do
+      let r ← StateT.lift (query (spec := unifSpec + BhCliG S ℓ) (.inr (.inr ⟨i, .inr P⟩)))
+      if r.isSome then modify (fun c => Function.update c i true)
+      return r) := rfl
 
 private def guardPostCorrBh (S : Setup) (ℓ : ℕ)
     (oa : OracleComp (unifSpec + BhCliG S ℓ) Bool) : OracleComp (unifSpec + BhCliG S ℓ) Bool :=
@@ -1758,11 +1785,25 @@ private theorem cliGameAdversaryReassoc_guardPostCorrCli (S : Setup) (ℓ : ℕ)
     (A : CliGameAdversary S ℓ (BitVec 512)) :
     cliGameAdversaryReassoc (guardPostCorrCli A) = guardPostCorrBh S ℓ (cliGameAdversaryReassoc A) := by
   let reassocImpl : QueryImpl (CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512))
-      (OracleComp (unifSpec + BhCliG S ℓ))
+      (OracleComp (unifSpec + BhCliG S ℓ)) := QueryImpl.mk fun
     | .inl (.inl (.inl u)) => query (spec := unifSpec + BhCliG S ℓ) (.inl u)
     | .inl (.inl (.inr kq)) => query (spec := unifSpec + BhCliG S ℓ) (.inr (.inl (.inl kq)))
     | .inl (.inr cq) => query (spec := unifSpec + BhCliG S ℓ) (.inr (.inl (.inr cq)))
     | .inr smq => query (spec := unifSpec + BhCliG S ℓ) (.inr (.inr smq))
+  have hR_u : ∀ u, reassocImpl (.inl (.inl (.inl u))) = query (spec := unifSpec + BhCliG S ℓ) (.inl u) := fun _ => rfl
+  have hR_k : ∀ kq, reassocImpl (.inl (.inl (.inr kq))) = query (spec := unifSpec + BhCliG S ℓ) (.inr (.inl (.inl kq))) := fun _ => rfl
+  have hR_c : ∀ cq, reassocImpl (.inl (.inr cq)) = query (spec := unifSpec + BhCliG S ℓ) (.inr (.inl (.inr cq))) := fun _ => rfl
+  have hR_s : ∀ smq, reassocImpl (.inr smq) = query (spec := unifSpec + BhCliG S ℓ) (.inr (.inr smq)) := fun _ => rfl
+  have hCli_inl : ∀ qL, guardPostCorrCliStep (S := S) (ℓ := ℓ) (.inl qL) =
+      StateT.lift (query (spec := CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512)) (.inl qL)) := fun _ => rfl
+  have hCli_inl_sq : ∀ i sq, guardPostCorrCliStep (S := S) (ℓ := ℓ) (.inr ⟨i, .inl sq⟩) = (do
+      let c ← get
+      if c i then return bhSmDefaultWithSpqr (.inl sq)
+      else StateT.lift (query (spec := CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512)) (.inr ⟨i, .inl sq⟩))) := fun _ _ => rfl
+  have hCli_inr_P : ∀ i P, guardPostCorrCliStep (S := S) (ℓ := ℓ) (.inr ⟨i, .inr P⟩) = (do
+      let r ← StateT.lift (query (spec := CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512)) (.inr ⟨i, .inr P⟩))
+      if r.isSome then modify (fun c => Function.update c i true)
+      return r) := fun _ _ => rfl
   have hAux : ∀ {α : Type} (oa : OracleComp (CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512)) α)
       (corr : ℕ → Bool),
       simulateQ reassocImpl ((simulateQ guardPostCorrCliStep oa).run corr) =
@@ -1773,21 +1814,29 @@ private theorem cliGameAdversaryReassoc_guardPostCorrCli (S : Setup) (ℓ : ℕ)
     | query_bind q _ ih =>
         intro corr
         rcases q with qL | ⟨i, sqL | P⟩
-        · rcases qL with (u | kq) | cq <;>
+        · rcases qL with (u | kq) | cq
           · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-              id_map, StateT.run_bind, guardPostCorrCliStep, reassocImpl, StateT.run_lift, bind_assoc,
-              pure_bind, simulateQ_stateT_query, guardPostCorrBhStep]
+              id_map, StateT.run_bind, hCli_inl, hR_u, StateT.run_lift, bind_assoc,
+              pure_bind, simulateQ_stateT_query, guardPostCorrBhStep_inl]
+            exact bind_congr fun a => ih a corr
+          · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+              id_map, StateT.run_bind, hCli_inl, hR_k, StateT.run_lift, bind_assoc,
+              pure_bind, simulateQ_stateT_query, guardPostCorrBhStep_inr_inl]
+            exact bind_congr fun a => ih a corr
+          · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+              id_map, StateT.run_bind, hCli_inl, hR_c, StateT.run_lift, bind_assoc,
+              pure_bind, simulateQ_stateT_query, guardPostCorrBhStep_inr_inl]
             exact bind_congr fun a => ih a corr
         · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-            id_map, StateT.run_bind, guardPostCorrCliStep, reassocImpl, StateT.run_get, bind_assoc,
-            pure_bind, simulateQ_stateT_query, guardPostCorrBhStep]
+            id_map, StateT.run_bind, hCli_inl_sq, hR_s, StateT.run_get, bind_assoc,
+            pure_bind, simulateQ_stateT_query, guardPostCorrBhStep_inr_inr_inl]
           split_ifs
           · simp only [StateT.run_pure, simulateQ_pure, pure_bind]; exact ih (bhSmDefaultWithSpqr (.inl sqL)) corr
-          · simp only [StateT.run_lift, simulateQ_bind, simulateQ_spec_q, simulateQ_pure, bind_assoc, pure_bind]
+          · simp only [StateT.run_lift, simulateQ_bind, simulateQ_spec_q, hR_s, simulateQ_pure, bind_assoc, pure_bind]
             exact bind_congr fun a => ih a corr
         · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-            id_map, StateT.run_bind, guardPostCorrCliStep, reassocImpl, StateT.run_lift, bind_assoc,
-            pure_bind, simulateQ_stateT_query, guardPostCorrBhStep]
+            id_map, StateT.run_bind, hCli_inr_P, hR_s, StateT.run_lift, bind_assoc,
+            pure_bind, simulateQ_stateT_query, guardPostCorrBhStep_inr_inr_inr]
           refine bind_congr fun r => ?_
           split_ifs <;> simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, pure_bind]
           · exact ih r (Function.update corr i true)
@@ -1795,7 +1844,7 @@ private theorem cliGameAdversaryReassoc_guardPostCorrCli (S : Setup) (ℓ : ℕ)
   have h1 := congrArg (Prod.fst <$> ·) (hAux A.run (fun _ => false))
   have hCongr : ∀ {α : Type} (f g : QueryImpl (CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512))
       (OracleComp (unifSpec + BhCliG S ℓ))) (oa : OracleComp (CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512)) α),
-      (∀ q, f q = g q) → simulateQ f oa = simulateQ g oa := fun _ _ oa h => congrArg (simulateQ · oa) (funext h)
+      (∀ q, f q = g q) → simulateQ f oa = simulateQ g oa := fun _ _ oa h => congrArg (simulateQ · oa) (QueryImpl.ext h)
   dsimp only [cliGameAdversaryReassoc, guardPostCorrCli, guardPostCorrBh, StateT.run']; rw [simulateQ_map]
   exact Eq.trans (congrArg (Prod.fst <$> ·) (hCongr _ reassocImpl _ fun q => by rcases q with (((_ | _) | _) | _) <;> rfl))
     (h1.trans (congrArg (Prod.fst <$> ·) (congrArg (StateT.run · _)
@@ -1807,19 +1856,67 @@ private def wImplFsGuardOf {S : Setup} {ℓ : ℕ} {S_dsl : Sig} {O : _root_.Red
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     [BitCodec (wireSpec J).Domain] [BitCodec (Σ q : (wireSpec J).Domain, (wireSpec J).Range q)]
     (eW : WireIso (wireSpec J) W) (hComp : Comp O J [σ, C.Q] (.prod C.R σ)) :
-    QueryImpl (unifSpec + BhCliG S ℓ) (StateT (σ.denote × (ℕ → Bool)) (OracleComp (unifSpec + W)))
-  | .inl u => StateT.lift (query (spec := unifSpec + W) (.inl u))
-  | .inr (.inr ⟨i, .inr P⟩) => StateT.mk fun (s, corr) => do
-      let (r, s') ← simulateQ eW.impl ((wireHandlerImpl (C := C) hComp (.inr (.inr ⟨i, .inr P⟩))).run s)
-      pure (r, (s', if r.isSome then Function.update corr i true else corr))
-  | .inr (.inr ⟨i, .inl sq⟩) => StateT.mk fun (s, corr) =>
+    QueryImpl (unifSpec + BhCliG S ℓ) (StateT (σ.denote × (ℕ → Bool)) (OracleComp (unifSpec + W))) where
+  toFun
+    | .inl u => StateT.lift (query (spec := unifSpec + W) (.inl u))
+    | .inr (.inr ⟨i, .inr P⟩) => StateT.mk fun (s, corr) => do
+        let (r, s') ← simulateQ eW.impl ((wireHandlerImpl (C := C) hComp (.inr (.inr ⟨i, .inr P⟩))).run s)
+        pure (r, (s', if r.isSome then Function.update corr i true else corr))
+    | .inr (.inr ⟨i, .inl sq⟩) => StateT.mk fun (s, corr) =>
+        if corr i then pure (bhSmDefaultWithSpqr (.inl sq), (s, corr))
+        else do
+          let (r, s') ← simulateQ eW.impl ((wireHandlerImpl (C := C) hComp (.inr (.inr ⟨i, .inl sq⟩))).run s)
+          pure (r, (s', corr))
+    | .inr (.inl t) => StateT.mk fun (s, corr) => do
+        let (r, s') ← simulateQ eW.impl ((wireHandlerImpl (C := C) hComp (.inr (.inl t))).run s)
+        pure (r, (s', corr))
+
+private theorem wImplFsGuardOf_inl {S : Setup} {ℓ : ℕ} {S_dsl : Sig} {O : _root_.ReductionDsl.Ops S_dsl}
+    {ιW : Type} {W : OracleSpec ιW} {J : Iface S_dsl (unifSpec + W)}
+    {C : _root_.ReductionDsl.GameCodec S_dsl (BhCliG S ℓ)} {σ : Ty S_dsl}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    [BitCodec (wireSpec J).Domain] [BitCodec (Σ q : (wireSpec J).Domain, (wireSpec J).Range q)]
+    (eW : WireIso (wireSpec J) W) (hComp : Comp O J [σ, C.Q] (.prod C.R σ)) (u : unifSpec.Domain) :
+    wImplFsGuardOf (S := S) (ℓ := ℓ) eW hComp (.inl u) =
+      StateT.lift (query (spec := unifSpec + W) (.inl u)) := rfl
+
+private theorem wImplFsGuardOf_inr_inl {S : Setup} {ℓ : ℕ} {S_dsl : Sig} {O : _root_.ReductionDsl.Ops S_dsl}
+    {ιW : Type} {W : OracleSpec ιW} {J : Iface S_dsl (unifSpec + W)}
+    {C : _root_.ReductionDsl.GameCodec S_dsl (BhCliG S ℓ)} {σ : Ty S_dsl}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    [BitCodec (wireSpec J).Domain] [BitCodec (Σ q : (wireSpec J).Domain, (wireSpec J).Range q)]
+    (eW : WireIso (wireSpec J) W) (hComp : Comp O J [σ, C.Q] (.prod C.R σ))
+    (t : (keyIndSpec S + CryptoVerification.E2E.bhDrCtlSpec S).Domain) :
+    wImplFsGuardOf (S := S) (ℓ := ℓ) eW hComp (.inr (.inl t)) = StateT.mk (fun (s, corr) => do
+      let (r, s') ← simulateQ eW.impl ((wireHandlerImpl (C := C) hComp (.inr (.inl t))).run s)
+      pure (r, (s', corr))) := rfl
+
+private theorem wImplFsGuardOf_inr_inr_inl {S : Setup} {ℓ : ℕ} {S_dsl : Sig} {O : _root_.ReductionDsl.Ops S_dsl}
+    {ιW : Type} {W : OracleSpec ιW} {J : Iface S_dsl (unifSpec + W)}
+    {C : _root_.ReductionDsl.GameCodec S_dsl (BhCliG S ℓ)} {σ : Ty S_dsl}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    [BitCodec (wireSpec J).Domain] [BitCodec (Σ q : (wireSpec J).Domain, (wireSpec J).Range q)]
+    (eW : WireIso (wireSpec J) W) (hComp : Comp O J [σ, C.Q] (.prod C.R σ)) (i : ℕ)
+    (sq : ((_root_.CryptoGames.Party × _root_.CryptoGames.CBC.Plain ℓ × Option (BitVec 512) ⊕
+            _root_.CryptoGames.Party × _root_.CryptoGames.CBC.Plain ℓ × _root_.CryptoGames.CBC.Plain ℓ × Option (BitVec 512)) ⊕
+          _root_.CryptoGames.Party × CryptoVerification.E2E.Bytes) ⊕
+        _root_.CryptoGames.Party × CryptoVerification.E2E.Bytes) :
+    wImplFsGuardOf (S := S) (ℓ := ℓ) eW hComp (.inr (.inr ⟨i, .inl sq⟩)) = StateT.mk (fun (s, corr) =>
       if corr i then pure (bhSmDefaultWithSpqr (.inl sq), (s, corr))
       else do
         let (r, s') ← simulateQ eW.impl ((wireHandlerImpl (C := C) hComp (.inr (.inr ⟨i, .inl sq⟩))).run s)
-        pure (r, (s', corr))
-  | .inr (.inl t) => StateT.mk fun (s, corr) => do
-      let (r, s') ← simulateQ eW.impl ((wireHandlerImpl (C := C) hComp (.inr (.inl t))).run s)
-      pure (r, (s', corr))
+        pure (r, (s', corr))) := rfl
+
+private theorem wImplFsGuardOf_inr_inr_inr {S : Setup} {ℓ : ℕ} {S_dsl : Sig} {O : _root_.ReductionDsl.Ops S_dsl}
+    {ιW : Type} {W : OracleSpec ιW} {J : Iface S_dsl (unifSpec + W)}
+    {C : _root_.ReductionDsl.GameCodec S_dsl (BhCliG S ℓ)} {σ : Ty S_dsl}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    [BitCodec (wireSpec J).Domain] [BitCodec (Σ q : (wireSpec J).Domain, (wireSpec J).Range q)]
+    (eW : WireIso (wireSpec J) W) (hComp : Comp O J [σ, C.Q] (.prod C.R σ)) (i : ℕ)
+    (P : _root_.CryptoGames.Party) :
+    wImplFsGuardOf (S := S) (ℓ := ℓ) eW hComp (.inr (.inr ⟨i, .inr P⟩)) = StateT.mk (fun (s, corr) => do
+      let (r, s') ← simulateQ eW.impl ((wireHandlerImpl (C := C) hComp (.inr (.inr ⟨i, .inr P⟩))).run s)
+      pure (r, (s', if r.isSome then Function.update corr i true else corr))) := rfl
 
 private theorem simulateQ_wireHandler_guardPostCorrBh_eq {S : Setup} {ℓ : ℕ}
     {S_dsl : Sig} {O : _root_.ReductionDsl.Ops S_dsl}
@@ -1832,6 +1929,8 @@ private theorem simulateQ_wireHandler_guardPostCorrBh_eq {S : Setup} {ℓ : ℕ}
     simulateQ eW.impl ((simulateQ (wireHandlerImpl (C := C) hComp)
           ((simulateQ (guardPostCorrBhStep S ℓ) oa).run' corr)).run s) =
       (fun p => (p.1, p.2.1)) <$> (simulateQ (wImplFsGuardOf (S := S) (ℓ := ℓ) eW hComp) oa).run (s, corr) := by
+  have hWhInl : ∀ u, wireHandlerImpl (C := C) hComp (.inl u) =
+      StateT.lift (query (spec := unifSpec + wireSpec J) (.inl u)) := fun _ => rfl
   have hAux : ∀ {α : Type} (ob : OracleComp (unifSpec + BhCliG S ℓ) α) (s : σ.denote) (corr : ℕ → Bool),
       simulateQ eW.impl ((simulateQ (wireHandlerImpl (C := C) hComp)
           ((simulateQ (guardPostCorrBhStep S ℓ) ob).run corr)).run s) =
@@ -1844,29 +1943,29 @@ private theorem simulateQ_wireHandler_guardPostCorrBh_eq {S : Setup} {ℓ : ℕ}
         intro s corr
         rcases q with u | (tL | ⟨i, sqL | P⟩)
         · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-            id_map, StateT.run_bind, guardPostCorrBhStep, StateT.run_lift, bind_assoc, pure_bind]
+            id_map, StateT.run_bind, guardPostCorrBhStep_inl, StateT.run_lift, bind_assoc, pure_bind]
           change simulateQ eW.impl ((wireHandlerImpl (C := C) hComp (.inl u)).run s >>= fun p =>
               (simulateQ (wireHandlerImpl (C := C) hComp)
                 ((simulateQ (guardPostCorrBhStep S ℓ) (mx p.1)).run corr)).run p.2) =
             (fun z => ((z.1, z.2.2), z.2.1)) <$> ((wImplFsGuardOf (S := S) (ℓ := ℓ) eW hComp (.inl u)).run (s, corr) >>=
               fun p => (simulateQ (wImplFsGuardOf (S := S) (ℓ := ℓ) eW hComp) (mx p.1)).run p.2)
-          simp only [wireHandlerImpl, wImplFsGuardOf, StateT.run_lift, map_bind, bind_assoc,
+          simp only [hWhInl, wImplFsGuardOf_inl, StateT.run_lift, map_bind, bind_assoc,
             pure_bind, simulateQ_bind, simulateQ_spec_q, eW.impl_inl]
           exact bind_congr fun a => ih a s corr
         · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-            id_map, StateT.run_bind, guardPostCorrBhStep, StateT.run_lift, simulateQ_stateT_query,
-            wImplFsGuardOf, StateT.run_mk, map_bind, bind_assoc, pure_bind]
+            id_map, StateT.run_bind, guardPostCorrBhStep_inr_inl, StateT.run_lift, simulateQ_stateT_query,
+            wImplFsGuardOf_inr_inl, StateT.run_mk, map_bind, bind_assoc, pure_bind]
           exact bind_congr fun p => ih p.1 p.2 corr
         · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-            id_map, StateT.run_bind, guardPostCorrBhStep, StateT.run_get, wImplFsGuardOf,
+            id_map, StateT.run_bind, guardPostCorrBhStep_inr_inr_inl, StateT.run_get, wImplFsGuardOf_inr_inr_inl,
             StateT.run_mk, map_bind, bind_assoc, pure_bind]
           split_ifs
           · simp only [StateT.run_pure, simulateQ_pure, pure_bind]; exact ih (bhSmDefaultWithSpqr (.inl sqL)) s corr
           · simp only [StateT.run_lift, simulateQ_bind, simulateQ_stateT_query, StateT.run_bind, bind_assoc, pure_bind]
             exact bind_congr fun p => ih p.1 p.2 corr
         · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-            id_map, StateT.run_bind, guardPostCorrBhStep, StateT.run_lift, simulateQ_stateT_query,
-            wImplFsGuardOf, StateT.run_mk, map_bind, bind_assoc, pure_bind]
+            id_map, StateT.run_bind, guardPostCorrBhStep_inr_inr_inr, StateT.run_lift, simulateQ_stateT_query,
+            wImplFsGuardOf_inr_inr_inr, StateT.run_mk, map_bind, bind_assoc, pure_bind]
           refine bind_congr fun p => ?_
           split_ifs <;> simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, simulateQ_pure, pure_bind]
           · exact ih p.1 p.2 (Function.update corr i true)
@@ -1882,17 +1981,24 @@ private theorem simulateQ_wireHandler_guardPostCorrBh_eq {S : Setup} {ℓ : ℕ}
 
 private theorem adapterWireIsoR_impl_eq_wireBridge (S : Setup) (ℓ w : ℕ) (hw0 : 0 < w) :
     (adapterWireIsoR S ℓ w hw0).impl = wireBridge (adapterCompileIfaceR S ℓ w hw0) := by
-  funext q
+  apply QueryImpl.ext; intro q
   have h1 := Computational.Proofs.WordRAM.Form1.Cli.CliHop1Inst.adapterBridgeCompatJR S ℓ w hw0 q
   have hSimId : ∀ {α : Type} (oa : OracleComp (unifSpec + (MPrimGA ℓ X25519Pt + BhGA S ℓ)) α),
       simulateQ (adapterWire S ℓ).bridge.toQueryImpl oa = oa := by
     intro _ oa
+    have hBInl : ∀ u, (adapterWire S ℓ).bridge.toQueryImpl (.inl u) =
+        query (spec := unifSpec + (MPrimGA ℓ X25519Pt + BhGA S ℓ)) (.inl u) := fun _ => rfl
+    have hBInr : ∀ t, (adapterWire S ℓ).bridge.toQueryImpl (.inr t) =
+        query (spec := unifSpec + (MPrimGA ℓ X25519Pt + BhGA S ℓ)) (.inr t) := fun _ => rfl
     induction oa using OracleComp.inductionOn with
     | pure _ => simp
     | query_bind q' _ ih =>
-        rcases q' with _ | _ <;>
-          simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-            id_map, adapterWire, _root_.MainSecurity.TargetWireBridge.toQueryImpl, unifBridge] <;>
+        rcases q' with u | t
+        · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+            id_map, hBInl]
+          exact bind_congr ih
+        · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+            id_map, hBInr]
           exact bind_congr ih
   rwa [hSimId] at h1
 
@@ -2344,12 +2450,23 @@ private theorem nat_sub_of_add3 {a b c d : ℕ} (h : a + b + c ≤ d) :
 
 private def hndlHop1CastImpl (w : ℕ) (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart : ℕ) :
     QueryImpl (unifSpec + (MPrimGA ℓ X25519Pt + BhGA S ℓ))
-      (OracleComp (unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ) (hndlHop1HonestW w S ℓ b qStart)))
-  | .inl u => query (spec := unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ)
-      (hndlHop1HonestW w S ℓ b qStart)) (.inl u)
-  | .inr (.inr (.inl (.inl .revealDhSecrets))) => pure KeyIndResponse.noneResp
-  | .inr q' => Subtype.val <$> query (spec := unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ)
-      (hndlHop1HonestW w S ℓ b qStart)) (.inr q')
+      (OracleComp (unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ) (hndlHop1HonestW w S ℓ b qStart))) where
+  toFun
+    | .inl u => query (spec := unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ)
+        (hndlHop1HonestW w S ℓ b qStart)) (.inl u)
+    | .inr (.inr (.inl (.inl .revealDhSecrets))) => pure KeyIndResponse.noneResp
+    | .inr q' => Subtype.val <$> query (spec := unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ)
+        (hndlHop1HonestW w S ℓ b qStart)) (.inr q')
+
+private theorem hndlHop1CastImpl_inl (w : ℕ) (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart : ℕ)
+    (u : unifSpec.Domain) :
+    hndlHop1CastImpl w S ℓ b qStart (.inl u) =
+      query (spec := unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ)
+        (hndlHop1HonestW w S ℓ b qStart)) (.inl u) := rfl
+
+private theorem hndlHop1CastImpl_revDh (w : ℕ) (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart : ℕ) :
+    hndlHop1CastImpl w S ℓ b qStart (.inr (.inr (.inl (.inl .revealDhSecrets)))) =
+      pure KeyIndResponse.noneResp := rfl
 
 private theorem hndlHop1CastImpl_props (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart w : ℕ)
     (hwWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) :
@@ -2387,7 +2504,7 @@ private theorem hndlHop1CastImpl_props (S : Setup) (ℓ : ℕ) (b : QueryBudget)
     · cases kq with
       | revealDhSecrets =>
           intro a ha
-          simp only [castImpl, hndlHop1CastImpl, support_pure, Set.mem_singleton_iff] at ha
+          simp only [castImpl, hndlHop1CastImpl_revDh, support_pure, Set.mem_singleton_iff] at ha
           subst ha; exact bhDfltWF_short_and_wf w S ℓ (.inl (.inl .revealDhSecrets))
       | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | initiateOPK _ _ _
       | initiateNoOPK _ _ _ | acceptOPK _ _ _ _ | acceptNoOPK _ _ _ _ | testSession _
@@ -2429,15 +2546,23 @@ private theorem hndlHop1_castImpl_eq_restrictHonest (S : Setup) (ℓ : ℕ) (b :
       (isBadSum (W := MPrimGA ℓ X25519Pt + BhGA S ℓ) (fun q => isBadInnerHop1Q q = true)) 0) :
     simulateQ (hndlHop1CastImpl w S ℓ b qStart) oa =
       simulateQ (restrictHonest (hndlHop1HonestW w S ℓ b qStart)) oa := by
+  have hResHopInl : ∀ u, restrictHonest (hop1HonestW w S ℓ) (.inl u) =
+      liftM (OracleSpec.query (spec := unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ) (hop1HonestW w S ℓ)) (.inl u)) := fun _ => rfl
+  have hResHopInr : ∀ q', restrictHonest (hop1HonestW w S ℓ) (.inr q') =
+      Subtype.val <$> liftM (OracleSpec.query (spec := unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ) (hop1HonestW w S ℓ)) (.inr q')) := fun _ => rfl
+  have hResHndlInl : ∀ u, restrictHonest (hndlHop1HonestW w S ℓ b qStart) (.inl u) =
+      liftM (OracleSpec.query (spec := unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ) (hndlHop1HonestW w S ℓ b qStart)) (.inl u)) := fun _ => rfl
+  have hResHndlInr : ∀ q', restrictHonest (hndlHop1HonestW w S ℓ b qStart) (.inr q') =
+      Subtype.val <$> liftM (OracleSpec.query (spec := unifSpec + specHonest (MPrimGA ℓ X25519Pt + BhGA S ℓ) (hndlHop1HonestW w S ℓ b qStart)) (.inr q')) := fun _ => rfl
   induction oa using OracleComp.inductionOn with
   | pure _ => simp
   | query_bind q _ ih =>
-      rcases q with _ | q'
+      rcases q with u | q'
       · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-          id_map, restrictHonest, hndlHop1CastImpl] at hQ ⊢
+          id_map, hResHopInl, hResHndlInl, hndlHop1CastImpl_inl] at hQ ⊢
         rw [isQueryBoundP_query_bind_iff] at hQ; exact bind_congr fun a => ih a (hQ.2 a)
       · simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-          restrictHonest, map_eq_bind_pure_comp, Function.comp, bind_assoc, pure_bind] at hQ
+          hResHopInr, map_eq_bind_pure_comp, Function.comp, bind_assoc, pure_bind] at hQ
         rw [isQueryBoundP_query_bind_iff] at hQ
         have hNotBad : isBadInnerHop1Q q' ≠ true := hQ.1.resolve_right (by omega)
         have hCastQ : hndlHop1CastImpl w S ℓ b qStart (.inr q') =
@@ -2455,7 +2580,7 @@ private theorem hndlHop1_castImpl_eq_restrictHonest (S : Setup) (ℓ : ℕ) (b :
             have hEq := hndlBhAnsBudget_eq_tight_of_ne S ℓ b qStart hne'
             exact ⟨by simpa [ShortAnsAt, hEq] using ha.1, ha.2⟩
         simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-          hCastQ, restrictHonest, map_eq_bind_pure_comp, Function.comp, bind_assoc, pure_bind]
+          hCastQ, hResHndlInr, map_eq_bind_pure_comp, Function.comp, bind_assoc, pure_bind]
         exact bind_congr fun ⟨a, ha⟩ => by
           have hNext := hQ.2 ⟨a, hHonEq a ha⟩
           simp only [isBadSum, hNotBad] at hNext; exact ih a hNext
@@ -2924,7 +3049,7 @@ theorem mkHandleProl (E : WrapEnv) (F : E.WrapFacts) (m : ℕ) (rem : Fin 2 → 
         exact le_trans (le_trans (Nat.le_add_right _ 11) (nat_fsProl_sub_le _ _ _ hc0t (le_trans hlen F.hnHLeIO) F.hnIO_ge_28))
           (le_trans (Nat.le_add_left _ _) hFD')
   obtain ⟨stepsP, cP, hStepsP, eProl, hMemP, hTchPSub, hTchPLt, hEmbP, hTimeP, hQP, hDispP⟩ :=
-    hndlHop1FsPrologue_dispatch F.hMemMono E.pH F.hSliceH_pre E.hwWin.1 E.hwWin.2 F.hqSub2 F.hFitCorrEnd
+    hndlHop1FsPrologue_dispatch F.hMemMono E.pH (fun j hj => F.hSliceH_pre j (by omega)) E.hwWin.1 E.hwWin.2 F.hqSub2 F.hFitCorrEnd
       gq hFitLen c_h0 hc0pc (Finset.range E.ramT) F.hBaseCard F.hBaseMem hTch0Sub F.hCorrTch hInTch0
       (by rw [hc0mem]; simp [writeWords]) hMemW_c hDispTime
   exact ⟨⟨c₁₀, c_h0, stepsP, cP, hLoad10, hRun10, hCan10, fun _ _ h => hHaltLast10 h, hLH0, hRel0, hc0t, hc0q,
@@ -3067,18 +3192,27 @@ theorem wrap_corr_exec (E : WrapEnv) (F : E.WrapFacts) {pH1 tH1 m rem snap s i s
     (F.hMemMono _ _ P.hTchPSub F.hBaseMem) (fun c' hMemC hRegsC hTchC _ _ =>
       hPost c' hMemC (fun a ha => by rw [hMemC, Function.update_of_ne (by dsimp [compNatHB] at ha; omega)]) hRegsC hTchC)⟩
 
-/-- Shared fallthrough (`pc = 112`) shift+epilogue driver. -/
-theorem wrap_fall_shift (E : WrapEnv) (F : E.WrapFacts) {m rem snap s gq tH_v}
-    (P : E.HandleProlRes E.pH1 (E.tH1 gq) E.pH m rem snap s gq tH_v)
-    (hm : m < E.qTot) (hpos : 0 < rem (bhQueryKind gq)) (hrem : ∀ k, rem k ≤ E.counts k)
-    (hI : E.H.w0.InvN (m + 1) rem (proj8Lt E.cBase snap) s) (hR : E.H.w0.Reach (m + 1) s)
+private theorem wrap_fall_shift_core (E : WrapEnv) (F : E.WrapFacts)
+    {pH1 : RAMProgram numRegs} {tH1 : ℕ} {pH : RAMProgram (numRegs + 8)} {m rem snap s gq tH_v}
+    (P : E.HandleProlRes pH1 tH1 pH m rem snap s gq tH_v)
+    (hLastH : 0 < pH1.length ∧ pH1[pH1.length - 1]? =
+      some (.halt (⟨13, lt13_numRegs⟩ : Fin numRegs) (⟨14, lt14_numRegs⟩ : Fin numRegs)))
+    (hSliceBody : ∀ k < pH1.length - 1, pH[k + 112]? = (pH1[k]?).map (shiftLiftInstr8 112))
+    (hSliceEp : ∀ j < 12,
+      pH[(pH1.length - 1 + 112) + j]? =
+      (corrEpilogueCode (r := numRegs) E.qStart E.cBase (pH1.length - 1 + 112)
+        ⟨13, lt13_numRegs⟩ ⟨14, lt14_numRegs⟩)[j]?)
+    (hStepM : PhaseOKG E.w RAMMacros.none (aEnc E.ℓ X25519Pt) E.qcSpec.A pH1 tH1
+      (proj8Lt E.cBase snap) (E.ws.game.encQ gq) E.pSat.handle
+      (.cons s (.cons ((e2eBhAdapterCodecSat E.S E.ℓ X25519Pt E.w).qenc gq) .nil)) id
+      (Hop1StepRelCanon E.S E.ℓ E.w E.nAns E.hw0 E.pSat gq (E.H.w0.InvN m (E.rem' rem gq))))
     (hlen : (BitCodec.encode gq).length ≤ E.nH) (hRev : gq ≠ .inl (.inl .revealDhSecrets))
     (hPc112 : P.cP.pc = 112)
     (hS7Lt : P.cP.data.regs s7 < E.qStart → ∃ i P', gq = .inr ⟨i, .inr P'⟩ ∧ i < E.qStart ∧ P.cP.data.regs s7 = i) :
     let hiTchP := P.cP.touched.filter (E.cBase ≤ ·)
     let snapFnH := corrEpilogueSnap E.cBase E.qStart (P.cP.data.regs s7) P.cP.data.regs P.cP.data.mem hiTchP
     (∀ a ∈ hiTchP, E.cBase ≤ a ∧ a < E.cBase + E.qStart) ∧
-    (RAMPhaseHaltsStepAt E.W E.w E.pH tH_v 1 E.H.w0.S_mem E.ansW E.memOK
+    (RAMPhaseHaltsStepAt E.W E.w pH tH_v 1 E.H.w0.S_mem E.ansW E.memOK
         (fun out snap' => ∃ snap₀,
           ((out.length ≤ E.nAns ∧
             BitCodec.encode gq ++ out = BitCodec.encode (⟨gq, E.ws.game.decR gq out⟩ : Σ q', (BhCliGA E.S E.ℓ).Range q') ∧
@@ -3086,27 +3220,25 @@ theorem wrap_fall_shift (E : WrapEnv) (F : E.WrapFacts) {m rem snap s gq tH_v}
             ∀ a, E.cBase ≤ a → snap₀.data.mem a = 0) ∧
           (∀ a ∈ snap₀.touched, a < E.cBase) ∧ snap' = snapFnH out snap₀) snap (BitCodec.encode gq) ∧
       RAMPhaseCanonQueriesWhere E.W E.w (hop1KindMatchQBufOK E.S E.ℓ E.nIO (bhQueryKind gq))
-        E.pH tH_v E.ansW snap (BitCodec.encode gq)) ∧
-    PhaseOKG E.w RAMMacros.none (aEnc E.ℓ X25519Pt) E.qcSpec.A E.pH1 (E.tH1 gq)
+        pH tH_v E.ansW snap (BitCodec.encode gq)) ∧
+    PhaseOKG E.w RAMMacros.none (aEnc E.ℓ X25519Pt) E.qcSpec.A pH1 tH1
       (proj8Lt E.cBase snap) (E.ws.game.encQ gq) E.pSat.handle
       (.cons s (.cons ((e2eBhAdapterCodecSat E.S E.ℓ X25519Pt E.w).qenc gq) .nil)) id
       (Hop1StepRelCanon E.S E.ℓ E.w E.nAns E.hw0 E.pSat gq (E.H.w0.InvN m (E.rem' rem gq))) ∧
-    RAMPhaseHaltsStepAt E.W E.w E.pH1 (E.tH1 gq) 1 E.H.w0.S_mem E.ansW (fun t => ∀ a ∈ t, a < E.cBase)
+    RAMPhaseHaltsStepAt E.W E.w pH1 tH1 1 E.H.w0.S_mem E.ansW (fun t => ∀ a ∈ t, a < E.cBase)
       (fun out snap₀ => (out.length ≤ E.nAns ∧
         BitCodec.encode gq ++ out = BitCodec.encode (⟨gq, E.ws.game.decR gq out⟩ : Σ q', (BhCliGA E.S E.ℓ).Range q') ∧
         ∃ s', E.H.w0.InvN m (E.rem' rem gq) snap₀ s' ∧ E.H.w0.Reach m s') ∧
         ∀ a, E.cBase ≤ a → snap₀.data.mem a = 0) (proj8Lt E.cBase snap) (BitCodec.encode gq) ∧
-    (simulateQ E.castImpl (evalRAMPhase (spec := E.W) E.w RAMMacros.none E.pH1 (E.tH1 gq)
+    (simulateQ E.castImpl (evalRAMPhase (spec := E.W) E.w RAMMacros.none pH1 tH1
         (proj8Lt E.cBase snap) (E.ws.game.encQ gq)) =
-      simulateQ (restrictHonest E.honestH) (evalRAMPhase (spec := E.W) E.w RAMMacros.none E.pH1 (E.tH1 gq)
+      simulateQ (restrictHonest E.honestH) (evalRAMPhase (spec := E.W) E.w RAMMacros.none pH1 tH1
         (proj8Lt E.cBase snap) (E.ws.game.encQ gq))) ∧
     (simulateQ (restrictHonest E.honestH)
-        (evalRAMPhase (spec := E.W) E.w RAMMacros.none E.pH tH_v snap (E.ws.game.encQ gq)) =
+        (evalRAMPhase (spec := E.W) E.w RAMMacros.none pH tH_v snap (E.ws.game.encQ gq)) =
       (fun p => (p.1, snapFnH p.1 p.2)) <$> simulateQ (restrictHonest E.honestH)
-        (evalRAMPhase (spec := E.W) E.w RAMMacros.none E.pH1 (E.tH1 gq) (proj8Lt E.cBase snap) (E.ws.game.encQ gq))) := by
+        (evalRAMPhase (spec := E.W) E.w RAMMacros.none pH1 tH1 (proj8Lt E.cBase snap) (E.ws.game.encQ gq))) := by
   intro hiTchP snapFnH
-  obtain ⟨_, hStepOK_canon, _, hFsLe⟩ := E.phaseOKs_and_fsLe
-  have hLastH := hndlHop1Base_handle_last_eq E.S E.ℓ E.qep E.b E.qStart E.qs E.w E.nH E.hwWin E.hS E.hℓ E.hW
   have hT1Le_aux : ∀ t1 sp,
       t1 + (if bhQueryKind gq = 0 then 5 * (E.nIO + 1) else E.nIO + 1) ≤ tH_v →
       sp ≤ hndlHop1FsPrologueSteps gq → t1 + sp + 11 ≤ tH_v := fun t1 sp hFD hSP => by
@@ -3121,22 +3253,12 @@ theorem wrap_fall_shift (E : WrapEnv) (F : E.WrapFacts) {m rem snap s gq tH_v}
         have hk0 : bhQueryKind (.inr gInr : (BhCliGA E.S E.ℓ).Domain) = 0 := rfl
         rw [hk0] at hFD; simp only [↓reduceIte] at hFD; dsimp only [hndlHop1FsPrologueSteps] at hSP
         have hSub := nat_fsProl_sub_le 0 _ _ rfl (le_trans hlen F.hnHLeIO) F.hnIO_ge_28; omega
-  have hT1Le : E.tH1 gq + P.stepsP + 11 ≤ tH_v := hT1Le_aux (E.tH1 gq) P.stepsP P.hFuelDelta P.hStepsP
+  have hT1Le : tH1 + P.stepsP + 11 ≤ tH_v := hT1Le_aux tH1 P.stepsP P.hFuelDelta P.hStepsP
   obtain ⟨hT1Sub, hSpLe, hfEq⟩ := nat_sub_of_add3 hT1Le
-  have hStepM : PhaseOKG E.w RAMMacros.none (aEnc E.ℓ X25519Pt) E.qcSpec.A E.pH1 (E.tH1 gq)
-      (proj8Lt E.cBase snap) (E.ws.game.encQ gq) E.pSat.handle
-      (.cons s (.cons ((e2eBhAdapterCodecSat E.S E.ℓ X25519Pt E.w).qenc gq) .nil)) id
-      (Hop1StepRelCanon E.S E.ℓ E.w E.nAns E.hw0 E.pSat gq (E.H.w0.InvN m (E.rem' rem gq))) :=
-    phaseOKG_mono E.w RAMMacros.none (aEnc E.ℓ X25519Pt) _ _ (hFsLe gq hlen) _ _ _ _ _ _
-      (hStepOK_canon m rem gq (proj8Lt E.cBase snap) s hm hpos hrem hlen hI hR)
   have hNoBadPhase := hndlHop1_handle_noBad_evalRAMPhase E.S E.ℓ E.b E.qStart E.w E.hwWin E.hℓ hStepM hRev
   have hCan10_c := P.hCan10 P.c₁₀ P.hLoad10
   have hRun10 := P.hRun10
   have hHaltLast10 := P.hHaltLast10
-  have hSliceBody := F.hSliceH_body
-  have hSliceEp := F.hSliceH_ep
-  change 0 < E.pH1.length ∧ E.pH1[E.pH1.length - 1]? =
-    some (.halt (⟨13, lt13_numRegs⟩ : Fin numRegs) (⟨14, lt14_numRegs⟩ : Fin numRegs)) at hLastH
   have hNoBadRun := isQueryBoundP_zero_ramRunWithin_of_evalRAMPhase P.hLoad10 hNoBadPhase
   have hq10 : P.c₁₀.queries = 0 := (ramLoad_eq_some_props P.hLoad10).2.2.2.2.1
   have hAnsEq : ∀ q : E.W.Domain, ¬ (isBadInnerHop1Q q = true) → E.ansT q = E.ansW q := by
@@ -3147,10 +3269,10 @@ theorem wrap_fall_shift (E : WrapEnv) (F : E.WrapFacts) {m rem snap s gq tH_v}
   have hCanQ : ∀ rawLen bs, hop1KindMatchQBufOK E.S E.ℓ E.nIO (bhQueryKind gq) rawLen bs →
       ∃ q : E.W.Domain, bs = BitCodec.encode q := fun _ _ ⟨bq, _, _, _, h⟩ => ⟨.inr bq, h⟩
   obtain ⟨hRun10_h, hCan10_h⟩ := ramRunHaltsAt_congr_ansBudget_oneQuery F.hLawW hAnsEq hCanQ
-    (E.tH1 gq) hq10 hRun10 hCan10_c hNoBadRun
+    tH1 hq10 hRun10 hCan10_c hNoBadRun
   have hHaltLast10_h : ∀ out c_end, some (out, c_end) ∈ supportAnsAt (spec := E.W) E.ansW
-      (ramRunWithin (spec := E.W) E.w RAMMacros.none E.pH1 (E.tH1 gq) (E.tH1 gq) P.c₁₀) →
-      c_end.pc = E.pH1.length - 1 := fun out c_end ho => by
+      (ramRunWithin (spec := E.W) E.w RAMMacros.none pH1 tH1 tH1 P.c₁₀) →
+      c_end.pc = pH1.length - 1 := fun out c_end ho => by
     apply hHaltLast10; unfold _root_.MainSecurity.ramRunPhase
     rw [show ramLoad E.w (proj8Lt E.cBase snap) (BitCodec.encode gq) = some P.c₁₀ from P.hLoad10]
     exact ramRunWithin_supportAnsAt_subset_of_canon F.hLawW (ans₁ := E.ansT) (ans₂ := E.ansW)
@@ -3199,6 +3321,53 @@ theorem wrap_fall_shift (E : WrapEnv) (F : E.WrapFacts) {m rem snap s gq tH_v}
        (ramCanonQueriesWhere_mono_h (fun _ _ h => h.1) hShiftH_all.2.1) hfEq⟩,
     hStepM, ⟨P.c₁₀, P.hLoad10, hRun10_m⟩,
     hndlHop1_castImpl_eq_restrictHonest E.S E.ℓ E.b E.qStart E.w _ hNoBadPhase, hShiftH⟩
+
+/-- Shared fallthrough (`pc = 112`) shift+epilogue driver. -/
+theorem wrap_fall_shift (E : WrapEnv) (F : E.WrapFacts) {m rem snap s gq tH_v}
+    (P : E.HandleProlRes E.pH1 (E.tH1 gq) E.pH m rem snap s gq tH_v)
+    (hm : m < E.qTot) (hpos : 0 < rem (bhQueryKind gq)) (hrem : ∀ k, rem k ≤ E.counts k)
+    (hI : E.H.w0.InvN (m + 1) rem (proj8Lt E.cBase snap) s) (hR : E.H.w0.Reach (m + 1) s)
+    (hlen : (BitCodec.encode gq).length ≤ E.nH) (hRev : gq ≠ .inl (.inl .revealDhSecrets))
+    (hPc112 : P.cP.pc = 112)
+    (hS7Lt : P.cP.data.regs s7 < E.qStart → ∃ i P', gq = .inr ⟨i, .inr P'⟩ ∧ i < E.qStart ∧ P.cP.data.regs s7 = i) :
+    let hiTchP := P.cP.touched.filter (E.cBase ≤ ·)
+    let snapFnH := corrEpilogueSnap E.cBase E.qStart (P.cP.data.regs s7) P.cP.data.regs P.cP.data.mem hiTchP
+    (∀ a ∈ hiTchP, E.cBase ≤ a ∧ a < E.cBase + E.qStart) ∧
+    (RAMPhaseHaltsStepAt E.W E.w E.pH tH_v 1 E.H.w0.S_mem E.ansW E.memOK
+        (fun out snap' => ∃ snap₀,
+          ((out.length ≤ E.nAns ∧
+            BitCodec.encode gq ++ out = BitCodec.encode (⟨gq, E.ws.game.decR gq out⟩ : Σ q', (BhCliGA E.S E.ℓ).Range q') ∧
+            ∃ s', E.H.w0.InvN m (E.rem' rem gq) snap₀ s' ∧ E.H.w0.Reach m s') ∧
+            ∀ a, E.cBase ≤ a → snap₀.data.mem a = 0) ∧
+          (∀ a ∈ snap₀.touched, a < E.cBase) ∧ snap' = snapFnH out snap₀) snap (BitCodec.encode gq) ∧
+      RAMPhaseCanonQueriesWhere E.W E.w (hop1KindMatchQBufOK E.S E.ℓ E.nIO (bhQueryKind gq))
+        E.pH tH_v E.ansW snap (BitCodec.encode gq)) ∧
+    PhaseOKG E.w RAMMacros.none (aEnc E.ℓ X25519Pt) E.qcSpec.A E.pH1 (E.tH1 gq)
+      (proj8Lt E.cBase snap) (E.ws.game.encQ gq) E.pSat.handle
+      (.cons s (.cons ((e2eBhAdapterCodecSat E.S E.ℓ X25519Pt E.w).qenc gq) .nil)) id
+      (Hop1StepRelCanon E.S E.ℓ E.w E.nAns E.hw0 E.pSat gq (E.H.w0.InvN m (E.rem' rem gq))) ∧
+    RAMPhaseHaltsStepAt E.W E.w E.pH1 (E.tH1 gq) 1 E.H.w0.S_mem E.ansW (fun t => ∀ a ∈ t, a < E.cBase)
+      (fun out snap₀ => (out.length ≤ E.nAns ∧
+        BitCodec.encode gq ++ out = BitCodec.encode (⟨gq, E.ws.game.decR gq out⟩ : Σ q', (BhCliGA E.S E.ℓ).Range q') ∧
+        ∃ s', E.H.w0.InvN m (E.rem' rem gq) snap₀ s' ∧ E.H.w0.Reach m s') ∧
+        ∀ a, E.cBase ≤ a → snap₀.data.mem a = 0) (proj8Lt E.cBase snap) (BitCodec.encode gq) ∧
+    (simulateQ E.castImpl (evalRAMPhase (spec := E.W) E.w RAMMacros.none E.pH1 (E.tH1 gq)
+        (proj8Lt E.cBase snap) (E.ws.game.encQ gq)) =
+      simulateQ (restrictHonest E.honestH) (evalRAMPhase (spec := E.W) E.w RAMMacros.none E.pH1 (E.tH1 gq)
+        (proj8Lt E.cBase snap) (E.ws.game.encQ gq))) ∧
+    (simulateQ (restrictHonest E.honestH)
+        (evalRAMPhase (spec := E.W) E.w RAMMacros.none E.pH tH_v snap (E.ws.game.encQ gq)) =
+      (fun p => (p.1, snapFnH p.1 p.2)) <$> simulateQ (restrictHonest E.honestH)
+        (evalRAMPhase (spec := E.W) E.w RAMMacros.none E.pH1 (E.tH1 gq) (proj8Lt E.cBase snap) (E.ws.game.encQ gq))) := by
+  obtain ⟨_, hStepOK_canon, _, hFsLe⟩ := E.phaseOKs_and_fsLe
+  have hLastH := hndlHop1Base_handle_last_eq E.S E.ℓ E.qep E.b E.qStart E.qs E.w E.nH E.hwWin E.hS E.hℓ E.hW
+  have hStepM : PhaseOKG E.w RAMMacros.none (aEnc E.ℓ X25519Pt) E.qcSpec.A E.pH1 (E.tH1 gq)
+      (proj8Lt E.cBase snap) (E.ws.game.encQ gq) E.pSat.handle
+      (.cons s (.cons ((e2eBhAdapterCodecSat E.S E.ℓ X25519Pt E.w).qenc gq) .nil)) id
+      (Hop1StepRelCanon E.S E.ℓ E.w E.nAns E.hw0 E.pSat gq (E.H.w0.InvN m (E.rem' rem gq))) :=
+    phaseOKG_mono E.w RAMMacros.none (aEnc E.ℓ X25519Pt) _ _ (hFsLe gq hlen) _ _ _ _ _ _
+      (hStepOK_canon m rem gq (proj8Lt E.cBase snap) s hm hpos hrem hlen hI hR)
+  exact E.wrap_fall_shift_core F P hLastH F.hSliceH_body F.hSliceH_ep hStepM hlen hRev hPc112 hS7Lt
 
 /-- Phase halting & canonical-query obligations for `hndlHop1Transducer` under `E.invL`. -/
 theorem phases_closed (E : WrapEnv) :
@@ -3420,7 +3589,9 @@ theorem stepCoup_special (E : WrapEnv) (m : ℕ) (rem : Fin 2 → ℕ) (gq : (Bh
       simp [restrictHonest, map_eq_bind_pure_comp, Function.comp, bind_assoc, pure_bind, revQ]; rfl
     have hEvalR : simulateQ (restrictHonest E.honestH) ((E.wGuard (.inr (.inl (.inl .revealDhSecrets)))).run st) =
         (fun z => (z.val, st)) <$> query (spec := unifSpec + specHonest E.W E.honestH) (.inr revQ) := by
-      dsimp only [wGuard, wImplFsGuardOf, StateT.run_mk]
+      dsimp only [wGuard]
+      rw [wImplFsGuardOf_inr_inl]
+      dsimp only [StateT.run_mk]
       rw [simulateQ_bind, pSat_handle_revDh_eq E.S E.ℓ E.b E.qStart E.w E.hw0 st.1, simulateQ_map, simulateQ_spec_q]
       simp only [restrictHonest, map_eq_bind_pure_comp, Function.comp, bind_assoc, pure_bind, simulateQ_pure, revQ]; rfl
     rw [hEvalL, hEvalR]
@@ -3444,7 +3615,8 @@ theorem stepCoup_special (E : WrapEnv) (m : ℕ) (rem : Fin 2 → ℕ) (gq : (Bh
         have hLH0' : ramLoad E.w snap (E.ws.game.encQ (.inr ⟨i, .inl sqL⟩)) = some P.c_h0 := P.hLH0
         rw [evalRAMPhase_eq_of_ramLoad_pureExec hLH0' P.eProl hExec.1, hRunCorr]; simp
       have hEvalR : simulateQ (restrictHonest E.honestH) ((E.wGuard (.inr (.inr ⟨i, .inl sqL⟩))).run st) =
-          pure (bhSmDefaultWithSpqr (.inl sqL), st) := by simp [wGuard, wImplFsGuardOf, hStTrue]
+          pure (bhSmDefaultWithSpqr (.inl sqL), st) := by
+        dsimp only [wGuard]; rw [wImplFsGuardOf_inr_inr_inl]; simp [hStTrue]
       have hSuppC := ramPhaseHaltsStepAt_support_restrictHonest F.hHonSub
         (mk_ramPhaseHaltsStepAt_of_pureExec P.hLH0 P.eProl (by rw [P.hc0q]; exact Nat.zero_le 1) hExec.2.1 hExec.1)
       have hPostC : E.invC m (E.rem' rem (.inr ⟨i, .inl sqL⟩)) ⟨cEnd.data, cEnd.touched⟩ st :=
@@ -3533,11 +3705,11 @@ theorem stepCoup_else (E : WrapEnv) (m : ℕ) (rem : Fin 2 → ℕ) (gq : (BhCli
     have h1 : ((E.wGuard (.inr gq)).run st) = (fun p => (p.1, (p.2, updCorr p.1))) <$>
         simulateQ E.eW.impl ((wireHandlerImpl E.pSat.handle (.inr gq)).run st.1) := by
       cases gq with
-      | inl _ => dsimp only [wGuard, wImplFsGuardOf, updCorr, StateT.run_mk]; simp [map_eq_bind_pure_comp]
+      | inl _ => dsimp only [wGuard, updCorr]; rw [wImplFsGuardOf_inr_inl]; dsimp only [StateT.run_mk]; simp [map_eq_bind_pure_comp]
       | inr sm =>
           rcases sm with ⟨i, sqL | _⟩
-          · dsimp only [wGuard, wImplFsGuardOf, updCorr, StateT.run_mk]; simp [hNotRef i sqL rfl, map_eq_bind_pure_comp]
-          · dsimp only [wGuard, wImplFsGuardOf, updCorr, StateT.run_mk]; simp [map_eq_bind_pure_comp]
+          · dsimp only [wGuard, updCorr]; rw [wImplFsGuardOf_inr_inr_inl]; dsimp only [StateT.run_mk]; simp [hNotRef i sqL rfl, map_eq_bind_pure_comp]
+          · dsimp only [wGuard, updCorr]; rw [wImplFsGuardOf_inr_inr_inr]; dsimp only [StateT.run_mk]; simp [map_eq_bind_pure_comp]
     rw [h1]; dsimp only [wireHandlerImpl, StateT.run_mk]; rw [simulateQ_map, Functor.map_map]
   let oa_w := wireEval E.pSat.handle (.cons st.1 (.cons ((e2eBhAdapterCodecSat E.S E.ℓ X25519Pt E.w).qenc gq) .nil))
   have hStepReach : ∀ z ∈ support (simulateQ (restrictHonest E.honestH) (simulateQ E.eW.impl oa_w)), E.H.w0.Reach m z.2 :=
@@ -3698,7 +3870,9 @@ theorem coupling_closed (E : WrapEnv) (A : CliGameAdversary E.S E.ℓ (BitVec 51
           rcases q with u | gq
           · rw [runRAMHandleLoop_inl]; rw [isQueryBoundP_query_bind_iff] at hQ
             rw [AllQueriesFit, OracleComp.construct_query_bind] at hF
-            simp only [simulateQ_bind, simulateQ_spec_q, StateT.run_bind, wGuard, restrictHonest, OptionT.lift_bind]
+            have hResInl : restrictHonest E.honestH (.inl u) =
+                query (spec := unifSpec + specHonest E.W E.honestH) (.inl u) := rfl
+            simp only [simulateQ_bind, simulateQ_stateT_query, StateT.run_bind, hResInl, OptionT.lift_bind]
             exact (Coup.refl _).bind fun a _ hab => by
               subst hab
               exact ih a m rem snap st (hQ.2 a) (fun k => ((isQueryBoundP_query_bind_iff ..).mp (hK k)).2 a) (hF a) hInv

@@ -28,6 +28,6 @@ theorem csSup_image_le_const {α : Type} {S : Set α} {f : α → Nat} {c : Nat}
     (hf : ∀ x ∈ S, f x ≤ c) : sSup (f '' S) ≤ c := by
   by_cases hne : (f '' S).Nonempty
   · exact csSup_le hne fun _ ⟨x, hx, hfx⟩ => hfx ▸ hf x hx
-  · rw [Set.not_nonempty_iff_eq_empty.mp hne, csSup_empty]; exact Nat.zero_le c
+  · rw [Set.not_nonempty_iff_eq_empty.mp hne, sSup_empty]; exact Nat.zero_le c
 
 end Computational.Proofs.WordRAM.Form1.Pqxdh.AutoPqCanonMiscDynX

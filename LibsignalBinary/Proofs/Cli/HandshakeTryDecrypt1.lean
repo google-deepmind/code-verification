@@ -9,11 +9,11 @@ limitations under the License.
 
 module
 
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsPlacement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeBase -- proof-setup: allow-public-import
-import ProofLib.IPM
+import ProofLib.Arm64.IPM
 import LibsignalBinary.Proofs.Cli.HandshakeClone0
 
 /-!
@@ -135,24 +135,24 @@ theorem speValOwn_word0_ne_neg2 {block : BitVec 64 → Nat → SepProp}
   cases rv with
   | copy tag pl40 =>
     dsimp only [SignalProtocolErrorValOwn]
-    iStart as [%hp [hw hpl]]
+    ipm enter as [pure hp, [hw, hpl]]
     rcases hp with ⟨_, htag, hlen⟩
     have htag_le : tag ≤ 34 := by
       unfold isSpeCopyTag at htag
       simp only [Bool.and_eq_true, decide_eq_true_eq] at htag
       exact htag.1.1.1
-    iExists (speTagBaseWord + BitVec.ofNat 64 tag), pl40
-    iSplitL []
-    · iPureIntro; exact ⟨hlen, hw_tag tag htag_le⟩
-    iFrame
-    iIntros [hw' hpl']
+    ipm goal exists (speTagBaseWord + BitVec.ofNat 64 tag), pl40
+    ipm goal split left []
+    · ipm goal pure; exact ⟨hlen, hw_tag tag htag_le⟩
+    ipm frame
+    ipm intro [hw', hpl']
     dsimp only [SignalProtocolErrorAnyOwn]
-    iExists (.copy tag pl40)
+    ipm goal exists (.copy tag pl40)
     dsimp only [SignalProtocolErrorValOwn]
-    iFrame!
+    ipm frame!
   | withString tag strBs tail16 =>
     dsimp only [SignalProtocolErrorValOwn]
-    iStart as [%hp [hw [hstr htail]]]
+    ipm enter as [pure hp, [hw, [hstr, htail]]]
     rcases hp with ⟨_, htag, hlen⟩
     have htag_le : tag ≤ 34 := by
       unfold isSpeStringTag at htag
@@ -164,37 +164,37 @@ theorem speValOwn_word0_ne_neg2 {block : BitVec 64 → Nat → SepProp}
     dsimp only at h40
     rw [show (src + 8#64) + 24#64 = src + 32#64 by bv_omega,
         show (dst + 8#64) + 24#64 = dst + 32#64 by bv_omega] at h40
-    iDestruct (h40) with [hstr htail] as ⟨%rest40, [%hr40 [hrest hpack]]⟩
-    iExists (speTagBaseWord + BitVec.ofNat 64 tag), rest40
-    iSplitL []
-    · iPureIntro; exact ⟨hr40, hw_tag tag htag_le⟩
-    iFrame
-    iIntros [hw' hrest']
+    ipm have ⟨pure rest40, [pure hr40, [hrest, hpack]]⟩ consuming [hstr, htail] by h40
+    ipm goal exists (speTagBaseWord + BitVec.ofNat 64 tag), rest40
+    ipm goal split left []
+    · ipm goal pure; exact ⟨hr40, hw_tag tag htag_le⟩
+    ipm frame
+    ipm intro [hw', hrest']
     dsimp only [SignalProtocolErrorAnyOwn]
-    iExists (.withString tag strBs tail16)
+    ipm goal exists (.withString tag strBs tail16)
     dsimp only [SignalProtocolErrorValOwn]
-    iSplitL []
-    · iPureIntro; exact ⟨hdst, htag, hlen⟩
-    iFrame
-    iApply hpack; iExact hrest'
+    ipm goal split left []
+    · ipm goal pure; exact ⟨hdst, htag, hlen⟩
+    ipm frame
+    ipm goal apply hyp hpack; ipm goal exact hrest'
   | sessionNotFound opt tail =>
     cases opt with
     | none =>
       dsimp only [SignalProtocolErrorValOwn]
-      iStart as [%hp [hw htail]]
+      ipm enter as [pure hp, [hw, htail]]
       rcases hp with ⟨_, hlen⟩
-      iExists vecNoneNicheWord, tail
-      iSplitL []
-      · iPureIntro; exact ⟨hlen, by decide⟩
-      iFrame
-      iIntros [hw' htail']
+      ipm goal exists vecNoneNicheWord, tail
+      ipm goal split left []
+      · ipm goal pure; exact ⟨hlen, by decide⟩
+      ipm frame
+      ipm intro [hw', htail']
       dsimp only [SignalProtocolErrorAnyOwn]
-      iExists (.sessionNotFound none tail)
+      ipm goal exists (.sessionNotFound none tail)
       dsimp only [SignalProtocolErrorValOwn]
-      iFrame!
+      ipm frame!
     | some nameBs =>
       dsimp only [SignalProtocolErrorValOwn, RustVecU8Own]
-      iStart as [%hp [⟨%cap, %bufPtr, [%hvec [hcap [hbuf [hlen hback]]]]⟩ htail]]
+      ipm enter as [pure hp, [⟨pure cap, pure bufPtr, [pure hvec, [hcap, [hbuf, [hlen, hback]]]]⟩, htail]]
       rcases hp with ⟨_, hlen⟩
       rcases hvec with ⟨_, hle, hcap63, hbnz, hbbnd⟩
       let tail40 := leBytes64 bufPtr ++ (leBytes64 (BitVec.ofNat 64 nameBs.length) ++ tail)
@@ -225,24 +225,24 @@ theorem speValOwn_word0_ne_neg2 {block : BitVec 64 → Nat → SepProp}
             ptsToU64 (dst + 16#64) .full (BitVec.ofNat 64 nameBs.length) ∗
             ptsTo (dst + 24#64) .full tail) := by
         dsimp only [ptsToU64, tail40]; rw [hd_a, hd_b]; exact Entails.rfl
-      iDestruct (hsrc40) with [hbuf hlen htail] as ht40p
-      iExists (BitVec.ofNat 64 cap), tail40
-      iSplitL []
-      · iPureIntro; exact ⟨ht40, by bv_omega⟩
-      iFrame
-      iIntros [hcap' ht40']
-      iDestruct (hdst40) with [ht40'] as [hbuf' [hlen' htail']]
+      ipm have ht40p consuming [hbuf, hlen, htail] by hsrc40
+      ipm goal exists (BitVec.ofNat 64 cap), tail40
+      ipm goal split left []
+      · ipm goal pure; exact ⟨ht40, by bv_omega⟩
+      ipm frame
+      ipm intro [hcap', ht40']
+      ipm have [hbuf', [hlen', htail']] consuming ht40' by hdst40
       dsimp only [SignalProtocolErrorAnyOwn]
-      iExists (.sessionNotFound (some nameBs) tail)
+      ipm goal exists (.sessionNotFound (some nameBs) tail)
       dsimp only [SignalProtocolErrorValOwn, RustVecU8Own]
-      iSplitL []
-      · iPureIntro; exact ⟨hdst, hlen⟩
-      iSplitR [htail']
-      · iExists cap, bufPtr
-        iSplitL []
-        · iPureIntro; exact ⟨by omega, hle, hcap63, hbnz, hbbnd⟩
-        iFrame
-      · iExact htail'
+      ipm goal split left []
+      · ipm goal pure; exact ⟨hdst, hlen⟩
+      ipm goal split right [htail']
+      · ipm goal exists cap, bufPtr
+        ipm goal split left []
+        · ipm goal pure; exact ⟨by omega, hle, hcap63, hbnz, hbbnd⟩
+        ipm frame
+      · ipm goal exact htail'
 
 theorem speOwn_word0_ne_neg2 {block : BitVec 64 → Nat → SepProp}
     {src dst : BitVec 64} {err : SignalProtocolError} (hdst : dst.toNat + 48 ≤ 2 ^ 64) :
@@ -254,8 +254,8 @@ theorem speOwn_word0_ne_neg2 {block : BitVec 64 → Nat → SepProp}
         ((ptsToU64 dst .full w0 ∗ ptsTo (dst + 8#64) .full tail40) -∗
           SignalProtocolErrorAnyOwn block dst .full) := by
   dsimp only [SignalProtocolErrorOwn]
-  iStart as ⟨%_rv, [%_h hval]⟩
-  iApply (speValOwn_word0_ne_neg2 hdst); iExact hval
+  ipm enter as ⟨pure _rv, [pure _h, hval]⟩
+  ipm goal apply by (speValOwn_word0_ne_neg2 hdst); ipm goal exact hval
 
 theorem leBytes64_word64_exact {xs : List (BitVec 8)} (h : xs.length = 8) :
     leBytes64 (word64OfBytesLE xs 0) = xs := by

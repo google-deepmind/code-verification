@@ -14,7 +14,6 @@ public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WCpaIntBase -- proo
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KIntHCost
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AutoPqCanonMiscRen
 
 /-!
 # Closed Audit-M5 `Auth.int` `wireRedR` Query-Cap Bounds (`AuthM5WIntQCap`)
@@ -24,7 +23,7 @@ Proves `auIntM5_wireRedR_queryCaps` and `auIntM5_wireRedR_queryCaps_of_queryBoun
 3-arm Audit-M5 HMAC-PRF reduction `prfHmacM5_1KeyKindProgH S b`:
 - `j = 1` (`primQueryBudget S b`): directly from `AuthC3aRes.hm_prim_queryBound_of_prog` and
   `AuthM5KIntHCost.prfHmacM5_1KeyKindProgH_q_prim`.
-- `j = 0` (`S.N_recv_tot + 1`): unified 3-arm `QueriesLeave` invariant
+- `j = 0` (`S.N_recv_tot + 1`): unified 3-arm `CompQL` / `QueriesLeave` invariant
   `M5ArmInv onUsed chalRem st.1.2 ∧ m5PendLen st + recvRem + chalRem ≤ rem`.
 -/
 
@@ -34,27 +33,29 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WIntQCap
 
-open OracleComp OracleSpec
+open OracleComp (IsQueryBoundP construct_query_bind isQueryBoundP_bind isQueryBoundP_pure
+  isQueryBoundP_query_bind_iff)
 open _root_.ReductionDsl (Comp Env Expr Iface Ops PB Sig Ty Var mapML pqAtomicOps pqAtomicSig)
-open _root_.SignalPqxdh (AuthAdversary AuthQuery QueryBudget QueryBounded Setup authMaxMsgLen
+open _root_.SignalPqxdh (AuthAdversary AuthQuery Bytes QueryBudget QueryBounded Setup authMaxMsgLen
   authMaxWireLen authSpec isAuthRecvQuery primQueryBudget)
-open _root_.SignalPqxdh.Costed (AuthPTag authCodec pqPrfHmacIface)
+open _root_.SignalPqxdh.Costed (authCodec pqPrfHmacIface)
 open _root_.SignalPqxdh.LegacyCosted (B PSamp pqPrimIface pqSig pqxdhOps)
 open _root_.SignalPqxdh.Security (authKindCounts)
 open _root_.SignalPqxdh.Security.RAM (authGame)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (Ext bindV caseOptV caseSumV eCaseSum eFind
   eLet eLet2 eMap idealShadowTy letV liftPrimComp msgKeysTy nat2Eq nat3Eq natEq sampleChal sidEq v)
-open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (dedupE emptyMuE encContTy encPreTy
-  encPostC hmEncPreC hmEncPreIdC hmForgeC hmForgeIdC hmKeyIdC mapMV muChal muKeyIdEq muKeyIdTy
-  muKeys muMk muPend muStTy queryHmacEval)
-open Computational.Proofs.SignalPqxdh.AtomicLift (aiPrfHmac castLegacySamp compRename
-  compRename_queries embedCtx embedTy embedVar exprRename exprRename_eval liftRen mapComp
-  mapExpr mapSamp mapSampCast mapSampH tlPrfHmac)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp (letC)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac (dedupE emptyMuE encContTy encPostC
+  hmEncPreC hmEncPreIdC hmForgeC hmForgeIdC hmKeyIdC mapMV muChal muKeyIdEq muKeyIdTy muKeys muMk
+  muPend muStTy queryHmacEval)
+open Computational.Proofs.SignalPqxdh.AtomicLift (aiPrfHmac compRename compRename_queries embedCtx
+  embedEnv embedTy embedVal embedVal_projVal exprRename_eval liftRen mapComp mapExpr mapExpr_eval
+  mapSampCast projVal tlPrfHmac)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (AuthKindFuels
-  authQueryAtomicTy authRecvQAtomicTy authSendQAtomicTy dispatchAuthQ liftExpr2)
+  authRecvQAtomicTy authSendQAtomicTy dispatchAuthQ liftExpr2)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase (RSM5
-  authM5StateTy liftM5Comp1 liftM5PrimChal1 m5RecvSchedResTy mkKeyTy preparedM5RecvTy
-  preparedM5SendTy roM5ShadowArmC roRootM5ShadowArmC syncM5ShadowRespC)
+  authM5StateTy liftM5Comp1 liftM5PrimChal1 m5RecvSchedResTy preparedM5RecvTy preparedM5SendTy
+  roM5ShadowArmC roRootM5ShadowArmC syncM5ShadowRespC)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseCost
   (roM5ShadowArmC_queries_zero roRootM5ShadowArmC_queries_zero syncM5ShadowRespC_queries_zero)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseH (shA)
@@ -73,41 +74,30 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthShadow
   shadowBindC shadowFstC shadowInitC)
 open Computational.Proofs.WordRAM.Compile.Interface (wireEval wireSpec)
 open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn queries_reSampC reSampC reSampI reSampR)
-open Computational.Proofs.WordRAM.Compile.Simulation (wireHandlerImpl wireRedR)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthC3aRes (hm_prim_queryBound_of_prog
+open Computational.Proofs.WordRAM.Compile.Simulation (wireHandlerImpl wireRed wireRedR)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthC3aRes (QueriesLeave hm_prim_queryBound_of_prog
   wireEval_weighted_queryBound wirePred)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AutoPqCanonMiscRen (envReindex envReindex_get
-  reSampC_compRename_gen widenAeadDom_exprRename widenDmkDom_exprRename widenPBE_exprRename
-  widenSigDom_exprRename widenSpqrRecvDom_exprRename wireEval_compRename)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp (canonAuthPTagQuery canonPrfHmacC
-  canonPrfHmacC_queries canonPrfHmacQuery canonPrfHmacR mapQueryComp pqPrfHmacWireSecW tightWidths)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp (canonPrfHmacC canonPrfHmacC_queries
+  canonPrfHmacR mapQueryComp mapQueryRed pqPrfHmacWireSecW tightWidths)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.Link (pqBaseSampFn)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (AdvGameBounded intChalPreds
   isGameKind)
 
-/-! ## §1. `QueriesLeave` Combinators & `compRename` / `mapQueryComp` Bridges -/
+/-! ## §1. `QueriesLeave` & Direct `CompQL` Weakest-Precondition Semantics -/
 
 private theorem env_get_zero {S₀ : Sig} {Γ : List (Ty S₀)} {t : Ty S₀}
     (x : t.denote) (ρ : Env Γ) : (Env.cons x ρ).get .zero = x := rfl
 
 private theorem env_get_succ {S₀ : Sig} {Γ : List (Ty S₀)} {t u : Ty S₀}
-    (x : u.denote) (ρ : Env Γ) (v : Var Γ t) :
-    (Env.cons x ρ).get (.succ v) = ρ.get v := rfl
+    (x : u.denote) (ρ : Env Γ) (vr : Var Γ t) :
+    (Env.cons x ρ).get (.succ vr) = ρ.get vr := rfl
 
-local macro "dsimp_eval" : tactic =>
-  `(tactic| dsimp only [mapExpr, embedVar, Expr.eval, Env.get, env_get_zero, env_get_succ,
-    v, Ext.wk])
+local macro "eval_env" : tactic =>
+  `(tactic| dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ])
 
-local macro "dsimp_eval_at" h:ident : tactic =>
-  `(tactic| dsimp only [mapExpr, embedVar, Expr.eval, Env.get, env_get_zero, env_get_succ,
-    v, Ext.wk] at $h:ident)
+section CompQLCore
 
-section QueriesLeaveBase
-
-private def QueriesLeave {ι : Type} {spec : OracleSpec ι} {α : Type}
-    (P : ι → Bool) (Post : α → ℕ → Prop) (oa : OracleComp spec α) (rem : ℕ) : Prop :=
-  oa.construct (fun a r => Post a r)
-    (fun q _ ih r => if P q = true then 0 < r ∧ ∀ u, ih u (r - 1) else ∀ u, ih u r) rem
+private abbrev legHmIface := _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface
 
 private theorem queriesLeave_to_isQueryBoundP {ι : Type} {spec : OracleSpec ι} {α : Type}
     {P : ι → Bool} {Post : α → ℕ → Prop} {oa : OracleComp spec α} {rem : ℕ}
@@ -118,24 +108,13 @@ private theorem queriesLeave_to_isQueryBoundP {ι : Type} {spec : OracleSpec ι}
   | query_bind q mx ih =>
       simp only [QueriesLeave, construct_query_bind] at h
       rw [isQueryBoundP_query_bind_iff]
-      cases hp : P q <;> simp only [hp, Bool.false_eq_true, not_false_eq_true, not_true_eq_false,
-        false_or, true_or, ↓reduceIte, true_and] at h ⊢
-      · exact fun u => ih u (h u)
-      · exact ⟨h.1, fun u => ih u (h.2 u)⟩
-
-private theorem queriesLeave_pure {ι : Type} {spec : OracleSpec ι} {α : Type}
-    (P : ι → Bool) {Post : α → ℕ → Prop} {a : α} {rem : ℕ} (ha : Post a rem) :
-    QueriesLeave P Post (pure a : OracleComp spec α) rem := ha
-
-private theorem queriesLeave_inl_query_bind {ι : Type} {W : OracleSpec ι} {α : Type}
-    {P : (unifSpec + W).Domain → Bool} {Post : α → ℕ → Prop}
-    (u0 : ℕ) (mx : unifSpec.Range u0 → OracleComp (unifSpec + W) α) {rem : ℕ}
-    (hpf : P (.inl u0) = false) (h : ∀ v, QueriesLeave P Post (mx v) rem) :
-    QueriesLeave P Post
-      ((liftM ((unifSpec + W).query (.inl u0)) :
-        OracleComp (unifSpec + W) (unifSpec.Range u0)) >>= mx) rem := by
-  change OracleComp.construct _ _ (liftM (OracleSpec.query (spec := unifSpec + W) (.inl u0)) >>= mx) rem
-  rw [construct_query_bind]; simp only [hpf, Bool.false_eq_true, ↓reduceIte]; exact h
+      cases hp : P q with
+      | false =>
+          simp only [hp, Bool.false_eq_true, not_false_eq_true, true_or, ↓reduceIte, true_and] at h ⊢
+          exact fun u => ih u (h u)
+      | true =>
+          simp only [hp, not_true_eq_false, false_or, ↓reduceIte] at h ⊢
+          exact ⟨Nat.pos_of_ne_zero (Nat.ne_of_gt h.1), fun u => ih u (h.2 u)⟩
 
 private theorem queriesLeave_bind {ι : Type} {spec : OracleSpec ι} {α β : Type}
     {P : ι → Bool} {Mid : α → ℕ → Prop} {Post : β → ℕ → Prop}
@@ -144,242 +123,50 @@ private theorem queriesLeave_bind {ι : Type} {spec : OracleSpec ι} {α β : Ty
     (hb : ∀ a r, Mid a r → QueriesLeave P Post (ob a) r) :
     QueriesLeave P Post (oa >>= ob) rem := by
   induction oa using OracleComp.inductionOn generalizing rem with
-  | pure a => simp only [pure_bind]; exact hb a rem ha
+  | pure a =>
+      simp only [pure_bind]
+      exact hb a rem ha
   | query_bind q mx ih =>
       simp only [QueriesLeave, construct_query_bind] at ha
-      rw [bind_assoc]; simp only [QueriesLeave, construct_query_bind]
+      rw [bind_assoc]
+      simp only [QueriesLeave, construct_query_bind]
       split_ifs at ha ⊢
       · exact ⟨ha.1, fun u => ih u (ha.2 u)⟩
       · exact fun u => ih u (ha u)
 
-private theorem queriesLeave_map {ι : Type} {spec : OracleSpec ι} {α β : Type}
-    {P : ι → Bool} {Mid : α → ℕ → Prop} {Post : β → ℕ → Prop}
-    (f : α → β) {oa : OracleComp spec α} {rem : ℕ}
-    (ha : QueriesLeave P Mid oa rem) (hf : ∀ a r, Mid a r → Post (f a) r) :
-    QueriesLeave P Post (f <$> oa) rem := by
-  rw [map_eq_bind_pure_comp]; exact queriesLeave_bind ha fun a r hm => hf a r hm
-
-private theorem queriesLeave_mono {ι : Type} {spec : OracleSpec ι} {α : Type}
-    {P : ι → Bool} {Mid Post : α → ℕ → Prop} {oa : OracleComp spec α} {rem : ℕ}
-    (ha : QueriesLeave P Mid oa rem) (hf : ∀ a r, Mid a r → Post a r) :
-    QueriesLeave P Post oa rem := by
-  rw [← bind_pure oa]; exact queriesLeave_bind ha fun a r hm => queriesLeave_pure P (hf a r hm)
-
-private theorem queriesLeave_of_bound {ι : Type} {spec : OracleSpec ι} {α : Type}
+private theorem queriesLeave_of_isQueryBoundP {ι : Type} {spec : OracleSpec ι} {α : Type}
     {P : ι → Bool} {Post : α → ℕ → Prop} {oa : OracleComp spec α} {k rem : ℕ}
     (hk : IsQueryBoundP oa (fun q => P q = true) k) (hle : k ≤ rem)
-    (hMono : ∀ a r₁ r₂, r₁ ≤ r₂ → Post a r₁ → Post a r₂)
-    (hSupp : ∀ a ∈ support oa, Post a (rem - k)) :
+    (hPost : ∀ a ∈ support oa, ∀ r, rem - k ≤ r → (k = 0 → r = rem) → Post a r) :
     QueriesLeave P Post oa rem := by
   induction oa using OracleComp.inductionOn generalizing k rem with
-  | pure a => exact hMono a (rem - k) rem (Nat.sub_le rem k) (hSupp a (by simp))
+  | pure a => exact hPost a (by simp) rem (Nat.sub_le rem k) (fun _ => rfl)
   | query_bind q mx ih =>
       rw [isQueryBoundP_query_bind_iff] at hk
       simp only [QueriesLeave, construct_query_bind]
-      cases hp : P q <;> simp only [hp, Bool.false_eq_true, not_false_eq_true, not_true_eq_false,
-        false_or, true_or, ↓reduceIte, true_and] at hk ⊢
-      · exact fun u => ih u (hk u) hle fun a ha =>
-          hSupp a (by rw [mem_support_bind_iff]; exact ⟨u, by simp, ha⟩)
-      · refine ⟨by omega, fun u => ih u (hk.2 u) (by omega) fun a ha => ?_⟩
-        rw [show rem - 1 - (k - 1) = rem - k by have := hk.1; omega]
-        exact hSupp a (by rw [mem_support_bind_iff]; exact ⟨u, by simp, ha⟩)
+      cases hp : P q with
+      | false =>
+          simp only [hp, Bool.false_eq_true, not_false_eq_true, true_or, ↓reduceIte, true_and] at hk ⊢
+          refine fun u => ih u (hk u) hle fun a ha r hr h0 => hPost a ?_ r hr h0
+          rw [mem_support_bind_iff]
+          exact ⟨u, by simp, ha⟩
+      | true =>
+          simp only [hp, not_true_eq_false, false_or, ↓reduceIte] at hk ⊢
+          have hk1 : 0 < k := hk.1
+          refine ⟨by omega, fun u => ih u (hk.2 u) (by omega) fun a ha r hr _ => ?_⟩
+          refine hPost a ?_ r (by omega) (fun h0 => absurd h0 (Nat.ne_of_gt hk1))
+          rw [mem_support_bind_iff]
+          exact ⟨u, by simp, ha⟩
 
-private theorem queriesLeave_of_zero {ι : Type} {spec : OracleSpec ι} {α : Type}
-    {P : ι → Bool} {Post : α → ℕ → Prop} {oa : OracleComp spec α} {rem : ℕ}
-    (h0 : IsQueryBoundP oa (fun q => P q = true) 0)
-    (hSupp : ∀ a ∈ support oa, Post a rem) :
-    QueriesLeave P Post oa rem := by
-  induction oa using OracleComp.inductionOn with
-  | pure a => exact hSupp a (by simp)
-  | query_bind q mx ih =>
-      rw [isQueryBoundP_query_bind_iff] at h0; simp only [QueriesLeave, construct_query_bind]
-      cases hp : P q <;> simp only [hp, Bool.false_eq_true, not_false_eq_true, not_true_eq_false,
-        false_or, true_or, ↓reduceIte, true_and] at h0 ⊢
-      · exact fun u => ih u (h0 u) fun a ha =>
-          hSupp a (by rw [mem_support_bind_iff]; exact ⟨u, by simp, ha⟩)
-      · omega
+private abbrev isHmQ : pqPrfHmacIface.Tag → Bool
+  | .inl _ => false
+  | .inr _ => true
 
-attribute [local irreducible] QueriesLeave
+private noncomputable abbrev isHmQLeg : legHmIface.Tag → Bool
+  | .inl _ => false
+  | .inr _ => true
 
-private theorem queriesLeave_bind3 {ι : Type} {spec : OracleSpec ι} {α β γ : Type}
-    {P : ι → Bool} {Mid₁ : α → ℕ → Prop} {Mid₂ : β → ℕ → Prop} {Post : γ → ℕ → Prop}
-    {m₁ : OracleComp spec α} {m₂ : α → OracleComp spec β} {m₃ : β → OracleComp spec γ} {rem : ℕ}
-    (h₁ : QueriesLeave P Mid₁ m₁ rem) (h₂ : ∀ a r, Mid₁ a r → QueriesLeave P Mid₂ (m₂ a) r)
-    (h₃ : ∀ b r, Mid₂ b r → QueriesLeave P Post (m₃ b) r) :
-    QueriesLeave P Post (m₁ >>= fun a => m₂ a >>= fun b => m₃ b) rem :=
-  queriesLeave_bind h₁ fun a r hr => queriesLeave_bind (h₂ a r hr) h₃
-
-private theorem comp_queriesLeave_of_zero {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T}
-    (P : (unifSpec + wireSpec I).Domain → Bool) (wt : I.Tag → ℕ)
-    (hInl : ∀ u0, ¬(P (.inl u0) = true)) (hWt : ∀ g x, P (.inr ⟨g, x⟩) = true → 1 ≤ wt g)
-    {Γ : List (Ty pqAtomicSig)} {τ : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps I Γ τ) (hq0 : c.queries wt (fun _ => 0) = 0)
-    (ρ : Env Γ) (rem : ℕ) {Post : τ.denote → ℕ → Prop}
-    (hSupp : ∀ p ∈ support (wireEval c ρ), Post p rem) :
-    QueriesLeave P Post (wireEval c ρ) rem :=
-  queriesLeave_of_zero
-    ((wireEval_weighted_queryBound (P := fun q => P q = true) wt hInl hWt c ρ).mono hq0.le) hSupp
-
-private theorem env_eq_of_get {S₀ : Sig} :
-    ∀ {Γ : List (Ty S₀)} (ρ₁ ρ₂ : Env Γ), (∀ {a} (v : Var Γ a), ρ₁.get v = ρ₂.get v) → ρ₁ = ρ₂
-  | [], .nil, .nil, _ => rfl
-  | _ :: _, .cons _ _, .cons _ _, h =>
-      congrArg₂ Env.cons (h .zero) (env_eq_of_get _ _ fun v => h (.succ v))
-
-private theorem wireEval_compRename_of {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S₀ T} {Γ Δ : List (Ty S₀)} {t : Ty S₀}
-    (c : Comp O I Γ t) (ξ : ∀ {a}, Var Γ a → Var Δ a) (ρ : Env Γ) (ρ' : Env Δ)
-    (hρ : ∀ {a} (v : Var Γ a), ρ'.get (ξ v) = ρ.get v) :
-    wireEval (compRename ξ c) ρ' = wireEval c ρ :=
-  (wireEval_compRename ξ c ρ').trans
-    (congrArg (wireEval c) (env_eq_of_get _ _ fun v => (envReindex_get ξ ρ' v).trans (hρ v)))
-
-private theorem canonPrfHmacQ_compRename {Δ₁ Δ₂ : List (Ty pqAtomicSig)}
-    (ξ : ∀ {a}, Var Δ₁ a → Var Δ₂ a) (g : pqPrfHmacIface.Tag)
-    (e : Expr pqAtomicOps Δ₁ (pqPrfHmacIface.dom g)) :
-    canonPrfHmacQuery tightWidths g (exprRename ξ e) =
-      compRename ξ (canonPrfHmacQuery tightWidths g e) := by
-  rcases g with (t1 | t1) | m0
-  · cases t1 with
-    | sigSign m | sigVerify m =>
-        simp only [canonPrfHmacQuery, canonAuthPTagQuery, compRename, widenSigDom_exprRename]
-    | hkdfDerive96 m =>
-        simp only [canonPrfHmacQuery, canonAuthPTagQuery, compRename, widenPBE_exprRename]
-    | _ => rfl
-  · cases t1 with
-    | rootCreateChain | chainKdfSeed | chainKdfNext => rfl
-    | deriveMsgKeys s =>
-        simp only [canonPrfHmacQuery, canonAuthPTagQuery, compRename, widenDmkDom_exprRename]
-    | spqrInitSend p c =>
-        dsimp only [canonPrfHmacQuery, canonAuthPTagQuery]; split_ifs with h
-        · obtain ⟨rfl, rfl⟩ := h; rfl
-        · simp only [compRename, exprRename, liftRen, widenPBE_exprRename]
-    | spqrInitRecv p c =>
-        dsimp only [canonPrfHmacQuery, canonAuthPTagQuery]; split_ifs with hp
-        · subst hp; simp only [compRename, widenSpqrRecvDom_exprRename]
-        · simp only [compRename, exprRename, liftRen, widenSpqrRecvDom_exprRename, widenPBE_exprRename]
-    | aeadEnc a m c =>
-        dsimp only [canonPrfHmacQuery, canonAuthPTagQuery]; split_ifs with hc
-        · subst hc; simp only [compRename, widenAeadDom_exprRename]
-        · simp only [compRename, exprRename, liftRen, widenAeadDom_exprRename, widenPBE_exprRename]
-    | aeadDec a c m =>
-        dsimp only [canonPrfHmacQuery, canonAuthPTagQuery]; split_ifs with hm
-        · subst hm; simp only [compRename, widenAeadDom_exprRename]
-        · simp only [compRename, exprRename, liftRen, widenAeadDom_exprRename, widenPBE_exprRename]
-  · exact congrArg (Comp.query (I := pqPrfHmacIface) (.inr tightWidths.hmac))
-      (widenPBE_exprRename m0 tightWidths.hmac ξ e).symm
-
-private theorem reSampC_canonHm_compRename (f : SampFn pqPrfHmacIface)
-    {Δ₁ Δ₂ : List (Ty pqAtomicSig)} {τ : Ty pqAtomicSig}
-    (ξ : ∀ {a}, Var Δ₁ a → Var Δ₂ a) (c0 : Comp pqAtomicOps pqPrfHmacIface Δ₁ τ) :
-    reSampC f (canonPrfHmacC tightWidths (compRename ξ c0)) =
-      compRename ξ (reSampC f (canonPrfHmacC tightWidths c0)) := by
-  have hM : ∀ {Γ₁ Γ₂ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-      (ξ' : ∀ {a}, Var Γ₁ a → Var Γ₂ a) (c : Comp pqAtomicOps pqPrfHmacIface Γ₁ t),
-      canonPrfHmacC tightWidths (compRename ξ' c) =
-        compRename ξ' (canonPrfHmacC tightWidths c) := by
-    intro Γ₁ Γ₂ t ξ' c
-    induction c generalizing Γ₂ with
-    | ret _ | sample _ _ => rfl
-    | query g e => exact canonPrfHmacQ_compRename ξ' g e
-    | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
-        simp only [canonPrfHmacC, mapQueryComp, compRename] at ih1 ih2 ⊢; rw [ih1, ih2]
-    | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
-    | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
-        simp only [canonPrfHmacC, mapQueryComp, compRename] at ih ⊢; rw [ih]
-  exact (congrArg (reSampC f) (hM ξ c0)).trans (reSampC_compRename_gen f ξ _)
-
-private theorem wireEval_canonHm_shadowFstC (f : SampFn pqPrfHmacIface)
-    {σR sh r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
-    (c : Comp pqAtomicOps pqPrfHmacIface (σR :: Γ) r) (st : (Ty.prod σR sh).denote) (ρ : Env Γ) :
-    wireEval (reSampC f (canonPrfHmacC tightWidths (shadowFstC c))) (.cons st ρ) =
-      wireEval (reSampC f (canonPrfHmacC tightWidths c)) (.cons st.1 ρ) := by
-  dsimp only [shadowFstC, canonPrfHmacC, mapQueryComp, reSampC, wireEval, Expr.eval, env_get_zero]
-  simp only [pure_bind]
-  exact (congrArg (fun k => wireEval k (.cons st.1 (.cons st ρ)))
-    (reSampC_canonHm_compRename f _ c)).trans
-    (wireEval_compRename_of _ _ _ _ fun v => by cases v <;> rfl)
-
-private theorem wireEval_canonHm_shadowArmC (f : SampFn pqPrfHmacIface)
-    {a σR sh r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
-    (arm : Comp pqAtomicOps pqPrfHmacIface (a :: σR :: Γ) (.prod r σR))
-    (xv : a.denote) (st : (Ty.prod σR sh).denote) (ρ : Env Γ) :
-    wireEval (reSampC f (canonPrfHmacC tightWidths (shadowArmC arm))) (.cons xv (.cons st ρ)) =
-      (wireEval (reSampC f (canonPrfHmacC tightWidths arm)) (.cons xv (.cons st.1 ρ)) >>=
-        fun (r0 : r.denote × σR.denote) => pure (r0.1, (r0.2, st.2))) := by
-  dsimp only [shadowArmC, canonPrfHmacC, mapQueryComp, reSampC, wireEval, Expr.eval,
-    env_get_zero, env_get_succ]
-  simp only [pure_bind]
-  refine congrArg (fun m => m >>= fun (r0 : r.denote × σR.denote) => pure (r0.1, (r0.2, st.2))) ?_
-  exact (congrArg (fun k => wireEval k (.cons st.1 (.cons xv (.cons st ρ))))
-    (reSampC_canonHm_compRename f _ arm)).trans
-    (wireEval_compRename_of _ _ _ _ fun v => by
-      cases v with | zero => rfl | succ v => cases v <;> rfl)
-
-private theorem wireEval_canonHm_shadowBindC (f : SampFn pqPrfHmacIface)
-    {a σR sh t r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
-    (pre : Comp pqAtomicOps pqPrfHmacIface (a :: σR :: sh :: Γ) (.prod t sh))
-    (post : Comp pqAtomicOps pqPrfHmacIface (t :: a :: σR :: Γ) (.prod r σR))
-    (xv : a.denote) (st : (Ty.prod σR sh).denote) (ρ : Env Γ) :
-    wireEval (reSampC f (canonPrfHmacC tightWidths (shadowBindC pre post)))
-        (.cons xv (.cons st ρ)) =
-      (wireEval (reSampC f (canonPrfHmacC tightWidths pre)) (.cons xv (.cons st.1 (.cons st.2 ρ))) >>=
-        fun (p : t.denote × sh.denote) =>
-          wireEval (reSampC f (canonPrfHmacC tightWidths post)) (.cons p.1 (.cons xv (.cons st.1 ρ))) >>=
-            fun (q0 : r.denote × σR.denote) => pure (q0.1, (q0.2, p.2))) := by
-  dsimp only [shadowBindC, canonPrfHmacC, mapQueryComp, reSampC, wireEval, Expr.eval,
-    env_get_zero, env_get_succ]
-  simp only [pure_bind]
-  refine congrArg₂ (· >>= ·) ?_ (funext fun p => ?_)
-  · exact (congrArg (fun k => wireEval k (.cons st.2 (.cons st.1 (.cons xv (.cons st ρ)))))
-      (reSampC_canonHm_compRename f _ pre)).trans
-      (wireEval_compRename_of _ _ (.cons xv (.cons st.1 (.cons st.2 ρ))) _ fun v => by
-        cases v with | zero => rfl | succ v => cases v with | zero => rfl | succ v => cases v <;> rfl)
-  · refine congrArg (fun m => m >>= fun (q0 : r.denote × σR.denote) => pure (q0.1, (q0.2, p.2))) ?_
-    exact (congrArg (fun k => wireEval k (.cons p.1 (.cons p (.cons st.2 (.cons st.1 (.cons xv (.cons st ρ)))))))
-      (reSampC_canonHm_compRename f _ post)).trans
-      (wireEval_compRename_of _ _ (.cons p.1 (.cons xv (.cons st.1 ρ))) _ fun v => by
-        cases v with | zero => rfl | succ v => cases v with | zero => rfl | succ v => cases v <;> rfl)
-
-private theorem wireEval_canonHm_liftM5Comp1 (f : SampFn pqPrfHmacIface) {a r : Ty pqSig}
-    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface [a] r)
-    {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ (embedTy a)) (ρ : Env Γ) :
-    wireEval (reSampC f (canonPrfHmacC tightWidths (liftM5Comp1 tlPrfHmac c e))) ρ =
-      wireEval (reSampC f (canonPrfHmacC tightWidths (mapComp tlPrfHmac c)))
-        (.cons (e.eval ρ) .nil) := by
-  dsimp only [liftM5Comp1, canonPrfHmacC, mapQueryComp, reSampC, wireEval]; simp only [pure_bind]
-  exact (congrArg (fun k => wireEval k (.cons (e.eval ρ) ρ))
-    (reSampC_canonHm_compRename f (Δ₁ := [embedTy a]) (Δ₂ := embedTy a :: Γ)
-      (fun | .zero => .zero) (mapComp tlPrfHmac c))).trans
-    (wireEval_compRename_of _ _ (.cons (e.eval ρ) .nil) _ fun v => by
-      cases v with | zero => rfl | succ u => nomatch u)
-
-private theorem support_wireEval_canonHm_bind (f : SampFn pqPrfHmacIface)
-    {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
-    {c : Comp pqAtomicOps pqPrfHmacIface Γ a} {k : Comp pqAtomicOps pqPrfHmacIface (a :: Γ) b}
-    {ρ : Env Γ} {y : b.denote}
-    (hy : y ∈ support (wireEval (reSampC f (canonPrfHmacC tightWidths (.bind c k))) ρ)) :
-    ∃ x ∈ support (wireEval (reSampC f (canonPrfHmacC tightWidths c)) ρ),
-      y ∈ support (wireEval (reSampC f (canonPrfHmacC tightWidths k)) (.cons x ρ)) := by
-  change y ∈ support (wireEval (reSampC f (canonPrfHmacC tightWidths c)) ρ >>= fun x =>
-    wireEval (reSampC f (canonPrfHmacC tightWidths k)) (.cons x ρ)) at hy
-  rwa [mem_support_bind_iff] at hy
-
-private theorem support_wireEval_canonHm_ret (f : SampFn pqPrfHmacIface)
-    {Γ : List (Ty pqAtomicSig)} {a : Ty pqAtomicSig}
-    {e : Expr pqAtomicOps Γ a} {ρ : Env Γ} {y : a.denote}
-    (hy : y ∈ support (wireEval (reSampC f (canonPrfHmacC tightWidths (.ret e))) ρ)) :
-    y = e.eval ρ := by
-  change y ∈ support (pure (e.eval ρ)) at hy; rwa [support_pure, Set.mem_singleton_iff] at hy
-
-end QueriesLeaveBase
-
-/-! ## §2. HMAC-PRF Query Weights, `evalHmPrim`, & `MuKeysOK` Helpers -/
-
-section HmHelpers
-
-private abbrev wtHmPrf : AuthPTag ⊕ ℕ+ → ℕ
+private abbrev wtHmPrf : pqPrfHmacIface.Tag → ℕ
   | .inl _ => 0
   | .inr _ => 1
 
@@ -387,13 +174,11 @@ private abbrev hmP0 (fp : SampFn pqPrfHmacIface) :
     (unifSpec + wireSpec (reSampI pqPrfHmacIface fp)).Domain → Bool :=
   wirePred ((pqPrfHmacWireSecW tightWidths).reSamp fp) (intChalPreds 0)
 
-private theorem hmP0_inl (fp : SampFn pqPrfHmacIface) (u0 : ℕ) : ¬(hmP0 fp (.inl u0) = true) := by
-  simp [hmP0, wirePred]
-
 private theorem hmP0_wt (fp : SampFn pqPrfHmacIface) (g : pqPrfHmacIface.Tag)
     (x : (pqPrfHmacIface.dom g).denote) (h : hmP0 fp (.inr ⟨g, x⟩) = true) : 1 ≤ wtHmPrf g := by
   rcases g with _ | _
-  · dsimp [hmP0, wirePred, WireIso.WireSec.reSamp, pqPrfHmacWireSecW, intChalPreds] at h; cases h
+  · dsimp [hmP0, wirePred, WireIso.WireSec.reSamp, pqPrfHmacWireSecW, intChalPreds] at h
+    cases h
   · exact le_rfl
 
 private theorem canonHmReSamp_queries_wtPrf (fp : SampFn pqPrfHmacIface)
@@ -403,405 +188,904 @@ private theorem canonHmReSamp_queries_wtPrf (fp : SampFn pqPrfHmacIface)
   (queries_reSampC fp wtHmPrf (fun _ => 0) (canonPrfHmacC tightWidths c)).trans
     (canonPrfHmacC_queries tightWidths (fun _ => rfl) (fun _ => rfl) c)
 
-private theorem mapComp_tlPrfHmac_liftPrim_wtHmPrf_zero {Γ : List (Ty pqSig)} {t : Ty pqSig}
+private theorem wt_isHmQ_eq : (fun g : pqPrfHmacIface.Tag => if isHmQ g then 1 else 0) = wtHmPrf := by
+  funext g
+  cases g with
+  | inl _ => rfl
+  | inr _ => rfl
+
+private theorem queries_zero_of_zero {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {Γ : List (Ty S₀)} {t : Ty S₀} (c : Comp O I Γ t) :
+    c.queries (fun _ => if (false : Bool) = true then 1 else 0) (fun _ => 0) = 0 := by
+  induction c with
+  | ret _ | sample _ _ | query _ _ => rfl
+  | bind _ _ i1 i2 =>
+      dsimp only [Comp.queries]
+      rw [i1, i2]
+  | ite _ _ _ i1 i2 | caseOpt _ _ _ i1 i2 | caseSum _ _ _ i1 i2 =>
+      dsimp only [Comp.queries]
+      rw [i1, i2]
+      exact Nat.max_self 0
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+      dsimp only [Comp.queries]
+      rw [ih, Nat.mul_zero]
+
+private theorem queries_zero_of_prim {Γ : List (Ty pqSig)} {t : Ty pqSig}
     (c : Comp pqxdhOps pqPrimIface Γ t) :
-    (mapComp tlPrfHmac (liftPrimComp c)).queries wtHmPrf (fun _ => 0) = 0 := by
+    (liftPrimComp c).queries (fun g => if isHmQLeg g then 1 else 0) (fun _ => 0) = 0 := by
+  induction c with
+  | ret _ | sample _ _ | query _ _ => rfl
+  | bind _ _ i1 i2 =>
+      dsimp only [liftPrimComp, Comp.queries]
+      rw [i1, i2]
+  | ite _ _ _ i1 i2 | caseOpt _ _ _ i1 i2 | caseSum _ _ _ i1 i2 =>
+      dsimp only [liftPrimComp, Comp.queries]
+      rw [i1, i2]
+      exact Nat.max_self 0
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+      dsimp only [liftPrimComp, Comp.queries]
+      rw [ih, Nat.mul_zero]
+
+private theorem mapComp_tlPrfHmac_queries_eq {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    (c : Comp pqxdhOps legHmIface Γ t) :
+    (mapComp tlPrfHmac c).queries (fun g => if isHmQ g then 1 else 0) (fun _ => 0) =
+      c.queries (fun g => if isHmQLeg g then 1 else 0) (fun _ => 0) := by
   induction c with
   | ret _ => rfl
-  | sample s _ => dsimp only [liftPrimComp, mapComp, mapSampCast]; cases s <;> rfl
-  | query g _ => cases g <;> rfl
-  | _ => simp [liftPrimComp, mapComp, Comp.queries, *]
+  | sample s _ =>
+      dsimp only [mapComp, mapSampCast]
+      cases s with
+      | _ => rfl
+  | query g _ =>
+      cases g with
+      | inl p =>
+          cases p with
+          | _ => rfl
+      | inr _ => rfl
+  | bind _ _ i1 i2 | ite _ _ _ i1 i2 | caseOpt _ _ _ i1 i2 | caseSum _ _ _ i1 i2 =>
+      dsimp only [mapComp, Comp.queries]
+      rw [i1, i2]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+      dsimp only [mapComp, Comp.queries]
+      rw [ih]
 
-private noncomputable def evalHmPrim {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {t : Ty pqSig}
-    (c : Comp pqxdhOps pqPrimIface Γ t) (ρ : Env (embedCtx Γ)) :
-    OracleComp (unifSpec + wireSpec (reSampI pqPrfHmacIface (pqBaseSampFn w hw))) (embedTy t).denote :=
-  wireEval (reSampC (pqBaseSampFn w hw)
-    (canonPrfHmacC tightWidths (mapComp tlPrfHmac (liftPrimComp c)))) ρ
+/-- Weakest-precondition query-budget semantics directly on `Comp`, abstracting over `reSampC` and
+`canonPrfHmacC` and stepping through `letV` / `bindV` / `ite` / `caseOptV` / `caseSumV` in O(1). -/
+private def CompQL {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
+    (isQ : I.Tag → Bool) :
+    ∀ {Γ : List (Ty S₀)} {t : Ty S₀}, Comp O I Γ t → Env Γ → (t.denote → ℕ → Prop) → ℕ → Prop
+  | _, _, .ret e, ρ, Post, rem => Post (e.eval ρ) rem
+  | _, _, .sample _ _, _, Post, rem => ∀ x, Post x rem
+  | _, _, .query g _, _, Post, rem =>
+      if isQ g then 1 ≤ rem ∧ ∀ y, Post y (rem - 1) else ∀ y, Post y rem
+  | _, _, .bind c k, ρ, Post, rem =>
+      CompQL isQ c ρ (fun x r => CompQL isQ k (.cons x ρ) Post r) rem
+  | _, _, .ite b c d, ρ, Post, rem =>
+      if b.eval ρ then CompQL isQ c ρ Post rem else CompQL isQ d ρ Post rem
+  | _, _, .caseOpt e n s, ρ, Post, rem =>
+      Option.casesOn (e.eval ρ) (CompQL isQ n ρ Post rem) (fun x => CompQL isQ s (.cons x ρ) Post rem)
+  | _, _, .caseSum e l r, ρ, Post, rem =>
+      Sum.casesOn (e.eval ρ) (fun x => CompQL isQ l (.cons x ρ) Post rem)
+        (fun y => CompQL isQ r (.cons y ρ) Post rem)
+  | _, _, .mapM K xs f, ρ, Post, rem =>
+      let q := ((xs.eval ρ).take K).length * f.queries (fun g => if isQ g then 1 else 0) (fun _ => 0)
+      q ≤ rem ∧ ∀ y r, rem - q ≤ r → (q = 0 → r = rem) → Post y r
+  | _, _, c, _, Post, rem =>
+      c.queries (fun g => if isQ g then 1 else 0) (fun _ => 0) = 0 ∧ ∀ y, Post y rem
 
-private theorem support_evalHmPrim_ret {w : ℕ} {hw : 0 < w} {Γ : List (Ty pqSig)} {t : Ty pqSig}
-    {e : Expr pqxdhOps Γ t} {ρ : Env (embedCtx Γ)} {y : (embedTy t).denote}
-    (hy : y ∈ support (evalHmPrim hw (.ret e) ρ)) : y = (mapExpr e).eval ρ := by
-  change y ∈ support (pure ((mapExpr e).eval ρ)) at hy; rwa [support_pure, Set.mem_singleton_iff] at hy
+private theorem CompQL.mono {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
+    {isQ : I.Tag → Bool} {Γ : List (Ty S₀)} {t : Ty S₀}
+    {c : Comp O I Γ t} {ρ : Env Γ} {P Q : t.denote → ℕ → Prop} {rem : ℕ}
+    (h : CompQL isQ c ρ P rem) (hPQ : ∀ x r, P x r → Q x r) : CompQL isQ c ρ Q rem := by
+  induction c generalizing rem with
+  | ret _ => exact hPQ _ _ h
+  | sample _ _ => exact fun x => hPQ x rem (h x)
+  | query _ _ =>
+      dsimp only [CompQL] at h ⊢
+      split_ifs at h ⊢
+      · exact ⟨h.1, fun y => hPQ y _ (h.2 y)⟩
+      · exact fun y => hPQ y _ (h y)
+  | bind _ _ ihc ihk => exact ihc h fun x r hx => ihk hx hPQ
+  | ite _ _ _ ihc ihd =>
+      dsimp only [CompQL] at h ⊢
+      split_ifs at h ⊢
+      · exact ihc h hPQ
+      · exact ihd h hPQ
+  | caseOpt e _ _ ihn ihs =>
+      dsimp only [CompQL] at h ⊢
+      generalize e.eval ρ = opt at h ⊢
+      cases opt with
+      | none => exact ihn h hPQ
+      | some _ => exact ihs h hPQ
+  | caseSum e _ _ ihl ihr =>
+      dsimp only [CompQL] at h ⊢
+      generalize e.eval ρ = s at h ⊢
+      cases s with
+      | inl _ => exact ihl h hPQ
+      | inr _ => exact ihr h hPQ
+  | mapM _ _ _ => exact ⟨h.1, fun y r hr h0 => hPQ y r (h.2 y r hr h0)⟩
+  | iter _ _ _ | findM _ _ _ | anyM _ _ _ | consumeFirstM _ _ _ _ | foldM _ _ _ _ =>
+      exact ⟨h.1, fun y => hPQ y rem (h.2 y)⟩
 
-private theorem support_evalHmPrim_letV_keep {w : ℕ} {hw : 0 < w} {Γ : List (Ty pqSig)} {a b : Ty pqSig}
-    {e : Expr pqxdhOps Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b}
-    {ρ : Env (embedCtx Γ)} {y : (embedTy b).denote}
-    (hy : y ∈ support (evalHmPrim hw (letV e k) ρ)) :
-    ∃ x, x = (mapExpr e).eval ρ ∧ y ∈ support (evalHmPrim hw (k .zero) (.cons x ρ)) :=
-  ⟨(mapExpr e).eval ρ, rfl, by
-    change y ∈ support (pure ((mapExpr e).eval ρ) >>= fun x => evalHmPrim hw (k .zero) (.cons x ρ)) at hy
-    rwa [pure_bind] at hy⟩
+private theorem CompQL.of_queries_zero {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {isQ : I.Tag → Bool} {Γ : List (Ty S₀)} {t : Ty S₀}
+    {c : Comp O I Γ t} (hq0 : c.queries (fun g => if isQ g then 1 else 0) (fun _ => 0) = 0)
+    (ρ : Env Γ) {Post : t.denote → ℕ → Prop} {rem : ℕ} (hPost : ∀ y, Post y rem) :
+    CompQL isQ c ρ Post rem := by
+  induction c with
+  | ret _ => exact hPost _
+  | sample _ _ => exact hPost
+  | query g _ =>
+      dsimp only [CompQL]
+      dsimp only [Comp.queries] at hq0
+      cases hg : isQ g with
+      | false => exact hPost
+      | true =>
+          rw [hg] at hq0
+          exact absurd hq0 (by decide)
+  | bind _ _ ihc ihk =>
+      obtain ⟨h1, h2⟩ := Nat.add_eq_zero_iff.mp hq0
+      exact ihc h1 ρ fun x => ihk h2 (.cons x ρ) hPost
+  | ite _ _ _ ihc ihd =>
+      obtain ⟨h1, h2⟩ := Nat.max_eq_zero_iff.mp hq0
+      dsimp only [CompQL]
+      split_ifs
+      · exact ihc h1 ρ hPost
+      · exact ihd h2 ρ hPost
+  | caseOpt e _ _ ihn ihs =>
+      obtain ⟨h1, h2⟩ := Nat.max_eq_zero_iff.mp hq0
+      dsimp only [CompQL]
+      cases e.eval ρ with
+      | none => exact ihn h1 ρ hPost
+      | some x => exact ihs h2 (.cons x ρ) hPost
+  | caseSum e _ _ ihl ihr =>
+      obtain ⟨h1, h2⟩ := Nat.max_eq_zero_iff.mp hq0
+      dsimp only [CompQL]
+      cases e.eval ρ with
+      | inl x => exact ihl h1 (.cons x ρ) hPost
+      | inr y => exact ihr h2 (.cons y ρ) hPost
+  | mapM K xs f =>
+      have hq : ((xs.eval ρ).take K).length *
+          f.queries (fun g => if isQ g then 1 else 0) (fun _ => 0) = 0 := by
+        dsimp only [Comp.queries] at hq0
+        rcases Nat.mul_eq_zero.mp hq0 with hK | hf
+        · simp [hK]
+        · simp [hf]
+      dsimp only [CompQL]
+      rw [hq]
+      exact ⟨Nat.zero_le _, fun y r _ h0 => (h0 rfl) ▸ hPost y⟩
+  | iter _ _ _ | findM _ _ _ | anyM _ _ _ | consumeFirstM _ _ _ _ | foldM _ _ _ _ =>
+      exact ⟨hq0, hPost⟩
 
-private theorem support_evalHmPrim_bindV {w : ℕ} {hw : 0 < w} {Γ : List (Ty pqSig)} {a b : Ty pqSig}
+private theorem CompQL.of_ret {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {isQ : I.Tag → Bool} {Γ : List (Ty S₀)} {t : Ty S₀}
+    {e : Expr O Γ t} {ρ : Env Γ} {Post : t.denote → ℕ → Prop} {rem : ℕ}
+    (h : Post (e.eval ρ) rem) : CompQL isQ (.ret e) ρ Post rem := h
+
+private theorem CompQL.of_bind_ret {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {isQ : I.Tag → Bool} {Γ : List (Ty S₀)} {a b : Ty S₀}
+    {c : Comp O I Γ a} {e : Expr O (a :: Γ) b} {ρ : Env Γ}
+    {Post : b.denote → ℕ → Prop} {rem : ℕ}
+    (hc : CompQL isQ c ρ (fun x r => Post (e.eval (.cons x ρ)) r) rem) :
+    CompQL isQ (.bind c (.ret e)) ρ Post rem := hc
+
+private theorem CompQL.of_ite {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {isQ : I.Tag → Bool} {Γ : List (Ty S₀)} {t : Ty S₀}
+    {b : Expr O Γ .bool} {c d : Comp O I Γ t} {ρ : Env Γ} {Post : t.denote → ℕ → Prop} {rem : ℕ}
+    (ht : b.eval ρ = true → CompQL isQ c ρ Post rem)
+    (hf : b.eval ρ = false → CompQL isQ d ρ Post rem) :
+    CompQL isQ (.ite b c d) ρ Post rem := by
+  dsimp only [CompQL]
+  cases hb : b.eval ρ with
+  | true => exact ht hb
+  | false => exact hf hb
+
+private theorem CompQL.of_letV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {isQ : I.Tag → Bool} {Γ : List (Ty pqSig)} {a b : Ty pqSig}
+    {e : Expr pqxdhOps Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) b}
+    {ρ : Env Γ} {Post : b.denote → ℕ → Prop} {rem : ℕ}
+    (hk : ∀ x, x = e.eval ρ → CompQL isQ (k .zero) (.cons x ρ) Post rem) :
+    CompQL isQ (letV e k) ρ Post rem := hk (e.eval ρ) rfl
+
+private theorem CompQL.of_caseOptV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {isQ : I.Tag → Bool} {Γ : List (Ty pqSig)} {a b : Ty pqSig}
+    {e : Expr pqxdhOps Γ a.opt} {n : Comp pqxdhOps I Γ b}
+    {s : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) b}
+    {ρ : Env Γ} {Post : b.denote → ℕ → Prop} {rem : ℕ}
+    (hn : e.eval ρ = none → CompQL isQ n ρ Post rem)
+    (hs : ∀ x, e.eval ρ = some x → CompQL isQ (s .zero) (.cons x ρ) Post rem) :
+    CompQL isQ (caseOptV e n s) ρ Post rem := by
+  dsimp only [caseOptV, CompQL]
+  cases he : e.eval ρ with
+  | none => exact hn he
+  | some x => exact hs x he
+
+private theorem CompQL.of_caseSumV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {isQ : I.Tag → Bool} {Γ : List (Ty pqSig)} {a b c : Ty pqSig}
+    {e : Expr pqxdhOps Γ (a.sum b)}
+    {l : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) c}
+    {r : Var (b :: Γ) b → Comp pqxdhOps I (b :: Γ) c}
+    {ρ : Env Γ} {Post : c.denote → ℕ → Prop} {rem : ℕ}
+    (hl : ∀ x, e.eval ρ = .inl x → CompQL isQ (l .zero) (.cons x ρ) Post rem)
+    (hr : ∀ y, e.eval ρ = .inr y → CompQL isQ (r .zero) (.cons y ρ) Post rem) :
+    CompQL isQ (caseSumV e l r) ρ Post rem := by
+  dsimp only [caseSumV, CompQL]
+  cases he : e.eval ρ with
+  | inl x => exact hl x he
+  | inr y => exact hr y he
+
+private theorem CompQL.of_bindV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {isQ : I.Tag → Bool} {Γ : List (Ty pqSig)} {a b : Ty pqSig}
+    {c : Comp pqxdhOps I Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) b}
+    {ρ : Env Γ} {Mid : a.denote → ℕ → Prop} {Post : b.denote → ℕ → Prop} {rem : ℕ}
+    (hc : CompQL isQ c ρ Mid rem)
+    (hk : ∀ x r, Mid x r → CompQL isQ (k .zero) (.cons x ρ) Post r) :
+    CompQL isQ (bindV c k) ρ Post rem := by
+  dsimp only [bindV, CompQL]
+  exact CompQL.mono hc hk
+
+private theorem CompQL.of_bindV_zero {Γ : List (Ty pqSig)} {a b : Ty pqSig}
     {c : Comp pqxdhOps pqPrimIface Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b}
-    {ρ : Env (embedCtx Γ)} {y : (embedTy b).denote}
-    (hy : y ∈ support (evalHmPrim hw (bindV c k) ρ)) :
-    ∃ x ∈ support (evalHmPrim hw c ρ), y ∈ support (evalHmPrim hw (k .zero) (.cons x ρ)) := by
-  change y ∈ support (evalHmPrim hw c ρ >>= fun x => evalHmPrim hw (k .zero) (.cons x ρ)) at hy
-  rwa [mem_support_bind_iff] at hy
+    {ρ : Env Γ} {Post : b.denote → ℕ → Prop} {rem : ℕ}
+    (hk : ∀ x, CompQL (fun _ => false) (k .zero) (.cons x ρ) Post rem) :
+    CompQL (fun _ => false) (bindV c k) ρ Post rem :=
+  CompQL.of_queries_zero (queries_zero_of_zero c) ρ hk
 
-private theorem support_evalHmPrim_ite {w : ℕ} {hw : 0 < w} {Γ : List (Ty pqSig)} {t : Ty pqSig}
-    {b : Expr pqxdhOps Γ .bool} {c d : Comp pqxdhOps pqPrimIface Γ t}
-    {ρ : Env (embedCtx Γ)} {y : (embedTy t).denote}
-    (hy : y ∈ support (evalHmPrim hw (.ite b c d) ρ)) :
-    ((mapExpr b).eval ρ = true ∧ y ∈ support (evalHmPrim hw c ρ)) ∨
-      ((mapExpr b).eval ρ = false ∧ y ∈ support (evalHmPrim hw d ρ)) := by
-  change y ∈ support (if (mapExpr b).eval ρ = true then evalHmPrim hw c ρ else evalHmPrim hw d ρ) at hy
-  cases hb : (mapExpr b).eval ρ <;> simp only [hb, Bool.false_eq_true, ↓reduceIte] at hy
-  · exact Or.inr ⟨rfl, hy⟩
-  · exact Or.inl ⟨rfl, hy⟩
+private theorem CompQL.of_bindV_prim {Γ : List (Ty pqSig)} {a b : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps legHmIface (a :: Γ) b}
+    {ρ : Env Γ} {Post : b.denote → ℕ → Prop} {rem : ℕ}
+    (hk : ∀ x, CompQL isHmQLeg (k .zero) (.cons x ρ) Post rem) :
+    CompQL isHmQLeg (bindV (liftPrimComp c) k) ρ Post rem :=
+  CompQL.of_queries_zero (queries_zero_of_prim c) ρ hk
 
-private theorem support_evalHmPrim_caseOptV {w : ℕ} {hw : 0 < w} {Γ : List (Ty pqSig)} {a b : Ty pqSig}
-    {e : Expr pqxdhOps Γ (.opt a)} {n : Comp pqxdhOps pqPrimIface Γ b}
-    {s : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b}
-    {ρ : Env (embedCtx Γ)} {y : (embedTy b).denote}
-    (hy : y ∈ support (evalHmPrim hw (caseOptV e n s) ρ)) :
-    ((mapExpr e).eval ρ = none ∧ y ∈ support (evalHmPrim hw n ρ)) ∨
-      (∃ x, (mapExpr e).eval ρ = some x ∧ y ∈ support (evalHmPrim hw (s .zero) (.cons x ρ))) := by
-  dsimp only [evalHmPrim, caseOptV, liftPrimComp, mapComp, canonPrfHmacC,
-    mapQueryComp, reSampC, wireEval] at hy
-  cases he : (mapExpr e).eval ρ with
-  | none => rw [he] at hy; exact Or.inl ⟨rfl, hy⟩
-  | some x => rw [he] at hy; exact Or.inr ⟨x, rfl, hy⟩
+private theorem CompQL.of_bindV_sample {Γ : List (Ty pqSig)} {s : PSamp} {b : Ty pqSig}
+    {k : Var (s.ty :: Γ) s.ty → Comp pqxdhOps legHmIface (s.ty :: Γ) b}
+    {ρ : Env Γ} {Post : b.denote → ℕ → Prop} {rem : ℕ}
+    (hk : ∀ x, CompQL isHmQLeg (k .zero) (.cons x ρ) Post rem) :
+    CompQL isHmQLeg (bindV (sampleChal s) k) ρ Post rem := hk
 
-private theorem evalHmPrim_queriesLeave_zero {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {t : Ty pqSig}
-    (c : Comp pqxdhOps pqPrimIface Γ t) (ρ : Env (embedCtx Γ)) (rem : ℕ) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw)) (fun x r => r = rem ∧ x ∈ support (evalHmPrim hw c ρ))
-      (evalHmPrim hw c ρ) rem :=
-  queriesLeave_of_zero
-    ((wireEval_weighted_queryBound (P := fun q => hmP0 (pqBaseSampFn w hw) q = true) wtHmPrf
-      (hmP0_inl _) (hmP0_wt _) _ _).mono
-      ((canonHmReSamp_queries_wtPrf (pqBaseSampFn w hw) _).trans
-        (mapComp_tlPrfHmac_liftPrim_wtHmPrf_zero c)).le)
-    (fun _ hx => ⟨rfl, hx⟩)
+private theorem CompQL.of_liftPrim {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    (c : Comp pqxdhOps pqPrimIface Γ t) (ρ : Env Γ) {P : t.denote → ℕ → Prop} {rem : ℕ}
+    (h : CompQL (fun _ => false) c ρ P rem) :
+    CompQL isHmQLeg (liftPrimComp c) ρ (fun y r => r = rem ∧ P y rem) rem := by
+  induction c generalizing rem with
+  | ret _ => exact ⟨rfl, h⟩
+  | sample _ _ | query _ _ => exact fun x => ⟨rfl, h x⟩
+  | bind _ _ ihc ihk =>
+      dsimp only [liftPrimComp, CompQL]
+      exact CompQL.mono (ihc ρ h) fun x r ⟨hr, hx⟩ => by
+        subst hr
+        exact ihk (.cons x ρ) hx
+  | ite _ _ _ ihc ihd =>
+      dsimp only [liftPrimComp, CompQL] at h ⊢
+      split_ifs at h ⊢
+      · exact ihc ρ h
+      · exact ihd ρ h
+  | caseOpt e _ _ ihn ihs =>
+      dsimp only [liftPrimComp, CompQL] at h ⊢
+      generalize e.eval ρ = opt at h ⊢
+      cases opt with
+      | none => exact ihn ρ h
+      | some x => exact ihs (.cons x ρ) h
+  | caseSum e _ _ ihl ihr =>
+      dsimp only [liftPrimComp, CompQL] at h ⊢
+      generalize e.eval ρ = s at h ⊢
+      cases s with
+      | inl x => exact ihl (.cons x ρ) h
+      | inr y => exact ihr (.cons y ρ) h
+  | mapM K xs f =>
+      have hq : ((xs.eval ρ).take K).length *
+          f.queries (fun _ => if (false : Bool) = true then 1 else 0) (fun _ => 0) = 0 := by
+        rw [queries_zero_of_zero f, Nat.mul_zero]
+      exact CompQL.of_queries_zero (queries_zero_of_prim (.mapM K xs f)) ρ fun y =>
+        ⟨rfl, h.2 y rem (Nat.sub_le _ _) (fun _ => rfl)⟩
+  | iter _ _ _ | findM _ _ _ | anyM _ _ _ | consumeFirstM _ _ _ _ | foldM _ _ _ _ =>
+      exact CompQL.of_queries_zero (queries_zero_of_prim _) ρ fun y => ⟨rfl, h.2 y⟩
 
-private def MuKeysOK (ks : List ((embedTy muKeyIdTy).denote × (ℕ × (embedTy msgKeysTy).denote))) : Prop :=
+private theorem liftRen_get {S₀ : Sig} {Γ Δ : List (Ty S₀)} {u : Ty S₀}
+    {ξ : ∀ {a}, Var Γ a → Var Δ a} {ρ : Env Γ} {ρ' : Env Δ} (x : u.denote)
+    (hρ : ∀ {a} (vr : Var Γ a), ρ'.get (ξ vr) = ρ.get vr) :
+    ∀ {a} (vr : Var (u :: Γ) a), (Env.cons x ρ').get (liftRen ξ vr) = (Env.cons x ρ).get vr
+  | _, .zero => rfl
+  | _, .succ vr => hρ vr
+
+private theorem CompQL.of_compRename {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {isQ : I.Tag → Bool} {Γ Δ : List (Ty S₀)} {t : Ty S₀}
+    (ξ : ∀ {a}, Var Γ a → Var Δ a) (c : Comp O I Γ t) (ρ : Env Γ) (ρ' : Env Δ)
+    (hρ : ∀ {a} (vr : Var Γ a), ρ'.get (ξ vr) = ρ.get vr)
+    {Post : t.denote → ℕ → Prop} {rem : ℕ} (h : CompQL isQ c ρ Post rem) :
+    CompQL isQ (compRename ξ c) ρ' Post rem := by
+  induction c generalizing Δ rem with
+  | ret e =>
+      dsimp only [compRename, CompQL]
+      rw [exprRename_eval e ξ ρ ρ' hρ]
+      exact h
+  | sample _ _ | query _ _ => exact h
+  | bind _ _ ihc ihk =>
+      exact ihc ξ ρ ρ' hρ (CompQL.mono h fun x r hx =>
+        ihk (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_get x hρ) hx)
+  | ite b _ _ ihc ihd =>
+      dsimp only [compRename, CompQL] at h ⊢
+      rw [exprRename_eval b ξ ρ ρ' hρ]
+      split_ifs at h ⊢
+      · exact ihc ξ ρ ρ' hρ h
+      · exact ihd ξ ρ ρ' hρ h
+  | caseOpt e _ _ ihn ihs =>
+      dsimp only [compRename, CompQL] at h ⊢
+      rw [exprRename_eval e ξ ρ ρ' hρ]
+      generalize e.eval ρ = opt at h ⊢
+      cases opt with
+      | none => exact ihn ξ ρ ρ' hρ h
+      | some x => exact ihs (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_get x hρ) h
+  | caseSum e _ _ ihl ihr =>
+      dsimp only [compRename, CompQL] at h ⊢
+      rw [exprRename_eval e ξ ρ ρ' hρ]
+      generalize e.eval ρ = s at h ⊢
+      cases s with
+      | inl x => exact ihl (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_get x hρ) h
+      | inr y => exact ihr (liftRen ξ) (.cons y ρ) (.cons y ρ') (liftRen_get y hρ) h
+  | mapM K xs f =>
+      dsimp only [compRename, CompQL] at h ⊢
+      rw [exprRename_eval xs ξ ρ ρ' hρ, compRename_queries]
+      exact h
+  | iter _ _ _ | findM _ _ _ | anyM _ _ _ | consumeFirstM _ _ _ _ | foldM _ _ _ _ =>
+      exact ⟨(compRename_queries _ _ ξ _).trans h.1, h.2⟩
+
+private theorem CompQL.of_mapComp_tlPrfHmac {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    (c : Comp pqxdhOps legHmIface Γ t) (ρ : Env Γ)
+    {Post : (embedTy t).denote → ℕ → Prop} {rem : ℕ}
+    (h : CompQL isHmQLeg c ρ (fun x r => Post (embedVal t x) r) rem) :
+    CompQL isHmQ (mapComp tlPrfHmac c) (embedEnv ρ) Post rem := by
+  have hLoop : ∀ {Γ' t'} (c' : Comp pqxdhOps legHmIface Γ' t') (ρ' : Env Γ')
+      {P' : (embedTy t').denote → ℕ → Prop} {r' : ℕ},
+      c'.queries (fun g => if isHmQLeg g then 1 else 0) (fun _ => 0) = 0 →
+      (∀ y, P' (embedVal t' y) r') →
+      CompQL isHmQ (mapComp tlPrfHmac c') (embedEnv ρ') P' r' := by
+    intro Γ' t' c' ρ' P' r' hq0 hP
+    exact CompQL.of_queries_zero ((mapComp_tlPrfHmac_queries_eq c').trans hq0)
+      (embedEnv ρ') fun y => embedVal_projVal _ y ▸ hP (projVal _ y)
+  induction c generalizing rem with
+  | ret e =>
+      dsimp only [mapComp, CompQL]
+      rw [mapExpr_eval e ρ]
+      exact h
+  | sample s _ =>
+      refine CompQL.of_queries_zero ?_ (embedEnv ρ) fun x => embedVal_projVal _ x ▸ h (projVal _ x)
+      dsimp only [mapComp, mapSampCast]
+      cases s with
+      | _ => rfl
+  | query g _ =>
+      cases g with
+      | inl p =>
+          cases p with
+          | _ => exact CompQL.of_queries_zero rfl (embedEnv ρ) fun y =>
+              embedVal_projVal _ y ▸ h (projVal _ y)
+      | inr _ => exact h
+  | bind _ _ ihc ihk => exact ihc ρ (CompQL.mono h fun x _ hx => ihk (.cons x ρ) hx)
+  | ite b _ _ ihc ihd =>
+      dsimp only [mapComp, CompQL] at h ⊢
+      rw [show (mapExpr b).eval (embedEnv ρ) = b.eval ρ from mapExpr_eval b ρ]
+      split_ifs at h ⊢
+      · exact ihc ρ h
+      · exact ihd ρ h
+  | caseOpt e _ _ ihn ihs =>
+      dsimp only [mapComp, CompQL] at h ⊢
+      rw [mapExpr_eval e ρ]
+      generalize e.eval ρ = opt at h ⊢
+      cases opt with
+      | none => exact ihn ρ h
+      | some x => exact ihs (.cons x ρ) h
+  | caseSum e _ _ ihl ihr =>
+      dsimp only [mapComp, CompQL] at h ⊢
+      rw [mapExpr_eval e ρ]
+      generalize e.eval ρ = s at h ⊢
+      cases s with
+      | inl x => exact ihl (.cons x ρ) h
+      | inr y => exact ihr (.cons y ρ) h
+  | mapM K xs f =>
+      dsimp only [mapComp, CompQL] at h ⊢
+      have hLen : (((mapExpr xs).eval (embedEnv ρ)).take K).length = ((xs.eval ρ).take K).length := by
+        rw [mapExpr_eval xs ρ]
+        dsimp only [embedVal]
+        rw [List.length_take, List.length_map, List.length_take]
+      rw [hLen, mapComp_tlPrfHmac_queries_eq f]
+      exact ⟨h.1, fun y r hr h0 =>
+        embedVal_projVal (.list _) y ▸ h.2 (projVal (.list _) y) r hr h0⟩
+  | iter _ _ _ | findM _ _ _ | anyM _ _ _ | consumeFirstM _ _ _ _ | foldM _ _ _ _ =>
+      exact hLoop _ ρ h.1 h.2
+
+private theorem CompQL.to_queriesLeave (fp : SampFn pqPrfHmacIface)
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (c : Comp pqAtomicOps pqPrfHmacIface Γ t) (ρ : Env Γ)
+    {Post : t.denote → ℕ → Prop} {rem : ℕ} (h : CompQL isHmQ c ρ Post rem) :
+    QueriesLeave (hmP0 fp) Post (wireEval (reSampC fp (canonPrfHmacC tightWidths c)) ρ) rem := by
+  have hInl : ∀ u0, ¬(hmP0 fp (.inl u0) = true) := fun _ => by simp [hmP0, wirePred]
+  have hZero : ∀ {Γ' t'} (c' : Comp pqAtomicOps pqPrfHmacIface Γ' t') (ρ' : Env Γ')
+      {Post' : t'.denote → ℕ → Prop} {rem' : ℕ},
+      c'.queries wtHmPrf (fun _ => 0) = 0 → (∀ y, Post' y rem') →
+      QueriesLeave (hmP0 fp) Post' (wireEval (reSampC fp (canonPrfHmacC tightWidths c')) ρ') rem' := by
+    intro Γ' t' c' ρ' Post' rem' hq0 hP
+    exact queriesLeave_of_isQueryBoundP (k := 0)
+      ((wireEval_weighted_queryBound (P := fun q => hmP0 fp q = true) wtHmPrf
+        hInl (hmP0_wt fp) _ _).mono ((canonHmReSamp_queries_wtPrf fp c').trans hq0).le)
+      (Nat.zero_le _) (fun y _ _ _ hr => (hr rfl) ▸ hP y)
+  induction c generalizing rem with
+  | ret _ => exact h
+  | sample s e => exact hZero (.sample s e) ρ rfl h
+  | query g e =>
+      cases g with
+      | inl p => exact hZero (.query (I := pqPrfHmacIface) (Sum.inl p) e) ρ rfl h
+      | inr _ => exact h
+  | bind _ _ ihc ihk => exact queriesLeave_bind (ihc ρ h) (fun x _ hx => ihk (.cons x ρ) hx)
+  | ite _ _ _ ihc ihd =>
+      dsimp only [CompQL, canonPrfHmacC, mapQueryComp, reSampC, wireEval] at h ⊢
+      split_ifs at h ⊢
+      · exact ihc ρ h
+      · exact ihd ρ h
+  | caseOpt e _ _ ihn ihs =>
+      dsimp only [CompQL, canonPrfHmacC, mapQueryComp, reSampC, wireEval] at h ⊢
+      generalize e.eval ρ = opt at h ⊢
+      cases opt with
+      | none => exact ihn ρ h
+      | some x => exact ihs (.cons x ρ) h
+  | caseSum e _ _ ihl ihr =>
+      dsimp only [CompQL, canonPrfHmacC, mapQueryComp, reSampC, wireEval] at h ⊢
+      generalize e.eval ρ = s at h ⊢
+      cases s with
+      | inl x => exact ihl (.cons x ρ) h
+      | inr y => exact ihr (.cons y ρ) h
+  | mapM K xs f =>
+      have hMap : ∀ {α β : Type} (ys : List α) (c0 : ℕ)
+          (body : α → OracleComp (unifSpec + wireSpec (reSampI pqPrfHmacIface fp)) β),
+          (∀ x, IsQueryBoundP (body x) (fun q => hmP0 fp q = true) c0) →
+          IsQueryBoundP (mapML body ys) (fun q => hmP0 fp q = true) (ys.length * c0) := by
+        intro α β ys c0 body hB
+        induction ys with
+        | nil => exact isQueryBoundP_pure _ _ _
+        | cons x ys ih =>
+            simp only [mapML, List.length_cons, Nat.succ_mul]
+            exact (isQueryBoundP_bind (hB x) fun _ _ =>
+              (isQueryBoundP_bind ih fun _ _ => isQueryBoundP_pure _ _ _).mono
+                (Nat.add_zero _).le).mono (by omega)
+      dsimp only [CompQL] at h
+      rw [wt_isHmQ_eq] at h
+      change QueriesLeave (hmP0 fp) Post
+        (mapML (fun x => wireEval (reSampC fp (canonPrfHmacC tightWidths f)) (.cons x ρ))
+          ((xs.eval ρ).take K)) rem
+      refine queriesLeave_of_isQueryBoundP
+        (hMap ((xs.eval ρ).take K) (f.queries wtHmPrf (fun _ => 0)) _ fun x =>
+          (wireEval_weighted_queryBound (P := fun q => hmP0 fp q = true) wtHmPrf
+            hInl (hmP0_wt fp) _ (.cons x ρ)).mono (canonHmReSamp_queries_wtPrf fp f).le)
+        h.1 (fun y _ r hr h0 => h.2 y r hr h0)
+  | iter _ _ _ | findM _ _ _ | anyM _ _ _ | consumeFirstM _ _ _ _ | foldM _ _ _ _ =>
+      exact hZero _ ρ (wt_isHmQ_eq ▸ h.1) h.2
+
+private theorem embedVal_heq_aux (t : Ty pqSig) :
+    (embedTy t).denote = t.denote ∧ ∀ x : t.denote, HEq (embedVal t x) x := by
+  have h1 : ∀ {F : Type → Type} (g : ∀ {α β}, (β → α) → F β → F α)
+      (_ : ∀ {β} (x : F β), g id x = x) {α β : Type} (h : α = β) (f : β → α)
+      (_ : ∀ x, HEq (f x) x) (x : F β), HEq (g f x) x := by
+    intro F g hg α β h f hf x
+    subst h
+    have hid : f = id := funext fun y => eq_of_heq (hf y)
+    rw [hid, hg]
+  have h2 : ∀ {F : Type → Type → Type} (g : ∀ {α₁ β₁ α₂ β₂}, (β₁ → α₁) → (β₂ → α₂) → F β₁ β₂ → F α₁ α₂)
+      (_ : ∀ {β₁ β₂} (x : F β₁ β₂), g id id x = x) {α₁ β₁ α₂ β₂ : Type} (h₁ : α₁ = β₁) (h₂ : α₂ = β₂)
+      (f₁ : β₁ → α₁) (f₂ : β₂ → α₂) (_ : ∀ x, HEq (f₁ x) x) (_ : ∀ x, HEq (f₂ x) x) (x : F β₁ β₂),
+      HEq (g f₁ f₂ x) x := by
+    intro F g hg α₁ β₁ α₂ β₂ h₁ h₂ f₁ f₂ hf₁ hf₂ x
+    subst h₁
+    subst h₂
+    have hid₁ : f₁ = id := funext fun y => eq_of_heq (hf₁ y)
+    have hid₂ : f₂ = id := funext fun y => eq_of_heq (hf₂ y)
+    rw [hid₁, hid₂, hg]
+  induction t with
+  | base b =>
+      cases b with
+      | bytes _ | u32 => exact ⟨rfl, fun _ => HEq.rfl⟩
+  | unit | bool | nat => exact ⟨rfl, fun _ => HEq.rfl⟩
+  | opt t ih =>
+      refine ⟨congrArg Option ih.1, fun x => ?_⟩
+      cases x with
+      | none => exact h1 (F := Option) Option.map (fun _ => Option.map_id') ih.1 (embedVal t) ih.2 none
+      | some v => exact h1 (F := Option) Option.map (fun _ => Option.map_id') ih.1 (embedVal t) ih.2 (some v)
+  | prod t u iht ihu =>
+      exact ⟨congrArg₂ Prod iht.1 ihu.1, fun ⟨a, b⟩ =>
+        h2 (F := Prod) (fun f₁ f₂ p => (f₁ p.1, f₂ p.2)) (fun _ => rfl) iht.1 ihu.1
+          (embedVal t) (embedVal u) iht.2 ihu.2 (a, b)⟩
+  | sum t u iht ihu =>
+      have hSumId : ∀ {β₁ β₂} (s : β₁ ⊕ β₂), Sum.map id id s = s := fun s => by
+        cases s with
+        | inl _ => rfl
+        | inr _ => rfl
+      refine ⟨congrArg₂ Sum iht.1 ihu.1, fun s => ?_⟩
+      cases s with
+      | inl a => exact h2 (F := Sum) Sum.map hSumId iht.1 ihu.1 (embedVal t) (embedVal u) iht.2 ihu.2 (.inl a)
+      | inr b => exact h2 (F := Sum) Sum.map hSumId iht.1 ihu.1 (embedVal t) (embedVal u) iht.2 ihu.2 (.inr b)
+  | list t ih =>
+      exact ⟨congrArg List ih.1, fun xs =>
+        h1 (F := List) List.map List.map_id ih.1 (embedVal t) ih.2 xs⟩
+  | tbl t ih =>
+      exact ⟨congrArg (fun α => ℕ → α) ih.1, fun g =>
+        h1 (F := fun α => ℕ → α) (fun f h i => f (h i)) (fun _ => rfl) ih.1 (embedVal t) ih.2 g⟩
+
+private theorem embedVal_heq (t : Ty pqSig) (x : t.denote) : HEq (embedVal t x) x :=
+  (embedVal_heq_aux t).2 x
+
+private theorem projVal_heq (t : Ty pqSig) (x : (embedTy t).denote) : HEq (projVal t x) x :=
+  (embedVal_heq t (projVal t x)).symm.trans (heq_of_eq (embedVal_projVal t x))
+
+private theorem projVal_eq_of_heq {t : Ty pqSig} {x : (embedTy t).denote} {y : t.denote}
+    (h : HEq x y) : projVal t x = y := eq_of_heq ((projVal_heq t x).trans h)
+
+private theorem embedVal_eq_of_heq {t : Ty pqSig} {x : t.denote} {y : (embedTy t).denote}
+    (h : HEq x y) : embedVal t x = y := eq_of_heq ((embedVal_heq t x).trans h)
+
+private theorem compQL_dispatchArm {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {isQ : I.Tag → Bool} {a out : Ty pqAtomicSig} {Γ Δ : List (Ty pqAtomicSig)}
+    (ξ : ∀ {u}, Var (a :: Γ) u → Var (a :: Δ) u) (c : Comp pqAtomicOps I (a :: Γ) out)
+    (x : a.denote) (ρ : Env Γ) (ρ' : Env Δ) (h0 : ξ .zero = .zero)
+    (hs : ∀ {u} (vr : Var Γ u), (Env.cons x ρ').get (ξ (.succ vr)) = ρ.get vr)
+    {Post : out.denote → ℕ → Prop} {rem : ℕ}
+    (h : CompQL isQ c (.cons x ρ) Post rem) :
+    CompQL isQ (compRename ξ c) (.cons x ρ') Post rem :=
+  CompQL.of_compRename ξ c (.cons x ρ) (.cons x ρ')
+    (fun {_} vr => match vr with
+      | .zero => h0 ▸ rfl
+      | .succ w => hs w) h
+
+private theorem CompQL.of_caseSum_inl {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {isQ : I.Tag → Bool} {Γ : List (Ty pqAtomicSig)} {a b out : Ty pqAtomicSig}
+    {v : Var Γ (.sum a b)} {l : Comp pqAtomicOps I (a :: Γ) out}
+    {r : Comp pqAtomicOps I (b :: Γ) out} {ρ : Env Γ} {x : a.denote}
+    {Post : out.denote → ℕ → Prop} {rem : ℕ}
+    (hv : ρ.get v = .inl x) (hl : CompQL isQ l (.cons x ρ) Post rem) :
+    CompQL isQ (.caseSum (.var v) l r) ρ Post rem := by
+  dsimp only [CompQL, Expr.eval]
+  rw [hv]
+  exact hl
+
+private theorem CompQL.of_caseSum_inr {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {isQ : I.Tag → Bool} {Γ : List (Ty pqAtomicSig)} {a b out : Ty pqAtomicSig}
+    {v : Var Γ (.sum a b)} {l : Comp pqAtomicOps I (a :: Γ) out}
+    {r : Comp pqAtomicOps I (b :: Γ) out} {ρ : Env Γ} {y : b.denote}
+    {Post : out.denote → ℕ → Prop} {rem : ℕ}
+    (hv : ρ.get v = .inr y) (hr : CompQL isQ r (.cons y ρ) Post rem) :
+    CompQL isQ (.caseSum (.var v) l r) ρ Post rem := by
+  dsimp only [CompQL, Expr.eval]
+  rw [hv]
+  exact hr
+
+private theorem CompQL.of_dispatchAuthQ {S : Setup} {ι : Type} {T : OracleSpec ι}
+    {I : Iface pqAtomicSig T} {isQ : I.Tag → Bool} {σ out : Ty pqAtomicSig}
+    {c₀ c₁ : Comp pqAtomicOps I [.nat, σ, (authCodec S).Q] out}
+    {c₂ : Comp pqAtomicOps I [.prod .nat .nat, σ, (authCodec S).Q] out}
+    {c₃ : Comp pqAtomicOps I [.prod .nat (.prod .nat .nat), σ, (authCodec S).Q] out}
+    {c₄ c₅ : Comp pqAtomicOps I [authSendQAtomicTy, σ, (authCodec S).Q] out}
+    {c₆ c₇ : Comp pqAtomicOps I [authRecvQAtomicTy, σ, (authCodec S).Q] out}
+    {c₈ : Comp pqAtomicOps I [PB 192, σ, (authCodec S).Q] out}
+    {c₉ : Comp pqAtomicOps I [.prod (PB 32) (PB 32), σ, (authCodec S).Q] out}
+    {c₁₀ : Comp pqAtomicOps I [.unit, σ, (authCodec S).Q] out}
+    {c₁₁ : Comp pqAtomicOps I [PB 32, σ, (authCodec S).Q] out}
+    (st : σ.denote) (t0 : AuthQuery S) {Post : out.denote → ℕ → Prop} {rem : ℕ}
+    (h₀ : ∀ x, CompQL isQ c₀ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem)
+    (h₁ : ∀ x, CompQL isQ c₁ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem)
+    (h₂ : ∀ x, CompQL isQ c₂ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem)
+    (h₃ : ∀ x, CompQL isQ c₃ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem)
+    (h₄ : isGameKind (authGame S) 0 (.inr t0) = true → ¬isAuthRecvQuery (.inr t0) →
+      ∀ x, CompQL isQ c₄ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem)
+    (h₅ : isGameKind (authGame S) 0 (.inr t0) = true → ¬isAuthRecvQuery (.inr t0) →
+      ∀ x, CompQL isQ c₅ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem)
+    (h₆ : isAuthRecvQuery (.inr t0) →
+      ∀ x, CompQL isQ c₆ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem)
+    (h₇ : isAuthRecvQuery (.inr t0) →
+      ∀ x, CompQL isQ c₇ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem)
+    (h₈ : ∀ x, CompQL isQ c₈ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem)
+    (h₉ : ∀ x, CompQL isQ c₉ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem)
+    (h₁₀ : ∀ x, CompQL isQ c₁₀ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem)
+    (h₁₁ : ∀ x, CompQL isQ c₁₁ (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil))) Post rem) :
+    CompQL isQ (dispatchAuthQ (.var (.succ .zero)) c₀ c₁ c₂ c₃ c₄ c₅ c₆ c₇ c₈ c₉ c₁₀ c₁₁)
+      (.cons st (.cons ((authCodec S).qenc t0) .nil)) Post rem := by
+  dsimp only [dispatchAuthQ]
+  cases t0
+  all_goals repeat
+    first
+    | apply CompQL.of_caseSum_inr rfl
+    | apply CompQL.of_caseSum_inl rfl
+  · exact h₀ _
+  · refine compQL_dispatchArm _ c₁ _ _ _ rfl ?_ (h₁ _)
+    exact fun _ => rfl
+  · refine compQL_dispatchArm _ c₂ _ _ _ rfl ?_ (h₂ _)
+    exact fun _ => rfl
+  · refine compQL_dispatchArm _ c₃ _ _ _ rfl ?_ (h₃ _)
+    exact fun _ => rfl
+  · refine compQL_dispatchArm _ c₄ _ _ _ rfl ?_ (h₄ rfl (by simp [isAuthRecvQuery]) _)
+    exact fun _ => rfl
+  · refine compQL_dispatchArm _ c₅ _ _ _ rfl ?_ (h₅ rfl (by simp [isAuthRecvQuery]) _)
+    exact fun _ => rfl
+  · refine compQL_dispatchArm _ c₆ _ _ _ rfl ?_ (h₆ (by simp [isAuthRecvQuery]) _)
+    exact fun _ => rfl
+  · refine compQL_dispatchArm _ c₇ _ _ _ rfl ?_ (h₇ (by simp [isAuthRecvQuery]) _)
+    exact fun _ => rfl
+  · refine compQL_dispatchArm _ c₈ _ _ _ rfl ?_ (h₈ _)
+    exact fun _ => rfl
+  · refine compQL_dispatchArm _ c₉ _ _ _ rfl ?_ (h₉ _)
+    exact fun _ => rfl
+  · refine compQL_dispatchArm _ c₁₀ _ _ _ rfl ?_ (h₁₀ _)
+    exact fun _ => rfl
+  · refine compQL_dispatchArm _ c₁₁ _ _ _ rfl ?_ (h₁₁ _)
+    exact fun _ => rfl
+
+private theorem compQL_shadowArmC {a σR sh r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
+    (arm : Comp pqAtomicOps pqPrfHmacIface (a :: σR :: Γ) (.prod r σR))
+    (xv : a.denote) (st : (Ty.prod σR sh).denote) (ρ : Env Γ)
+    {Post : (Ty.prod r (.prod σR sh)).denote → ℕ → Prop} {rem : ℕ}
+    (h : CompQL isHmQ arm (.cons xv (.cons st.1 ρ)) (fun r0 r' => Post (r0.1, (r0.2, st.2)) r') rem) :
+    CompQL isHmQ (shadowArmC arm) (.cons xv (.cons st ρ)) Post rem := by
+  dsimp only [shadowArmC, CompQL, Expr.eval, Env.get, env_get_zero, env_get_succ]
+  exact CompQL.of_compRename _ arm (.cons xv (.cons st.1 ρ)) _
+    (fun {_} vr => match vr with
+      | .zero => rfl
+      | .succ .zero => rfl
+      | .succ (.succ _) => rfl) h
+
+private theorem compQL_shadowBindC {a σR sh t r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
+    (pre : Comp pqAtomicOps pqPrfHmacIface (a :: σR :: sh :: Γ) (.prod t sh))
+    (post : Comp pqAtomicOps pqPrfHmacIface (t :: a :: σR :: Γ) (.prod r σR))
+    (xv : a.denote) (st : (Ty.prod σR sh).denote) (ρ : Env Γ)
+    {Mid : (t.denote × sh.denote) → ℕ → Prop}
+    {Post : (Ty.prod r (.prod σR sh)).denote → ℕ → Prop} {rem : ℕ}
+    (hPre : CompQL isHmQ pre (.cons xv (.cons st.1 (.cons st.2 ρ))) Mid rem)
+    (hPost : ∀ p r', Mid p r' →
+      CompQL isHmQ post (.cons p.1 (.cons xv (.cons st.1 ρ)))
+        (fun q0 r'' => Post (q0.1, (q0.2, p.2)) r'') r') :
+    CompQL isHmQ (shadowBindC pre post) (.cons xv (.cons st ρ)) Post rem := by
+  dsimp only [shadowBindC, CompQL, Expr.eval, Env.get, env_get_zero, env_get_succ]
+  refine CompQL.of_compRename _ pre (.cons xv (.cons st.1 (.cons st.2 ρ))) _
+    (fun {_} vr => match vr with
+      | .zero => rfl
+      | .succ .zero => rfl
+      | .succ (.succ .zero) => rfl
+      | .succ (.succ (.succ _)) => rfl)
+    (CompQL.mono hPre fun p r' hp => ?_)
+  exact CompQL.of_compRename _ post (.cons p.1 (.cons xv (.cons st.1 ρ))) _
+    (fun {_} vr => match vr with
+      | .zero => rfl
+      | .succ .zero => rfl
+      | .succ (.succ .zero) => rfl
+      | .succ (.succ (.succ _)) => rfl)
+    (hPost p r' hp)
+
+private theorem compQL_liftM5Comp1 {a r : Ty pqSig}
+    (c : Comp pqxdhOps legHmIface [a] r)
+    {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ (embedTy a)) (ρ : Env Γ)
+    {Post : (embedTy r).denote → ℕ → Prop} {rem : ℕ}
+    (h : CompQL isHmQLeg c (.cons (projVal a (e.eval ρ)) .nil)
+      (fun y r' => Post (embedVal r y) r') rem) :
+    CompQL isHmQ (liftM5Comp1 tlPrfHmac c e) ρ Post rem := by
+  dsimp only [liftM5Comp1, CompQL, Expr.eval, Env.get, env_get_zero, env_get_succ]
+  refine CompQL.of_compRename
+    (fun {_} vr => match vr with
+      | .zero => .zero)
+    (mapComp tlPrfHmac c) (.cons (e.eval ρ) .nil) (.cons (e.eval ρ) ρ)
+    (fun {_} vr => match vr with
+      | .zero => rfl) ?_
+  have hEmb : embedEnv (.cons (projVal a (e.eval ρ)) .nil) = .cons (e.eval ρ) .nil := by
+    simp only [embedEnv, embedVal_projVal]
+  rw [← hEmb]
+  exact CompQL.of_mapComp_tlPrfHmac c _ h
+
+end CompQLCore
+
+/-! ## §2. `MuKeysOK` & Legacy HMAC-Mu `CompQL` Invariants -/
+
+section HmMuHelpers
+
+private def MuKeysOK (ks : List (muKeyIdTy.denote × (ℕ × msgKeysTy.denote))) : Prop :=
   (∀ e ∈ ks, e.2.1 < ks.length) ∧ (∀ e₁ ∈ ks, ∀ e₂ ∈ ks, e₁.2.1 = e₂.2.1 → e₁.1 = e₂.1)
 
 private theorem muKeysOK_cons {ks} (h : MuKeysOK ks)
-    (i : (embedTy muKeyIdTy).denote) (mk : (embedTy msgKeysTy).denote) :
+    (i : muKeyIdTy.denote) (mk : msgKeysTy.denote) :
     MuKeysOK ((i, (ks.length, mk)) :: ks) := by
   refine ⟨fun e he => ?_, fun e₁ he₁ e₂ he₂ heq => ?_⟩
   · rcases List.mem_cons.mp he with rfl | hm
     · exact Nat.lt_succ_self ks.length
     · exact Nat.lt_succ_of_lt (h.1 e hm)
-  · rcases List.mem_cons.mp he₁ with rfl | hm₁ <;> rcases List.mem_cons.mp he₂ with rfl | hm₂
-    · rfl
-    · exact absurd heq.symm (Nat.ne_of_lt (h.1 e₂ hm₂))
-    · exact absurd heq (Nat.ne_of_lt (h.1 e₁ hm₁))
-    · exact h.2 e₁ hm₁ e₂ hm₂ heq
-
-private theorem dec_true_iff {p : Prop} (h : Decidable p) : @decide p h = true ↔ p :=
-  ⟨@of_decide_eq_true p h, @decide_eq_true p h⟩
-
-private theorem eval_mapExpr_eLet2 {Γ : List (Ty pqSig)} {a b t : Ty pqSig}
-    (ea : Expr pqxdhOps Γ a) (eb : Expr pqxdhOps Γ b)
-    (k : Var (a :: .prod a b :: Γ) a → Var (b :: a :: .prod a b :: Γ) b →
-      Expr pqxdhOps (b :: a :: .prod a b :: Γ) t)
-    (env : Env (embedCtx Γ)) :
-    (mapExpr (eLet2 ea eb k)).eval env =
-      (mapExpr (k .zero .zero)).eval
-        (.cons ((mapExpr eb).eval env)
-          (.cons ((mapExpr ea).eval env)
-            (.cons (((mapExpr ea).eval env), ((mapExpr eb).eval env)) env))) := rfl
-
-private theorem eval_mapExpr_eCaseSum_inl {Γ : List (Ty pqSig)} {a b t : Ty pqSig}
-    (e : Expr pqxdhOps Γ (.sum a b)) (l : Var (a :: Γ) a → Expr pqxdhOps (a :: Γ) t)
-    (r : Var (b :: Γ) b → Expr pqxdhOps (b :: Γ) t) (env : Env (embedCtx Γ))
-    {x : (embedTy a).denote} (he : (mapExpr e).eval env = .inl x) :
-    (mapExpr (eCaseSum e l r)).eval env = (mapExpr (l .zero)).eval (.cons x env) := by
-  dsimp only [eCaseSum, mapExpr, Expr.eval]; rw [he]
-
-private theorem eval_mapExpr_eCaseSum_inr {Γ : List (Ty pqSig)} {a b t : Ty pqSig}
-    (e : Expr pqxdhOps Γ (.sum a b)) (l : Var (a :: Γ) a → Expr pqxdhOps (a :: Γ) t)
-    (r : Var (b :: Γ) b → Expr pqxdhOps (b :: Γ) t) (env : Env (embedCtx Γ))
-    {y : (embedTy b).denote} (he : (mapExpr e).eval env = .inr y) :
-    (mapExpr (eCaseSum e l r)).eval env = (mapExpr (r .zero)).eval (.cons y env) := by
-  dsimp only [eCaseSum, mapExpr, Expr.eval]; rw [he]
-
-private theorem sidEq_eval_iff {Γ : List (Ty pqSig)}
-    (e₁ e₂ : Expr pqxdhOps Γ SignalPqxdh.Security.ReductionDsl.AuthPrf.sessionIdTy)
-    (env : Env (embedCtx Γ)) :
-    (mapExpr (sidEq e₁ e₂)).eval env = true ↔ (mapExpr e₁).eval env = (mapExpr e₂).eval env := by
-  dsimp only [sidEq]
-  rw [eval_mapExpr_eLet2]
-  generalize (mapExpr e₁).eval env = x; generalize (mapExpr e₂).eval env = y
-  rcases x with ⟨ax, bx⟩ | (⟨ax, bx⟩ | (⟨ax, bx, cx⟩ | ⟨ax, bx, cx⟩))
-  · rw [eval_mapExpr_eCaseSum_inl (x := (ax, bx)) _ _ _ _ rfl]
-    rcases y with ⟨ay, by_⟩ | _
-    · rw [eval_mapExpr_eCaseSum_inl (x := (ay, by_)) _ _ _ _ rfl]
-      simp only [nat2Eq, natEq, v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ,
-        Bool.and_eq_true, Sum.inl.injEq, Prod.mk.injEq]
-      exact and_congr (dec_true_iff _) (dec_true_iff _)
-    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl]; simp [mapExpr, Expr.eval]
-  · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inl (x := (ax, bx)) _ _ _ _ rfl]
-    rcases y with _ | (⟨ay, by_⟩ | _)
-    · rw [eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]; simp [mapExpr, Expr.eval]
-    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inl (x := (ay, by_)) _ _ _ _ rfl]
-      simp only [nat2Eq, natEq, v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ,
-        Bool.and_eq_true, Sum.inr.injEq, Sum.inl.injEq, Prod.mk.injEq]
-      exact and_congr (dec_true_iff _) (dec_true_iff _)
-    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl]
-      simp [mapExpr, Expr.eval]
-  · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
-      eval_mapExpr_eCaseSum_inl (x := (ax, bx, cx)) _ _ _ _ rfl]
-    rcases y with _ | (_ | (⟨ay, by_, cy⟩ | _))
-    · rw [eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]; simp [mapExpr, Expr.eval]
-    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]
-      simp [mapExpr, Expr.eval]
-    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
-        eval_mapExpr_eCaseSum_inl (x := (ay, by_, cy)) _ _ _ _ rfl]
-      simp only [nat3Eq, nat2Eq, natEq, v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ,
-        Bool.and_eq_true, Sum.inr.injEq, Sum.inl.injEq, Prod.mk.injEq]
-      exact and_congr (dec_true_iff _) (and_congr (dec_true_iff _) (dec_true_iff _))
-    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
-        eval_mapExpr_eCaseSum_inr _ _ _ _ rfl]
-      simp [mapExpr, Expr.eval]
-  · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
-      eval_mapExpr_eCaseSum_inr (y := (ax, bx, cx)) _ _ _ _ rfl]
-    rcases y with _ | (_ | (_ | ⟨ay, by_, cy⟩))
-    · rw [eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]; simp [mapExpr, Expr.eval]
-    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]
-      simp [mapExpr, Expr.eval]
-    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
-        eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]
-      simp [mapExpr, Expr.eval]
-    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
-        eval_mapExpr_eCaseSum_inr (y := (ay, by_, cy)) _ _ _ _ rfl]
-      simp only [nat3Eq, nat2Eq, natEq, v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ,
-        Bool.and_eq_true, Sum.inr.injEq, Prod.mk.injEq]
-      exact and_congr (dec_true_iff _) (and_congr (dec_true_iff _) (dec_true_iff _))
+  · rcases List.mem_cons.mp he₁ with rfl | hm₁
+    · rcases List.mem_cons.mp he₂ with rfl | hm₂
+      · rfl
+      · exact absurd heq.symm (Nat.ne_of_lt (h.1 e₂ hm₂))
+    · rcases List.mem_cons.mp he₂ with rfl | hm₂
+      · exact absurd heq (Nat.ne_of_lt (h.1 e₁ hm₁))
+      · exact h.2 e₁ hm₁ e₂ hm₂ heq
 
 private theorem muKeyIdEq_eval_iff {Γ : List (Ty pqSig)}
-    (e₁ e₂ : Expr pqxdhOps Γ muKeyIdTy) (env : Env (embedCtx Γ)) :
-    (mapExpr (muKeyIdEq e₁ e₂)).eval env = true ↔ (mapExpr e₁).eval env = (mapExpr e₂).eval env := by
-  dsimp only [muKeyIdEq]
-  rw [eval_mapExpr_eLet2]
-  generalize (mapExpr e₁).eval env = x; generalize (mapExpr e₂).eval env = y
-  rcases x with sx | nx <;> rcases y with sy | ny
-  · rw [eval_mapExpr_eCaseSum_inl (x := sx) _ _ _ _ rfl,
-      eval_mapExpr_eCaseSum_inl (x := sy) _ _ _ _ rfl, sidEq_eval_iff]
-    simp only [v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ, Sum.inl.injEq]
-  · rw [eval_mapExpr_eCaseSum_inl (x := sx) _ _ _ _ rfl,
-      eval_mapExpr_eCaseSum_inr (y := ny) _ _ _ _ rfl]
-    simp [mapExpr, Expr.eval]
-  · rw [eval_mapExpr_eCaseSum_inr (y := nx) _ _ _ _ rfl,
-      eval_mapExpr_eCaseSum_inl (x := sy) _ _ _ _ rfl]
-    simp [mapExpr, Expr.eval]
-  · rw [eval_mapExpr_eCaseSum_inr (y := nx) _ _ _ _ rfl,
-      eval_mapExpr_eCaseSum_inr (y := ny) _ _ _ _ rfl]
-    simp only [natEq, v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ, Sum.inr.injEq]
-    exact dec_true_iff _
+    (e₁ e₂ : Expr pqxdhOps Γ muKeyIdTy) (env : Env Γ) :
+    (muKeyIdEq e₁ e₂).eval env = true ↔ e₁.eval env = e₂.eval env := by
+  dsimp only [muKeyIdEq, sidEq, eLet, eLet2, eCaseSum, nat3Eq, nat2Eq, natEq]
+  eval_env
+  generalize e₁.eval env = x
+  generalize e₂.eval env = y
+  rcases x with sx | nx
+  · rcases y with sy | ny
+    · rcases sx with ⟨ax, bx⟩ | ⟨ax, bx⟩ | ⟨ax, bx, cx⟩ | ⟨ax, bx, cx⟩
+      all_goals rcases sy with ⟨ay, by_⟩ | ⟨ay, by_⟩ | ⟨ay, by_, cy⟩ | ⟨ay, by_, cy⟩
+      all_goals
+        simp only [Bool.and_eq_true, Bool.false_eq_true, Sum.inl.injEq, Sum.inr.injEq,
+          Prod.mk.injEq, reduceCtorEq]
+      all_goals
+        first
+        | exact and_congr decide_eq_true_iff decide_eq_true_iff
+        | exact and_congr decide_eq_true_iff (and_congr decide_eq_true_iff decide_eq_true_iff)
+    · simp only [Bool.false_eq_true, reduceCtorEq]
+  · rcases y with sy | ny
+    · simp only [Bool.false_eq_true, reduceCtorEq]
+    · simp only [Sum.inr.injEq]
+      exact decide_eq_true_iff
 
 private theorem foldr_ite_cons_length_le {α : Type} (p : α → List α → Bool) :
     ∀ (xs : List α), (xs.foldr (fun x acc => if p x acc then acc else x :: acc) []).length ≤ xs.length
   | [] => le_rfl
   | x :: xs => by
       have ih := foldr_ite_cons_length_le p xs
-      simp only [List.foldr_cons, List.length_cons]; split_ifs <;> simp [List.length_cons] <;> omega
+      simp only [List.foldr_cons, List.length_cons]
+      split_ifs
+      · omega
+      · simp only [List.length_cons]
+        omega
 
-private theorem support_hmKeyIdC (K : ℕ) {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)}
-    (a : Expr pqxdhOps Γ (.prod muKeyIdTy muStTy)) (ρ : Env (embedCtx Γ))
-    (res : (embedTy (.prod (.prod .nat msgKeysTy) muStTy)).denote)
-    (hv : res ∈ support (evalHmPrim hw (hmKeyIdC K a) ρ)) :
-    let av := (mapExpr a).eval ρ; let i := av.1; let st := av.2
-    MuKeysOK st.1 →
-      MuKeysOK res.2.1 ∧ (∀ e ∈ st.1, e ∈ res.2.1) ∧ (i, res.1) ∈ res.2.1 ∧
-      res.2.2.1 = st.2.1 ∧ res.2.2.2.1 = st.2.2.1 := by
-  intro av i st hOK
-  unfold evalHmPrim hmKeyIdC at hv
-  simp only [letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, caseOptV, bindV,
-    liftPrimComp, mapComp, canonPrfHmacC, mapQueryComp, reSampC, wireEval, pure_bind] at hv
-  split at hv
-  · rw [mem_support_bind_iff] at hv; obtain ⟨mk, -, hv1⟩ := hv
-    simp only [support_pure, Set.mem_singleton_iff] at hv1; subst hv1
-    dsimp only [muMk, muKeys, muChal, muPend]; dsimp_eval
-    exact ⟨muKeysOK_cons hOK i mk, fun _ h => List.mem_cons_of_mem _ h, List.mem_cons_self, rfl, rfl⟩
-  · next e' he' =>
-    simp only [support_pure, Set.mem_singleton_iff] at hv; subst hv
-    dsimp only [eFind, muKeys] at he' ⊢; dsimp_eval_at he'; dsimp_eval
-    have hmem : e' ∈ st.1 := List.mem_of_mem_take (List.mem_of_find?_eq_some he')
-    have hpred := List.find?_some he'
-    have heq : e'.1 = i := by
-      have h0 := (muKeyIdEq_eval_iff _ _ _).mp hpred
-      dsimp only [mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ] at h0; exact h0
+private theorem compQL_hmKeyIdC (K : ℕ) {Γ : List (Ty pqSig)}
+    (a : Expr pqxdhOps Γ (.prod muKeyIdTy muStTy)) (ρ : Env Γ) {rem : ℕ}
+    (hOK : MuKeysOK (a.eval ρ).2.1) :
+    CompQL (fun _ => false) (hmKeyIdC K a) ρ (fun res _ =>
+      MuKeysOK res.2.1 ∧ (∀ e ∈ (a.eval ρ).2.1, e ∈ res.2.1) ∧ ((a.eval ρ).1, res.1) ∈ res.2.1 ∧
+      res.2.2.1 = (a.eval ρ).2.2.1 ∧ res.2.2.2.1 = (a.eval ρ).2.2.2.1) rem := by
+  dsimp only [hmKeyIdC]
+  refine CompQL.of_letV fun va hva => CompQL.of_letV fun vi hvi =>
+    CompQL.of_letV fun vst hvst => CompQL.of_caseOptV (fun _ => ?_) (fun e' he' => ?_)
+  · refine CompQL.of_bindV_zero fun mk => CompQL.of_letV fun ve hve => CompQL.of_ret ?_
+    dsimp only [muKeys, muChal, muPend, muMk, v, Ext.wk, Expr.eval, Env.get, env_get_zero,
+      env_get_succ] at hva hvi hvst hve ⊢
+    subst hve
+    subst hvst
+    subst hvi
+    subst hva
+    exact ⟨muKeysOK_cons hOK (a.eval ρ).1 mk,
+      fun _ h => List.mem_cons_of_mem _ h, List.mem_cons_self, rfl, rfl⟩
+  · refine CompQL.of_ret ?_
+    dsimp only [eFind, muKeys, v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ]
+      at hva hvi hvst he' ⊢
+    subst hvst
+    subst hvi
+    subst hva
+    have hmem : e' ∈ (a.eval ρ).2.1 := List.mem_of_mem_take (List.mem_of_find?_eq_some he')
+    have hs := List.find?_some he'
+    have heq : e'.1 = (a.eval ρ).1 := (muKeyIdEq_eval_iff _ _ _).mp hs
     exact ⟨hOK, fun _ h => h, heq ▸ hmem, rfl, rfl⟩
 
-private theorem support_hmForgeIdC (K : ℕ) {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)}
-    (a : Expr pqxdhOps Γ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxWireLen) muStTy)))))
-    (ρ : Env (embedCtx Γ)) (mst' : (embedTy muStTy).denote)
-    (hv : mst' ∈ support (evalHmPrim hw (hmForgeIdC K a) ρ)) :
-    let st0 := ((mapExpr a).eval ρ).2.2.2.2
-    MuKeysOK st0.1 →
-      MuKeysOK mst'.1 ∧ (∀ e ∈ st0.1, e ∈ mst'.1) ∧
-      mst'.2.1 = st0.2.1 ∧ mst'.2.2.1.length ≤ st0.2.2.1.length + 1 := by
-  intro st0 hOK
-  unfold evalHmPrim hmForgeIdC at hv
-  simp only [letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, bindV,
-    liftPrimComp, mapComp, canonPrfHmacC, mapQueryComp, reSampC, wireEval, pure_bind] at hv
-  split at hv
-  · simp only [support_pure, Set.mem_singleton_iff] at hv; subst hv; dsimp_eval
-    exact ⟨hOK, fun _ h => h, rfl, Nat.le_succ _⟩
-  · rw [mem_support_bind_iff] at hv; obtain ⟨kr, hkr, hv⟩ := hv
-    have hK := support_hmKeyIdC K hw _ _ kr hkr (by dsimp_eval; exact hOK); dsimp_eval_at hK
-    split at hv
-    · split at hv
-      · simp only [support_pure, Set.mem_singleton_iff] at hv; subst hv
-        dsimp only [muMk, muKeys, muChal, muPend, List.length_cons]; dsimp_eval
-        exact ⟨hK.1, hK.2.1, hK.2.2.2.1, by rw [hK.2.2.2.2]; exact le_rfl⟩
-      · rw [mem_support_bind_iff] at hv; obtain ⟨_, -, hv⟩ := hv
-        simp only [support_pure, Set.mem_singleton_iff] at hv; subst hv
-        dsimp only [muMk, muKeys, muChal, muPend]; dsimp_eval
-        exact ⟨hK.1, hK.2.1, hK.2.2.2.1, by rw [hK.2.2.2.2]; exact Nat.le_succ _⟩
-    · simp only [support_pure, Set.mem_singleton_iff] at hv; subst hv; dsimp_eval
-      exact ⟨hK.1, hK.2.1, hK.2.2.2.1, by rw [hK.2.2.2.2]; exact Nat.le_succ _⟩
-
-private theorem support_hmForgeC (K : ℕ) {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)}
+private theorem compQL_hmForgeC (K : ℕ) {Γ : List (Ty pqSig)}
     (a : Expr pqxdhOps Γ (.prod .nat (.prod .nat (.prod (B 8318) (.prod (B authMaxWireLen) muStTy)))))
-    (ρ : Env (embedCtx Γ)) (mst' : (embedTy muStTy).denote)
-    (hv : mst' ∈ support (evalHmPrim hw (hmForgeC K a) ρ)) :
-    let st0 := ((mapExpr a).eval ρ).2.2.2.2
-    MuKeysOK st0.1 →
-      MuKeysOK mst'.1 ∧ (∀ e ∈ st0.1, e ∈ mst'.1) ∧
-      mst'.2.1 = st0.2.1 ∧ mst'.2.2.1.length ≤ st0.2.2.1.length + 1 := by
-  intro st0 hOK; unfold hmForgeC at hv
-  obtain ⟨va, hva, hv⟩ := support_evalHmPrim_letV_keep hv
-  have hF := support_hmForgeIdC K hw _ _ mst' hv (by dsimp_eval; rw [hva]; exact hOK)
-  dsimp_eval_at hF; rwa [hva] at hF
+    (ρ : Env Γ) {rem : ℕ} (hOK : MuKeysOK (a.eval ρ).2.2.2.2.1) :
+    CompQL (fun _ => false) (hmForgeC K a) ρ (fun mst' _ =>
+      MuKeysOK mst'.1 ∧ (∀ e ∈ (a.eval ρ).2.2.2.2.1, e ∈ mst'.1) ∧
+      mst'.2.1 = (a.eval ρ).2.2.2.2.2.1 ∧ mst'.2.2.1.length ≤ (a.eval ρ).2.2.2.2.2.2.1.length + 1) rem := by
+  dsimp only [hmForgeC, hmForgeIdC]
+  refine CompQL.of_letV fun va0 hva0 => CompQL.of_letV fun va hva =>
+    CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ =>
+    CompQL.of_letV fun _ _ => CompQL.of_letV fun vst0 hvst0 =>
+    CompQL.of_ite (fun _ => CompQL.of_ret ?_) (fun _ => ?_)
+  · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hva0 hva hvst0 ⊢
+    rw [hvst0, hva, hva0]
+    exact ⟨hOK, fun _ h => h, rfl, Nat.le_succ _⟩
+  · refine CompQL.of_bindV (compQL_hmKeyIdC K _ _ ?_) fun kr r ⟨hK1, hK2, _, hK4, hK5⟩ => ?_
+    · eval_env
+      rw [hvst0, hva, hva0]
+      exact hOK
+    dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hva0 hva hvst0 hK2 hK4 hK5
+    rw [hvst0, hva, hva0] at hK2 hK4 hK5
+    refine CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ =>
+      CompQL.of_letV fun vst hvst => CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ =>
+      CompQL.of_ite
+        (fun _ => CompQL.of_ite
+          (fun _ => CompQL.of_ret ?_)
+          (fun _ => CompQL.of_bindV_zero fun _ => CompQL.of_ret ?_))
+        (fun _ => CompQL.of_ret ?_)
+    · dsimp only [muMk, muKeys, muChal, muPend, v, Ext.wk, Expr.eval, Env.get, env_get_zero,
+        env_get_succ] at hvst ⊢
+      rw [hvst]
+      exact ⟨hK1, hK2, hK4, by rw [List.length_cons, hK5]⟩
+    · dsimp only [muMk, muKeys, muChal, muPend, v, Ext.wk, Expr.eval, Env.get, env_get_zero,
+        env_get_succ] at hvst ⊢
+      rw [hvst]
+      exact ⟨hK1, hK2, hK4, (congrArg List.length hK5).le.trans (Nat.le_succ _)⟩
+    · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hvst ⊢
+      rw [hvst]
+      exact ⟨hK1, hK2, hK4, (congrArg List.length hK5).le.trans (Nat.le_succ _)⟩
 
-attribute [local irreducible] evalHmPrim
-
-private theorem support_hmEncPreIdC (K : ℕ) {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)}
-    (a : Expr pqxdhOps Γ (.prod .nat (.prod muKeyIdTy (.prod (B 8318) (.prod (B authMaxMsgLen) muStTy)))))
-    (ρ : Env (embedCtx Γ)) (e : (embedTy encPreTy).denote)
-    (hv : e ∈ support (evalHmPrim hw (hmEncPreIdC K a) ρ)) :
-    MuKeysOK ((mapExpr a).eval ρ).2.2.2.2.1 → ((mapExpr a).eval ρ).2.2.2.2.2.1.length < K →
-      Sum.elim
-        (fun p =>
-          MuKeysOK p.2.1 ∧ (∀ ek ∈ ((mapExpr a).eval ρ).2.2.2.2.1, ek ∈ p.2.1) ∧
-          (∀ ec ∈ ((mapExpr a).eval ρ).2.2.2.2.2.1, ec ∈ p.2.2.1) ∧
-          p.2.2.1.length ≤ ((mapExpr a).eval ρ).2.2.2.2.2.1.length + 1 ∧
-          p.2.2.2.1 = ((mapExpr a).eval ρ).2.2.2.2.2.2.1)
-        (fun p =>
-          MuKeysOK p.1.2.2.2.2.1 ∧ (∀ ek ∈ ((mapExpr a).eval ρ).2.2.2.2.1, ek ∈ p.1.2.2.2.2.1) ∧
-          (∃ mk, (p.1.1, (p.1.2.1, mk)) ∈ p.1.2.2.2.2.1) ∧
-          (∀ ec ∈ ((mapExpr a).eval ρ).2.2.2.2.2.1, ec.1 ≠ p.1.1) ∧
-          p.1.2.2.2.2.2.1 = ((mapExpr a).eval ρ).2.2.2.2.2.1 ∧
-          p.1.2.2.2.2.2.2.1 = ((mapExpr a).eval ρ).2.2.2.2.2.2.1 ∧
-          (p.2 = none → p.1.2.1 = ((mapExpr a).eval ρ).1)) e := by
-  intro hOK hChalLt
-  unfold hmEncPreIdC at hv
-  obtain ⟨va, hva, hv⟩ := support_evalHmPrim_letV_keep hv
-  obtain ⟨vjt, hvjt, hv⟩ := support_evalHmPrim_letV_keep hv
-  obtain ⟨vi, hvi, hv⟩ := support_evalHmPrim_letV_keep hv
-  obtain ⟨vad, -, hv⟩ := support_evalHmPrim_letV_keep hv
-  obtain ⟨vpt, -, hv⟩ := support_evalHmPrim_letV_keep hv
-  obtain ⟨vst0, hvst0, hv⟩ := support_evalHmPrim_letV_keep hv
-  have hvjt_eq : vjt = ((mapExpr a).eval ρ).1 := by dsimp_eval_at hvjt; rw [hvjt, hva]
-  have hvi_eq : vi = ((mapExpr a).eval ρ).2.1 := by dsimp_eval_at hvi; rw [hvi, hva]
-  have hvst0_eq : vst0 = ((mapExpr a).eval ρ).2.2.2.2 := by dsimp_eval_at hvst0; rw [hvst0, hva]
-  rcases support_evalHmPrim_caseOptV hv with ⟨hfind, hv⟩ | ⟨_, _, hv⟩
-  · have hNoChal : ∀ ec ∈ vst0.2.1, ec.1 ≠ vi := by
+private theorem compQL_hmEncPreC (K : ℕ) {Γ : List (Ty pqSig)}
+    (a : Expr pqxdhOps Γ (.prod .nat (.prod .nat (.prod (B 8318) (.prod (B authMaxMsgLen) muStTy)))))
+    (ρ : Env Γ) {rem : ℕ} (hOK : MuKeysOK (a.eval ρ).2.2.2.2.1)
+    (hChalLt : (a.eval ρ).2.2.2.2.2.1.length < K) :
+    CompQL (fun _ => false) (hmEncPreC K a) ρ (fun e _ => Sum.elim
+      (fun p =>
+        MuKeysOK p.2.1 ∧ (∀ ek ∈ (a.eval ρ).2.2.2.2.1, ek ∈ p.2.1) ∧
+        (∀ ec ∈ (a.eval ρ).2.2.2.2.2.1, ec ∈ p.2.2.1) ∧
+        p.2.2.1.length ≤ (a.eval ρ).2.2.2.2.2.1.length + 1 ∧
+        p.2.2.2.1 = (a.eval ρ).2.2.2.2.2.2.1)
+      (fun p =>
+        MuKeysOK p.1.2.2.2.2.1 ∧ (∀ ek ∈ (a.eval ρ).2.2.2.2.1, ek ∈ p.1.2.2.2.2.1) ∧
+        (∃ mk, (p.1.1, (p.1.2.1, mk)) ∈ p.1.2.2.2.2.1) ∧
+        (∀ ec ∈ (a.eval ρ).2.2.2.2.2.1, ec.1 ≠ p.1.1) ∧
+        p.1.2.2.2.2.2.1 = (a.eval ρ).2.2.2.2.2.1 ∧
+        p.1.2.2.2.2.2.2.1 = (a.eval ρ).2.2.2.2.2.2.1 ∧
+        (p.2 = none → p.1.2.1 = (a.eval ρ).1)) e) rem := by
+  dsimp only [hmEncPreC, hmEncPreIdC]
+  refine CompQL.of_letV fun va0 hva0 => CompQL.of_letV fun va hva =>
+    CompQL.of_letV fun vjt hvjt => CompQL.of_letV fun vi hvi =>
+    CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ => CompQL.of_letV fun vst0 hvst0 =>
+    CompQL.of_caseOptV (fun hfind => ?_) (fun _ _ => CompQL.of_ret ?_)
+  · dsimp only [eFind, muChal, v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ]
+      at hva0 hva hvjt hvi hvst0 hfind
+    have hNoChal : ∀ ec ∈ (a.eval ρ).2.2.2.2.2.1, ec.1 ≠ .inr (a.eval ρ).2.1 := by
       intro ec hec heq
-      dsimp only [eFind, muChal] at hfind; dsimp_eval_at hfind
-      rw [List.take_of_length_le (hvst0_eq ▸ hChalLt.le)] at hfind
-      exact List.find?_eq_none.mp hfind ec hec ((muKeyIdEq_eval_iff _ _ _).mpr (by dsimp_eval; exact heq))
-    obtain ⟨kr, hkr, hv⟩ := support_evalHmPrim_bindV hv
-    have hK := support_hmKeyIdC K hw _ _ kr hkr (by dsimp_eval; rw [hvst0_eq]; exact hOK)
-    dsimp_eval_at hK
-    obtain ⟨vr, hvr, hv⟩ := support_evalHmPrim_letV_keep hv
-    obtain ⟨_, -, hv⟩ := support_evalHmPrim_letV_keep hv
-    obtain ⟨vst, hvst, hv⟩ := support_evalHmPrim_letV_keep hv
-    obtain ⟨ct, -, hv⟩ := support_evalHmPrim_bindV hv
-    obtain ⟨vc, hvc, hv⟩ := support_evalHmPrim_letV_keep hv
-    have hvr_eq : vr = kr.1.1 := by dsimp_eval_at hvr; exact hvr
-    have hvst_eq : vst = kr.2 := by dsimp_eval_at hvst; exact hvst
-    have hvc_eq : vc = (vi, (vr, (vad, (ct, vst)))) := by dsimp_eval_at hvc; exact hvc
-    rcases support_evalHmPrim_ite hv with ⟨_, hv⟩ | ⟨_, hv⟩
-    · obtain ⟨t, -, hv⟩ := support_evalHmPrim_bindV hv
-      have he := support_evalHmPrim_ret hv
-      dsimp_eval_at he; rw [hvc_eq, hvr_eq, hvst_eq] at he; subst he; rw [← hvst0_eq]
-      exact ⟨hK.1, hK.2.1, ⟨kr.1.2, hK.2.2.1⟩, hNoChal, hK.2.2.2.1, hK.2.2.2.2, fun h => nomatch h⟩
-    · rcases support_evalHmPrim_ite hv with ⟨hreq, hv⟩ | ⟨_, hv⟩
-      · have he := support_evalHmPrim_ret hv
-        dsimp_eval_at he; rw [hvc_eq, hvr_eq, hvst_eq] at he; subst he
-        have hrjt : kr.1.1 = ((mapExpr a).eval ρ).1 := by
-          dsimp only [natEq] at hreq; dsimp_eval_at hreq; rw [hvr_eq, hvjt_eq] at hreq
-          exact of_decide_eq_true hreq
-        rw [← hvst0_eq]
-        exact ⟨hK.1, hK.2.1, ⟨kr.1.2, hK.2.2.1⟩, hNoChal, hK.2.2.2.1, hK.2.2.2.2, fun _ => hrjt⟩
-      · have he := support_evalHmPrim_ret hv
-        dsimp only [muMk, muKeys, muChal, muPend] at he
-        dsimp_eval_at he; rw [hvst_eq] at he; subst he; rw [← hvst0_eq]
-        exact ⟨hK.1, hK.2.1, fun _ h => List.mem_cons_of_mem _ (hK.2.2.2.1 ▸ h),
-          by rw [List.length_cons, hK.2.2.2.1], hK.2.2.2.2⟩
-  · have he := support_evalHmPrim_ret hv
-    dsimp_eval_at he; subst he; rw [hvst0_eq]
+      rw [hvst0, hva, hva0, List.take_of_length_le hChalLt.le] at hfind
+      exact List.find?_eq_none.mp hfind ec hec ((muKeyIdEq_eval_iff _ _ _).mpr (by
+        eval_env
+        rw [hvi, hva, hva0]
+        exact heq))
+    refine CompQL.of_bindV (compQL_hmKeyIdC K _ _ ?_) fun kr r ⟨hK1, hK2, hK3, hK4, hK5⟩ => ?_
+    · eval_env
+      rw [hvst0, hva, hva0]
+      exact hOK
+    dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hK2 hK3 hK4 hK5
+    rw [hvst0, hva, hva0] at hK2 hK4 hK5
+    rw [hvi, hva, hva0] at hK3
+    refine CompQL.of_letV fun vr hvr => CompQL.of_letV fun _ _ =>
+      CompQL.of_letV fun vst hvst => CompQL.of_bindV_zero fun _ =>
+      CompQL.of_letV fun vc hvc =>
+      CompQL.of_ite
+        (fun _ => CompQL.of_bindV_zero fun _ => CompQL.of_ret ?_)
+        (fun _ => CompQL.of_ite (fun hreq => CompQL.of_ret ?_) (fun _ => CompQL.of_ret ?_))
+    · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hvr hvst hvc ⊢
+      rw [hvc, hvi, hvr, hvst, hva, hva0]
+      exact ⟨hK1, hK2, ⟨kr.1.2, hK3⟩, hNoChal, hK4, hK5, fun h => nomatch h⟩
+    · dsimp only [natEq, v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ]
+        at hvr hvst hvc hreq ⊢
+      rw [hvc, hvi, hvr, hvst, hva, hva0]
+      rw [hvr, hvjt, hva, hva0] at hreq
+      exact ⟨hK1, hK2, ⟨kr.1.2, hK3⟩, hNoChal, hK4, hK5, fun _ => of_decide_eq_true hreq⟩
+    · dsimp only [muMk, muKeys, muChal, muPend, v, Ext.wk, Expr.eval, Env.get, env_get_zero,
+        env_get_succ] at hvst ⊢
+      rw [hvst]
+      exact ⟨hK1, hK2, fun _ h => List.mem_cons_of_mem _ (hK4 ▸ h),
+        by rw [List.length_cons, hK4], hK5⟩
+  · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hva0 hva hvst0 ⊢
+    rw [hvst0, hva, hva0]
     exact ⟨hOK, fun _ h => h, fun _ h => h, Nat.le_succ _, rfl⟩
 
-private theorem mapExpr_pair_snd {Γ : List (Ty pqSig)} {a b : Ty pqSig}
-    (e₁ : Expr pqxdhOps Γ a) (e₂ : Expr pqxdhOps Γ b) (ρ : Env (embedCtx Γ)) :
-    ((mapExpr (.pair e₁ e₂)).eval ρ).2 = (mapExpr e₂).eval ρ := rfl
+private theorem compQL_encPostC (K : ℕ) {Γ : List (Ty pqSig)}
+    (a : Expr pqxdhOps Γ (.prod encContTy (B 32))) (ρ : Env Γ) (rem : ℕ) :
+    CompQL (fun _ => false) (encPostC K a) ρ (fun res _ =>
+      res.2.1 = (a.eval ρ).1.2.2.2.2.1 ∧
+      (∃ e0, res.2.2.1 = e0 :: (a.eval ρ).1.2.2.2.2.2.1 ∧ e0.1 = (a.eval ρ).1.1) ∧
+      res.2.2.2.1.length ≤ (a.eval ρ).1.2.2.2.2.2.2.1.length) rem := by
+  dsimp only [encPostC]
+  refine CompQL.of_letV fun va hva => CompQL.of_letV fun vc hvc =>
+    CompQL.of_letV fun _ _ => CompQL.of_letV fun vi hvi => CompQL.of_letV fun _ _ =>
+    CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ => CompQL.of_letV fun vst hvst =>
+    CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ => CompQL.of_letV fun vfa hvfa =>
+    CompQL.of_letV fun _ _ => CompQL.of_ret ?_
+  dsimp only [muMk, muKeys, muChal, muPend, v, Ext.wk, Expr.eval, Env.get, env_get_zero,
+    env_get_succ] at hva hvc hvi hvst hvfa ⊢
+  rw [hvfa, hvst, hvi, hvc, hva]
+  exact ⟨rfl, ⟨_, rfl, rfl⟩, (foldr_ite_cons_length_le _ _).trans (List.length_take_le' K _)⟩
 
-private theorem mapExpr_var_eval {Γ : List (Ty pqSig)} {t : Ty pqSig}
-    (v0 : Var Γ t) (ρ : Env (embedCtx Γ)) : (mapExpr (.var v0)).eval ρ = ρ.get (embedVar v0) := rfl
+end HmMuHelpers
 
-private theorem support_hmEncPreC (K : ℕ) {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)}
-    (a : Expr pqxdhOps Γ (.prod .nat (.prod .nat (.prod (B 8318) (.prod (B authMaxMsgLen) muStTy)))))
-    (ρ : Env (embedCtx Γ)) (e : (embedTy encPreTy).denote)
-    (hv : e ∈ support (evalHmPrim hw (hmEncPreC K a) ρ)) :
-    MuKeysOK ((mapExpr a).eval ρ).2.2.2.2.1 → ((mapExpr a).eval ρ).2.2.2.2.2.1.length < K →
-      Sum.elim
-        (fun p =>
-          MuKeysOK p.2.1 ∧ (∀ ek ∈ ((mapExpr a).eval ρ).2.2.2.2.1, ek ∈ p.2.1) ∧
-          (∀ ec ∈ ((mapExpr a).eval ρ).2.2.2.2.2.1, ec ∈ p.2.2.1) ∧
-          p.2.2.1.length ≤ ((mapExpr a).eval ρ).2.2.2.2.2.1.length + 1 ∧
-          p.2.2.2.1 = ((mapExpr a).eval ρ).2.2.2.2.2.2.1)
-        (fun p =>
-          MuKeysOK p.1.2.2.2.2.1 ∧ (∀ ek ∈ ((mapExpr a).eval ρ).2.2.2.2.1, ek ∈ p.1.2.2.2.2.1) ∧
-          (∃ mk, (p.1.1, (p.1.2.1, mk)) ∈ p.1.2.2.2.2.1) ∧
-          (∀ ec ∈ ((mapExpr a).eval ρ).2.2.2.2.2.1, ec.1 ≠ p.1.1) ∧
-          p.1.2.2.2.2.2.1 = ((mapExpr a).eval ρ).2.2.2.2.2.1 ∧
-          p.1.2.2.2.2.2.2.1 = ((mapExpr a).eval ρ).2.2.2.2.2.2.1 ∧
-          (p.2 = none → p.1.2.1 = ((mapExpr a).eval ρ).1)) e := by
-  intro hOK hChalLt; unfold hmEncPreC at hv
-  obtain ⟨va, hva, hv⟩ := support_evalHmPrim_letV_keep hv
-  have hE := support_hmEncPreIdC K hw _ _ e hv (by dsimp_eval; rw [hva]; exact hOK)
-    (by dsimp_eval; rw [hva]; exact hChalLt)
-  dsimp_eval_at hE; rwa [hva] at hE
-
-private theorem support_encPostC (K : ℕ) {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)}
-    (a : Expr pqxdhOps Γ (.prod encContTy (B 32))) (ρ : Env (embedCtx Γ))
-    (res : (embedTy (.prod (.opt (B authMaxWireLen)) muStTy)).denote)
-    (hv : res ∈ support (evalHmPrim hw (encPostC K a) ρ)) :
-    let av := (mapExpr a).eval ρ; let i' := av.1.1; let st1 := av.1.2.2.2.2
-    res.2.1 = st1.1 ∧ (∃ e0, res.2.2.1 = e0 :: st1.2.1 ∧ e0.1 = i') ∧
-    res.2.2.2.1.length ≤ st1.2.2.1.length := by
-  intro av i' st1; unfold encPostC at hv
-  obtain ⟨ea, hea, hv⟩ := support_evalHmPrim_letV_keep hv
-  obtain ⟨ec, hec, hv⟩ := support_evalHmPrim_letV_keep hv
-  obtain ⟨_, -, hv⟩ := support_evalHmPrim_letV_keep hv
-  obtain ⟨ei, hei, hv⟩ := support_evalHmPrim_letV_keep hv
-  iterate 3 (obtain ⟨_, -, hv⟩ := support_evalHmPrim_letV_keep hv)
-  obtain ⟨est, hest, hv⟩ := support_evalHmPrim_letV_keep hv
-  iterate 2 (obtain ⟨_, -, hv⟩ := support_evalHmPrim_letV_keep hv)
-  obtain ⟨efa, hefa, hv⟩ := support_evalHmPrim_letV_keep hv
-  obtain ⟨_, -, hv⟩ := support_evalHmPrim_letV_keep hv
-  have hec_eq : ec = av.1 := by dsimp_eval_at hec; rw [hec, hea]
-  have hei_eq : ei = i' := by dsimp_eval_at hei; rw [hei, hec_eq]
-  have hest_eq : est = st1 := by dsimp_eval_at hest; rw [hest, hec_eq]
-  have hefa_eq : efa.1 = st1.2.2.1 := by
-    have h1 := congrArg Prod.fst hefa; dsimp only [muPend] at h1; dsimp_eval_at h1; rw [h1, hest_eq]
-  have hret := congrArg Prod.snd (support_evalHmPrim_ret hv)
-  rw [mapExpr_pair_snd] at hret; rw [hret]
-  dsimp only [muMk, muKeys, muChal, muPend]; dsimp_eval
-  refine ⟨congrArg Prod.fst hest_eq, ⟨_, by rw [hest_eq], hei_eq⟩, ?_⟩
-  refine (foldr_ite_cons_length_le _ _).trans ((List.length_take_le' K _).trans ?_)
-  dsimp_eval; rw [hefa_eq]
-
-end HmHelpers
-
-/-! ## §3. Unified 3-Arm Audit-M5 `QueriesLeave` Invariant & Per-Arm Proofs -/
+/-! ## §3. Unified 3-Arm Audit-M5 Invariant & Closed Query-Cap Proofs -/
 
 section ThreeArmProof
 
@@ -829,855 +1113,573 @@ private theorem m5ArmInv_mono_on {on₁ on₂ chalRem : ℕ} {arm : intArmAtomic
   · exact h
 
 private theorem m5ArmInv_bumpSendCount {onUsed chalRem : ℕ} {Γ : List (Ty pqSig)}
-    (e : Expr pqxdhOps Γ intArmStateTy) (ρ : Env (embedCtx Γ))
-    (h : M5ArmInv onUsed chalRem ((mapExpr e).eval ρ)) :
-    let arm' : intArmAtomicTy.denote := (mapExpr (bumpSendCountIfSE e)).eval ρ
-    M5ArmInv (onUsed + 1) chalRem arm' ∧ m5ArmPendLen arm' = m5ArmPendLen ((mapExpr e).eval ρ) := by
-  dsimp only [bumpSendCountIfSE, eCaseSum, mapExpr, Expr.eval]
-  generalize (mapExpr e).eval ρ = x at h ⊢
+    (e : Expr pqxdhOps Γ intArmStateTy) (ρ : Env Γ)
+    (h : M5ArmInv onUsed chalRem (e.eval ρ)) :
+    M5ArmInv (onUsed + 1) chalRem ((bumpSendCountIfSE e).eval ρ) ∧
+    m5ArmPendLen ((bumpSendCountIfSE e).eval ρ) = m5ArmPendLen (e.eval ρ) := by
+  dsimp only [bumpSendCountIfSE, eCaseSum, Expr.eval]
+  generalize e.eval ρ = x at h ⊢
   rcases x with aSt | sSt | bSt
   · exact ⟨m5ArmInv_mono_on (Nat.le_succ _) h, rfl⟩
   · dsimp only [M5ArmInv, m5ArmPendLen, armSMk, armSSIdx, armSSendCount, armSNonB2, armSForged,
-      v, Ext.wk, mapExpr, embedVar, Expr.eval, Env.get] at h ⊢
+      v, Ext.wk, Expr.eval, Env.get] at h ⊢
     exact ⟨⟨h.1, fun hle => h.2 (Nat.le_of_succ_le hle)⟩, rfl⟩
   · exact ⟨h, rfl⟩
 
 private theorem m5ArmInv_addNonB2 {onUsed chalRem : ℕ} {Γ : List (Ty pqAtomicSig)}
     (eArm : Expr pqAtomicOps Γ intArmAtomicTy) (eRk : Expr pqAtomicOps Γ (PB 32))
     (ρ : Env Γ) (h : M5ArmInv onUsed chalRem (eArm.eval ρ)) :
-    let arm' : intArmAtomicTy.denote := (addNonB2IfSBAtomicE eArm eRk).eval ρ
-    M5ArmInv onUsed chalRem arm' ∧ m5ArmPendLen arm' = m5ArmPendLen (eArm.eval ρ) := by
+    M5ArmInv onUsed chalRem ((addNonB2IfSBAtomicE eArm eRk).eval ρ) ∧
+    m5ArmPendLen ((addNonB2IfSBAtomicE eArm eRk).eval ρ) = m5ArmPendLen (eArm.eval ρ) := by
   have hev : (addNonB2IfSBAtomicE eArm eRk).eval ρ =
       (mapExpr (addNonB2IfSBE (Γ := [intArmStateTy, B 32]) (.var .zero) (.var (.succ .zero)))).eval
         (.cons (eArm.eval ρ) (.cons (eRk.eval ρ) .nil)) := by
-    dsimp only [addNonB2IfSBAtomicE, liftExpr2, Expr.eval]
-    rw [show (exprRename Var.succ eArm).eval (.cons (eRk.eval ρ) ρ) = eArm.eval ρ from
-      exprRename_eval _ _ _ _ (fun _ => rfl)]
-    exact exprRename_eval _ _ _ _ (fun | .zero => rfl | .succ .zero => rfl | .succ (.succ u) => nomatch u)
-  intro _; change M5ArmInv onUsed chalRem ((addNonB2IfSBAtomicE eArm eRk).eval ρ) ∧
-    m5ArmPendLen ((addNonB2IfSBAtomicE eArm eRk).eval ρ) = m5ArmPendLen (eArm.eval ρ)
-  rw [hev]; generalize eArm.eval ρ = arm at h ⊢; generalize eRk.eval ρ = rk
-  rcases arm with aSt | sSt | bSt <;> exact ⟨h, rfl⟩
+    dsimp only [addNonB2IfSBAtomicE, liftExpr2, Expr.eval, embedCtx]
+    rw [exprRename_eval _ _ ρ (.cons (eRk.eval ρ) ρ) (fun _ => rfl)]
+    exact exprRename_eval _ _ _ _ (fun {_} vr => match vr with
+      | .zero => rfl
+      | .succ .zero => rfl)
+  rw [hev]
+  generalize eArm.eval ρ = arm at h ⊢
+  generalize eRk.eval ρ = rk
+  have hEmb : Env.cons arm (.cons rk .nil) =
+      embedEnv (.cons (projVal intArmStateTy arm) (.cons (projVal (B 32) rk) .nil)) := by
+    simp only [embedEnv, embedVal_projVal]
+  rw [hEmb, mapExpr_eval, eq_of_heq (embedVal_heq intArmStateTy _), eq_of_heq (projVal_heq intArmStateTy arm)]
+  dsimp only [addNonB2IfSBE, eCaseSum, Expr.eval, Env.get, env_get_zero, env_get_succ]
+  rcases arm with _ | _ | _
+  · exact ⟨h, rfl⟩
+  · exact ⟨h, rfl⟩
+  · exact ⟨h, rfl⟩
 
-private noncomputable def evalHmM5 {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {t : Ty pqSig}
-    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface Γ t) (ρ : Env (embedCtx Γ)) :
-    OracleComp (unifSpec + wireSpec (reSampI pqPrfHmacIface (pqBaseSampFn w hw))) (embedTy t).denote :=
-  wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths (mapComp tlPrfHmac c))) ρ
+attribute [local irreducible] hmKeyIdC hmForgeC hmEncPreC encPostC
 
-private theorem evalHmM5_liftPrim {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {t : Ty pqSig}
-    (c : Comp pqxdhOps pqPrimIface Γ t) (ρ : Env (embedCtx Γ)) :
-    evalHmM5 hw (liftPrimComp c) ρ = evalHmPrim hw c ρ := rfl
-
-private theorem evalHmM5_ret {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {t : Ty pqSig}
-    (e : Expr pqxdhOps Γ t) (ρ : Env (embedCtx Γ)) :
-    evalHmM5 hw (.ret e) ρ = pure ((mapExpr e).eval ρ) := rfl
-
-private theorem evalHmM5_letV {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {a b : Ty pqSig}
-    (e : Expr pqxdhOps Γ a) (k : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface (a :: Γ) b)
-    (ρ : Env (embedCtx Γ)) :
-    evalHmM5 hw (letV e k) ρ = evalHmM5 hw (k .zero) (.cons ((mapExpr e).eval ρ) ρ) := pure_bind _ _
-
-private theorem evalHmM5_bindV {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {a b : Ty pqSig}
-    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface Γ a)
-    (k : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface (a :: Γ) b)
-    (ρ : Env (embedCtx Γ)) :
-    evalHmM5 hw (bindV c k) ρ = (evalHmM5 hw c ρ >>= fun x => evalHmM5 hw (k .zero) (.cons x ρ)) := rfl
-
-private theorem evalHmM5_ite {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {t : Ty pqSig}
-    (b : Expr pqxdhOps Γ .bool) (c d : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface Γ t)
-    (ρ : Env (embedCtx Γ)) :
-    evalHmM5 hw (.ite b c d) ρ =
-      if (mapExpr b).eval ρ = true then evalHmM5 hw c ρ else evalHmM5 hw d ρ := rfl
-
-private theorem evalHmM5_caseOptV {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {a b : Ty pqSig}
-    (e : Expr pqxdhOps Γ (.opt a)) (n : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface Γ b)
-    (s : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface (a :: Γ) b)
-    (ρ : Env (embedCtx Γ)) :
-    evalHmM5 hw (caseOptV e n s) ρ =
-      match (mapExpr e).eval ρ with | none => evalHmM5 hw n ρ | some x => evalHmM5 hw (s .zero) (.cons x ρ) := by
-  dsimp only [evalHmM5, caseOptV, mapComp, canonPrfHmacC, mapQueryComp, reSampC, wireEval]
-  cases (mapExpr e).eval ρ <;> rfl
-
-private theorem evalHmM5_caseSumV {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {a b t : Ty pqSig}
-    (e : Expr pqxdhOps Γ (.sum a b))
-    (l : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface (a :: Γ) t)
-    (r : Var (b :: Γ) b → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface (b :: Γ) t)
-    (ρ : Env (embedCtx Γ)) :
-    evalHmM5 hw (caseSumV e l r) ρ =
-      match (mapExpr e).eval ρ with
-      | .inl x => evalHmM5 hw (l .zero) (.cons x ρ)
-      | .inr y => evalHmM5 hw (r .zero) (.cons y ρ) := by
-  dsimp only [evalHmM5, caseSumV, mapComp, canonPrfHmacC, mapQueryComp, reSampC, wireEval]
-  cases (mapExpr e).eval ρ <;> rfl
-
-private theorem m5IntShadowBind_queriesLeave {S : Setup} (fp : SampFn pqPrfHmacIface)
-    {arg t : Ty pqAtomicSig}
-    (pre : Comp pqAtomicOps pqPrfHmacIface [arg, intShadowStTy, shA, (authCodec S).Q] (.prod t shA))
-    (post : Comp pqAtomicOps pqPrfHmacIface [t, arg, intShadowStTy, (authCodec S).Q]
-      (.prod (authCodec S).R intShadowStTy))
-    (xv : arg.denote) (st : HmStM5.denote) (t0 : AuthQuery S) {rem : ℕ}
-    {Mid : (t.denote × shA.denote) → ℕ → Prop}
-    {Post : ((authCodec S).R.prod HmStM5).denote → ℕ → Prop}
-    (hPre : QueriesLeave (hmP0 fp) Mid
-      (wireEval (reSampC fp (canonPrfHmacC tightWidths pre))
-        (.cons xv (.cons st.1 (.cons st.2 (.cons ((authCodec S).qenc t0) .nil))))) rem)
-    (hPost : ∀ p r', Mid p r' → QueriesLeave (hmP0 fp)
-      (fun (q0 : (authCodec S).R.denote × intShadowStTy.denote) r'' => Post (q0.1, (q0.2, p.2)) r'')
-      (wireEval (reSampC fp (canonPrfHmacC tightWidths post))
-        (.cons p.1 (.cons xv (.cons st.1 (.cons ((authCodec S).qenc t0) .nil))))) r') :
-    QueriesLeave (hmP0 fp) Post
-      (wireEval (reSampC fp (canonPrfHmacC tightWidths (shadowBindC pre post)))
-        (.cons xv (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem := by
-  dsimp only [HmStM5, intShadowStHTy]; rw [wireEval_canonHm_shadowBindC]
-  exact queriesLeave_bind hPre fun p r' hp =>
-    queriesLeave_bind (hPost p r' hp) fun q0 r'' hq0 => queriesLeave_pure _ hq0
-
-private theorem queriesLeave_canonHm_liftM5Comp1 {w : ℕ} (hw : 0 < w) {a r : Ty pqSig}
-    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface [a] r)
-    {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ (embedTy a)) (ρ : Env Γ)
-    {rem : ℕ} {Post : (embedTy r).denote → ℕ → Prop}
-    (hc : QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (evalHmM5 hw c (.cons (e.eval ρ) .nil)) rem) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post
-      (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths (liftM5Comp1 tlPrfHmac c e))) ρ) rem := by
-  rw [wireEval_canonHm_liftM5Comp1]; exact hc
-
-private theorem evalHmM5_sampleChal_queriesLeave {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)}
-    (s : PSamp) (ρ : Env (embedCtx Γ)) (rem : ℕ) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw)) (fun _ r => r = rem) (evalHmM5 hw (sampleChal s) ρ) rem :=
-  comp_queriesLeave_of_zero (hmP0 (pqBaseSampFn w hw)) wtHmPrf (hmP0_inl _) (hmP0_wt _) _
-    ((canonHmReSamp_queries_wtPrf _ _).trans (by
-      dsimp only [sampleChal, mapComp, mapSampCast]; cases s <;> rfl)) ρ rem (fun _ _ => rfl)
-
-private theorem ql_bind_prim {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {a b : Ty pqSig}
-    {c : Comp pqxdhOps pqPrimIface Γ a}
-    {k : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface (a :: Γ) b}
-    {ρ : Env (embedCtx Γ)} {rem : ℕ} {Post : (embedTy b).denote → ℕ → Prop}
-    (hk : ∀ x, x ∈ support (evalHmPrim hw c ρ) →
-      QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (evalHmM5 hw (k .zero) (.cons x ρ)) rem) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (evalHmM5 hw (bindV (liftPrimComp c) k) ρ) rem :=
-  queriesLeave_bind (evalHmPrim_queriesLeave_zero hw c ρ rem) fun x _ ⟨hr, hx⟩ => hr ▸ hk x hx
-
-private theorem ql_bind_samp {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)} {b : Ty pqSig}
-    {s : PSamp}
-    {k : Var (s.ty :: Γ) s.ty → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface (s.ty :: Γ) b}
-    {ρ : Env (embedCtx Γ)} {rem : ℕ} {Post : (embedTy b).denote → ℕ → Prop}
-    (hk : ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (evalHmM5 hw (k .zero) (.cons x ρ)) rem) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (evalHmM5 hw (bindV (sampleChal s) k) ρ) rem :=
-  queriesLeave_bind (evalHmM5_sampleChal_queriesLeave hw s ρ rem) fun x _ hr => hr ▸ hk x
-
-private theorem evalHmM5_queryHmacEval_queriesLeave {w : ℕ} (hw : 0 < w) {Γ : List (Ty pqSig)}
-    (e : Expr pqxdhOps Γ (B 24839)) (ρ : Env (embedCtx Γ)) {rem : ℕ} (hrem : 1 ≤ rem) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw)) (fun _ r => rem - 1 ≤ r)
-      (evalHmM5 hw (queryHmacEval e) ρ) rem :=
-  queriesLeave_of_bound (k := 1)
-    ((wireEval_weighted_queryBound (P := fun q => hmP0 (pqBaseSampFn w hw) q = true) wtHmPrf
-      (hmP0_inl _) (hmP0_wt _) _ _).mono ((canonHmReSamp_queries_wtPrf _ _).trans rfl).le)
-    hrem (fun _ _ _ h12 h => le_trans h h12) (fun _ _ => le_rfl)
-
-private theorem m5IntBTagChalC_wtHmPrf_le (K_on : ℕ) {Γ₁ Δ : List (Ty pqSig)} [Ext Γ₁ Δ]
-    (bSt : Var Γ₁ armBStTy) (mkK : Expr pqxdhOps Δ mkKeyTy)
-    (ad : Expr pqxdhOps Δ (B 8318)) (ct : Expr pqxdhOps Δ (B authMaxWireLen)) :
-    (mapComp tlPrfHmac (m5IntBTagChalC K_on bSt mkK ad ct (Δ := Δ))).queries wtHmPrf (fun _ => 0) ≤ 1 := by
-  simp [m5IntBTagChalC, letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-    bindV, queryHmacEval, mapComp, tlPrfHmac, Comp.queries, wtHmPrf]
-
-private theorem evalHmM5_m5IntBTagChalC_queriesLeave {w : ℕ} (hw : 0 < w) (K_on : ℕ)
-    {Γ₁ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] (bSt : Var Γ₁ armBStTy) (mkK : Expr pqxdhOps Δ mkKeyTy)
-    (ad : Expr pqxdhOps Δ (B 8318)) (ct : Expr pqxdhOps Δ (B authMaxWireLen))
-    (ρ : Env (embedCtx Δ)) {rem : ℕ} (hrem : 1 ≤ rem) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw)) (fun _ r => rem - 1 ≤ r)
-      (evalHmM5 hw (m5IntBTagChalC K_on bSt mkK ad ct (Δ := Δ)) ρ) rem :=
-  queriesLeave_of_bound (k := 1)
-    ((wireEval_weighted_queryBound (P := fun q => hmP0 (pqBaseSampFn w hw) q = true) wtHmPrf
-      (hmP0_inl _) (hmP0_wt _) _ _).mono
-      ((canonHmReSamp_queries_wtPrf _ _).trans_le (m5IntBTagChalC_wtHmPrf_le K_on bSt mkK ad ct)))
-    hrem (fun _ _ _ h12 h => le_trans h h12) (fun _ _ => le_rfl)
-
-attribute [local irreducible] evalHmPrim evalHmM5
-
-private theorem m5IntASendTailHC_queriesLeave {w : ℕ} (hw : 0 < w) (K_on onUsed recvRem chalRem rem : ℕ)
+private theorem compQL_m5IntASendTailHC (K_on onUsed recvRem chalRem rem : ℕ)
     {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
     (p : Var Γ₁ preparedM5SendTy) (mst : Var Γ₂ authM5StateTy) (aSt : Var Γ₃ armAStTy)
-    (sh : Var Γ₄ idealShadowTy) (ρ : Env (embedCtx Δ)) (hOnK : onUsed < K_on)
-    (hInv : M5ArmInv onUsed chalRem (.inl (ρ.get (embedVar (Ext.wk aSt)))))
-    (hRem : m5ArmPendLen (.inl (ρ.get (embedVar (Ext.wk aSt)))) + recvRem + chalRem ≤ rem) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw))
+    (sh : Var Γ₄ idealShadowTy) (ρ : Env Δ) (hOnK : onUsed < K_on)
+    (hInv : M5ArmInv onUsed chalRem (.inl (ρ.get (Ext.wk aSt))))
+    (hRem : m5ArmPendLen (.inl (ρ.get (Ext.wk aSt))) + recvRem + chalRem ≤ rem) :
+    CompQL isHmQLeg (m5IntASendTailHC K_on p mst aSt sh (Δ := Δ)) ρ
       (fun rsh r => ∃ chalRem',
         M5ArmInv (onUsed + 1) chalRem' (.inl rsh.1.2) ∧
-        m5ArmPendLen (.inl rsh.1.2) + recvRem + chalRem' ≤ r)
-      (evalHmM5 hw (m5IntASendTailHC K_on p mst aSt sh (Δ := Δ)) ρ) rem := by
-  let a0 := ρ.get (embedVar (Ext.wk aSt))
+        m5ArmPendLen (.inl rsh.1.2) + recvRem + chalRem' ≤ r) rem := by
+  let a0 := ρ.get (Ext.wk aSt)
   have hInv0 : M5ArmInv onUsed chalRem (.inl a0) := hInv
   have hRem0 : a0.2.2.2.2.2.2.1.length + recvRem + chalRem ≤ rem := hRem
   have hChalLt : a0.2.2.2.2.2.1.length < K_on := lt_of_le_of_lt hInv0.2.2.1 hOnK
-  unfold m5IntASendTailHC; rw [evalHmM5_ite]; split_ifs
-  · refine ql_bind_samp hw fun _ => ql_bind_samp hw fun _ => ql_bind_prim hw fun sp? _ => ?_
-    rw [evalHmM5_caseOptV]; dsimp_eval
-    cases sp? with
-    | none =>
-      dsimp only; rw [evalHmM5_ret]; dsimp_eval
-      exact queriesLeave_pure _ ⟨chalRem, m5ArmInv_mono_on (Nat.le_succ _) hInv0, hRem0⟩
-    | some sp =>
-      dsimp only; rw [evalHmM5_letV, evalHmM5_letV]
-      refine ql_bind_prim hw fun ep hep => ?_
-      have hEnc := support_hmEncPreC K_on hw _ _ ep hep
-        (by dsimp only [armAMuSt]; dsimp_eval; exact hInv0.2.1)
-        (by dsimp only [armAMuSt]; dsimp_eval; exact hChalLt)
-      dsimp only [armAJt, armAMuSt] at hEnc; dsimp_eval_at hEnc
-      rw [evalHmM5_bindV, evalHmM5_caseSumV]; dsimp_eval
-      refine queriesLeave_bind
-        (Mid := fun (ctSt : (embedTy (.prod (.opt (B authMaxWireLen)) muStTy)).denote) r5 =>
-          ∃ cr, M5ArmInv (onUsed + 1) cr (.inl (a0.1, (a0.2.1, (a0.2.2.1, (a0.2.2.2.1, ctSt.2))))) ∧
-            ctSt.2.2.2.1.length + recvRem + cr ≤ r5)
-        ?_ fun ctSt r5 ⟨cr, hI5, hR5⟩ => ?_
-      · rcases ep with ⟨ct?, mst'⟩ | ⟨⟨i', r', ad', ct', st1⟩, tag?⟩
-        · dsimp only; rw [evalHmM5_ret]; dsimp_eval
-          refine queriesLeave_pure _ ⟨chalRem, ⟨hInv0.1, hEnc.1,
+  dsimp only [m5IntASendTailHC]
+  refine CompQL.of_ite (fun _ => ?_) (fun _ => CompQL.of_bindV_prim fun _ => CompQL.of_ret ?_)
+  · refine CompQL.of_bindV_sample fun _ => CompQL.of_bindV_sample fun _ =>
+      CompQL.of_bindV_prim fun _ => CompQL.of_caseOptV (fun _ => CompQL.of_ret ?_) (fun _ _ => ?_)
+    · eval_env
+      exact ⟨chalRem, m5ArmInv_mono_on (Nat.le_succ _) hInv0, hRem0⟩
+    · refine CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ => ?_
+      refine CompQL.of_bindV ((compQL_hmEncPreC K_on _ _ ?_ ?_).of_liftPrim _ _)
+        fun ep r1 ⟨hr1, hEnc⟩ => ?_
+      · dsimp only [armAMuSt]
+        eval_env
+        exact hInv0.2.1
+      · dsimp only [armAMuSt]
+        eval_env
+        exact hChalLt
+      subst r1
+      dsimp only [armAJt, armAMuSt, v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hEnc
+      refine CompQL.of_bindV
+        (Mid := fun (ctSt : (Option Bytes) × muStTy.denote) r5 => ∃ cr,
+          M5ArmInv (onUsed + 1) cr (.inl (a0.1, (a0.2.1, (a0.2.2.1, (a0.2.2.2.1, ctSt.2))))) ∧
+          ctSt.2.2.2.1.length + recvRem + cr ≤ r5)
+        ?_ fun ctSt r5 ⟨cr, hI5, hR5⟩ => CompQL.of_caseOptV
+          (fun _ => CompQL.of_ret ?_) (fun _ _ => CompQL.of_bindV_prim fun _ => CompQL.of_ret ?_)
+      · refine CompQL.of_caseSumV (fun res hres => CompQL.of_ret ?_) (fun ctTag hct => ?_)
+        · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hres ⊢
+          rw [hres] at hEnc
+          refine ⟨chalRem, ⟨hInv0.1, hEnc.1,
             le_trans hEnc.2.2.2.1 (Nat.succ_le_succ hInv0.2.2.1), fun hc0 => ?_⟩,
-            by rw [hEnc.2.2.2.2]; exact hRem0⟩
+            hEnc.2.2.2.2.symm ▸ hRem0⟩
           obtain ⟨ek, hek, hrk, ec, hec, heq⟩ := hInv0.2.2.2 hc0
           exact ⟨ek, hEnc.2.1 ek hek, hrk, ec, hEnc.2.2.1 ec hec, heq⟩
-        · dsimp only; rw [evalHmM5_bindV, evalHmM5_caseOptV]; dsimp_eval
-          refine queriesLeave_bind
-            (Mid := fun (_tVal : (embedTy (B 32)).denote) rBud =>
-              ∃ cr, cr ≤ 1 ∧ st1.2.2.1.length + recvRem + cr ≤ rBud ∧
-                (cr = 0 → ∃ ek ∈ st1.1, ek.2.1 = a0.1 ∧ (ek.1 = i' ∨ ∃ ec ∈ st1.2.1, ec.1 = ek.1)))
+        · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hct
+          rw [hct] at hEnc
+          rcases ctTag with ⟨⟨i', r', ad', ct', st1⟩, tag?⟩
+          refine CompQL.of_bindV
+            (Mid := fun _ rBud => ∃ cr, cr ≤ 1 ∧ st1.2.2.1.length + recvRem + cr ≤ rBud ∧
+              (cr = 0 → ∃ ek ∈ st1.1, ek.2.1 = a0.1 ∧
+                (ek.1 = i' ∨ ∃ ec ∈ st1.2.1, ec.1 = ek.1)))
             ?_ fun tVal rBud ⟨cr, hcr1, hcrB, hcr0⟩ => ?_
-          · cases tag? with
-            | none =>
-              dsimp only
-              have hrjt : r' = a0.1 := hEnc.2.2.2.2.2.2 rfl
+          · refine CompQL.of_caseOptV (fun hnone => ?_) (fun _ _ => CompQL.of_ret ?_)
+            · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hnone
+              have hrjt : r' = a0.1 := hEnc.2.2.2.2.2.2 hnone
               obtain ⟨mk, hMemI⟩ := hEnc.2.2.1
               have hChal1 : chalRem = 1 := by
                 by_cases hc0 : chalRem = 0
-                · exfalso; obtain ⟨ek, hek0, hrk, ec, hec0, heq⟩ := hInv0.2.2.2 hc0
+                · exfalso
+                  obtain ⟨ek, hek0, hrk, ec, hec0, heq⟩ := hInv0.2.2.2 hc0
                   exact hEnc.2.2.2.1 ec hec0
                     (heq.trans (hEnc.1.2 ek (hEnc.2.1 ek hek0) (i', (r', mk)) hMemI (hrk.trans hrjt.symm)))
-                · have := hInv0.1; omega
-              exact queriesLeave_mono (evalHmM5_queryHmacEval_queriesLeave hw _ _ (by omega))
-                fun _ rBud hrB => ⟨0, Nat.zero_le 1, by
-                  rw [hEnc.2.2.2.2.2.1]
-                  have h1 : a0.2.2.2.2.2.2.1.length + recvRem + 1 ≤ rem := hChal1 ▸ hRem0
-                  change a0.2.2.2.2.2.2.1.length + recvRem + 0 ≤ rBud; omega,
-                  fun _ => ⟨(i', (r', mk)), hMemI, hrjt, Or.inl rfl⟩⟩
-            | some tSome =>
-              dsimp only; rw [evalHmM5_ret]; dsimp_eval
-              exact queriesLeave_pure _ ⟨chalRem, hInv0.1, by rw [hEnc.2.2.2.2.2.1]; exact hRem0,
-                fun hc0 => by
-                  obtain ⟨ek, hek0, hrk, ec, hec0, heq⟩ := hInv0.2.2.2 hc0
-                  exact ⟨ek, hEnc.2.1 ek hek0, hrk, Or.inr ⟨ec, hEnc.2.2.2.2.1 ▸ hec0, heq⟩⟩⟩
-          · rw [evalHmM5_liftPrim]
-            refine queriesLeave_mono (evalHmPrim_queriesLeave_zero hw _ _ rBud) fun ctSt r' ⟨hr', hctSt⟩ => ?_
-            subst r'
-            obtain ⟨hKeq, ⟨e0, hCeq, he0i⟩, hPlen⟩ := by
-              have h := support_encPostC K_on hw _ _ ctSt hctSt; dsimp_eval_at h; exact h
-            refine ⟨cr, ⟨hcr1, hKeq ▸ hEnc.1,
-              by rw [hCeq, List.length_cons, hEnc.2.2.2.2.1]; exact Nat.succ_le_succ hInv0.2.2.1,
-              fun hc0 => ?_⟩, by omega⟩
+                · have := hInv0.1
+                  omega
+              dsimp only [queryHmacEval, CompQL, isHmQLeg, ↓reduceIte]
+              refine ⟨by omega, fun _ => ⟨0, Nat.zero_le 1, ?_,
+                fun _ => ⟨(i', (r', mk)), hMemI, hrjt, Or.inl rfl⟩⟩⟩
+              rw [hEnc.2.2.2.2.2.1]
+              have h1 : (ρ.get (Ext.wk aSt)).2.2.2.2.2.2.1.length + recvRem + 1 ≤ rem := hChal1 ▸ hRem0
+              omega
+            · refine ⟨chalRem, hInv0.1, hEnc.2.2.2.2.2.1.symm ▸ hRem0, fun hc0 => ?_⟩
+              obtain ⟨ek, hek0, hrk, ec, hec0, heq⟩ := hInv0.2.2.2 hc0
+              exact ⟨ek, hEnc.2.1 ek hek0, hrk, Or.inr ⟨ec, hEnc.2.2.2.2.1 ▸ hec0, heq⟩⟩
+          · refine CompQL.mono ((compQL_encPostC K_on _ _ rBud).of_liftPrim _ _)
+              fun ctSt r' ⟨hr', hKeq, ⟨e0, hCeq, he0i⟩, hPlen⟩ => ?_
+            subst hr'
+            dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ]
+              at hKeq hCeq he0i hPlen
+            have hLenC : ctSt.2.2.1.length ≤ onUsed + 1 := by
+              rw [hCeq, List.length_cons, hEnc.2.2.2.2.1]
+              exact Nat.succ_le_succ hInv0.2.2.1
+            refine ⟨cr, ⟨hcr1, hKeq ▸ hEnc.1, hLenC, fun hc0 => ?_⟩, by omega⟩
             obtain ⟨ek, hek, hrk, hOr⟩ := hcr0 hc0
             refine ⟨ek, hKeq.symm ▸ hek, hrk, ?_⟩
             rcases hOr with rfl | ⟨ec, hec, heq⟩
             · exact ⟨e0, hCeq.symm ▸ List.mem_cons_self, he0i⟩
             · exact ⟨ec, hCeq.symm ▸ List.mem_cons_of_mem _ hec, heq⟩
-      · rw [evalHmM5_caseOptV]; dsimp_eval
-        cases ctSt.1 with
-        | none => dsimp only; rw [evalHmM5_ret]; dsimp_eval; exact queriesLeave_pure _ ⟨cr, hI5, hR5⟩
-        | some _ =>
-          dsimp only; refine ql_bind_prim hw fun _ _ => ?_
-          rw [evalHmM5_ret]; dsimp_eval; exact queriesLeave_pure _ ⟨cr, hI5, hR5⟩
-  · refine ql_bind_prim hw fun _ _ => ?_
-    rw [evalHmM5_ret]; dsimp_eval
-    exact queriesLeave_pure _ ⟨chalRem, m5ArmInv_mono_on (Nat.le_succ _) hInv0, hRem0⟩
+      all_goals
+        dsimp only [armAMk, armAJt, armASendKeys, armASaltKeys, armANextKey, m5ArmPendLen]
+        eval_env
+        exact ⟨cr, hI5, hR5⟩
+  · eval_env
+    exact ⟨chalRem, m5ArmInv_mono_on (Nat.le_succ _) hInv0, hRem0⟩
 
-private theorem m5IntSSendTailHC_queriesLeave {w : ℕ} (hw : 0 < w) (onUsed recvRem chalRem rem : ℕ)
+private theorem compQL_m5IntSSendTailHC (onUsed recvRem chalRem rem : ℕ)
     {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
     (p : Var Γ₁ preparedM5SendTy) (mst : Var Γ₂ authM5StateTy) (sSt : Var Γ₃ armSStTy)
-    (sh : Var Γ₄ idealShadowTy) (ρ : Env (embedCtx Δ))
-    (hInv : M5ArmInv onUsed chalRem (.inr (.inl (ρ.get (embedVar (Ext.wk sSt))))))
+    (sh : Var Γ₄ idealShadowTy) (ρ : Env Δ)
+    (hInv : M5ArmInv onUsed chalRem (.inr (.inl (ρ.get (Ext.wk sSt)))))
     (hRem : recvRem + chalRem ≤ rem) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw))
+    CompQL isHmQLeg (m5IntSSendTailHC p mst sSt sh (Δ := Δ)) ρ
       (fun rsh r => ∃ chalRem',
-        M5ArmInv (onUsed + 1) chalRem' (.inr (.inl rsh.1.2)) ∧ recvRem + chalRem' ≤ r)
-      (evalHmM5 hw (m5IntSSendTailHC p mst sSt sh (Δ := Δ)) ρ) rem := by
-  let s0 := ρ.get (embedVar (Ext.wk sSt))
+        M5ArmInv (onUsed + 1) chalRem' (.inr (.inl rsh.1.2)) ∧ recvRem + chalRem' ≤ r) rem := by
+  let s0 := ρ.get (Ext.wk sSt)
   have hInv0 : chalRem ≤ 1 ∧ (s0.2.1 ≤ s0.1 → chalRem = 1) := hInv
   have hInvSucc : chalRem ≤ 1 ∧ (s0.2.1 + 1 ≤ s0.1 → chalRem = 1) :=
     ⟨hInv0.1, fun hle => hInv0.2 (Nat.le_of_succ_le hle)⟩
-  unfold m5IntSSendTailHC; rw [evalHmM5_letV, evalHmM5_letV, evalHmM5_bindV]
-  refine queriesLeave_bind (Mid := fun _ r => r = rem) ?_ fun _ r1 hr1 => ?_
-  · rw [evalHmM5_ite]; split_ifs
-    · exact ql_bind_samp hw fun _ => ql_bind_samp hw fun _ => by rw [evalHmM5_ret]; exact queriesLeave_pure _ rfl
-    · exact ql_bind_prim hw fun _ _ => ql_bind_prim hw fun _ _ => by rw [evalHmM5_ret]; exact queriesLeave_pure _ rfl
-  subst r1
-  refine ql_bind_prim hw fun sp? _ => ?_
-  rw [evalHmM5_caseOptV]; dsimp_eval
-  cases sp? with
-  | none => dsimp only; rw [evalHmM5_ret]; dsimp_eval; exact queriesLeave_pure _ ⟨chalRem, hInvSucc, hRem⟩
-  | some sp =>
-    dsimp only; rw [evalHmM5_letV, evalHmM5_ite]
-    cases (mapExpr _).eval _ <;> simp only [Bool.false_eq_true, ↓reduceIte]
-    · exact ql_bind_prim hw fun _ _ => ql_bind_prim hw fun _ _ => ql_bind_prim hw fun _ _ => by
-        rw [evalHmM5_ret]; dsimp_eval; exact queriesLeave_pure _ ⟨chalRem, hInvSucc, hRem⟩
-    · refine ql_bind_samp hw fun _ => ql_bind_prim hw fun _ _ => ?_
-      rw [evalHmM5_bindV, evalHmM5_ite]
-      refine queriesLeave_bind
-        (Mid := fun (_ : (embedTy (B authMaxWireLen)).denote) r5 =>
-          ∃ cr, cr ≤ 1 ∧ (s0.2.1 + 1 ≤ s0.1 → cr = 1) ∧ recvRem + cr ≤ r5)
-        ?_ fun _ r5 ⟨cr, hcr1, hcrImp, hcrR⟩ =>
-          ql_bind_prim hw fun _ _ => by rw [evalHmM5_ret]; dsimp_eval; exact queriesLeave_pure _ ⟨cr, ⟨hcr1, hcrImp⟩, hcrR⟩
-      cases (mapExpr _).eval _ <;> simp only [Bool.false_eq_true, ↓reduceIte]
-      · rw [evalHmM5_ite]
-        cases heqCond : (mapExpr _).eval _ <;> simp only [Bool.false_eq_true, ↓reduceIte]
-        · rw [evalHmM5_ret]; exact queriesLeave_pure _ ⟨chalRem, hInvSucc.1, hInvSucc.2, hRem⟩
-        · have heq' : s0.2.1 = s0.1 := by
-            dsimp only [natEq, armSSendCount, armSSIdx] at heqCond
-            dsimp_eval_at heqCond; exact of_decide_eq_true heqCond
-          have hc1 : chalRem = 1 := hInv0.2 heq'.le
-          rw [evalHmM5_bindV]
-          refine queriesLeave_bind (evalHmM5_queryHmacEval_queriesLeave hw _ _ (by omega)) fun _ _ hr5 => ?_
-          rw [evalHmM5_ret]
-          exact queriesLeave_pure _ ⟨0, Nat.zero_le 1,
-            fun hle => absurd hle (by rw [heq']; exact Nat.not_succ_le_self _), by omega⟩
-      · exact ql_bind_samp hw fun _ => by erw [evalHmM5_ret]; exact queriesLeave_pure _ ⟨chalRem, hInvSucc.1, hInvSucc.2, hRem⟩
+  dsimp only [m5IntSSendTailHC]
+  refine CompQL.of_letV fun _ _ => CompQL.of_letV fun sc' hsc' => ?_
+  dsimp only [armSSendCount, v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hsc'
+  refine CompQL.of_bindV (Mid := fun _ r => r = rem)
+    (CompQL.of_ite
+      (fun _ => CompQL.of_bindV_sample fun _ => CompQL.of_bindV_sample fun _ => CompQL.of_ret rfl)
+      (fun _ => CompQL.of_bindV_prim fun _ => CompQL.of_bindV_prim fun _ => CompQL.of_ret rfl))
+    fun _ r hr => ?_
+  subst r
+  refine CompQL.of_bindV_prim fun _ => CompQL.of_caseOptV (fun _ => CompQL.of_ret ?_) (fun _ _ => ?_)
+  · dsimp only [armSMk, armSSIdx]
+    eval_env
+    rw [hsc']
+    exact ⟨chalRem, hInvSucc, hRem⟩
+  · refine CompQL.of_letV fun _ _ => CompQL.of_ite (fun _ => ?_) (fun _ => ?_)
+    · refine CompQL.of_bindV_sample fun _ => CompQL.of_bindV_prim fun _ =>
+        CompQL.of_bindV
+          (Mid := fun _ r5 => ∃ cr, cr ≤ 1 ∧ (s0.2.1 + 1 ≤ s0.1 → cr = 1) ∧ recvRem + cr ≤ r5)
+          ?_ fun _ r5 ⟨cr, hcr1, hcrImp, hcrR⟩ => CompQL.of_bindV_prim fun _ => CompQL.of_ret ?_
+      · refine CompQL.of_ite
+          (fun _ => CompQL.of_bindV_sample fun _ => CompQL.of_ret ⟨chalRem, hInvSucc.1, hInvSucc.2, hRem⟩)
+          (fun _ => CompQL.of_ite (fun heqCond => ?_)
+            (fun _ => CompQL.of_ret ⟨chalRem, hInvSucc.1, hInvSucc.2, hRem⟩))
+        dsimp only [natEq, armSSendCount, armSSIdx, v, Ext.wk, Expr.eval, Env.get, env_get_zero,
+          env_get_succ] at heqCond
+        have heq' : s0.2.1 = s0.1 := of_decide_eq_true heqCond
+        have hc1 : chalRem = 1 := hInv0.2 heq'.le
+        refine CompQL.of_bindV (Mid := fun _ r' => r' = rem - 1) ?_ fun _ r' hr' => ?_
+        · dsimp only [queryHmacEval, CompQL, isHmQLeg, ↓reduceIte]
+          exact ⟨by omega, fun _ => rfl⟩
+        · subst hr'
+          exact CompQL.of_ret ⟨0, Nat.zero_le 1,
+            fun hle => absurd (heq' ▸ hle) (Nat.not_succ_le_self _), by omega⟩
+      · dsimp only [armSMk, armSSIdx]
+        eval_env
+        rw [hsc']
+        exact ⟨cr, ⟨hcr1, hcrImp⟩, hcrR⟩
+    · refine CompQL.of_bindV_prim fun _ => CompQL.of_bindV_prim fun _ =>
+        CompQL.of_bindV_prim fun _ => CompQL.of_ret ?_
+      dsimp only [armSMk, armSSIdx]
+      eval_env
+      rw [hsc']
+      exact ⟨chalRem, hInvSucc, hRem⟩
 
-section SyncPostWrap
-attribute [local irreducible] syncM5ShadowRespC
+attribute [local irreducible] m5IntASendTailHC m5IntSSendTailHC
 
-private theorem m5IntSyncPost_queriesLeave {S : Setup} {w : ℕ} (hw : 0 < w) (K_cap : ℕ)
-    {arg : Ty pqAtomicSig} (v1 : (embedTy RSIntArm).denote) (xv : arg.denote)
-    (st1 : intShadowStTy.denote) (t0 : AuthQuery S) (r : ℕ)
-    {Post : ((authCodec S).R.denote × intShadowStTy.denote) → ℕ → Prop}
-    (hP : ∀ r0 : (authCodec S).R.denote × intShadowStTy.denote, r0.2.2 = v1.2 → Post r0 r) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post
-      (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths
-        (.bind (syncM5ShadowRespC K_cap (.fst .v0) (.snd (.fst .v2)))
-          (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v1)))))))
-        (.cons v1 (.cons xv (.cons st1 (.cons ((authCodec S).qenc t0) .nil))))) r := by
-  refine comp_queriesLeave_of_zero (hmP0 (pqBaseSampFn w hw)) wtHmPrf (hmP0_inl _) (hmP0_wt _)
-    _ ?_ _ r (fun q0 hq0 => ?_)
-  · refine (canonHmReSamp_queries_wtPrf _ _).trans ?_
-    exact Nat.add_eq_zero_iff.mpr ⟨syncM5ShadowRespC_queries_zero (I := pqPrfHmacIface)
-      wtHmPrf (fun _ => 0) K_cap (.fst .v0) (.snd (.fst .v2)), rfl⟩
-  · obtain ⟨_, -, hq1⟩ := support_wireEval_canonHm_bind (pqBaseSampFn w hw) hq0
-    have hqEq := support_wireEval_canonHm_ret (pqBaseSampFn w hw) hq1; subst hqEq; exact hP _ rfl
-
-end SyncPostWrap
-
-private theorem m5IntSendHC_queriesLeave {S : Setup} {b : QueryBudget} {w : ℕ} (hw : 0 < w)
+private theorem compQL_m5IntSendHC {S : Setup} {b : QueryBudget}
     (opk : Bool) (onUsed recvRem chalRem rem : ℕ) (st : HmStM5.denote) (xv : authSendQAtomicTy.denote)
     (hInv : M5ArmInv onUsed chalRem st.1.2) (hRem : m5PendLen st + recvRem + chalRem ≤ rem)
     (hOnK : onUsed < (AuthKindFuels.ofBudget S b).K_on) :
     let F := AuthKindFuels.ofBudget S b
-    QueriesLeave (hmP0 (pqBaseSampFn w hw))
-      (fun (v1 : (embedTy RSIntArm).denote × shA.denote) r =>
-        ∃ chalRem', M5ArmInv (onUsed + 1) chalRem' v1.1.2 ∧ m5ArmPendLen v1.1.2 + recvRem + chalRem' ≤ r)
-      (evalHmM5 hw (m5IntSendHC S F opk) (.cons (((st.1.1.1, st.1.2), xv), st.2) .nil)) rem := by
-  intro F; unfold m5IntSendHC; iterate 5 rw [evalHmM5_letV]
-  rw [evalHmM5_ite]; cases (mapExpr _).eval _ <;> simp only [Bool.false_eq_true, ↓reduceIte]
-  · refine ql_bind_prim hw fun p? _ => ?_
-    rw [evalHmM5_caseOptV]; dsimp_eval
-    cases p? with
-    | none =>
-      dsimp only; rw [evalHmM5_ret]
-      refine queriesLeave_pure _ ⟨chalRem, ?_, ?_⟩
-      · dsimp only [mapExpr, Expr.eval]; exact (m5ArmInv_bumpSendCount _ _ (by dsimp_eval; exact hInv)).1
-      · dsimp only [mapExpr, Expr.eval]
-        rw [(m5ArmInv_bumpSendCount _ _ (by dsimp_eval; exact hInv)).2]
-        dsimp only [m5PendLen] at hRem; dsimp_eval; exact hRem
-    | some p =>
-      dsimp only; rw [evalHmM5_caseSumV]; dsimp_eval; dsimp only [m5PendLen] at hRem
-      rcases harm : st.1.2 with aSt | sb
-      · rw [harm] at hInv hRem; dsimp only; rw [evalHmM5_bindV]
-        refine queriesLeave_bind
-          (m5IntASendTailHC_queriesLeave hw F.K_on onUsed recvRem chalRem rem _ _ _ _ _ hOnK hInv hRem)
-          fun _ _ ⟨cr, hI2, hR2⟩ => by rw [evalHmM5_ret]; dsimp_eval; exact queriesLeave_pure _ ⟨cr, hI2, hR2⟩
-      · dsimp only; rw [evalHmM5_caseSumV]; dsimp_eval
-        rcases sb with sSt | bSt
-        · rw [harm] at hInv hRem; dsimp only; rw [evalHmM5_bindV]
-          refine queriesLeave_bind
-            (m5IntSSendTailHC_queriesLeave hw onUsed recvRem chalRem rem _ _ _ _ _ hInv
-              (by simpa [m5ArmPendLen] using hRem))
-            fun _ _ ⟨cr, hI2, hR2⟩ => by
-              rw [evalHmM5_ret]; dsimp_eval; exact queriesLeave_pure _ ⟨cr, hI2, by simpa [m5ArmPendLen] using hR2⟩
-        · rw [harm] at hInv hRem; dsimp only
-          exact ql_bind_prim hw fun _ _ => by rw [evalHmM5_ret]; dsimp_eval; exact queriesLeave_pure _ ⟨chalRem, hInv, hRem⟩
-  · rw [evalHmM5_ret]
-    refine queriesLeave_pure _ ⟨chalRem, ?_, ?_⟩
-    · dsimp only [mapExpr, Expr.eval]; exact (m5ArmInv_bumpSendCount _ _ (by dsimp_eval; exact hInv)).1
-    · dsimp only [mapExpr, Expr.eval]
-      rw [(m5ArmInv_bumpSendCount _ _ (by dsimp_eval; exact hInv)).2]
-      dsimp only [m5PendLen] at hRem; dsimp_eval; exact hRem
-
-section SendArmWrap
-attribute [local irreducible] m5IntSendHC syncM5ShadowRespC
-
-private theorem m5IntSendArmHC_queriesLeave {S : Setup} {b : QueryBudget} {w : ℕ} (hw : 0 < w)
-    (opk : Bool) (onUsed recvRem chalRem rem : ℕ) (st : HmStM5.denote) (t0 : AuthQuery S)
-    (hInv : M5ArmInv onUsed chalRem st.1.2) (hRem : m5PendLen st + recvRem + chalRem ≤ rem)
-    (hOnLt : isGameKind (authGame S) 0 (.inr t0) = true → onUsed < min b.q_on b.q_total)
-    (hKind0 : isGameKind (authGame S) 0 (.inr t0) = true) (hNotRecv : ¬isAuthRecvQuery (.inr t0))
-    (xv : authSendQAtomicTy.denote) :
-    let F := AuthKindFuels.ofBudget S b
-    QueriesLeave (hmP0 (pqBaseSampFn w hw))
-      (fun (p : ((authCodec S).R.prod HmStM5).denote) r => ∃ chalRem',
-        M5ArmInv (onUsed + if isGameKind (authGame S) 0 (.inr t0) then 1 else 0) chalRem' p.2.1.2 ∧
-        m5PendLen p.2 + (recvRem - if isAuthRecvQuery (.inr t0) then 1 else 0) + chalRem' ≤ r)
-      (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths (m5IntSendArmHC S F opk)))
-        (.cons xv (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem := by
+    CompQL isHmQLeg (m5IntSendHC S F opk) (.cons (((st.1.1.1, st.1.2), xv), st.2) .nil)
+      (fun v1 r => ∃ chalRem',
+        M5ArmInv (onUsed + 1) chalRem' v1.1.2 ∧ m5ArmPendLen v1.1.2 + recvRem + chalRem' ≤ r) rem := by
   intro F
-  have hOnK : onUsed < F.K_on := by dsimp only [F]; rw [AuthKindFuels.K_on_eq_M_on]; exact hOnLt hKind0
-  have hKindEq : (if isGameKind (authGame S) 0 (.inr t0) then 1 else 0) = 1 := by simp [hKind0]
-  have hRecvEq : (if isAuthRecvQuery (.inr t0) then 1 else 0) = 0 := by simp [hNotRecv]
-  have hDef : m5IntSendArmHC S F opk =
-      shadowBindC (t := embedTy RSIntArm)
-        (liftM5Comp1 tlPrfHmac (m5IntSendHC S F opk)
-          (.pair (.pair (.pair (.fst (.fst .v1)) (.snd .v1)) .v0) .v2))
-        (.bind (syncM5ShadowRespC F.K_cap (.fst .v0) (.snd (.fst .v2)))
-          (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v1))))) := rfl
-  rw [hDef]
-  refine m5IntShadowBind_queriesLeave (pqBaseSampFn w hw) _ _ xv st t0
-    (Mid := fun (v1 : (embedTy RSIntArm).denote × shA.denote) r =>
-      ∃ chalRem', M5ArmInv (onUsed + 1) chalRem' v1.1.2 ∧ m5ArmPendLen v1.1.2 + recvRem + chalRem' ≤ r)
-    (queriesLeave_canonHm_liftM5Comp1 hw (m5IntSendHC S F opk) _ _
-      (m5IntSendHC_queriesLeave hw opk onUsed recvRem chalRem rem st xv hInv hRem hOnK))
-    fun v1 r ⟨cr, hI1, hR1⟩ =>
-      m5IntSyncPost_queriesLeave hw F.K_cap v1.1 xv st.1 t0 r fun q0 hq =>
-        ⟨cr, by rw [hKindEq, hq]; exact hI1,
-          by rw [hRecvEq, Nat.sub_zero]; dsimp only [m5PendLen]; rw [hq]; exact hR1⟩
+  dsimp only [m5IntSendHC]
+  refine CompQL.of_letV fun _ _ => CompQL.of_letV fun arm harm =>
+    CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ => ?_
+  dsimp only [Expr.eval, Env.get, env_get_zero, env_get_succ] at harm
+  dsimp only [m5PendLen] at hRem
+  have hBump : ∀ {Γ : List (Ty pqSig)} (e : Expr pqxdhOps Γ intArmStateTy) (ρ : Env Γ),
+      e.eval ρ = st.1.2 →
+      ∃ cr, M5ArmInv (onUsed + 1) cr ((bumpSendCountIfSE e).eval ρ) ∧
+        m5ArmPendLen ((bumpSendCountIfSE e).eval ρ) + recvRem + cr ≤ rem := fun e ρ he => by
+    have hb := m5ArmInv_bumpSendCount e ρ (he.symm ▸ hInv)
+    refine ⟨chalRem, hb.1, ?_⟩
+    rw [hb.2, he]
+    exact hRem
+  refine CompQL.of_ite
+    (fun _ => CompQL.of_ret (hBump _ _ (by
+      eval_env
+      exact harm)))
+    (fun _ => CompQL.of_bindV_prim fun _ =>
+      CompQL.of_caseOptV
+        (fun _ => CompQL.of_ret (hBump _ _ (by
+          eval_env
+          exact harm)))
+        (fun _ _ => CompQL.of_caseSumV (fun aSt ha => ?_)
+          (fun sb hsb => CompQL.of_caseSumV (fun sSt hs => ?_) (fun bSt hb => ?_))))
+  · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at ha
+    rw [harm] at ha
+    rw [ha] at hInv hRem
+    exact CompQL.of_bindV
+      (compQL_m5IntASendTailHC F.K_on onUsed recvRem chalRem rem _ _ _ _ _ hOnK hInv hRem)
+      fun _ _ h => CompQL.of_ret h
+  · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hsb hs
+    rw [hs, harm] at hsb
+    rw [hsb] at hInv hRem
+    exact CompQL.of_bindV (compQL_m5IntSSendTailHC onUsed recvRem chalRem rem _ _ _ _ _ hInv
+      (by simpa [m5ArmPendLen] using hRem))
+      fun _ _ ⟨cr, hI, hR⟩ => CompQL.of_ret (by
+        dsimp only [m5ArmPendLen]
+        eval_env
+        exact ⟨cr, hI, by simpa using hR⟩)
+  · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hsb hb
+    rw [hb, harm] at hsb
+    rw [hsb] at hInv hRem
+    exact CompQL.of_bindV_prim fun _ => CompQL.of_ret ⟨chalRem, hInv, hRem⟩
 
-end SendArmWrap
-
-private theorem support_evalHmPrim_ret_snd {w : ℕ} {hw : 0 < w} {Γ : List (Ty pqSig)} {a b : Ty pqSig}
-    {e₁ : Expr pqxdhOps Γ a} {e₂ : Expr pqxdhOps Γ b} {ρ : Env (embedCtx Γ)}
-    {res : (embedTy (.prod a b)).denote}
-    (h : res ∈ support (evalHmPrim hw (.ret (.pair e₁ e₂)) ρ)) : res.2 = (mapExpr e₂).eval ρ :=
-  (congrArg Prod.snd (support_evalHmPrim_ret h)).trans (mapExpr_pair_snd e₁ e₂ ρ)
-
-private theorem support_m5IntARecvSchedC {w : ℕ} (hw : 0 < w) (K_on K_ro : ℕ)
+private theorem compQL_m5IntARecvSchedC (K_on K_ro : ℕ)
     {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
     (mst : Var Γ₁ authM5StateTy) (p : Var Γ₂ preparedM5RecvTy) (aSt : Var Γ₃ armAStTy)
-    (ρ : Env (embedCtx Δ))
-    {res : (embedTy (.prod m5RecvSchedResTy armAStTy)).denote}
-    (hres : res ∈ support (evalHmPrim hw (m5IntARecvSchedC K_on K_ro mst p aSt (Δ := Δ)) ρ)) :
-    let a0 := ρ.get (embedVar (Ext.wk aSt))
-    MuKeysOK a0.2.2.2.2.1 →
+    (ρ : Env Δ) {rem : ℕ} (hOK : MuKeysOK (ρ.get (Ext.wk aSt)).2.2.2.2.1) :
+    let a0 := ρ.get (Ext.wk aSt)
+    CompQL (fun _ => false) (m5IntARecvSchedC K_on K_ro mst p aSt (Δ := Δ)) ρ (fun res _ =>
       res.2.1 = a0.1 ∧ MuKeysOK res.2.2.2.2.2.1 ∧ (∀ ek ∈ a0.2.2.2.2.1, ek ∈ res.2.2.2.2.2.1) ∧
-      res.2.2.2.2.2.2.1 = a0.2.2.2.2.2.1 ∧
-      res.2.2.2.2.2.2.2.1.length ≤ a0.2.2.2.2.2.2.1.length + 1 := by
-  intro a0 hOK; unfold m5IntARecvSchedC at hres
-  have hSame : res.2 = a0 → res.2.1 = a0.1 ∧ MuKeysOK res.2.2.2.2.2.1 ∧
-      (∀ ek ∈ a0.2.2.2.2.1, ek ∈ res.2.2.2.2.2.1) ∧ res.2.2.2.2.2.2.1 = a0.2.2.2.2.2.1 ∧
-      res.2.2.2.2.2.2.2.1.length ≤ a0.2.2.2.2.2.2.1.length + 1 :=
-    fun h => by rw [h]; exact ⟨rfl, hOK, fun _ hm => hm, rfl, Nat.le_succ _⟩
-  obtain ⟨_, -, hres⟩ := support_evalHmPrim_letV_keep hres
-  rcases support_evalHmPrim_caseOptV hres with ⟨_, hres⟩ | ⟨_, _, hres⟩
-  · obtain ⟨_, -, hres⟩ := support_evalHmPrim_bindV hres
-    obtain ⟨_, -, hres⟩ := support_evalHmPrim_bindV hres
-    rcases support_evalHmPrim_ite hres with ⟨_, hres⟩ | ⟨_, hres⟩
-    · exact hSame (by rw [support_evalHmPrim_ret_snd hres]; dsimp only [v, Ext.wk, mapExpr_var_eval, embedVar, env_get_zero, env_get_succ])
-    · obtain ⟨_, -, hres⟩ := support_evalHmPrim_bindV hres
-      exact hSame (by rw [support_evalHmPrim_ret_snd hres]; dsimp only [v, Ext.wk, mapExpr_var_eval, embedVar, env_get_zero, env_get_succ])
-  · rcases support_evalHmPrim_ite hres with ⟨_, hres⟩ | ⟨_, hres⟩
-    · obtain ⟨_, -, hres⟩ := support_evalHmPrim_bindV hres
-      rcases support_evalHmPrim_caseOptV hres with ⟨_, hres⟩ | ⟨_, _, hres⟩
-      · exact hSame (by rw [support_evalHmPrim_ret_snd hres]; dsimp only [v, Ext.wk, mapExpr_var_eval, embedVar, env_get_zero, env_get_succ])
-      · rcases support_evalHmPrim_ite hres with ⟨_, hres⟩ | ⟨_, hres⟩
-        · exact hSame (by rw [support_evalHmPrim_ret_snd hres]; dsimp only [v, Ext.wk, mapExpr_var_eval, embedVar, env_get_zero, env_get_succ])
-        · obtain ⟨_, -, hres⟩ := support_evalHmPrim_letV_keep hres
-          rcases support_evalHmPrim_caseOptV hres with ⟨_, hres⟩ | ⟨_, _, hres⟩
-          · exact hSame (by rw [support_evalHmPrim_ret_snd hres]; dsimp only [v, Ext.wk, mapExpr_var_eval, embedVar, env_get_zero, env_get_succ])
-          · obtain ⟨mu', hmu', hres⟩ := support_evalHmPrim_bindV hres
-            have hF := support_hmForgeC K_on hw _ _ mu' hmu' (by dsimp_eval; exact hOK)
-            dsimp_eval_at hF; rw [support_evalHmPrim_ret_snd hres]
-            dsimp only [armAMk, armAJt, armASendKeys, armASaltKeys, armANextKey]; dsimp_eval
-            exact ⟨rfl, hF.1, hF.2.1, hF.2.2.1, hF.2.2.2⟩
-    · obtain ⟨_, -, hres⟩ := support_evalHmPrim_bindV hres
-      exact hSame (by rw [support_evalHmPrim_ret_snd hres]; dsimp only [v, Ext.wk, mapExpr_var_eval, embedVar, env_get_zero, env_get_succ])
+      res.2.2.2.2.2.2.1 = a0.2.2.2.2.2.1 ∧ res.2.2.2.2.2.2.2.1.length ≤ a0.2.2.2.2.2.2.1.length + 1) rem := by
+  intro a0
+  have hSame : a0.1 = a0.1 ∧ MuKeysOK a0.2.2.2.2.1 ∧ (∀ ek ∈ a0.2.2.2.2.1, ek ∈ a0.2.2.2.2.1) ∧
+      a0.2.2.2.2.2.1 = a0.2.2.2.2.2.1 ∧ a0.2.2.2.2.2.2.1.length ≤ a0.2.2.2.2.2.2.1.length + 1 :=
+    ⟨rfl, hOK, fun _ hm => hm, rfl, Nat.le_succ _⟩
+  dsimp only [m5IntARecvSchedC]
+  refine CompQL.of_letV fun _ _ => CompQL.of_caseOptV
+    (fun _ => CompQL.of_bindV_zero fun _ => CompQL.of_bindV_zero fun _ =>
+      CompQL.of_ite (fun _ => CompQL.of_ret hSame)
+        (fun _ => CompQL.of_bindV_zero fun _ => CompQL.of_ret hSame))
+    (fun _ _ => CompQL.of_ite
+      (fun _ => CompQL.of_bindV_zero fun _ => CompQL.of_caseOptV
+        (fun _ => CompQL.of_ret hSame)
+        (fun _ _ => CompQL.of_ite (fun _ => CompQL.of_ret hSame)
+          (fun _ => CompQL.of_letV fun _ _ => CompQL.of_caseOptV
+            (fun _ => CompQL.of_ret hSame) (fun _ _ => ?_))))
+      (fun _ => CompQL.of_bindV_zero fun _ => CompQL.of_ret hSame))
+  refine CompQL.of_bindV (compQL_hmForgeC K_on _ _ ?_) fun mu' r ⟨hF1, hF2, hF3, hF4⟩ => ?_
+  · dsimp only [armAMuSt]
+    eval_env
+    exact hOK
+  dsimp only [armAMuSt, v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hF1 hF2 hF3 hF4
+  refine CompQL.of_ret ?_
+  dsimp only [armAMk, armAJt]
+  eval_env
+  exact ⟨rfl, hF1, hF2, hF3, hF4⟩
 
-private theorem support_m5IntSRecvSchedC {w : ℕ} (hw : 0 < w) (K_on K_ro : ℕ)
+private theorem compQL_m5IntSRecvSchedC (K_on K_ro : ℕ)
     {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
     (mst : Var Γ₁ authM5StateTy) (p : Var Γ₂ preparedM5RecvTy) (sSt : Var Γ₃ armSStTy)
-    (ρ : Env (embedCtx Δ))
-    {res : (embedTy (.prod m5RecvSchedResTy armSStTy)).denote}
-    (hres : res ∈ support (evalHmPrim hw (m5IntSRecvSchedC K_on K_ro mst p sSt (Δ := Δ)) ρ)) :
-    let s0 := ρ.get (embedVar (Ext.wk sSt))
-    res.2.1 = s0.1 ∧ res.2.2.1 = s0.2.1 := by
-  intro s0; unfold m5IntSRecvSchedC at hres
-  obtain ⟨_, -, hres⟩ := support_evalHmPrim_letV_keep hres
-  rcases support_evalHmPrim_caseOptV hres with ⟨_, hres⟩ | ⟨_, _, hres⟩
-  · obtain ⟨_, -, hres⟩ := support_evalHmPrim_bindV hres
-    obtain ⟨_, -, hres⟩ := support_evalHmPrim_bindV hres
-    rcases support_evalHmPrim_ite hres with ⟨_, hres⟩ | ⟨_, hres⟩ <;>
-      (obtain ⟨_, -, hres⟩ := support_evalHmPrim_bindV hres; rw [support_evalHmPrim_ret_snd hres]
-       dsimp only [armSMk, armSSIdx, armSSendCount, v, Ext.wk, mapExpr, mapExpr_var_eval,
-         embedVar, Expr.eval, env_get_zero, env_get_succ]; exact ⟨rfl, rfl⟩)
-  · rcases support_evalHmPrim_ite hres with ⟨_, hres⟩ | ⟨_, hres⟩
-    · obtain ⟨_, -, hres⟩ := support_evalHmPrim_bindV hres
-      rcases support_evalHmPrim_caseOptV hres with ⟨_, hres⟩ | ⟨_, _, hres⟩
-      · rw [support_evalHmPrim_ret_snd hres]
-        dsimp only [v, Ext.wk, mapExpr_var_eval, embedVar, env_get_zero, env_get_succ]; exact ⟨rfl, rfl⟩
-      · rcases support_evalHmPrim_ite hres with ⟨_, hres⟩ | ⟨_, hres⟩ <;>
-          (rw [support_evalHmPrim_ret_snd hres]
-           dsimp only [v, Ext.wk, mapExpr_var_eval, embedVar, env_get_zero, env_get_succ]; exact ⟨rfl, rfl⟩)
-    · obtain ⟨_, -, hres⟩ := support_evalHmPrim_bindV hres
-      obtain ⟨_, -, hres⟩ := support_evalHmPrim_bindV hres
-      rw [support_evalHmPrim_ret_snd hres]
-      dsimp only [armSMk, armSSIdx, armSSendCount]; dsimp_eval; exact ⟨rfl, rfl⟩
+    (ρ : Env Δ) (rem : ℕ) :
+    let s0 := ρ.get (Ext.wk sSt)
+    CompQL (fun _ => false) (m5IntSRecvSchedC K_on K_ro mst p sSt (Δ := Δ)) ρ (fun res _ =>
+      res.2.1 = s0.1 ∧ res.2.2.1 = s0.2.1) rem := by
+  dsimp only [m5IntSRecvSchedC]
+  refine CompQL.of_letV fun _ _ => CompQL.of_caseOptV
+    (fun _ => CompQL.of_bindV_zero fun _ => CompQL.of_bindV_zero fun _ =>
+      CompQL.of_ite
+        (fun _ => CompQL.of_bindV_zero fun _ => CompQL.of_ret ⟨rfl, rfl⟩)
+        (fun _ => CompQL.of_bindV_zero fun _ => CompQL.of_ret ⟨rfl, rfl⟩))
+    (fun _ _ => CompQL.of_ite
+      (fun _ => CompQL.of_bindV_zero fun _ => CompQL.of_caseOptV
+        (fun _ => CompQL.of_ret ⟨rfl, rfl⟩)
+        (fun _ _ => CompQL.of_ite (fun _ => CompQL.of_ret ⟨rfl, rfl⟩)
+          (fun _ => CompQL.of_ret ⟨rfl, rfl⟩)))
+      (fun _ => CompQL.of_bindV_zero fun _ => CompQL.of_bindV_zero fun _ =>
+        CompQL.of_ret ⟨rfl, rfl⟩))
 
-private theorem m5IntRecvHC_queriesLeave {S : Setup} {b : QueryBudget} {w : ℕ} (hw : 0 < w)
+attribute [local irreducible] m5IntARecvSchedC m5IntSRecvSchedC
+
+private theorem compQL_m5IntRecvHC {S : Setup} {b : QueryBudget}
     (opk : Bool) (onUsed recvRem chalRem rem : ℕ) (st : HmStM5.denote) (xv : authRecvQAtomicTy.denote)
     (hInv : M5ArmInv onUsed chalRem st.1.2) (hRem : m5PendLen st + recvRem + chalRem ≤ rem)
     (hRecvPos : 0 < recvRem) :
     let F := AuthKindFuels.ofBudget S b
-    QueriesLeave (hmP0 (pqBaseSampFn w hw))
-      (fun (rs : (embedTy RSIntArm).denote) r =>
-        M5ArmInv onUsed chalRem rs.2 ∧ m5ArmPendLen rs.2 + (recvRem - 1) + chalRem ≤ r)
-      (evalHmM5 hw (m5IntRecvHC S F opk) (.cons (((st.1.1.1, st.1.2), xv), st.2) .nil)) rem := by
-  intro F; unfold m5IntRecvHC; iterate 4 rw [evalHmM5_letV]
-  refine ql_bind_prim hw fun p? _ => ?_
-  rw [evalHmM5_caseOptV]; dsimp_eval
-  cases p? with
-  | none =>
-    dsimp only; rw [evalHmM5_ret]; dsimp_eval
-    exact queriesLeave_pure _ ⟨hInv, by dsimp only [m5PendLen] at hRem ⊢; omega⟩
-  | some p =>
-    dsimp only; rw [evalHmM5_bindV]
-    refine queriesLeave_bind (Mid := fun schedArm r =>
-        M5ArmInv onUsed chalRem schedArm.2 ∧ m5ArmPendLen schedArm.2 + (recvRem - 1) + chalRem ≤ r)
-      ?_ (fun _ _ ⟨hI2, hR2⟩ => by
-        rw [evalHmM5_letV]; exact ql_bind_prim hw fun _ _ => by rw [evalHmM5_ret]; dsimp_eval; exact queriesLeave_pure _ ⟨hI2, hR2⟩)
-    rw [evalHmM5_caseSumV]; dsimp_eval; dsimp only [m5PendLen] at hRem
-    rcases harm : st.1.2 with aSt | sb
-    · rw [harm] at hInv hRem; dsimp only
-      refine ql_bind_prim hw fun res hres => ?_
-      have hA := support_m5IntARecvSchedC hw F.K_on F.K_ro _ _ _ _ hres hInv.2.1
-      dsimp_eval_at hA; rw [evalHmM5_ret]; dsimp_eval
-      refine queriesLeave_pure _ ⟨⟨hInv.1, hA.2.1, hA.2.2.2.1.symm ▸ hInv.2.2.1, fun hc0 => ?_⟩, ?_⟩
-      · obtain ⟨ek, hek, hrk, ec, hec, heq⟩ := hInv.2.2.2 hc0
-        exact ⟨ek, hA.2.2.1 ek hek, hrk.trans hA.1.symm, ec, hA.2.2.2.1.symm ▸ hec, heq⟩
-      · dsimp only [m5PendLen, m5ArmPendLen] at hRem ⊢; omega
-    · dsimp only; rw [evalHmM5_caseSumV]; dsimp_eval
-      rcases sb with sSt | bSt
-      · rw [harm] at hInv hRem; dsimp only
-        refine ql_bind_prim hw fun res hres => ?_
-        have hS := support_m5IntSRecvSchedC hw F.K_on F.K_ro _ _ _ _ hres
-        dsimp_eval_at hS; rw [evalHmM5_ret]; dsimp_eval
-        exact queriesLeave_pure _ ⟨⟨hInv.1, fun hle => hInv.2 (by rw [← hS.1, ← hS.2]; exact hle)⟩,
-          by dsimp only [m5PendLen, m5ArmPendLen] at hRem ⊢; omega⟩
-      · rw [harm] at hInv hRem; dsimp only; rw [evalHmM5_bindV]; unfold m5IntBRecvSchedC
-        rw [evalHmM5_bindV, evalHmM5_liftPrim, bind_assoc]
-        refine queriesLeave_bind (evalHmPrim_queriesLeave_zero hw _ _ rem) fun pre r2 ⟨hr2, _⟩ => ?_
-        subst r2; rw [evalHmM5_caseOptV]; dsimp_eval
-        cases pre.2.2 with
-        | none =>
-          dsimp only; rw [evalHmM5_ret, pure_bind, evalHmM5_ret]; dsimp_eval
-          exact queriesLeave_pure _ ⟨hInv, by dsimp only [m5PendLen, m5ArmPendLen] at hRem ⊢; omega⟩
-        | some _ =>
-          dsimp only; rw [evalHmM5_bindV, bind_assoc]
-          refine queriesLeave_bind
-            (evalHmM5_m5IntBTagChalC_queriesLeave hw F.K_on _ _ _ _ _
-              (by dsimp only [m5PendLen, m5ArmPendLen] at hRem; omega)) fun _ _ hr3 => ?_
-          rw [evalHmM5_ret, pure_bind, evalHmM5_ret]; dsimp_eval
-          exact queriesLeave_pure _ ⟨hInv, by dsimp only [m5PendLen, m5ArmPendLen] at hRem ⊢; omega⟩
-
-section RecvArmWrap
-attribute [local irreducible] m5IntRecvHC syncM5ShadowRespC
-
-private theorem queriesLeave_canonHm_bind_ret {w : ℕ} (hw : 0 < w)
-    {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps pqPrfHmacIface Γ a) (e : Expr pqAtomicOps (a :: Γ) b)
-    (ρ : Env Γ) {rem : ℕ} {Mid : a.denote → ℕ → Prop} {Post : b.denote → ℕ → Prop}
-    (hc : QueriesLeave (hmP0 (pqBaseSampFn w hw)) Mid
-      (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths c)) ρ) rem)
-    (he : ∀ v r, Mid v r → Post (e.eval (.cons v ρ)) r) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post
-      (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths (.bind c (.ret e)))) ρ) rem :=
-  queriesLeave_bind hc (fun v r hv => queriesLeave_pure _ (he v r hv))
-
-private theorem m5IntRecvArmHC_queriesLeave {S : Setup} {b : QueryBudget} {w : ℕ} (hw : 0 < w)
-    (opk : Bool) (onUsed recvRem chalRem rem : ℕ) (st : HmStM5.denote) (t0 : AuthQuery S)
-    (hInv : M5ArmInv onUsed chalRem st.1.2) (hRem : m5PendLen st + recvRem + chalRem ≤ rem)
-    (hRecvPos : 0 < recvRem) (hRecvT : isAuthRecvQuery (.inr t0)) (xv : authRecvQAtomicTy.denote) :
-    let F := AuthKindFuels.ofBudget S b
-    QueriesLeave (hmP0 (pqBaseSampFn w hw))
-      (fun (p : ((authCodec S).R.prod HmStM5).denote) r => ∃ chalRem',
-        M5ArmInv (onUsed + if isGameKind (authGame S) 0 (.inr t0) then 1 else 0) chalRem' p.2.1.2 ∧
-        m5PendLen p.2 + (recvRem - if isAuthRecvQuery (.inr t0) then 1 else 0) + chalRem' ≤ r)
-      (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths (m5IntRecvArmHC S F opk)))
-        (.cons xv (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem := by
+    CompQL isHmQLeg (m5IntRecvHC S F opk) (.cons (((st.1.1.1, st.1.2), xv), st.2) .nil)
+      (fun rs r => M5ArmInv onUsed chalRem rs.2 ∧ m5ArmPendLen rs.2 + (recvRem - 1) + chalRem ≤ r) rem := by
   intro F
-  have hRecvEq : (if isAuthRecvQuery (.inr t0) then 1 else 0) = 1 := by simp [hRecvT]
-  have hDef : m5IntRecvArmHC S F opk =
-      shadowBindC (t := embedTy RSIntArm)
-        (.bind (liftM5Comp1 tlPrfHmac (m5IntRecvHC S F opk)
-            (.pair (.pair (.pair (.fst (.fst .v1)) (.snd .v1)) .v0) .v2))
-          (.ret (.pair .v0 .v3)))
-        (.bind (syncM5ShadowRespC F.K_cap (.fst .v0) (.snd (.fst .v2)))
-          (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v1))))) := rfl
-  rw [hDef]
-  have hRecv0 := m5IntRecvHC_queriesLeave (S := S) (b := b) hw opk onUsed recvRem chalRem rem st xv hInv hRem hRecvPos
-  dsimp only at hRecv0
-  generalize m5IntRecvHC S F opk = c_recv at hRecv0 ⊢
-  refine m5IntShadowBind_queriesLeave (pqBaseSampFn w hw) _ _ xv st t0
-    (Mid := fun (v1 : (embedTy RSIntArm).denote × shA.denote) r =>
-      M5ArmInv onUsed chalRem v1.1.2 ∧ m5ArmPendLen v1.1.2 + (recvRem - 1) + chalRem ≤ r)
-    (queriesLeave_canonHm_bind_ret hw _ _ _
-      (queriesLeave_canonHm_liftM5Comp1 hw c_recv _ _ hRecv0)
-      (fun _ _ h => h))
-    fun v1 r ⟨hI1, hR1⟩ =>
-      m5IntSyncPost_queriesLeave hw F.K_cap v1.1 xv st.1 t0 r fun q0 hq =>
-        ⟨chalRem, m5ArmInv_mono_on (Nat.le_add_right _ _) (hq.symm ▸ hI1),
-          by rw [hRecvEq]; dsimp only [m5PendLen]; rw [hq]; exact hR1⟩
+  dsimp only [m5IntRecvHC]
+  refine CompQL.of_letV fun _ _ => CompQL.of_letV fun arm harm =>
+    CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ => CompQL.of_bindV_prim fun _ =>
+    CompQL.of_caseOptV (fun _ => CompQL.of_ret ?_) (fun _ _ => ?_)
+  · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at harm ⊢
+    dsimp only [m5PendLen] at hRem
+    rw [harm]
+    exact ⟨hInv, by omega⟩
+  · dsimp only [Expr.eval, Env.get, env_get_zero, env_get_succ] at harm
+    dsimp only [m5PendLen] at hRem
+    refine CompQL.of_bindV
+      (Mid := fun (schedArm : (m5RecvSchedResTy.prod intArmStateTy).denote) r =>
+        M5ArmInv onUsed chalRem schedArm.2 ∧ m5ArmPendLen schedArm.2 + (recvRem - 1) + chalRem ≤ r)
+      ?_ fun _ _ hS => CompQL.of_letV fun _ _ => CompQL.of_bindV_prim fun _ => CompQL.of_ret hS
+    refine CompQL.of_caseSumV (fun aSt ha => ?_)
+      (fun sb hsb => CompQL.of_caseSumV (fun sSt hs => ?_) (fun bSt hb => ?_))
+    · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at ha
+      rw [harm] at ha
+      rw [ha] at hInv hRem
+      refine CompQL.of_bindV (CompQL.of_liftPrim _ _ (compQL_m5IntARecvSchedC F.K_on F.K_ro _ _ _ _ ?_))
+        fun _ r ⟨hr, hA1, hA2, hA3, hA4, hA5⟩ => ?_
+      · eval_env
+        exact hInv.2.1
+      subst r
+      refine CompQL.of_ret ?_
+      dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ, m5ArmPendLen]
+        at hRem hA5 ⊢
+      refine ⟨⟨hInv.1, hA2, hA4.symm ▸ hInv.2.2.1, fun hc0 => ?_⟩, by omega⟩
+      obtain ⟨ek, hek, hrk, ec, hec, heq⟩ := hInv.2.2.2 hc0
+      exact ⟨ek, hA3 ek hek, hrk.trans hA1.symm, ec, hA4.symm ▸ hec, heq⟩
+    · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hsb hs
+      rw [hs, harm] at hsb
+      rw [hsb] at hInv hRem
+      refine CompQL.of_bindV ((compQL_m5IntSRecvSchedC F.K_on F.K_ro _ _ _ _ rem).of_liftPrim _ _)
+        fun _ r ⟨hr, hS1, hS2⟩ => ?_
+      subst r
+      refine CompQL.of_ret ?_
+      dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ, m5ArmPendLen] at hRem ⊢
+      exact ⟨⟨hInv.1, fun hle => hInv.2 (hS1 ▸ hS2 ▸ hle)⟩, by omega⟩
+    · dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at hsb hb
+      rw [hb, harm] at hsb
+      rw [hsb] at hInv hRem
+      dsimp only [m5ArmPendLen] at hRem
+      refine CompQL.of_bindV
+        (Mid := fun (_ : (m5RecvSchedResTy.prod armBStTy).denote) r => r = rem ∨ r = rem - 1) ?_
+        fun _ r hrB => CompQL.of_ret ?_
+      · dsimp only [m5IntBRecvSchedC]
+        refine CompQL.of_bindV_prim fun _ => CompQL.of_caseOptV
+          (fun _ => CompQL.of_ret (Or.inl rfl)) (fun _ _ => ?_)
+        dsimp only [m5IntBTagChalC]
+        refine CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ => CompQL.of_letV fun _ _ =>
+          CompQL.of_ite (fun _ => ?_) (fun _ => CompQL.of_ret (Or.inl rfl))
+        refine CompQL.of_bindV (Mid := fun _ r' => r' = rem - 1) ?_ fun _ r' hr' =>
+          CompQL.of_ret (Or.inr hr')
+        dsimp only [queryHmacEval, CompQL, isHmQLeg, ↓reduceIte]
+        exact ⟨by omega, fun _ => rfl⟩
+      · dsimp only [M5ArmInv, m5ArmPendLen, v, Ext.wk, Expr.eval, Env.get, env_get_zero,
+          env_get_succ] at hInv ⊢
+        exact ⟨hInv, by omega⟩
 
-end RecvArmWrap
+attribute [local irreducible] m5IntSendHC m5IntRecvHC syncM5ShadowRespC
+  roM5ShadowArmC roRootM5ShadowArmC m5IntSendArmHC m5IntRecvArmHC shadowArmC addNonB2IfSBAtomicE
 
-private theorem m5IntZeroArm_queriesLeave {S : Setup} (fp : SampFn pqPrfHmacIface) {arg : Ty pqAtomicSig}
-    (arm : Comp pqAtomicOps pqPrfHmacIface [arg, intShadowStTy, (authCodec S).Q]
-      (.prod (authCodec S).R intShadowStTy))
-    (hq0 : arm.queries wtHmPrf (fun _ => 0) = 0)
-    (onUsed recvRem chalRem rem : ℕ) (st : HmStM5.denote) (t0 : AuthQuery S)
-    (hRem : m5PendLen st + recvRem + chalRem ≤ rem)
-    (hpres : ∀ (xv : arg.denote) p,
-      p ∈ support (wireEval (reSampC fp (canonPrfHmacC tightWidths arm))
-        (.cons xv (.cons st.1 (.cons ((authCodec S).qenc t0) .nil)))) →
-      M5ArmInv onUsed chalRem p.2.2 ∧ m5ArmPendLen p.2.2 = m5ArmPendLen st.1.2)
-    (xv : arg.denote) :
-    QueriesLeave (hmP0 fp)
-      (fun (p : ((authCodec S).R.prod HmStM5).denote) r => ∃ chalRem',
-        M5ArmInv (onUsed + if isGameKind (authGame S) 0 (.inr t0) then 1 else 0) chalRem' p.2.1.2 ∧
-        m5PendLen p.2 + (recvRem - if isAuthRecvQuery (.inr t0) then 1 else 0) + chalRem' ≤ r)
-      (wireEval (reSampC fp (canonPrfHmacC tightWidths (shadowArmC (sh := shA) arm)))
-        (.cons xv (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem := by
-  rw [wireEval_canonHm_shadowArmC]
-  refine queriesLeave_bind
-    (Mid := fun r0 r => r = rem ∧ M5ArmInv onUsed chalRem r0.2.2 ∧ m5ArmPendLen r0.2.2 = m5ArmPendLen st.1.2)
-    (comp_queriesLeave_of_zero (hmP0 fp) wtHmPrf (hmP0_inl fp) (hmP0_wt fp)
-      _ ((canonHmReSamp_queries_wtPrf fp arm).trans hq0) _ rem
-      (fun r0 hr0 => ⟨rfl, hpres xv r0 hr0⟩)) fun r0 r ⟨hr, hI0, hP0⟩ => ?_
-  subst hr
-  refine queriesLeave_pure _ ⟨chalRem, m5ArmInv_mono_on (Nat.le_add_right _ _) hI0, ?_⟩
-  dsimp only [m5PendLen] at hRem ⊢; omega
-
-section BaseArmWrap
-private theorem m5IntBaseArmC_queries_zero (S : Setup) {arg : Ty pqSig}
-    (step : ∀ {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
-      Var Γ₁ authM5StateTy → Var Γ₂ arg → Comp pqxdhOps pqPrimIface Δ RSM5) :
-    (m5IntBaseArmC (Γ := [(authCodec S).Q]) S step).queries wtHmPrf (fun _ => 0) = 0 := by
-  dsimp only [m5IntBaseArmC, liftM5PrimChal1, liftM5Comp1, Comp.queries]
-  exact Nat.add_eq_zero_iff.mpr ⟨Nat.add_eq_zero_iff.mpr ⟨rfl,
-    (compRename_queries (I := pqPrfHmacIface) wtHmPrf (fun _ => 0) _ _).trans
-      (mapComp_tlPrfHmac_liftPrim_wtHmPrf_zero _)⟩, rfl⟩
-
-private theorem m5IntBaseArmC_pres {S : Setup} (fp : SampFn pqPrfHmacIface) {arg : Ty pqSig}
-    (step : ∀ {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
-      Var Γ₁ authM5StateTy → Var Γ₂ arg → Comp pqxdhOps pqPrimIface Δ RSM5)
-    (onUsed chalRem : ℕ) (st : HmStM5.denote) (t0 : AuthQuery S)
-    (hInv : M5ArmInv onUsed chalRem st.1.2) (xv : (embedTy arg).denote)
-    (p : ((authCodec S).R.prod intShadowStTy).denote)
-    (hp : p ∈ support (wireEval (reSampC fp (canonPrfHmacC tightWidths (m5IntBaseArmC S step)))
-      (.cons xv (.cons st.1 (.cons ((authCodec S).qenc t0) .nil))))) :
-    M5ArmInv onUsed chalRem p.2.2 ∧ m5ArmPendLen p.2.2 = m5ArmPendLen st.1.2 := by
-  dsimp only [m5IntBaseArmC] at hp
-  obtain ⟨_, -, hp1⟩ := support_wireEval_canonHm_bind fp hp
-  have hpEq := support_wireEval_canonHm_ret fp hp1; subst hpEq; exact ⟨hInv, rfl⟩
-
-attribute [local irreducible] m5IntBaseArmC
-
-private theorem m5IntBaseArm_queriesLeave {S : Setup} (fp : SampFn pqPrfHmacIface) {arg : Ty pqSig}
-    (step : ∀ {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
-      Var Γ₁ authM5StateTy → Var Γ₂ arg → Comp pqxdhOps pqPrimIface Δ RSM5)
-    (onUsed recvRem chalRem rem : ℕ) (st : HmStM5.denote) (t0 : AuthQuery S)
-    (hInv : M5ArmInv onUsed chalRem st.1.2) (hRem : m5PendLen st + recvRem + chalRem ≤ rem)
-    (xv : (embedTy arg).denote) :
-    QueriesLeave (hmP0 fp)
-      (fun (p : ((authCodec S).R.prod HmStM5).denote) r => ∃ chalRem',
-        M5ArmInv (onUsed + if isGameKind (authGame S) 0 (.inr t0) then 1 else 0) chalRem' p.2.1.2 ∧
-        m5PendLen p.2 + (recvRem - if isAuthRecvQuery (.inr t0) then 1 else 0) + chalRem' ≤ r)
-      (wireEval (reSampC fp (canonPrfHmacC tightWidths (shadowArmC (sh := shA) (m5IntBaseArmC S step))))
-        (.cons xv (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem :=
-  m5IntZeroArm_queriesLeave fp (m5IntBaseArmC S step) (m5IntBaseArmC_queries_zero S step)
-    onUsed recvRem chalRem rem st t0 hRem (m5IntBaseArmC_pres fp step onUsed chalRem st t0 hInv) xv
-end BaseArmWrap
-
-private theorem m5IntDispatch_queriesLeave {S : Setup} {w : ℕ} (hw : 0 < w)
-    (st : HmStM5.denote) (t0 : AuthQuery S) (rem : ℕ)
-    (Post : ((authCodec S).R.prod HmStM5).denote → ℕ → Prop)
-    (a0 a1 : Comp pqAtomicOps pqPrfHmacIface [.nat, HmStM5, (authCodec S).Q] (.prod (authCodec S).R HmStM5))
-    (a2 : Comp pqAtomicOps pqPrfHmacIface [.prod .nat .nat, HmStM5, (authCodec S).Q] (.prod (authCodec S).R HmStM5))
-    (a3 : Comp pqAtomicOps pqPrfHmacIface [.prod .nat (.prod .nat .nat), HmStM5, (authCodec S).Q] (.prod (authCodec S).R HmStM5))
-    (a4 a5 : Comp pqAtomicOps pqPrfHmacIface [authSendQAtomicTy, HmStM5, (authCodec S).Q] (.prod (authCodec S).R HmStM5))
-    (a6 a7 : Comp pqAtomicOps pqPrfHmacIface [authRecvQAtomicTy, HmStM5, (authCodec S).Q] (.prod (authCodec S).R HmStM5))
-    (a8 : Comp pqAtomicOps pqPrfHmacIface [PB 192, HmStM5, (authCodec S).Q] (.prod (authCodec S).R HmStM5))
-    (a9 : Comp pqAtomicOps pqPrfHmacIface [.prod (PB 32) (PB 32), HmStM5, (authCodec S).Q] (.prod (authCodec S).R HmStM5))
-    (a10 : Comp pqAtomicOps pqPrfHmacIface [.unit, HmStM5, (authCodec S).Q] (.prod (authCodec S).R HmStM5))
-    (a11 : Comp pqAtomicOps pqPrfHmacIface [PB 32, HmStM5, (authCodec S).Q] (.prod (authCodec S).R HmStM5))
-    (h0 : ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a0)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem)
-    (h1 : ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a1)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem)
-    (h2 : ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a2)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem)
-    (h3 : ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a3)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem)
-    (h4 : isGameKind (authGame S) 0 (.inr t0) = true → ¬isAuthRecvQuery (.inr t0) → ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a4)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem)
-    (h5 : isGameKind (authGame S) 0 (.inr t0) = true → ¬isAuthRecvQuery (.inr t0) → ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a5)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem)
-    (h6 : isAuthRecvQuery (.inr t0) → ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a6)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem)
-    (h7 : isAuthRecvQuery (.inr t0) → ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a7)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem)
-    (h8 : ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a8)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem)
-    (h9 : ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a9)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem)
-    (h10 : ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a10)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem)
-    (h11 : ∀ x, QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a11)) (.cons x (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post
-      (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths
-        (dispatchAuthQ (.var (.succ .zero)) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11)))
-        (.cons st (.cons ((authCodec S).qenc t0) .nil))) rem := by
-  have hstep : ∀ {α : Ty pqAtomicSig}
-      (a : Comp pqAtomicOps pqPrfHmacIface [α, HmStM5, (authCodec S).Q] (.prod (authCodec S).R HmStM5))
-      {Δ : List (Ty pqAtomicSig)} (ξ : ∀ {t}, Var [α, HmStM5, (authCodec S).Q] t → Var Δ t)
-      (ρ' : Env Δ)
-      (hρ : ∀ {t} (v0 : Var [α, HmStM5, (authCodec S).Q] t),
-        ρ'.get (ξ v0) = (Env.cons (ρ'.get (ξ .zero)) (.cons st (.cons ((authCodec S).qenc t0) .nil))).get v0),
-      QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post
-        (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a))
-          (.cons (ρ'.get (ξ .zero)) (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem →
-      QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post
-        (wireEval (reSampC (pqBaseSampFn w hw)
-          (mapQueryComp (fun {Γ} g e => canonPrfHmacQuery tightWidths g e) (compRename ξ a))) ρ') rem := by
-    intro α a Δ ξ ρ' hρ hq
-    rw [show reSampC (pqBaseSampFn w hw) (mapQueryComp (fun {Γ} g e => canonPrfHmacQuery tightWidths g e)
-        (compRename ξ a)) = compRename ξ (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths a)) from
-      reSampC_canonHm_compRename _ ξ a,
-      wireEval_compRename_of _ ξ _ ρ' hρ]
-    exact hq
-  cases t0 <;>
-    dsimp only [dispatchAuthQ, canonPrfHmacC, mapQueryComp, reSampC, wireEval, Expr.eval,
-      Env.get, env_get_zero, env_get_succ, ReductionDsl.Expr.v0, authCodec, _root_.SignalPqxdh.Costed.authQenc]
-  · exact h0 _
-  all_goals
-    refine hstep _ _ _ (fun v0 => by
-      cases v0 with | zero => rfl | succ v0 => cases v0 with | zero => rfl | succ v0 => cases v0 with | zero => rfl | succ u => nomatch u) ?_
-  · exact h1 _
-  · exact h2 _
-  · exact h3 _
-  · exact h4 rfl (by simp [isAuthRecvQuery]) _
-  · exact h5 rfl (by simp [isAuthRecvQuery]) _
-  · exact h6 (by simp [isAuthRecvQuery]) _
-  · exact h7 (by simp [isAuthRecvQuery]) _
-  · exact h8 _
-  · exact h9 _
-  · exact h10 ()
-  · exact h11 _
-
-section HandleWrap
-attribute [local irreducible] m5IntSendArmHC m5IntRecvArmHC m5IntBaseArmC
-  roM5ShadowArmC roRootM5ShadowArmC shadowArmC addNonB2IfSBAtomicE
-
-private theorem m5IntHandle_queriesLeave {S : Setup} (b : QueryBudget) {w : ℕ} (hw : 0 < w)
+private theorem m5IntHandle_compQL {S : Setup} (b : QueryBudget)
     (onUsed recvRem chalRem rem : ℕ) (st : HmStM5.denote) (t0 : AuthQuery S)
     (hInv : M5ArmInv onUsed chalRem st.1.2)
     (hOnLt : isGameKind (authGame S) 0 (.inr t0) = true → onUsed < min b.q_on b.q_total)
     (hRecvPos : isAuthRecvQuery (.inr t0) → 0 < recvRem)
     (hRem : m5PendLen st + recvRem + chalRem ≤ rem) :
-    QueriesLeave (hmP0 (pqBaseSampFn w hw))
+    CompQL isHmQ (prfHmacM5HandleHC S (AuthKindFuels.ofBudget S b))
+      (.cons st (.cons ((authCodec S).qenc t0) .nil))
       (fun (p : ((authCodec S).R.prod HmStM5).denote) r => ∃ chalRem',
         M5ArmInv (onUsed + if isGameKind (authGame S) 0 (.inr t0) then 1 else 0) chalRem' p.2.1.2 ∧
-        m5PendLen p.2 + (recvRem - if isAuthRecvQuery (.inr t0) then 1 else 0) + chalRem' ≤ r)
-      (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths
-        (prfHmacM5HandleHC S (AuthKindFuels.ofBudget S b))))
-        (.cons st (.cons ((authCodec S).qenc t0) .nil))) rem := by
-  let F := AuthKindFuels.ofBudget S b; dsimp only [prfHmacM5HandleHC]
-  refine m5IntDispatch_queriesLeave hw st t0 rem _ _ _ _ _ _ _ _ _ _ _ _ _
-    (m5IntBaseArm_queriesLeave (arg := .nat) _ _ onUsed recvRem chalRem rem st t0 hInv hRem)
-    (m5IntBaseArm_queriesLeave (arg := .nat) _ _ onUsed recvRem chalRem rem st t0 hInv hRem)
-    (m5IntBaseArm_queriesLeave (arg := .prod .nat .nat) _ _ onUsed recvRem chalRem rem st t0 hInv hRem)
-    (m5IntBaseArm_queriesLeave (arg := .prod .nat (.prod .nat .nat)) _ _ onUsed recvRem chalRem rem st t0 hInv hRem)
-    (fun hk hnr => m5IntSendArmHC_queriesLeave (b := b) hw true onUsed recvRem chalRem rem st t0 hInv hRem hOnLt hk hnr)
-    (fun hk hnr => m5IntSendArmHC_queriesLeave (b := b) hw false onUsed recvRem chalRem rem st t0 hInv hRem hOnLt hk hnr)
-    (fun hr => m5IntRecvArmHC_queriesLeave (b := b) hw true onUsed recvRem chalRem rem st t0 hInv hRem (hRecvPos hr) hr)
-    (fun hr => m5IntRecvArmHC_queriesLeave (b := b) hw false onUsed recvRem chalRem rem st t0 hInv hRem (hRecvPos hr) hr)
-    ?_ ?_ ?_
-    (m5IntBaseArm_queriesLeave (arg := B 32) _ _ onUsed recvRem chalRem rem st t0 hInv hRem)
-  · refine m5IntZeroArm_queriesLeave (pqBaseSampFn w hw) _
-      (Nat.add_eq_zero_iff.mpr ⟨roM5ShadowArmC_queries_zero aiPrfHmac false wtHmPrf F.K_cap _ _, rfl⟩)
-      onUsed recvRem chalRem rem st t0 hRem fun _ p hp => ?_
-    obtain ⟨_, -, hp1⟩ := support_wireEval_canonHm_bind (pqBaseSampFn w hw) hp
-    have hpEq := support_wireEval_canonHm_ret (pqBaseSampFn w hw) hp1; subst hpEq; exact ⟨hInv, rfl⟩
-  · refine m5IntZeroArm_queriesLeave (pqBaseSampFn w hw) _
-      (Nat.add_eq_zero_iff.mpr ⟨roRootM5ShadowArmC_queries_zero aiPrfHmac false wtHmPrf F.K_cap _ _, rfl⟩)
-      onUsed recvRem chalRem rem st t0 hRem fun xv p hp => ?_
-    obtain ⟨_, -, hp1⟩ := support_wireEval_canonHm_bind (pqBaseSampFn w hw) hp
-    have hpEq := support_wireEval_canonHm_ret (pqBaseSampFn w hw) hp1; subst hpEq
-    exact m5ArmInv_addNonB2 (.snd .v2) (.fst .v1) _ hInv
-  · intro _; dsimp only [canonPrfHmacC, mapQueryComp, reSampC, wireEval]
-    refine queriesLeave_pure _ ⟨chalRem, m5ArmInv_mono_on (Nat.le_add_right _ _) hInv, ?_⟩
-    dsimp only [m5PendLen, Expr.eval, env_get_zero, env_get_succ, ReductionDsl.Expr.v1] at hRem ⊢; omega
+        m5PendLen p.2 + (recvRem - if isAuthRecvQuery (.inr t0) then 1 else 0) + chalRem' ≤ r) rem := by
+  let F := AuthKindFuels.ofBudget S b
+  let PostH : ((authCodec S).R.prod HmStM5).denote → ℕ → Prop := fun p r => ∃ chalRem',
+    M5ArmInv (onUsed + if isGameKind (authGame S) 0 (.inr t0) then 1 else 0) chalRem' p.2.1.2 ∧
+    m5PendLen p.2 + (recvRem - if isAuthRecvQuery (.inr t0) then 1 else 0) + chalRem' ≤ r
+  show CompQL isHmQ (prfHmacM5HandleHC S F) (.cons st (.cons ((authCodec S).qenc t0) .nil)) PostH rem
+  have hSame : ∀ (r : (authCodec S).R.denote) (a : intShadowStTy.denote),
+      a.2 = st.1.2 → PostH (r, (a, st.2)) rem := fun r a ha => by
+    dsimp only [PostH, m5PendLen] at hRem ⊢
+    refine ⟨chalRem, ha.symm ▸ m5ArmInv_mono_on (Nat.le_add_right _ _) hInv, ?_⟩
+    rw [ha]
+    omega
+  have hBase : ∀ {arg : Ty pqSig}
+      (step : ∀ {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
+        Var Γ₁ authM5StateTy → Var Γ₂ arg → Comp pqxdhOps pqPrimIface Δ RSM5)
+      (xv : (embedTy arg).denote),
+      CompQL isHmQ (shadowArmC (sh := shA) (m5IntBaseArmC S step))
+        (.cons xv (.cons st (.cons ((authCodec S).qenc t0) .nil))) PostH rem := fun step xv => by
+    refine compQL_shadowArmC _ xv st _ ?_
+    unfold m5IntBaseArmC
+    refine CompQL.of_bind_ret ?_
+    unfold liftM5PrimChal1
+    exact compQL_liftM5Comp1 (liftPrimComp _) _ _
+      (CompQL.of_queries_zero (queries_zero_of_prim _) _ fun _ => hSame _ _ rfl)
+  have hSync : ∀ {arg : Ty pqAtomicSig} (xv : arg.denote) (v1 : (embedTy RSIntArm).denote) (r : ℕ)
+      {Post : ((authCodec S).R.denote × intShadowStTy.denote) → ℕ → Prop},
+      (∀ q0, q0.2.2 = v1.2 → Post q0 r) →
+      CompQL (I := pqPrfHmacIface) isHmQ
+        (.bind (syncM5ShadowRespC F.K_cap (.fst .v0) (.snd (.fst .v2)))
+          (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v1)))))
+        (.cons v1 (.cons xv (.cons st.1 (.cons ((authCodec S).qenc t0) .nil)))) Post r :=
+    fun xv v1 r _ hP => by
+      refine CompQL.of_bind_ret ?_
+      exact CompQL.of_queries_zero
+        (by
+          rw [wt_isHmQ_eq]
+          exact syncM5ShadowRespC_queries_zero (I := pqPrfHmacIface) wtHmPrf (fun _ => 0) F.K_cap _ _)
+        _ fun x => hP (x.1, (x.2, v1.2)) rfl
+  have hSend : ∀ (opk : Bool), isGameKind (authGame S) 0 (.inr t0) = true → ¬isAuthRecvQuery (.inr t0) →
+      ∀ (xv : authSendQAtomicTy.denote),
+      CompQL isHmQ (m5IntSendArmHC S F opk)
+        (.cons xv (.cons st (.cons ((authCodec S).qenc t0) .nil))) PostH rem := fun opk hk0 hnr xv => by
+    unfold m5IntSendArmHC
+    have hOnK : onUsed < F.K_on := by
+      dsimp only [F]
+      rw [AuthKindFuels.K_on_eq_M_on]
+      exact hOnLt hk0
+    refine compQL_shadowBindC (Mid := fun (v1 : (embedTy RSIntArm).denote × shA.denote) r =>
+        ∃ cr, M5ArmInv (onUsed + 1) cr v1.1.2 ∧ m5ArmPendLen v1.1.2 + recvRem + cr ≤ r)
+      _ _ xv st _
+      (compQL_liftM5Comp1 (m5IntSendHC S F opk) _ _ (by
+        dsimp only [Expr.eval, Env.get, env_get_zero, env_get_succ, Expr.v0, Expr.v1, Expr.v2]
+        rw [projVal_eq_of_heq (y := (((st.1.1.1, st.1.2), xv), st.2)) HEq.rfl]
+        exact CompQL.mono (compQL_m5IntSendHC opk onUsed recvRem chalRem rem st xv hInv hRem hOnK)
+          fun v1 r hv => by
+            rw [embedVal_eq_of_heq (y := v1) HEq.rfl]
+            exact hv))
+      fun v1 r ⟨cr, hI1, hR1⟩ => hSync xv v1.1 r fun q0 hq =>
+        ⟨cr,
+          by
+            simp only [hk0, ↓reduceIte]
+            rwa [hq],
+          by
+            simp only [hnr, ↓reduceIte, Nat.sub_zero]
+            dsimp only [m5PendLen]
+            rwa [hq]⟩
+  have hRecv : ∀ (opk : Bool), isAuthRecvQuery (.inr t0) → ∀ (xv : authRecvQAtomicTy.denote),
+      CompQL isHmQ (m5IntRecvArmHC S F opk)
+        (.cons xv (.cons st (.cons ((authCodec S).qenc t0) .nil))) PostH rem := fun opk hrT xv => by
+    unfold m5IntRecvArmHC
+    refine compQL_shadowBindC (Mid := fun (v1 : (embedTy RSIntArm).denote × shA.denote) r =>
+        M5ArmInv onUsed chalRem v1.1.2 ∧ m5ArmPendLen v1.1.2 + (recvRem - 1) + chalRem ≤ r)
+      _ _ xv st _
+      (CompQL.of_bind_ret (compQL_liftM5Comp1 (m5IntRecvHC S F opk) _ _ (by
+        dsimp only [Expr.eval, Env.get, env_get_zero, env_get_succ, Expr.v0, Expr.v1, Expr.v2]
+        rw [projVal_eq_of_heq (y := (((st.1.1.1, st.1.2), xv), st.2)) HEq.rfl]
+        exact CompQL.mono (compQL_m5IntRecvHC opk onUsed recvRem chalRem rem st xv hInv hRem (hRecvPos hrT))
+          fun rs r hv => by
+            rw [embedVal_eq_of_heq (y := rs) HEq.rfl]
+            exact hv)))
+      fun v1 r ⟨hI1, hR1⟩ => hSync xv v1.1 r fun q0 hq =>
+        ⟨chalRem, m5ArmInv_mono_on (Nat.le_add_right _ _) (hq.symm ▸ hI1),
+          by
+            simp only [hrT, ↓reduceIte]
+            dsimp only [m5PendLen]
+            rwa [hq]⟩
+  dsimp only [prfHmacM5HandleHC]
+  refine CompQL.of_dispatchAuthQ st t0
+    (hBase (arg := .nat) _) (hBase (arg := .nat) _)
+    (hBase (arg := .prod .nat .nat) _) (hBase (arg := .prod .nat (.prod .nat .nat)) _)
+    (hSend true) (hSend false) (hRecv true) (hRecv false)
+    (fun xv => by
+      refine compQL_shadowArmC _ xv st _ ?_
+      refine CompQL.of_bind_ret ?_
+      exact CompQL.of_queries_zero
+        (by
+          rw [wt_isHmQ_eq]
+          exact roM5ShadowArmC_queries_zero aiPrfHmac false wtHmPrf F.K_cap _ _)
+        _ fun _ => hSame _ _ rfl)
+    (fun xv => by
+      refine compQL_shadowArmC _ xv st _ ?_
+      refine CompQL.of_bind_ret ?_
+      refine CompQL.of_queries_zero
+        (by
+          rw [wt_isHmQ_eq]
+          exact roRootM5ShadowArmC_queries_zero aiPrfHmac false wtHmPrf F.K_cap _ _)
+        _ fun r0 => ?_
+      dsimp only [PostH, Expr.eval, Env.get, env_get_zero, env_get_succ, Expr.v0]
+      have hnb := m5ArmInv_addNonB2 (.snd .v2) (.fst .v1)
+        (.cons r0 (.cons xv (.cons st.1 (.cons ((authCodec S).qenc t0) .nil)))) hInv
+      refine ⟨chalRem, m5ArmInv_mono_on (Nat.le_add_right _ _) hnb.1, ?_⟩
+      dsimp only [m5PendLen] at hRem ⊢
+      rw [hnb.2]
+      dsimp only [Expr.v2, Expr.eval, Env.get, env_get_zero, env_get_succ]
+      omega)
+    (fun _ => CompQL.of_ret (hSame _ _ rfl))
+    (hBase (arg := B 32) _)
 
-end HandleWrap
-
-private theorem m5IntInit_queriesLeave {S : Setup} (b : QueryBudget) (fp : SampFn pqPrfHmacIface) (u : Unit) :
-    QueriesLeave (hmP0 fp)
+private theorem m5IntInit_compQL {S : Setup} (b : QueryBudget) (u : Unit) :
+    CompQL isHmQ (prfHmacM5InitHC S b) (.cons u .nil)
       (fun (p : (Ty.unit.prod HmStM5).denote) r =>
-        M5ArmInv 0 1 p.2.1.2 ∧ m5PendLen p.2 + S.N_recv_tot + 1 ≤ r)
-      (wireEval (reSampC fp (canonPrfHmacC tightWidths (prfHmacM5InitHC S b))) (.cons u .nil))
-      (S.N_recv_tot + 1) := by
-  refine comp_queriesLeave_of_zero (hmP0 fp) wtHmPrf (hmP0_inl fp) (hmP0_wt fp)
-    (reSampC fp (canonPrfHmacC tightWidths (prfHmacM5InitHC S b)))
-    ((canonHmReSamp_queries_wtPrf fp (prfHmacM5InitHC S b)).trans (by
-      simp only [prfHmacM5InitHC, shadowInitC, prfHmacM5InitC, m5IntInitLegC, bindV, letV,
-        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, sampleChal,
-        mapComp, mapSampCast, mapSampH, Comp.queries, Nat.add_zero]
-      have hs0 : ∀ (s : PSamp) {Γ : List (Ty pqAtomicSig)},
-          (mapSamp aiPrfHmac (Γ := Γ) (castLegacySamp tlPrfHmac.hsmp s)).queries
-            (wtHmPrf : aiPrfHmac.toIface.Tag → ℕ) (fun _ => 0) = 0 := fun s _ => by cases s <;> rfl
-      exact Nat.add_eq_zero_iff.mpr ⟨hs0 _, hs0 _⟩))
-    (.cons u .nil) (S.N_recv_tot + 1) fun p hp => ?_
-  simp only [prfHmacM5InitHC, shadowInitC, prfHmacM5InitC, m5IntInitLegC, bindV, letV,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, sampleChal,
-    mapComp, mapSampCast, canonPrfHmacC, mapQueryComp, reSampC, wireEval, bind_assoc, pure_bind] at hp
-  obtain ⟨_, -, hp⟩ := (mem_support_bind_iff _ _ _).mp hp
-  obtain ⟨_, -, hp⟩ := (mem_support_bind_iff _ _ _).mp hp
-  have hpEq : p = _ := Set.mem_singleton_iff.mp ((support_pure _).subset hp); subst hpEq
-  dsimp only [m5PendLen, m5ArmPendLen, M5ArmInv, emptyMuE, ReductionDsl.Expr.v0]; dsimp_eval
-  split_ifs
-  · exact ⟨⟨le_rfl, ⟨(fun _ h => nomatch h), (fun _ h => nomatch h)⟩, le_rfl, fun h => nomatch h⟩, by simp⟩
-  · exact ⟨⟨le_rfl, fun _ => rfl⟩, by simp⟩
-  · exact ⟨le_rfl, by simp⟩
+        M5ArmInv 0 1 p.2.1.2 ∧ m5PendLen p.2 + S.N_recv_tot + 1 ≤ r) (S.N_recv_tot + 1) := by
+  dsimp only [prfHmacM5InitHC, shadowInitC, prfHmacM5InitC]
+  refine CompQL.of_bind_ret (CompQL.of_bind_ret ?_)
+  have hLeg : CompQL isHmQLeg (m5IntInitLegC S b) (.cons u .nil)
+      (fun p r => M5ArmInv 0 1 p.2.2 ∧ m5ArmPendLen p.2.2 + S.N_recv_tot + 1 ≤ r) (S.N_recv_tot + 1) := by
+    dsimp only [m5IntInitLegC]
+    refine CompQL.of_bindV_sample fun _ => CompQL.of_bindV_sample fun _ =>
+      CompQL.of_letV fun arm harm => CompQL.of_ret ?_
+    dsimp only [m5ArmPendLen, M5ArmInv, emptyMuE, armAMk, armSMk, v, Ext.wk, Expr.eval, Env.get,
+      env_get_zero, env_get_succ] at harm ⊢
+    rw [harm]
+    split_ifs
+    · exact ⟨⟨le_rfl, ⟨(fun _ h => nomatch h), (fun _ h => nomatch h)⟩, le_rfl, fun h => nomatch h⟩,
+        by simp⟩
+    · exact ⟨⟨le_rfl, fun _ => rfl⟩, by simp⟩
+    · exact ⟨le_rfl, by simp⟩
+  exact CompQL.of_mapComp_tlPrfHmac (m5IntInitLegC S b) (.cons u .nil)
+    (CompQL.mono hLeg fun p r hp => by
+      dsimp only [CompQL, Expr.eval, Env.get, env_get_zero, env_get_succ, Expr.v0, m5PendLen]
+      rwa [eq_of_heq (embedVal_heq _ p)])
 
-private theorem m5IntFinish_queryBound {S : Setup} {b : QueryBudget} (fp : SampFn pqPrfHmacIface)
+private theorem m5IntFinish_compQL {S : Setup} {b : QueryBudget}
     (st : HmStM5.denote) (b' : Bool) :
-    IsQueryBoundP (wireEval (reSampC fp (canonPrfHmacC tightWidths
-        (prfHmacM5FinishHC (AuthKindFuels.ofBudget S b)))) (.cons st (.cons b' .nil)))
-      (fun q => hmP0 fp q = true) (m5PendLen st) := by
-  dsimp only [prfHmacM5FinishHC]; rw [wireEval_canonHm_shadowFstC]
-  dsimp only [prfHmacM5FinishC]; rw [wireEval_canonHm_liftM5Comp1]; unfold m5IntFinishLegC
-  dsimp only [caseSumV, v, Ext.wk, ReductionDsl.Expr.v0, mapComp, canonPrfHmacC, mapQueryComp,
-    reSampC, wireEval, mapExpr, embedVar, Expr.eval, Env.get, env_get_zero, env_get_succ]
-  rcases harm : st.1.2 with aSt | sb
-  · simp only [m5PendLen, m5ArmPendLen, harm, m5IntAFinishC, letV,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, bindV, mapMV,
-      mapComp, mapQueryComp, reSampC, wireEval, pure_bind]
-    have hMap : ∀ (α β : Type) (xs : List α)
-        (body : α → OracleComp (unifSpec + wireSpec (reSampI pqPrfHmacIface fp)) β),
-        (∀ x, IsQueryBoundP (body x) (fun q => hmP0 fp q = true) 1) →
-        IsQueryBoundP (mapML body xs) (fun q => hmP0 fp q = true) xs.length := by
-      intro α β xs body hB
-      induction xs with
-      | nil => exact isQueryBoundP_pure _ _ _
-      | cons x xs ih =>
-        simp only [mapML, List.length_cons]
-        exact (isQueryBoundP_bind (hB x) fun _ _ =>
-          (isQueryBoundP_bind ih fun _ _ => isQueryBoundP_pure _ _ _).mono (Nat.add_zero _).le).mono (by omega)
-    refine (isQueryBoundP_bind ((hMap _ _ _ _ fun _ =>
-      (isQueryBoundP_bind (by
-        split
-        · exact (wireEval_weighted_queryBound (P := fun q => hmP0 fp q = true) wtHmPrf
-            (hmP0_inl fp) (hmP0_wt fp) _ _).mono (Nat.zero_le 1)
-        · exact wireEval_weighted_queryBound (P := fun q => hmP0 fp q = true) wtHmPrf
-            (hmP0_inl fp) (hmP0_wt fp)
-            (Comp.query (I := reSampI pqPrfHmacIface fp) (Sum.inr tightWidths.hmac) _) _)
-        fun _ _ => isQueryBoundP_pure _ _ 0).mono (Nat.add_zero _).le).mono ?_)
-      fun _ _ => isQueryBoundP_pure _ _ 0).mono (Nat.add_zero _).le
-    refine (List.length_take_le' _ _).trans ?_
-    simp only [dedupE, eMap, muPend, mapExpr, embedVar, Expr.eval, Env.get, v, Ext.wk]
-    exact (foldr_ite_cons_length_le _ _).trans
-      ((List.length_take_le' _ _).trans (by rw [List.length_map]; exact List.length_take_le' _ _))
-  · dsimp only; rcases sb with sSt | bSt <;> exact isQueryBoundP_pure _ _ _
+    CompQL isHmQ (prfHmacM5FinishHC (AuthKindFuels.ofBudget S b))
+      (.cons st (.cons b' .nil)) (fun _ _ => True) (m5PendLen st) := by
+  dsimp only [prfHmacM5FinishHC, shadowFstC, CompQL, Expr.eval, Env.get, env_get_zero, env_get_succ]
+  refine CompQL.of_compRename _ (prfHmacM5FinishC (AuthKindFuels.ofBudget S b))
+    (.cons st.1 (.cons b' .nil)) _
+    (fun {_} vr => match vr with
+      | .zero => rfl
+      | .succ .zero => rfl) ?_
+  dsimp only [prfHmacM5FinishC]
+  refine compQL_liftM5Comp1 (m5IntFinishLegC (AuthKindFuels.ofBudget S b).K_on) _ _ ?_
+  dsimp only [Expr.eval, Env.get, env_get_zero, env_get_succ, Expr.v0]
+  rw [eq_of_heq (projVal_heq intArmStateTy st.1.2)]
+  dsimp only [m5IntFinishLegC]
+  refine CompQL.of_caseSumV (fun _ ha => ?_)
+    (fun _ _ => CompQL.of_caseSumV (fun _ _ => CompQL.of_ret trivial)
+      (fun _ _ => CompQL.of_ret trivial))
+  dsimp only [v, Ext.wk, Expr.eval, Env.get, env_get_zero, env_get_succ] at ha
+  dsimp only [m5IntAFinishC]
+  refine CompQL.of_letV fun va hva => CompQL.of_letV fun _ _ => CompQL.of_letV fun vmst hvmst =>
+    CompQL.of_letV fun vpend hvpend => CompQL.of_letV fun vpts0 hvpts0 =>
+    CompQL.of_letV fun vpts hvpts =>
+    CompQL.of_bindV (Mid := fun _ _ => True) ?_ (fun _ _ _ => CompQL.of_ret trivial)
+  dsimp only [mapMV, CompQL]
+  refine ⟨?_, fun _ _ _ _ => trivial⟩
+  dsimp only [bindV, letV, letC, sampleChal, queryHmacEval, Comp.queries, isHmQLeg]
+  rw [show max 0 (if (true : Bool) = true then 1 else 0) + (0 + 0) = 1 from rfl, Nat.mul_one]
+  dsimp only [dedupE, eMap, muPend, armAMuSt, v, Ext.wk, Expr.eval, Env.get, env_get_zero,
+    env_get_succ] at hva hvmst hvpend hvpts0 hvpts ⊢
+  rw [hvpts, hvpts0, hvpend, hvmst, hva]
+  dsimp only [m5PendLen, m5ArmPendLen]
+  rw [ha]
+  refine (List.length_take_le' _ _).trans ((foldr_ite_cons_length_le _ _).trans
+    ((List.length_take_le' _ _).trans ?_))
+  rw [List.length_map]
+  exact List.length_take_le' _ _
+
+attribute [local irreducible] prfHmacM5InitHC prfHmacM5HandleHC prfHmacM5FinishHC
 
 private theorem m5IntLoop_queriesLeave {S : Setup} (b : QueryBudget) {w : ℕ} (hw : 0 < w)
     (m : OracleComp (unifSpec + authSpec S) Bool)
@@ -1692,80 +1694,65 @@ private theorem m5IntLoop_queriesLeave {S : Setup} (b : QueryBudget) {w : ℕ} (
           (prfHmacM5HandleHC S (AuthKindFuels.ofBudget S b))))) m).run st) rem := by
   let hC := reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths
     (prfHmacM5HandleHC S (AuthKindFuels.ofBudget S b)))
+  have hQBStep : ∀ {P : (unifSpec + authSpec S).Domain → Prop} [DecidablePred P]
+      {q : (unifSpec + authSpec S).Domain} {mx : _ → OracleComp (unifSpec + authSpec S) Bool} {k : ℕ},
+      IsQueryBoundP (liftM ((unifSpec + authSpec S).query q) >>= mx) P k →
+      (P q → 0 < k) ∧ ∀ v, IsQueryBoundP (mx v) P (k - if P q then 1 else 0) := by
+    intro P _ q mx k h
+    rw [isQueryBoundP_query_bind_iff] at h
+    by_cases hp : P q
+    · simp only [hp, not_true_eq_false, false_or, ↓reduceIte] at h ⊢
+      exact ⟨fun _ => h.1, h.2⟩
+    · simp only [hp, not_false_eq_true, true_or, ↓reduceIte, true_and, Nat.sub_zero] at h ⊢
+      exact ⟨False.elim, h⟩
   show QueriesLeave (hmP0 (pqBaseSampFn w hw)) (fun (p : Bool × HmStM5.denote) r => m5PendLen p.2 ≤ r)
     ((simulateQ (wireHandlerImpl hC) m).run st) rem
   induction m using OracleComp.inductionOn generalizing onUsed onRem recvRem chalRem rem st with
-  | pure b' => simp only [simulateQ_pure]; exact queriesLeave_pure _ (by dsimp only; omega)
+  | pure b' =>
+      simp only [simulateQ_pure]
+      change m5PendLen st ≤ rem
+      omega
   | query_bind q0 mx ih =>
-      rw [isQueryBoundP_query_bind_iff] at hOnB hRecvB
+      have hOnStep := hQBStep hOnB
+      have hRecvStep := hQBStep hRecvB
       rcases q0 with u0 | t0
       · rw [show ((simulateQ (wireHandlerImpl hC)
               (liftM ((unifSpec + authSpec S).query (.inl u0)) >>= mx)).run st) =
               (liftM ((unifSpec + wireSpec (reSampI pqPrfHmacIface (pqBaseSampFn w hw))).query (.inl u0)) :
                 OracleComp _ _) >>= fun v => (simulateQ (wireHandlerImpl hC) (mx v)).run st by
             simp [wireHandlerImpl, StateT.run_bind, StateT.run_lift]]
-        have hfO : isGameKind (authGame S) 0 (.inl u0) = false := rfl
-        have hfR : ¬isAuthRecvQuery (S := S) (.inl u0) := by simp [isAuthRecvQuery]
-        simp only [hfO, Bool.false_eq_true, not_false_eq_true, true_or, ↓reduceIte, true_and] at hOnB
-        simp only [hfR, not_false_eq_true, true_or, ↓reduceIte, true_and] at hRecvB
-        exact queriesLeave_inl_query_bind u0 _ rfl (fun v =>
-          ih v onUsed onRem recvRem chalRem rem st (hOnB v) (hRecvB v) hOtot hInv hRem)
+        change OracleComp.construct _ _
+          (liftM (OracleSpec.query (spec := unifSpec + wireSpec (reSampI pqPrfHmacIface (pqBaseSampFn w hw)))
+            (Sum.inl u0)) >>= _) rem
+        rw [construct_query_bind]
+        simp only [show hmP0 (pqBaseSampFn w hw) (.inl u0) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+        intro v
+        have hO := hOnStep.2 v
+        have hR := hRecvStep.2 v
+        simp only [show isGameKind (authGame S) 0 (.inl u0) = false from rfl, Bool.false_eq_true,
+          show ¬isAuthRecvQuery (S := S) (.inl u0) by simp [isAuthRecvQuery], ↓reduceIte, Nat.sub_zero]
+          at hO hR
+        exact ih v onUsed onRem recvRem chalRem rem st hO hR hOtot hInv hRem
       · rw [show ((simulateQ (wireHandlerImpl hC)
               (liftM ((unifSpec + authSpec S).query (.inr t0)) >>= mx)).run st) =
-              ((fun p => ((authCodec S).rdec t0 p.1, p.2)) <$>
-                wireEval hC (.cons st (.cons ((authCodec S).qenc t0) .nil))) >>=
-                fun v => (simulateQ (wireHandlerImpl hC) (mx v.1)).run v.2 by
-            simp [wireHandlerImpl, StateT.run_bind, StateT.run_mk]]
-        have hOnPos : isGameKind (authGame S) 0 (.inr t0) = true → 0 < onRem := fun hk => by
-          simp only [hk, not_true_eq_false, false_or, ↓reduceIte] at hOnB; exact hOnB.1
-        have hRecvPos : isAuthRecvQuery (.inr t0) → 0 < recvRem := fun hr => by
-          simp only [hr, not_true_eq_false, false_or, ↓reduceIte] at hRecvB; exact hRecvB.1
+              (wireEval hC (.cons st (.cons ((authCodec S).qenc t0) .nil))) >>=
+                fun p => (simulateQ (wireHandlerImpl hC) (mx ((authCodec S).rdec t0 p.1))).run p.2 by
+            simp [wireHandlerImpl, StateT.run_bind, StateT.run_mk, map_eq_bind_pure_comp, bind_assoc]]
         refine queriesLeave_bind
-          (Mid := fun (v : authSpec S t0 × HmStM5.denote) r => ∃ chalRem',
-            M5ArmInv (onUsed + if isGameKind (authGame S) 0 (.inr t0) then 1 else 0) chalRem' v.2.1.2 ∧
-            m5PendLen v.2 + (recvRem - if isAuthRecvQuery (.inr t0) then 1 else 0) + chalRem' ≤ r)
-          (queriesLeave_map (fun p => ((authCodec S).rdec t0 p.1, p.2))
-            (m5IntHandle_queriesLeave b hw onUsed recvRem chalRem rem st t0 hInv
-              (fun hk => by have := hOnPos hk; omega) hRecvPos hRem) (fun _ _ hr => hr))
-          fun v r ⟨cr, hInv', hrB⟩ => ?_
-        cases hk : isGameKind (authGame S) 0 (.inr t0) <;> by_cases hr : isAuthRecvQuery (.inr t0) <;>
-          simp only [hk, hr, Bool.false_eq_true, not_false_eq_true, not_true_eq_false, false_or,
-            true_or, ↓reduceIte, true_and, Nat.add_zero, Nat.sub_zero] at hOnB hRecvB hInv' hrB
-        · exact ih v.1 onUsed onRem (recvRem - 1) cr r v.2 (hOnB v.1) (hRecvB.2 v.1) hOtot hInv' hrB
-        · exact ih v.1 onUsed onRem recvRem cr r v.2 (hOnB v.1) (hRecvB v.1) hOtot hInv' hrB
-        · have _ := hOnB.1; have _ := hRecvB.1
-          exact ih v.1 (onUsed + 1) (onRem - 1) (recvRem - 1) cr r v.2 (hOnB.2 v.1) (hRecvB.2 v.1) (by omega) hInv' hrB
-        · have _ := hOnB.1
-          exact ih v.1 (onUsed + 1) (onRem - 1) recvRem cr r v.2 (hOnB.2 v.1) (hRecvB v.1) (by omega) hInv' hrB
-
-private theorem m5IntFinish_queriesLeave {S : Setup} {b : QueryBudget} (fp : SampFn pqPrfHmacIface)
-    (r0 : Bool × HmStM5.denote) (r' : ℕ) (hr' : m5PendLen r0.2 ≤ r') :
-    QueriesLeave (hmP0 fp) (fun _ _ => True)
-      (wireEval (reSampC fp (canonPrfHmacC tightWidths
-        (prfHmacM5FinishHC (AuthKindFuels.ofBudget S b)))) (.cons r0.2 (.cons r0.1 .nil))) r' :=
-  queriesLeave_of_bound (m5IntFinish_queryBound (S := S) (b := b) fp r0.2 r0.1) hr'
-    (fun _ _ _ _ _ => trivial) (fun _ _ => trivial)
-
-private theorem auIntM5_wireRedR_queryCap_hm {S : Setup} {b : QueryBudget} {w n : ℕ} (hw : 0 < w)
-    {u : Unit} {oa : OracleComp (unifSpec + authSpec S) Bool}
-    (hAdv : AdvGameBounded (authGame S) b.q_total (authKindCounts b) n oa)
-    (hRecv : IsQueryBoundP oa isAuthRecvQuery S.N_recv_tot) :
-    IsQueryBoundP
-      (wireRedR (reSampR (pqBaseSampFn w hw)
-        (canonPrfHmacR tightWidths (prfHmacM5_1KeyKindProgH S b))) (fun _ => oa) u)
-      (fun q => wirePred ((pqPrfHmacWireSecW tightWidths).reSamp (pqBaseSampFn w hw))
-        (intChalPreds 0) q = true) (S.N_recv_tot + 1) := by
-  dsimp only [wireRedR, reSampR, canonPrfHmacR, prfHmacM5_1KeyKindProgH]
-  exact (queriesLeave_to_isQueryBoundP (P := hmP0 (pqBaseSampFn w hw)) (Post := fun _ _ => True)
-    (queriesLeave_bind3
-      (m5IntInit_queriesLeave (S := S) b (pqBaseSampFn w hw) u)
-      (fun p r ⟨hInv0, hr0Le⟩ => m5IntLoop_queriesLeave b hw oa 0 (authKindCounts b 0)
-        S.N_recv_tot 1 r p.2 (hAdv.2.1 0) hRecv
-        (Nat.zero_add (min b.q_on b.q_total)).le hInv0 hr0Le)
-      (fun r0 r' hr' => m5IntFinish_queriesLeave (S := S) (b := b) (pqBaseSampFn w hw) r0 r' hr'))).mono le_rfl
+          (CompQL.to_queriesLeave (pqBaseSampFn w hw) _ _
+            (m5IntHandle_compQL b onUsed recvRem chalRem rem st t0 hInv
+              (fun hk => by
+                have _ := hOnStep.1 hk
+                omega) hRecvStep.1 hRem))
+          fun p r ⟨cr, hInv', hrB⟩ => ih _ _ _ _ cr r p.2 (hOnStep.2 _) (hRecvStep.2 _) ?_ hInv' hrB
+        by_cases hk : isGameKind (authGame S) 0 (.inr t0) = true
+        · have _ := hOnStep.1 hk
+          simp only [hk, ↓reduceIte]
+          omega
+        · rw [ite_eq_right (fun h => absurd h hk), Nat.add_zero, Nat.sub_zero]
+          exact hOtot
 
 section FinalQueryCaps
-attribute [local irreducible] prfHmacM5_1KeyKindProgH
 
 /-- **Closed Audit-M5 `Auth.int` `wireRedR` query-cap bound** (`![S.N_recv_tot + 1, primQueryBudget S b]`). -/
 theorem auIntM5_wireRedR_queryCaps {S : Setup} {b : QueryBudget} {w n : ℕ} (hw : 0 < w)
@@ -1779,8 +1766,22 @@ theorem auIntM5_wireRedR_queryCaps {S : Setup} {b : QueryBudget} {w n : ℕ} (hw
         (fun q => wirePred ((pqPrfHmacWireSecW tightWidths).reSamp (pqBaseSampFn w hw))
           (intChalPreds j) q = true)
         (![S.N_recv_tot + 1, primQueryBudget S b] j) := by
-  intro j; fin_cases j
-  · exact auIntM5_wireRedR_queryCap_hm hw hAdv hRecv
+  intro j
+  fin_cases j
+  · dsimp only [wireRedR, wireRed, reSampR, canonPrfHmacR, mapQueryRed, prfHmacM5_1KeyKindProgH]
+    exact (queriesLeave_to_isQueryBoundP (P := hmP0 (pqBaseSampFn w hw)) (Post := fun _ _ => True)
+      (queriesLeave_bind
+        (CompQL.to_queriesLeave (pqBaseSampFn w hw) _ _ (m5IntInit_compQL (S := S) b u))
+        fun p r ⟨hInv0, hr0Le⟩ =>
+          queriesLeave_bind
+            (m5IntLoop_queriesLeave b hw oa 0 (authKindCounts b 0) S.N_recv_tot 1 r p.2
+              (hAdv.2.1 0) hRecv (Nat.zero_add (min b.q_on b.q_total)).le hInv0 hr0Le)
+            fun r0 r' hr' =>
+              queriesLeave_of_isQueryBoundP
+                (queriesLeave_to_isQueryBoundP
+                  (CompQL.to_queriesLeave (pqBaseSampFn w hw) _ _
+                    (m5IntFinish_compQL (S := S) (b := b) r0.2 r0.1)))
+                hr' (fun _ _ _ _ _ => trivial))).mono le_rfl
   · exact (hm_prim_queryBound_of_prog (pqBaseSampFn w hw) (prfHmacM5_1KeyKindProgH S b)
       (prfHmacM5_1KeyKindProgH_q_prim S b) oa hAdv.1 u).mono le_rfl
 

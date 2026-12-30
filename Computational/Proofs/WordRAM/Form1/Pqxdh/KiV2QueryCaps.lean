@@ -164,7 +164,7 @@ abbrev coinQ {ιX : Type} {X : OracleSpec ιX} (u : unifSpec.Domain) :
 theorem simulateQ_coin_bind_isQueryBoundP_iff {ιX : Type} {X : OracleSpec ιX}
     (P : (PrimBaseSpec + X).Domain → Prop) [DecidablePred P] (hP0 : ∀ u, ¬ P (.inl (.inl u)))
     {α β : Type} (p : ProbComp α) (k : α → OracleComp (PrimBaseSpec + X) β) (M : ℕ) :
-    ((simulateQ (fun u => coinQ (X := X) u) p >>= k).IsQueryBoundP P M) ↔
+    ((simulateQ (QueryImpl.mk fun u => coinQ (X := X) u) p >>= k).IsQueryBoundP P M) ↔
       ∀ a ∈ support p, (k a).IsQueryBoundP P M := by
   induction p using OracleComp.inductionOn generalizing M with
   | pure _ => simp
@@ -331,8 +331,9 @@ private theorem coinSamp_qble {I : Iface S (PrimBaseSpec + X)}
     (hcoin : ∀ u, I.fwdU u = coinQ (X := X) u)
     (P : (PrimBaseSpec + X).Domain → Prop) [DecidablePred P] (hP0 : ∀ u, ¬ P (.inl (.inl u)))
     {α : Type} {p₁ p₂ : ProbComp α} (heq : p₁ =ᵈ p₂) :
-    QBLe P (simulateQ I.fwdU p₁) (simulateQ I.fwdU p₂) := fun _ _ hk M h => by
-  rw [funext hcoin, simulateQ_coin_bind_isQueryBoundP_iff P hP0] at h ⊢
+    QBLe P (simulateQ (QueryImpl.mk I.fwdU) p₁) (simulateQ (QueryImpl.mk I.fwdU) p₂) := fun _ _ hk M h => by
+  rw [show QueryImpl.mk I.fwdU = QueryImpl.mk (fun u => coinQ (X := X) u) from QueryImpl.ext hcoin,
+    simulateQ_coin_bind_isQueryBoundP_iff P hP0] at h ⊢
   exact fun a ha => hk a M (h a (support_eq_of_evalDistEq heq ▸ ha))
 
 theorem reSampR_eval_isQueryBoundP {I : Iface S (PrimBaseSpec + X)} {rIn aIn aOut out : Ty S}
@@ -406,7 +407,7 @@ theorem res1_assoc_queryCaps_of_kernelSim1_q {ιG ιX : Type} {G : OracleSpec.{0
     change (simulateQ gI _).run' () = (simulateQ gI _).run' () at hRun
     rw [show gI = _ from liftStateless_comp impl₀ e.impl, simulateQ_run'_liftStateless,
       simulateQ_run'_liftStateless] at hRun
-    have hBr : impl₀ ∘ₛ e.impl = restrictAssoc ∘ₛ wireBridge J := funext fun q => by
+    have hBr : impl₀ ∘ₛ e.impl = restrictAssoc ∘ₛ wireBridge J := QueryImpl.ext fun q => by
       change simulateQ impl₀ (e.impl q) = simulateQ restrictAssoc (wireBridge J q)
       dsimp only [impl₀]
       rw [restrictAnsAt_eq_restrictAssoc_comp, QueryImpl.simulateQ_compose, B_ws.reSamp_bridgeCompat f hCompat q]

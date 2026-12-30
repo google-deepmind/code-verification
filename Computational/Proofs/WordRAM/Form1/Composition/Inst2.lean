@@ -389,9 +389,10 @@ private theorem isQueryBoundP_eval_reSampC_cps {S : Sig} {O : Ops S} {ι : Type}
     cases e.eval ρ with | inl x => exact ihl (.cons x ρ) k₁ k₂ hk m | inr y => exact ihr (.cons y ρ) k₁ k₂ hk m
   | sample s e =>
     intro ρ _ _ _ hk m; dsimp only [reSampC, Comp.eval, reSampI, Iface.liftP]
-    exact iqb_bind_zero_iff (isQueryBoundP_simulateQ_coin_zero I.fwdU hq0 _)
-      (isQueryBoundP_simulateQ_coin_zero I.fwdU hq0 _)
-      (by rw [support_simulateQ_coin I.fwdU hcSupp, support_simulateQ_coin I.fwdU hcSupp]
+    exact iqb_bind_zero_iff (isQueryBoundP_simulateQ_coin_zero (QueryImpl.mk fun n => I.fwdU n) hq0 _)
+      (isQueryBoundP_simulateQ_coin_zero (QueryImpl.mk fun n => I.fwdU n) hq0 _)
+      (by rw [support_simulateQ_coin (QueryImpl.mk fun n => I.fwdU n) hcSupp,
+              support_simulateQ_coin (QueryImpl.mk fun n => I.fwdU n) hcSupp]
           exact support_eq_of_evalDistEq (hf s (e.eval ρ)))
       (fun x => hk x m)
   | query _ _ =>
@@ -526,7 +527,7 @@ section CompiledPrefix
     [Inhabited Pt] (MP : ModelPrimArgs ℓ Pt) :
     QueryImpl (unifSpec + (MPrimG ℓ Pt + SessG ℓ)) ProbComp :=
   (QueryImpl.ofLift unifSpec ProbComp +
-    (fun q => pure (bhModelSmDefault q) : QueryImpl (SessG ℓ) ProbComp)) ∘ₛ MP.sim (SessG ℓ)
+    (QueryImpl.mk fun q => pure (bhModelSmDefault q) : QueryImpl (SessG ℓ) ProbComp)) ∘ₛ MP.sim (SessG ℓ)
 
 theorem simulateQ_liftPureRed2_eval1 {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [Inhabited Pt] {ιW κ : Type} {W : OracleSpec ιW}

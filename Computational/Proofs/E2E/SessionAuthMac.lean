@@ -78,12 +78,13 @@ variable {AD M C S : Type}
 
 /-- Re-tag the AD of every OT-CCA query by `f`, passing uniform coin queries through unchanged. -/
 @[expose] def retagImpl (f : AD → AD) :
-    QueryImpl (IndexedOtccaSpec AD M C) (OracleComp (IndexedOtccaSpec AD M C))
-  | .inl n => liftM (OracleSpec.query (spec := IndexedOtccaSpec AD M C) (.inl n))
-  | .inr (.inl (h, m)) =>
-    liftM (OracleSpec.query (spec := IndexedOtccaSpec AD M C) (.inr (.inl ((h.1, f h.2), m))))
-  | .inr (.inr (h, e)) =>
-    liftM (OracleSpec.query (spec := IndexedOtccaSpec AD M C) (.inr (.inr ((h.1, f h.2), e))))
+    QueryImpl (IndexedOtccaSpec AD M C) (OracleComp (IndexedOtccaSpec AD M C)) where
+  toFun
+    | .inl n => liftM (OracleSpec.query (spec := IndexedOtccaSpec AD M C) (.inl n))
+    | .inr (.inl (h, m)) =>
+      liftM (OracleSpec.query (spec := IndexedOtccaSpec AD M C) (.inr (.inl ((h.1, f h.2), m))))
+    | .inr (.inr (h, e)) =>
+      liftM (OracleSpec.query (spec := IndexedOtccaSpec AD M C) (.inr (.inr ((h.1, f h.2), e))))
 
 /-- Oracle equivariance under AD re-tagging. A single-slot oracle `O` commutes with `f : AD → AD`
 along a slot-state map `mapS : S → S` if re-tagging the query AD and mapping the input state yields
@@ -173,9 +174,10 @@ FS-AEAD hybrid state lazily on `ℕ → Option HSt`, forwarding its OT-CCA queri
 `IndexedOtccaSpec` oracle after re-tagging session `s`'s ADs with `tag s`. -/
 @[expose] def sessSlotRedImpl (tag : ℕ → AD → AD) :
     QueryImpl (unifSpec + multiSessSpec (fsSpec CK MK AD M C))
-      (StateT (ℕ → Option (HSt CK MK AD M C)) (OracleComp (IndexedOtccaSpec AD M C)))
-  | .inl n => StateT.lift (liftM (OracleSpec.query (spec := IndexedOtccaSpec AD M C) (.inl n)))
-  | .inr ⟨s, t⟩ => StateT.mk fun st => do
+      (StateT (ℕ → Option (HSt CK MK AD M C)) (OracleComp (IndexedOtccaSpec AD M C))) where
+  toFun
+    | .inl n => StateT.lift (liftM (OracleSpec.query (spec := IndexedOtccaSpec AD M C) (.inl n)))
+    | .inr ⟨s, t⟩ => StateT.mk fun st => do
       let h ← match st s with
         | some h => pure h
         | none => do

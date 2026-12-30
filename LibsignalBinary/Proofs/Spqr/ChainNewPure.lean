@@ -9,12 +9,12 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Chain
 public import LibsignalBinary.Proofs.Spqr.Defs
 public import LibsignalBinary.Proofs.Spqr.ChainDefs
 public meta import Lean
-public meta import ProofLib.SymExec.Stepper
+public meta import ProofLib.Arm64.SymExec.Stepper
 
 /-!
 # SPQR v1.6.0 `Chain::new` / `Chain::add_epoch` Shared Pure & Packing Lemmas (`LibsignalBinary.Proofs.Spqr.ChainNewPure`)

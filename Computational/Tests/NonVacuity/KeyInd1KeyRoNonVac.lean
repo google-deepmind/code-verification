@@ -100,7 +100,8 @@ def constGapSigEufCmaAdv (mStar sigStar : Bytes) : GapSigEufCmaAdv where
 
 theorem constGapSigEufCmaAdv_bounded (mStar sigStar : Bytes) :
     (constGapSigEufCmaAdv mStar sigStar).Bounded :=
-  ⟨fun _ => trivial, fun _ => trivial, fun _ => trivial⟩
+  ⟨fun _ => isQueryBoundP_pure _ _ _, fun _ => isQueryBoundP_pure _ _ _,
+    fun _ => isQueryBoundP_pure _ _ _⟩
 
 theorem gapSigEufCma_le_one (P : Primitives) (isValidDhTriple : Bytes → Bytes → Bytes → Bool)
     (A : GapSigEufCmaAdv) :
@@ -123,7 +124,8 @@ def constGapDhWithSignAdv (z : Bytes) : GapDhWithSignAdv where
 
 theorem constGapDhWithSignAdv_bounded (z : Bytes) :
     (constGapDhWithSignAdv z).Bounded :=
-  ⟨fun _ _ => trivial, fun _ _ => trivial, fun _ _ => trivial⟩
+  ⟨fun _ _ => isQueryBoundP_pure _ _ _, fun _ _ => isQueryBoundP_pure _ _ _,
+    fun _ _ => isQueryBoundP_pure _ _ _⟩
 
 theorem gapDhWithSign_le_one (P : Primitives) (isValidDhTriple : Bytes → Bytes → Bytes → Bool)
     (pow8 : Bytes → Bytes) (A : GapDhWithSignAdv) :

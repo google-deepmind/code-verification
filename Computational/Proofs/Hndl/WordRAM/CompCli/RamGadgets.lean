@@ -472,7 +472,8 @@ private theorem ramStepWithin_shiftLift8_support {ι : Type} {W : OracleSpec ι}
   cases hIns : p₀[c₀.pc]? with
   | none =>
       rw [hIns] at hst
-      simp only [Option.map_none, supportAnsAt] at hst ⊢
+      simp only [Option.map_none, supportAnsAt, simulateQ_pure, support_pure,
+        Set.mem_singleton_iff] at hst ⊢
       exact ⟨.fault, rfl, by subst hst; trivial⟩
   | some ins =>
       rw [hIns] at hst
@@ -973,7 +974,7 @@ theorem ramRunHaltsAt_congr_ansBudget_of_canon {ι : Type} {W : OracleSpec ι}
           supportAnsAt (spec := W) ans₁ (ramStepWithin (spec := W) w RAMMacros.none T p c) := by
         unfold ramStepWithin
         cases hpc : p[c.pc]? with
-        | none => rfl
+        | none => simp [supportAnsAt]
         | some ins =>
             dsimp only
             split_ifs with hLe
@@ -1058,7 +1059,7 @@ theorem ramRunHaltsAt_congr_ansBudget_of_canon {ι : Type} {W : OracleSpec ι}
               | _ =>
                   simp only [ramStep, hpc, pure_bind, supportAnsAt]
                   split_ifs <;> simp
-            · rfl
+            · simp [supportAnsAt]
       refine ⟨⟨ht, hq, hs, hm, hPre, fun st hst => ?_⟩, hCan, fun st hst => ?_⟩
       · rw [hSuppEq] at hst
         have hN := hNext st hst

@@ -625,7 +625,7 @@ structure FSMultiDFBucketState (T Sig K I E : Type) where
     (x : FSAEAD.AdversaryComp SS RS (Header T) M E α) :
     HM (FSMultiSpec SS RS T M E) (FSMultiDFBucketState T Sig K I E) α :=
   let liftImpl : QueryImpl (unifSpec + FSAEAD.spec SS RS (Header T) M E)
-      (TComp (FSMultiSpec SS RS T M E)) := fun
+      (TComp (FSMultiSpec SS RS T M E)) := QueryImpl.mk fun
     | .inl n => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inl n)
     | .inr q => query (spec := unifSpec + FSMultiSpec SS RS T M E) (.inr ⟨sIdx, q⟩)
   StateT.lift (simulateQ liftImpl x)
@@ -1852,7 +1852,9 @@ private theorem fsMultiDFBucketPaperStartRecvC_eval [DecidableEq T] [DecidableEq
 private theorem liftFSMultiDFBucket_eq (sIdx : ℕ) {α : Type}
     (x : FSAEAD.AdversaryComp SS RS (Header T) M E α) :
     liftFSMultiDFBucket (T := T) (Sig := RSt) (K := K) (I := I) sIdx x =
-      StateT.lift (liftFSMultiRaw sIdx x) := rfl
+      StateT.lift (liftFSMultiRaw sIdx x) := by
+  unfold liftFSMultiDFBucket liftFSMultiRaw
+  exact congrArg (fun f => StateT.lift (simulateQ f x)) (by apply QueryImpl.ext; intro z; cases z <;> rfl)
 
 private theorem fsMultiDFBucketFsSendC_eval [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -2434,7 +2436,7 @@ private theorem implEDFPaperBucketRaw_stepBounded_of_hooks
       · simp only [htr, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hPost0
       · simp only [htr, run_liftH_bind, mem_support_bind_iff] at hmem; obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
         have hPres := hvRecv es.g P (es.g.st P) c (some r) (vrRes, h') hvr
-        rcases vrRes with _ | _ | ⟨st', t', i', m'⟩ <;> (try split_ifs at hmem) <;>
+        rcases vrRes with _ | _ | ⟨st', t', i', m'⟩ <;> split_ifs at hmem <;>
           (simp only [StateT.run_bind, hCommit, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨_, rfl⟩; exact hPres)
   · change (out, es') ∈ support ((injectE hk Δ qep cfg (P, c)).run es) at hmem
     unfold injectE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
@@ -2776,7 +2778,7 @@ private theorem hooksFSMultiDFBucketPaper_vrInv_fromAEADPRG {MK C : Type}
              simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hmem;
              rcases mo' with _ | m <;> rcases rec_ with _ | r <;>
                simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Option.some.injEq, reduceCtorEq, false_and] at hmem <;>
-               first | exact False.elim hmem | (rcases hmem with ⟨⟨rfl, _, _⟩, _⟩; trivial))
+               (rcases hmem with ⟨⟨rfl, _, _⟩, _⟩; trivial))
       · simp only [hcs, Bool.false_eq_true, ↓reduceIte, Bool.not_true] at hmem
         by_cases hm : (List.find? (fun x => x.2 == (hdr, e)) ((h.book sIdx).getD {}).fsTrans).isSome = true <;>
           (simp only [hm, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem;
@@ -2787,7 +2789,7 @@ private theorem hooksFSMultiDFBucketPaper_vrInv_fromAEADPRG {MK C : Type}
            simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hmem;
            rcases mo' with _ | m <;> rcases rec_ with _ | r <;>
              simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Option.some.injEq, reduceCtorEq, false_and] at hmem <;>
-             first | exact False.elim hmem | (rcases hmem with ⟨⟨rfl, _, _⟩, _⟩; trivial))
+             (rcases hmem with ⟨⟨rfl, _, _⟩, _⟩; trivial))
   commit_vR _ _ _ _ _ _ hmem _ hEq := by
     simp only [hooksFSMultiDFBucketPaper, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hmem; subst hmem; cases hEq; rfl
 

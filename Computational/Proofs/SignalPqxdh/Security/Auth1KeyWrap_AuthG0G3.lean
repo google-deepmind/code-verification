@@ -99,7 +99,8 @@ theorem hasBadRecPair_of_sub {S : Setup}
 
 /-- Simplified one-key `Auth` oracle agreeing with `pqxdhAuthSimImpl` outside `.initPrin`. -/
 @[expose] def pqxdhAuthSimImpl1Key (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) where
+  toFun
   | .initPrin u => pqxdhAuthImpl1KeyG true true S P (.initPrin u)
   | q => pqxdhAuthSimImpl S P q
 
@@ -201,7 +202,7 @@ private theorem pqxdhAuthSimImpl_commutes_projAuthSim1Key (S : Setup) (P : Primi
     unfold pqxdhAuthSimImpl1Key pqxdhAuthSimImpl pqxdhAuthImpl1KeyG pqxdhAuthImpl
     apply CommutesRel.get_bind; dsimp only [projAuthSim]
     repeat (first
-      | apply CommutesRel.pure | (rw [pure_bind, pure_bind])
+      | apply CommutesRel.pure
       | (apply CommutesRel.liftM_bind; intro _) | (apply CommutesRel.set_bind; rfl)
       | apply CommutesRel.ite)
 
@@ -366,7 +367,8 @@ private theorem pqxdhAuthSimImpl_validAuthSim_step1Key (S : Setup) (P : Primitiv
 /-! ## One-key `KemShCr` simulator and step invariants -/
 
 @[expose] def pqxdhAuthShCrSimImpl1Key (embedTarget : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthShCrState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthShCrState S) ProbComp) where
+  toFun
   | .genSPK u j => runAuthShCrGenSPK embedTarget S P u j
   | .sendOPK u i bundle m0 m1 =>
     if bundle.opkB?.isNone then pure .noneResp
@@ -1250,6 +1252,7 @@ theorem map_base_pqxdhAuthHybridKoskImpl_g3_1Key (S : Setup) (P : Primitives)
   by_cases hInit : ∃ u, q = .initPrin u
   · rcases hInit with ⟨u, rfl⟩
     unfold pqxdhAuthWithProvFrozenImpl1Key freezeImpl pqxdhAuthHybridKoskImpl1Key liftAuthBase
+    dsimp only
     rw [pqxdhAuthWithProvImpl1Key_eq_1KeyG S P _ _ (by intro _ _ _ _ _ h; cases h)
       (by intro _ _ _ _ _ h; cases h)]
     cases hWon : hst.base.hasWonAuth <;>
@@ -1259,6 +1262,7 @@ theorem map_base_pqxdhAuthHybridKoskImpl_g3_1Key (S : Setup) (P : Primitives)
     have hF : pqxdhAuthWithProvFrozenImpl1Key S P (checkBundleProvenanceExact P) q =
         pqxdhAuthWithProvFrozenImpl S P (checkBundleProvenanceExact P) q := by
       unfold pqxdhAuthWithProvFrozenImpl1Key pqxdhAuthWithProvFrozenImpl freezeImpl
+      dsimp only
       rw [pqxdhAuthWithProvImpl1Key_eq_of_ne_initPrin _ _ _ q hNe]
     rw [hF, pqxdhAuthHybridKoskImpl1Key_eq_of_ne_initPrin .g3 true true S P q hNe]
     exact (pqxdhAuthHybridKoskImpl_g3_commutes_base S P hP q hst).symm
@@ -1268,7 +1272,8 @@ theorem map_base_pqxdhAuthHybridKoskImpl_g3_1Key (S : Setup) (P : Primitives)
   runAuth1KeyState (AuthHybridState.empty S) (pqxdhAuthHybridKoskImpl1Key .g3 true true S P) A
 
 @[expose] def pqxdhAuthHybridKoskUnfrozenImpl1Key (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthHybridState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthHybridState S) ProbComp) where
+  toFun
   | .sendOPK u i bundle m0 m1 => do
     if bundle.opkB?.isNone then return .noneResp
     runAuthHybridSendKosk .g3 true S P (.sendOPK u i) u bundle m0 m1
@@ -1302,7 +1307,8 @@ private def runAuthKoskG3Unfrozen1Key (S : Setup) (P : Primitives) (A : AuthAdve
   runAuth1KeyState (AuthHybridState.empty S) (pqxdhAuthHybridKoskUnfrozenImpl1Key S P) A
 
 @[expose] def pqxdhAuthHybridShCrImpl1Key (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthHybridShCrState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthHybridShCrState S) ProbComp) where
+  toFun
   | .sendOPK u i bundle m0 m1 =>
     if bundle.opkB?.isNone then pure .noneResp
     else runShCrInitiate4 P (fun h => h.base.principals) AuthResponse.noneResp
@@ -1534,7 +1540,7 @@ theorem prob_runAuthKoskG3_le_shCrSim1Key (S : Setup) (P : Primitives)
   rw [show pqxdhAuthHybridKoskImpl1Key .g3 true true S P =
       freezeImpl (fun h : AuthHybridState S => h.base.hasWonAuth)
         (fun _ => .noneResp) (pqxdhAuthHybridKoskUnfrozenImpl1Key S P) by
-      funext q; apply StateT.ext; intro h; exact pqxdhAuthHybridKoskImpl_g3_eq_freeze1Key S P q h]
+      apply QueryImpl.ext; intro q; apply StateT.ext; intro h; exact pqxdhAuthHybridKoskImpl_g3_eq_freeze1Key S P q h]
   refine probExpect_mono_of_support ($ᵗ Bool) _ _ fun secb _ => ?_
   have h := evalDist_simulateQ_bad_freeze_le_unfrozen
     (fun h : AuthHybridState S => h.base.hasWonAuth) (fun _ => .noneResp)

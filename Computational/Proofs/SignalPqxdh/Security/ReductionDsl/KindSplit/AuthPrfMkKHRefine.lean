@@ -660,6 +660,18 @@ private theorem fgEmbedPrim_query_bind' {ι : Type} {spec : OracleSpec.{0, 0} ι
       (liftM (OracleSpec.query (spec := PrimBaseSpec + spec) (Sum.inl q)) >>=
         fun u => embedPrim (spec := spec) (k u)) := rfl
 
+private theorem primElimL_inl_inl {ι : Type} {X : OracleSpec.{0, 0} ι} (P : Primitives) (n : ℕ) :
+    primElimL X P (Sum.inl (Sum.inl n)) = query (spec := PrimBaseSpec + X) (Sum.inl (Sum.inl n)) := rfl
+
+private theorem primElimL_inl_inr {ι : Type} {X : OracleSpec.{0, 0} ι} (P : Primitives) (q : PrimQuery) :
+    primElimL X P (Sum.inl (Sum.inr q)) = pure (primVal P q) := rfl
+
+private theorem primElim0_inl (P : Primitives) (n : ℕ) :
+    primElim0 P (Sum.inl n) = query (spec := PrimBaseSpec) (Sum.inl n) := rfl
+
+private theorem primElim0_inr (P : Primitives) (q : PrimQuery) :
+    primElim0 P (Sum.inr q) = pure (primVal P q) := rfl
+
 private theorem fgEmbedPrim_elim {ι : Type} {X : OracleSpec.{0, 0} ι} (P : Primitives) {α : Type}
     (x : OracleComp PrimBaseSpec α) :
     simulateQ (primElimL X P) (embedPrim (spec := X) x) =
@@ -670,10 +682,10 @@ private theorem fgEmbedPrim_elim {ι : Type} {X : OracleSpec.{0, 0} ι} (P : Pri
     rw [fgEmbedPrim_query_bind']
     rcases t with n | q
     · simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query,
-        monadLift_self, primElimL, primElim0, ih]
+        monadLift_self, primElimL_inl_inl, primElim0_inl, ih]
       rfl
     · simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query,
-        monadLift_self, primElimL, primElim0, pure_bind, ih]
+        monadLift_self, primElimL_inl_inr, primElim0_inr, pure_bind, ih]
 
 theorem embedPrim_map {ι : Type} {X : OracleSpec.{0, 0} ι} {α β : Type}
     (f : α → β) (x : OracleComp PrimBaseSpec α) :
@@ -689,7 +701,9 @@ theorem mem_support_embedPrim {ι : Type} {X : OracleSpec.{0, 0} ι} {α : Type}
     (h : a ∈ support (embedPrim (spec := X) x)) :
     a ∈ support x := by
   induction x using OracleComp.inductionOn with
-  | pure b => exact h
+  | pure b =>
+    change a ∈ support (pure b : OracleComp (PrimBaseSpec + X) α) at h
+    simpa only [mem_support_pure_iff] using h
   | query_bind t k ih =>
     rw [fgEmbedPrim_query_bind', mem_support_bind_iff] at h
     obtain ⟨u, _, hu⟩ := h

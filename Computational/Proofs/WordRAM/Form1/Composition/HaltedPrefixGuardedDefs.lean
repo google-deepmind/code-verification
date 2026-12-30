@@ -151,9 +151,11 @@ theorem bundle32OkPureE_eval (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
     (b : PreKeyBundleInput) (hb : bE.eval ρ = bundleV b) :
     (bundle32OkPureE ℓ Pt bE).eval ρ =
       decide (b.ikB.length = 32 ∧ b.spkB.length = 32 ∧ ∀ o ∈ b.opkB?, o.2.length = 32) := by
+  have hlen : ∀ bs : SignalPqxdh.Bytes, AtomicPureOp.eval ℓ Pt (.pbytesLen 32) bs = bs.length :=
+    fun _ => rfl
   rcases b with ⟨ikB, spkId, spkB, spkSig, _ | ⟨oid, opkB⟩, pqspkId, pqspkB, pqspkSig⟩ <;>
     (unfold bundle32OkPureE pbytesLen32PureOp; apply Bool.eq_iff_iff.mpr;
-     simp [Expr.eval, atomicPureOps, AtomicPureOp.eval, hb, bundleV, and_assoc])
+     simp [Expr.eval, hlen, hb, bundleV, and_assoc])
 
 theorem qEncBundle32OkPureE_eval {Pt : Type} [BitCodec Pt]
     (S : Setup) (ℓ w : ℕ) {σ : Ty (atomicSig ℓ Pt)}

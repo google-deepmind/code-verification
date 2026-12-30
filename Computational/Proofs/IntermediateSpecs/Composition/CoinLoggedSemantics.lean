@@ -141,7 +141,7 @@ def bhE2EDrvImplWithCoinLogged {S : Setup} {ℓ : ℕ} {Pt : Type}
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ) CoinLogM) := fun q =>
+      (StateT (BHE2EDrvState S ℓ) CoinLogM) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do

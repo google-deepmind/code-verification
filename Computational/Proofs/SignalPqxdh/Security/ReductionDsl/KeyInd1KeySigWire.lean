@@ -98,7 +98,7 @@ private theorem mem_support_embedGdhSigDdh {α : Type}
     (oa : OracleComp (PrimBaseSpec + gapDhDdhOracle.spec) α) (y : α) :
     y ∈ support (embedGdhSigDdh oa) ↔ y ∈ support oa := by
   induction oa using OracleComp.inductionOn with
-  | pure _ => rfl
+  | pure _ => simp only [embedGdhSigDdh_pure, support_pure, iff_self]
   | query_bind q r ih =>
     rcases q with pq | dq
     · change y ∈ support (liftM (OracleSpec.query (spec := SigDdhSimSpec) (Sum.inl pq)) >>= fun u =>
@@ -454,7 +454,7 @@ private theorem gdhHandle2_ddhStep_ro (S : Setup) (K : Nat) (st : gdhState2Ty.de
     DdhStep (4 * fgSDone st.2.2.1) (fun p =>
       fgRDone p.2.2.2.1 ≤ fgRDone st.2.2.1 + 1 ∧ fgSDone p.2.2.2.1 = fgSDone st.2.2.1)
       ((gdhHandle2 S K).eval (.cons st (.cons ((keyIndCodec S).qenc gq) .nil))) := by
-  cases gq <;> try simp [isRoQ] at hRo
+  cases gq <;> simp [isRoQ] at hRo
   gdh2_unfold
   exact wrapSim2_ddhStep (Q := fun L' => fgRDone L' ≤ fgRDone st.2.2.1 + 1 ∧ fgSDone L' = fgSDone st.2.2.1)
     _ _ _ (KeyIndGapDh.roParsedC_ddhStep K _ _ _)
@@ -466,7 +466,7 @@ private theorem gdhHandle2_ddhStep_sess (S : Setup) (K : Nat) (st : gdhState2Ty.
         (fgRDone p.2.2.2.1 = r ∧ fgSDone p.2.2.2.1 = s) ∨ (fgRDone p.2.2.2.1 = r + 1 ∧ fgSDone p.2.2.2.1 = s) ∨
         (fgRDone p.2.2.2.1 = r ∧ fgSDone p.2.2.2.1 = s + 1))
       ((gdhHandle2 S K).eval (.cons st (.cons ((keyIndCodec S).qenc gq) .nil))) := by
-  cases gq <;> try simp [isSessQ] at hSess
+  cases gq <;> simp [isSessQ] at hSess
   all_goals
     gdh2_unfold
     refine ddhStep_mono le_rfl (fun _ hp => hp) (wrapSim2_ddhStep (Q := SessPost st.2.2.1) _ _ _ ?_)
@@ -538,7 +538,7 @@ private theorem sig1KeyHandleC_sigDdhStep (S : Setup) (K : ℕ) (st : sig1KeyStT
   simp only [mem_support_bind_iff] at hy
   obtain ⟨pre, hpre, hy⟩ := hy
   rcases pre with res | u
-  · simp only [Comp.eval, v, Expr.eval, support_pure, Set.mem_singleton_iff] at hy
+  · simp only [Comp.eval, v, Expr.eval, Ext.refl_wk', Env.get_zero', support_pure, Set.mem_singleton_iff] at hy
     subst hy
     exact (hPre.2 (.inl y) hpre y rfl).symm ▸ hRefl
   · exact (hDel u).2 y hy

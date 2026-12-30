@@ -710,45 +710,43 @@ private theorem authM5MonBSendStep_eq_prep (unifCutoff : Nat) {S : Setup} (P : P
           rename_i fp; rcases fp with ⟨_, pE⟩; dsimp only
           rcases Bool.eq_false_or_eq_true pE.corrupted with hC | hC <;> simp only [hC]
         all_goals (
-          cases m0 != m1 <;> (
+          cases m0 != m1 <;>
             simp only [Bool.not_false, Bool.not_true, Bool.true_and, Bool.false_and,
-              Bool.false_eq_true, ↓reduceIte, pure_bind]
-            all_goals (
-              cases koskBundleOk P bSt.mst.hyb.base.principals bSt.mst.hyb.base.spkBundles
-                bSt.mst.hyb.base.opkEntries bSt.mst.hyb.base.advKeys bundle
-              · simp only [Bool.not_false, ↓reduceIte, pure_bind]
-              · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind_assoc]
-                refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
-                cases P.sigVerify (resolveSigPk P bSt.mst.hyb.base.principals bundle.ikB)
-                    (encodeEC bundle.spkB) bundle.spkSig &&
-                  P.sigVerify (resolveSigPk P bSt.mst.hyb.base.principals bundle.ikB)
-                    (encodeKEM bundle.pqspkB) bundle.pqspkSig
-                · simp only [Bool.not_false, ↓reduceIte, pure_bind]
-                · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-                  cases P.kemEncaps bundle.pqspkB _ with
-                  | none => simp only [pure_bind]
+              Bool.false_eq_true, ↓reduceIte, pure_bind])
+        all_goals (
+          cases koskBundleOk P bSt.mst.hyb.base.principals bSt.mst.hyb.base.spkBundles
+            bSt.mst.hyb.base.opkEntries bSt.mst.hyb.base.advKeys bundle
+          · simp only [Bool.not_false, ↓reduceIte, pure_bind]
+          · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind_assoc]
+            refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
+            cases P.sigVerify (resolveSigPk P bSt.mst.hyb.base.principals bundle.ikB)
+                (encodeEC bundle.spkB) bundle.spkSig &&
+              P.sigVerify (resolveSigPk P bSt.mst.hyb.base.principals bundle.ikB)
+                (encodeKEM bundle.pqspkB) bundle.pqspkSig
+            · simp only [Bool.not_false, ↓reduceIte, pure_bind]
+            · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+              cases P.kemEncaps bundle.pqspkB _ with
+              | none => simp only [pure_bind]
+              | some _ =>
+                simp only [Option.isSome_none, Option.isSome_some, Bool.false_and, Bool.true_and,
+                  Bool.false_or, Bool.true_or, Bool.false_eq_true, ↓reduceIte]
+                cases (checkBundleSpkHonIdeal P bSt.mst.hyb.base.principals
+                    bSt.mst.hyb.base.spkBundles bundle &&
+                  (checkBundleProvenanceExact P bSt.mst.hyb.base.principals
+                    bSt.mst.hyb.base.spkBundles bSt.mst.hyb.base.opkEntries bundle).2.2)
+                all_goals (
+                  simp only [Bool.false_eq_true, ↓reduceIte, sampleSendDrKeyPure,
+                    sampleSendRkPure, PreparedAuthM5Send.finish, bind_assoc, pure_bind]
+                  repeat' (refine bind_congr fun _ => ?_)
+                  cases P.spqrInitSend _ _ with
+                  | none => rfl
                   | some _ =>
-                    simp only [Option.isSome_none, Option.isSome_some, Bool.false_and, Bool.true_and,
-                      Bool.false_or, Bool.true_or, Bool.false_eq_true, ↓reduceIte]
-                    try cases (checkBundleSpkHonIdeal P bSt.mst.hyb.base.principals
-                        bSt.mst.hyb.base.spkBundles bundle &&
-                      (checkBundleProvenanceExact P bSt.mst.hyb.base.principals
-                        bSt.mst.hyb.base.spkBundles bSt.mst.hyb.base.opkEntries bundle).2.2)
-                    all_goals (
-                      simp only [Bool.false_eq_true, ↓reduceIte, sampleSendDrKeyPure,
-                        sampleSendRkPure, PreparedAuthM5Send.finish, bind_assoc, pure_bind]
-                      repeat' (refine bind_congr fun _ => ?_)
-                      cases P.spqrInitSend _ _ with
-                      | none => rfl
-                      | some _ =>
-                        dsimp only
-                        try (refine bind_congr fun _ => ?_)
-                        try (by_cases hLt : bSt.sendCount < unifCutoff <;>
-                          simp only [hLt, decide_true, decide_false, Bool.false_and, Bool.true_and,
-                            Bool.and_false, Bool.false_eq_true, ↓reduceIte, finishAuthM5SendNoP_eq P,
-                            bind_assoc, pure_bind])
-                        try simp only [finishAuthM5SendNoP_eq P]
-                        try rfl))))
+                    dsimp only
+                    try (refine bind_congr fun _ => ?_)
+                    by_cases hLt : bSt.sendCount < unifCutoff <;>
+                      simp only [hLt, decide_true, decide_false, Bool.false_and, Bool.true_and,
+                        Bool.and_false, Bool.false_eq_true, ↓reduceIte, finishAuthM5SendNoP_eq P,
+                        bind_assoc, pure_bind]))
     · simp only [↓reduceIte, pure_bind]
   · simp only [↓reduceIte, pure_bind]
 
@@ -910,7 +908,6 @@ private theorem monBSendTagPureStep_eraseMk (S : Setup) (P : Primitives) (unifCu
           dsimp only; cases hId : p.isIdealSend <;> (
             simp only [Bool.false_eq_true, ↓reduceIte, map_bind, map_pure]
             repeat' (refine bind_congr fun _ => ?_)
-            try rw [map_pure, map_pure]
             unfold PreparedAuthM5Send.finish finishAuthM5SendNoP
             cases p.peerPrincipal? <;> cases p.bundle.opkB? <;> simp [hId, eraseMkMonB, eraseMkM5, eraseMkIdeal_idem])
   | recvOPK k j ol msg | recvNoOPK k j ol msg =>
@@ -1118,8 +1115,8 @@ private theorem prfHmacSendTagArm_sim_pure (bit : Bool) (S : Setup) (P : Primiti
     ((simulateQ (prfFullImpl P bit k) (prfHmacSendTagArm S sIdx A)).run [] >>= fun z => pure z.1) =
       (($ᵗ Bool) >>= fun secb =>
         (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5MonBState S) ProbComp) +
-          (fun q => StateT.mk (monBSendTagPureStep S P (if bit then sIdx else sIdx + 1)
-            (if bit then some (sIdx, k) else none) q))) A.run).run
+          (QueryImpl.mk (fun q => StateT.mk (monBSendTagPureStep S P (if bit then sIdx else sIdx + 1)
+            (if bit then some (sIdx, k) else none) q)) : QueryImpl (authSpec S) _)) A.run).run
             (AuthM5MonBState.empty S secb) >>= fun x => pure x.2.forgedBNoHit) := by
   unfold prfHmacSendTagArm
   rw [simulateQ_bind, StateT.run_bind, sim_prfFull_unif, bind_map_left, bind_assoc]
@@ -1129,10 +1126,10 @@ private theorem prfHmacSendTagArm_sim_pure (bit : Bool) (S : Setup) (P : Primiti
       (AuthM5MonBState.empty S secb) []]
   simp only [bind_assoc, pure_bind, simulateQ_pure, StateT.run_pure]
   exact simulateQ_rel_obs_m5 (SendTagRel bit P sIdx)
-    (fun gq => StateT.mk fun (s, cs) => do
+    (QueryImpl.mk fun gq => StateT.mk fun (s, cs) => do
       let ((r, s'), cs') ← (simulateQ (prfFullImpl P bit k) (prfHmacSendTagStep S sIdx gq s)).run cs
       pure (r, (s', cs')))
-    (fun q => StateT.mk (monBSendTagPureStep S P (if bit then sIdx else sIdx + 1)
+    (QueryImpl.mk fun q => StateT.mk (monBSendTagPureStep S P (if bit then sIdx else sIdx + 1)
       (if bit then some (sIdx, k) else none) q))
     (fun gq a b hRel f1 f2 hF => by
       simp only [StateT.run_mk, bind_assoc, pure_bind]
@@ -1194,14 +1191,14 @@ theorem evalDist_prfHmacSendTagArm_real (S : Setup) (P : Primitives)
   refine OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool) _ _ fun secb _ => ?_
   have hWrap : ∀ (kAt? : Option (Nat × Bytes)),
       ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5MonBState S) ProbComp) +
-          (fun q => StateT.mk (monBSendTagPureStep S P sIdx kAt? q))) A.run).run
+          (QueryImpl.mk (fun q => StateT.mk (monBSendTagPureStep S P sIdx kAt? q)) : QueryImpl (authSpec S) _)) A.run).run
             (AuthM5MonBState.empty S secb) >>= fun x => pure x.2.forgedBNoHit) =
       ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5MonBState S) ProbComp) +
-          (fun q => StateT.mk fun s => Prod.map id eraseMkMonB <$> monBSendTagPureStep S P sIdx kAt? q s)) A.run).run
+          (QueryImpl.mk (fun q => StateT.mk fun s => Prod.map id eraseMkMonB <$> monBSendTagPureStep S P sIdx kAt? q s) : QueryImpl (authSpec S) _)) A.run).run
             (eraseMkMonB (AuthM5MonBState.empty S secb)) >>= fun x => pure x.2.forgedBNoHit) := fun kAt? =>
     (simulateQ_proj_inv_obs_m5 (proj := eraseMkMonB) (Inv := fun _ => True)
-      (impl1 := fun q => StateT.mk (monBSendTagPureStep S P sIdx kAt? q))
-      (impl2 := fun q => StateT.mk fun s => Prod.map id eraseMkMonB <$> monBSendTagPureStep S P sIdx kAt? q s)
+      (impl1 := QueryImpl.mk fun q => StateT.mk (monBSendTagPureStep S P sIdx kAt? q))
+      (impl2 := QueryImpl.mk fun q => StateT.mk fun s => Prod.map id eraseMkMonB <$> monBSendTagPureStep S P sIdx kAt? q s)
       (fun gq st _ => ⟨by simp only [StateT.run_mk]; exact monBSendTagPureStep_eraseMk S P sIdx kAt? gq st,
         fun _ _ => trivial⟩)
       A.run (AuthM5MonBState.empty S secb) trivial
@@ -1213,12 +1210,12 @@ theorem evalDist_prfHmacSendTagArm_real (S : Setup) (P : Primitives)
       rw [support_map] at hx; rcases hx with ⟨y, hy, rfl⟩
       exact (monBSendTagPureStep_support_spec S P sIdx kAt? gq st y hy).2
   conv_lhs => arg 1; arg 2; ext k; rw [hWrap (some (sIdx, k))]
-  have hMonBEq : pqxdhAuthM5MonBImpl sIdx S P = fun q => StateT.mk (monBSendTagPureStep S P sIdx none q) := by
-    funext q; apply StateT.ext; intro s; exact (monBSendTagPureStep_none_eq sIdx S P q s).symm
+  have hMonBEq : pqxdhAuthM5MonBImpl sIdx S P = QueryImpl.mk (fun q => StateT.mk (monBSendTagPureStep S P sIdx none q)) := by
+    apply QueryImpl.ext; intro q; apply StateT.ext; intro s; exact (monBSendTagPureStep_none_eq sIdx S P q s).symm
   rw [hMonBEq, hWrap none]
   refine evalDist_defer_once_sendCount_m5 sampleBytes32 (fun st : AuthM5MonBState S => st.sendCount) sIdx
-    (fun k q => StateT.mk fun s => Prod.map id eraseMkMonB <$> monBSendTagPureStep S P sIdx (some (sIdx, k)) q s)
-    (fun q => StateT.mk fun s => Prod.map id eraseMkMonB <$> monBSendTagPureStep S P sIdx none q s)
+    (fun k => QueryImpl.mk fun q => StateT.mk fun s => Prod.map id eraseMkMonB <$> monBSendTagPureStep S P sIdx (some (sIdx, k)) q s)
+    (QueryImpl.mk fun q => StateT.mk fun s => Prod.map id eraseMkMonB <$> monBSendTagPureStep S P sIdx none q s)
     (fun k q s => hSendCntMap (some (sIdx, k)) q s) (hSendCntMap none)
     (fun k q s hNe => by
       simp only [StateT.run_mk]; congr 1
@@ -1263,8 +1260,8 @@ theorem evalDist_prfHmacSendTagArm_ideal (S : Setup) (P : Primitives) (sIdx : Na
   conv_lhs => arg 1; arg 2; ext k; rw [prfHmacSendTagArm_sim_pure false S P sIdx k A]
   simp only [Bool.false_eq_true, ↓reduceIte]
   have hMonBEq : pqxdhAuthM5MonBImpl (sIdx + 1) S P =
-      fun q => StateT.mk (monBSendTagPureStep S P (sIdx + 1) none q) := by
-    funext q; apply StateT.ext; intro s; exact (monBSendTagPureStep_none_eq (sIdx + 1) S P q s).symm
+      QueryImpl.mk (fun q => StateT.mk (monBSendTagPureStep S P (sIdx + 1) none q)) := by
+    apply QueryImpl.ext; intro q; apply StateT.ext; intro s; exact (monBSendTagPureStep_none_eq (sIdx + 1) S P q s).symm
   rw [hMonBEq]
   exact OracleComp.evalDist_bind_const sampleBytes32 _
 

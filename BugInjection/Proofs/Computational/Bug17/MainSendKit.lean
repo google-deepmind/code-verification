@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Common.AtomSepHoareBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
@@ -126,7 +126,7 @@ abbrev l97A : ObjDataAtom := lanon_003f00a79e91920624d59726495b7b90_97Atom
 /-- Callee dependency bundle for `Bug17` `MainSend` (no ML-KEM or clean `mainAtom`). -/
 structure Bug17MainDeps (onExit : ProcessOutcome → Prop)
     (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit bug17Pl)
-    (runDom : (FsPath → Option FsEntry) → CliCallVal → StoresState →
+    (runDom : FsTree → CliCallVal → StoresState →
       List (BitVec 8) → List (BitVec 8) → Prop)
     (runEval : (FsPath → Option FsEntry) → CliCallVal → StoresState →
       List (BitVec 8) → List (BitVec 8) → HrmEval (StoresState × List (BitVec 8)))

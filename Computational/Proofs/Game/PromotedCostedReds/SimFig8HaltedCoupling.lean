@@ -182,14 +182,14 @@ private def wrapHaltedOracle (P : Params PQ (BitVec 512)) (K : MlKem) (Dh : DHFu
   let TrM := StateT (SimSt PQ Pt ℓ × KemFailTrackState P.C.F) (Fig8Comp Pt ℓ)
   let liftB {α : Type} (m : StateT (SimSt PQ Pt ℓ) (Fig8Comp Pt ℓ) α) : TrM α :=
     StateT.mk fun (sC, tr) => (fun (a, sC') => (a, (sC', tr))) <$> m.run sC
-  let c : QueryImpl unifSpec TrM := fun n => liftB (base (.inl n))
+  let c : QueryImpl unifSpec TrM := QueryImpl.mk fun n => liftB (base (.inl n))
   let i₁ : QueryImpl ((Party × Plain ℓ × Option (BitVec 512)) →ₒ Option Bytes) TrM :=
-    fun ⟨Q, m, r⟩ => StateT.mk fun st => semSendHookHalted P K Dh encPt encT lam qep st Q m none r
+    QueryImpl.mk fun ⟨Q, m, r⟩ => StateT.mk fun st => semSendHookHalted P K Dh encPt encT lam qep st Q m none r
   let i₂ : QueryImpl ((Party × Plain ℓ × Plain ℓ × Option (BitVec 512)) →ₒ Option Bytes) TrM :=
-    fun ⟨Q, m₀, m₁, r⟩ => StateT.mk fun st =>
+    QueryImpl.mk fun ⟨Q, m₀, m₁, r⟩ => StateT.mk fun st =>
       semSendHookHalted P K Dh encPt encT lam qep st Q m₀ (some m₁) r
   let i₃ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) TrM :=
-    fun ⟨Q, w⟩ => StateT.mk fun (sC, tr) => do
+    QueryImpl.mk fun ⟨Q, w⟩ => StateT.mk fun (sC, tr) => do
       let j? := sC.base.honest.reverse.findIdx?
         (fun wc => wc.1 == (w : List (BitVec 8)) && Party.senderOf wc.2.1.1 == Q.other)
       let (res, sC') ← (base (.inr (.inl (.inl (.inr (Q, w)))))).run sC
@@ -198,8 +198,9 @@ private def wrapHaltedOracle (P : Params PQ (BitVec 512)) (K : MlKem) (Dh : DHFu
         | _, _ => tr
       return (res, (sC', tr'))
   let i₄ : QueryImpl ((Party × Bytes) →ₒ Option (RecvResult (Plain ℓ))) TrM :=
-    fun q => liftB (base (.inr (.inl (.inr q))))
-  let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) TrM := fun q => liftB (base (.inr (.inr q)))
+    QueryImpl.mk fun q => liftB (base (.inr (.inl (.inr q))))
+  let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) TrM :=
+    QueryImpl.mk fun q => liftB (base (.inr (.inr q)))
   HAdd.hAdd c (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅)
 
 private def simFig8OracleTGDedupHalted (P : Params PQ (BitVec 512)) (K : MlKem)

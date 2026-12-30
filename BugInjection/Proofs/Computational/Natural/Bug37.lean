@@ -11,7 +11,7 @@ module
 
 public import BugInjection.Framework.ComputationalDisproof
 public import GeneratedLean.BugInjectionMutant
-import ProofLib
+import ProofLib.Arm64
 import VerifiedLibraries.MuslRust
 import VerifiedLibraries.Mallocng
 import VerifiedLibraries.RustStd
@@ -58,6 +58,7 @@ import LibsignalBinary.Proofs.Cli.MainExecStartup1
 import LibsignalBinary.Proofs.Cli.MainExecStartup2
 import LibsignalBinary.Proofs.Cli.MainExecStartup
 import LibsignalBinary.Proofs.Cli.MainDeps
+import LibsignalBinary.Proofs.Cli.MainBridge1
 import LibsignalBinary.Proofs.Cli.MainBridge2
 import LibsignalBinary.Proofs.Cli.MainBridge3
 import LibsignalBinary.Proofs.Cli.MainBridge5
@@ -120,7 +121,7 @@ open Arm64.Process (
 )
 open AtomSep (
   AbiCallOk Dfrac Entails SepPersistent SepProp VaGranularity assert_pure_left emp
-  fsEntries pers_dup ptsTo ptsToU8 ptsToU32 ptsToU64 ptsTo_va_bound pure_elim pure_intro
+  fsTreeOwn pers_dup ptsTo ptsToU8 ptsToU32 ptsToU64 ptsTo_va_bound pure_elim pure_intro
   pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc sepConj_elim_left
   sepConj_elim_right sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_elim sepExists_intro sepExists_mono sepExists_sepConj_left stderrStream
@@ -309,7 +310,7 @@ private theorem nat37_run_dom_ok :
     let fs0 := initFsState (cliProcessInputs nat37RecvInp)
     let rName := bytesOfString (partyAddress .B).name
     let rDev := BitVec.ofNat 8 (partyAddress .B).device
-    Bug37RunDom cliProtocolOps nat37Sops fs0.entries (.recv rName rDev) {}
+    Bug37RunDom cliProtocolOps nat37Sops fs0.tree (.recv rName rDev) {}
       (wireWhisper :: nat37MsgBytes) (keyToBytes32 0#256) := by
   let cmd : Cmd := .recv (partyAddress .B)
   let fs0 := initFsState (cliProcessInputs nat37RecvInp)
@@ -455,7 +456,7 @@ private theorem nat37_run_dom_ok :
        by rw [hsame]; exact htr_eq,
        hfind_ck, hchains_ok, htr_ok.2.2.2 rfl,
        by dsimp [nat37InnerSm]; decide⟩
-    have hdec_dom : Bug37DecryptDom cliProtocolOps nat37Sops fs0.entries nat37InnerSm
+    have hdec_dom : Bug37DecryptDom cliProtocolOps nat37Sops fs0.tree nat37InnerSm
         rName rDev lName [] :=
       ⟨by dsimp [rName]; decide,
        ext_dirValidRead_nil _ _ _ ▸ hdvr.2.2.2.2.1 (partyAddress .B) hvB [] nofun,
@@ -1074,17 +1075,17 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
           bug37StartupPlacement.cliAll.parse (cliAllLoadedCtx_to_parse hcli_ctx) hpExt
         signal_msg_try_from_ok := hsm_try_from
         decrypt_signal_ok := fun sretPtr smPtr remotePtr localPtr sessPtr idPtr dqSm dqR dqL
-            entries sm smAddrs rName0 rDev0 lName0 lDev0 chSess pa sa =>
+            tree sm smAddrs rName0 rDev0 lName0 lDev0 chSess pa sa =>
           bug37_decrypt_signal_ok m hpool cliProtocolOps nat37Sops abortRunEnv abortPre
             bug37StartupPlacement.cliAll.hrm hratDec_ctx hrt_ctx hm_ctx hstore_deps
-            (fun curEntries => Entails.trans (by dsimp only [abortRunEnv]; sep_perm)
-              (sepExists_intro _ curEntries))
+            (fun curTree =>
+              LibsignalBinary.Proofs.Cli.MainExecStartup2.cliAbortRunEnv_with_fsTree abortEnv curTree)
             (fun sretP stateP senderP receiverP smP dS dR dSm sd0 sm0 smA mT sT sNm sDv rNm rDv pA sA =>
               bug37_ratchet_try_decrypt_ok m realCrypto.F cliProtocolOps abortPre
                 bug37StartupPlacement.cliAll.hrm.no_veneers
                 (Entails.trans hload_proj bug37_tryDecryptAtom_ok) hcal
                 sretP stateP senderP receiverP smP dS dR dSm sd0 sm0 smA mT sT sNm sDv rNm rDv pA sA)
-            sretPtr smPtr remotePtr localPtr sessPtr idPtr dqSm dqR dqL entries sm smAddrs
+            sretPtr smPtr remotePtr localPtr sessPtr idPtr dqSm dqR dqL tree sm smAddrs
             rName0 rDev0 lName0 lDev0 chSess pa sa }
     have hmain_deps : MainCalleeDeps onExit bug37Pl mainCtx m
         (LibsignalBinary.Proofs.Cli.MainExec.BoundedRunDom (Bug37RunDom cliProtocolOps nat37Sops))
@@ -1115,17 +1116,18 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         LibsignalBinary.Proofs.Cli.MainExec.MAX_SEND_PLAINTEXT < origStdin.length) := by
       simp [LibsignalBinary.Proofs.Cli.MainExec.validIsSend, v]
     refine ⟨LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec m
-        (Bug37RunDom cliProtocolOps nat37Sops) bug37RunEval
+        (LibsignalBinary.Proofs.Cli.MainExec.BoundedRunDom (Bug37RunDom cliProtocolOps nat37Sops))
+        bug37RunEval
         (bug37RunPhys cliProtocolOps nat37Sops) (bug37RunSlots cliProtocolOps nat37Sops)
         (bug37RunStack m cliProtocolOps nat37Sops) abortEnv (execveArgvPtr s0'.sp) v pairs
-        fs0.entries (some (keyToBytes32 0#256)) origStdin [] (2 ^ 30) 130800,
+        fs0.tree (some (keyToBytes32 0#256)) origStdin [] [] (2 ^ 30) 130800,
       emp, ?_,
       LibsignalBinary.Proofs.Cli.MainExec.cli_exec_main_ok hmain_deps (execveArgvPtr s0'.sp) v pairs
-        fs0.entries (some (keyToBytes32 0#256)) origStdin [] Entails.rfl (2 ^ 30) 130800,
+        fs0.tree (some (keyToBytes32 0#256)) origStdin [] [] (2 ^ 30) 130800 Entails.rfl,
       ?_, ?_⟩
     · dsimp only [LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec]
       have hpoll : nat37Sops.pollStack = 50000 := rfl
-      unfold mainStackNeed bug37RunStack bug37DecStack bug37TdStack bug37TdMcs cliProtocolOps
+      unfold mainStackNeed bug37RunStack bug37DecStack cliProtocolOps
       rw [hpoll, hms1, hms2, hms3]
       decide
     · intro rb_in hx0 hx1
@@ -1152,43 +1154,77 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
           cliProtocolOps nat37Sops cliStoresSpqrOps
           LibsignalBinary.Proofs.Cli.MainDeps.concreteStoresSpqrOps
         decide
+      have hcoins_valid : LibsignalBinary.Proofs.Cli.MainExecMain2.CoinsTreeValid fs0.tree
+          (some (keyToBytes32 0#256)) := by
+        have hstd : LibsignalBinary.Proofs.Cli.MainBridge1.StdFsTree fs0.tree :=
+          LibsignalBinary.Proofs.Cli.MainBridge1.StdFsTree.initFsState (cliProcessInputs nat37RecvInp)
+        have hcstr : AtomSep.cStringOfBytes coinsPathBytes = "coins" :=
+          LibsignalBinary.Proofs.Cli.MainBridge1.cStringOfBytes_static.2.2.2.1
+        have hvc : LibsignalBinary.Proofs.Cli.MainBridge1.ValidComp "coins" := by
+          dsimp only [LibsignalBinary.Proofs.Cli.MainBridge1.ValidComp]; decide
+        have hnorm : Arm64.normalizePath (AtomSep.cStringOfBytes coinsPathBytes) = ["coins"] := by
+          rw [hcstr]; exact LibsignalBinary.Proofs.Cli.MainBridge1.normalizePath_single hvc
+        have hent : fs0.tree.entries ["coins"] = some (.file (keyToBytes32 0#256)) := by
+          rw [← hnorm]; exact hcoins_ent
+        have hnd : fs0.tree.entries ["coins"] ≠ some .dir := by rw [hent]; simp
+        have hres := hstd.resolveAtPath_single hvc hnd
+        have hmode := (hstd.fsTreePathHasMode_file hent).1
+        refine ⟨hcoins_ent, ?_, ?_⟩
+        · rw [hnorm, hcstr, hres]; rfl
+        · rw [hnorm]; exact hmode
       have hpre_v : ∀ pn pd, parseCliAddress uuidTryParse v.addrBytes = some (pn, pd) →
           (keyToBytes32 0#256).length ≤ FILE_CAP →
           LibsignalBinary.Proofs.Cli.MainExec.validWithinStdinCap v origStdin = true →
           ¬ (LibsignalBinary.Proofs.Cli.MainExec.validIsSend v = true ∧
              LibsignalBinary.Proofs.Cli.MainExec.MAX_SEND_PLAINTEXT < origStdin.length) →
-          Bug37RunDom cliProtocolOps nat37Sops fs0.entries (v.toCallVal pn pd) {}
+          LibsignalBinary.Proofs.Cli.MainExec.BoundedRunDom (Bug37RunDom cliProtocolOps nat37Sops) fs0.tree
+            (v.toCallVal pn pd) {}
             (LibsignalBinary.Proofs.Cli.MainExec.validEffInput v origStdin) (keyToBytes32 0#256) ∧
           (∀ st'' out, bug37RunEval fs0.entries (v.toCallVal pn pd) {}
             (LibsignalBinary.Proofs.Cli.MainExec.validEffInput v origStdin) (keyToBytes32 0#256) =
               .ok (st'', out) →
-            LibsignalBinary.Proofs.Cli.MainExec.CommitStoresValid fs0.entries st'') := by
+            LibsignalBinary.Proofs.Cli.MainExec.CommitStoresValid fs0.tree st'') := by
         intro pn pd had _ _ _
         have heq := Option.some.inj (hparse_v.symm.trans had)
         rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
-        exact ⟨nat37_run_dom_ok, fun _ _ hok => nomatch hok⟩
+        have hlen_le : origStdin.length ≤ 2097152 := by
+          have h1 := nat37MsgBytes_len.2
+          dsimp only [origStdin]; simp only [List.length_cons]; omega
+        exact ⟨⟨hlen_le, nat37_run_dom_ok⟩, fun _ _ hok => nomatch hok⟩
+      have hwill_panic : LibsignalBinary.Proofs.Cli.MainExecMain3.cliMainWillPanic
+          bug37RunEval v fs0.tree (some (keyToBytes32 0#256)) origStdin = true := by
+        dsimp only [LibsignalBinary.Proofs.Cli.MainExecMain3.cliMainWillPanic, Option.getD]
+        rw [hparse_v]
+        simp only [hcap, hwin, decide_true, LibsignalBinary.Proofs.Cli.MainExec.validIsSend, v,
+          Bool.false_and, Bool.not_false, Bool.and_true, bug37RunEval,
+          LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval.isPanic]
       rw [sepConj_emp]
       dsimp only [LibsignalBinary.Proofs.Cli.MainExec.cliMainSpec, Option.getD,
         CliMainSpatialPre, VaGranularity.initSupply]
       refine pure_sepConj_intro_left
-        ⟨hx0, hx1, hplen, hpbs, hascii, hfit, htail_bnd, hcoins_ent, hpa_ok, hsa_ok, hpre_v⟩ ?_
-      rw [hparse_v]
-      simp only [hcap, hwin, hnover, true_and, bug37RunEval,
-        LibsignalBinary.Proofs.Cli.HrmSpecs.HrmEval.isPanic]
+        ⟨hx0, hx1, hplen, hpbs, hascii, hfit, htail_bnd, hcoins_valid, hpa_ok, hsa_ok, hpre_v⟩ ?_
+      rw [hwill_panic]; simp only [↓reduceIte]
+      have hfd_eq : AtomSep.fdCredit 1 ∗ AtomSep.fdCredit (Arm64.FsState.maxOpenFds - 4) =
+          AtomSep.fdCredit (Arm64.FsState.maxOpenFds - 3) := by
+        have h1 : Arm64.FsState.maxOpenFds - 3 = 1 + (Arm64.FsState.maxOpenFds - 4) := by decide
+        rw [h1]; exact (AtomSep.fdCredit_add 1 (Arm64.FsState.maxOpenFds - 4)).symm
       refine Entails.trans (sepConj_mono (Entails.trans (by sep_cancel : _ ⊢
         LibsignalBinary.Proofs.Cli.MainExecParse1.CliArgvCstrsOwn (execveArgvPtr s0'.sp + 8#64) pairs ∗
           LibsignalBinary.Proofs.Cli.Coins.CoinsGlobalsOwn bug37Pl 1#64 0 ∗
           AtomSep.stdinStream origStdin ∗
           LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures.AesHwStorageInv bug37Pl ∗
-          LibsignalBinary.Proofs.Spqr.Spec.SpqrWritableInit bug37Pl ∗ AtomSep.fdCredit 1 ∗
-          fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)
+          LibsignalBinary.Proofs.Spqr.Spec.SpqrWritableInit bug37Pl ∗
+          (AtomSep.fdCredit 1 ∗ AtomSep.fdCredit (Arm64.FsState.maxOpenFds - 4)) ∗
+          fsTreeOwn .full fs0.tree ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)
         (by
           sep_rw [LibsignalBinary.Proofs.Spqr.Gf16Accel.spqrOnceStorageInv_of_init bug37Pl]
+          sep_rw [hfd_eq]
           dsimp only [CliHwStorageInv]; sep_cancel : _ ⊢
           LibsignalBinary.Proofs.Cli.MainExecParse1.CliArgvCstrsOwn (execveArgvPtr s0'.sp + 8#64) pairs ∗
             LibsignalBinary.Proofs.Cli.Coins.CoinsGlobalsOwn bug37Pl 1#64 0 ∗
-            AtomSep.stdinStream origStdin ∗ CliHwStorageInv bug37Pl ∗ AtomSep.fdCredit 1 ∗
-            fsEntries .full fs0.entries ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)) Entails.rfl) ?_
+            AtomSep.stdinStream origStdin ∗ CliHwStorageInv bug37Pl ∗
+            AtomSep.fdCredit (Arm64.FsState.maxOpenFds - 3) ∗
+            fsTreeOwn .full fs0.tree ∗ stdoutStream [] ∗ m.Heap (2 ^ 30) 130800)) Entails.rfl) ?_
       dsimp only [abortEnv]
       repeat rw [sepConj_assoc]
       exact Entails.rfl

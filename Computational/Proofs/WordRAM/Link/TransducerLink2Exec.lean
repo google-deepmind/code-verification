@@ -11,6 +11,7 @@ module
 
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.AbstractBridge -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Link.TransducerLink2 -- proof-setup: allow-public-import
+import Computational.Proofs.WordRAM.Compile.PmOmega
 import Computational.Specifications.Pqxdh.Security.NativeCodecs
 import Computational.Proofs.MainSecurity.BitCodecProofs
 import Computational.Proofs.WordRAM.Form1.NativeCodecsLawful
@@ -39,129 +40,6 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Link.TransducerLink2Exec
-
-private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
-  let h := ty.cleanupAnnotations.getAppFn
-  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
-
-private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
-  let ty := ty.cleanupAnnotations
-  let h := ty.getAppFn
-  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
-     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
-    let args := ty.getAppArgs
-    args.size >= 1 && isNatLikeType args[0]!
-  else if h.isConstOf ``Not then
-    let args := ty.getAppArgs
-    args.size == 1 && isArithProp args[0]!
-  else if h.isConstOf ``And || h.isConstOf ``Or then
-    let args := ty.getAppArgs
-    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
-  else false
-
-private meta def hasRamAccess (e : Lean.Expr) : Bool :=
-  (e.find? fun t => match t with
-    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
-    | _ => false).isSome
-
-private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
-  a.any fun fv => b.contains fv
-
-private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
-  if (← Lean.Meta.withReducibleAndInstances do
-      let saved ← Lean.saveState
-      try g.assumption; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  if (← Lean.Meta.withReducible do
-      let saved ← Lean.saveState
-      try g.refl; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
-  let g ← if isFalseGoal then pure g else do
-    let some g' ← g.falseOrByContra | return
-    pure g'
-  g.withContext do
-    let type ← g.getType
-    let lctx ← Lean.getLCtx
-    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
-      let saved ← Lean.saveState
-      try
-        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
-        let prf ← Lean.instantiateMVars g'
-        g.assign prf
-        return true
-      catch _ =>
-        Lean.restoreState saved
-        return false
-    let mut negFVar? : Option Lean.FVarId := none
-    if !isFalseGoal then
-      for decl in lctx do
-        if decl.isImplementationDetail then continue
-        negFVar? := some decl.fvarId
-    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      if some decl.fvarId == negFVar? then continue
-      let ty ← Lean.instantiateMVars decl.type
-      if !(← Lean.Meta.isProp ty) then continue
-      if !isArithProp ty then continue
-      let fvs := (Lean.collectFVars {} ty).fvarSet
-      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
-      let isRam := hasRamAccess ty
-      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
-    if let some negFVar := negFVar? then
-      let negExpr := Lean.mkFVar negFVar
-      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
-      if (← tryFacts [negExpr]) then return
-      let goalRam := hasRamAccess negTy
-      let seed0 := (Lean.collectFVars {} negTy).fvarSet
-      let mut t1a : Array Lean.Expr := #[negExpr]
-      let mut t1b : Array Lean.Expr := #[negExpr]
-      let mut fvs1 := seed0
-      for (e, fvs, nonAnd, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
-          t1b := t1b.push e
-          if nonAnd then t1a := t1a.push e
-          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
-      if t1a.size > 1 && (← tryFacts t1a.toList) then return
-      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
-      let mut t2 : Array Lean.Expr := #[negExpr]
-      for (e, fvs, _, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
-          t2 := t2.push e
-      if t2.size > t1b.size && (← tryFacts t2.toList) then return
-      let mut t3 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > t2.size && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if (← tryFacts t4.toList) then return
-    else
-      let mut t3 : Array Lean.Expr := #[]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > 0 && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if t4.size > 0 && (← tryFacts t4.toList) then return
-    let allHyps := (← Lean.getLocalHyps).toList
-    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
-    let prf ← Lean.instantiateMVars g'
-    g.assign prf
-
-local syntax (name := pmOmegaTac) "pm_omega" : tactic
-
-@[local tactic pmOmegaTac]
-private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
-  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
-  | _ => Lean.Elab.throwUnsupportedSyntax
 
 local macro "fast_ram_ne" "[" ds:Lean.Parser.Tactic.simpLemma,* "]" : tactic => do
   let dsArr := ds.getElems
@@ -453,8 +331,8 @@ theorem mkPrimStepBudget {ιG ιT : Type} {G : OracleSpec ιG} {T : OracleSpec �
           (qInit + counts 0 * max (qPreK 0) (qPostK 0) +
             counts 1 * max (qPreK 1) (qPostK 1) + qCD + qRes + qFin) ≤ 2 ^ w - 1 := by
     have h2 : 2 ^ (w - 4) ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) (by pm_omega)
-    have hQMin := min_le_min (by clear * - hUnifB; pm_omega : _ ≤ pqxdhRAMTime S b nIO)
-      (by clear * - hSplitB; pm_omega : _ ≤ pqxdhRAMTimeSplit S b q_off nIO)
+    have hQMin := min_le_min (by pm_omega : _ ≤ pqxdhRAMTime S b nIO)
+      (by pm_omega : _ ≤ pqxdhRAMTimeSplit S b q_off nIO)
     clear * - hQMin hRamMin_le_addr hAddr_lt_bank h2; pm_omega
   refine ⟨by clear * - hMinT hRamMin_le_addr hAddr_lt_bank; pm_omega, hQMinFits,
     fun tUsed qUsed nw_pause hU hS => ?_⟩
@@ -733,7 +611,6 @@ theorem clampAdvComp_querySite
     · simp [h1, decodeAdvRes]
   rw [hAdvEq]; dsimp only [clampGameAns]; congr 1; funext (a : G.Range gq)
   obtain ⟨hFB, hFO, hTO⟩ := hShortStep _ (clampGameAns_shortAns hSig hAns₀ hdAnsN gq a)
-  change clampGameAns n ans₀ (rawCont _) = _
   dsimp only [rawCont]
   rw [ite_eq_left_iff.2 fun h => absurd ⟨hFB, hFO⟩ h, ite_eq_left_iff.2 fun h => absurd hTO h]
 
@@ -818,7 +695,9 @@ theorem ramPhaseHaltsAt_to_ramRunHaltsAt {ι : Type} (spec : OracleSpec ι)
     obtain ⟨o₀, ho₀⟩ := NativePhaseReloc.supportAnsAt_nonempty hNE
       (ramRunPhase (spec := spec) w RAMMacros.none p T snap bs)
     obtain ⟨_, _, hEq, -⟩ := hHalts o₀ ho₀
-    simp [ramRunPhase, hL] at ho₀; subst ho₀; cases hEq
+    simp only [ramRunPhase, hL] at ho₀
+    have hSub := NativePhaseReloc.supportAnsAt_subset_support ansW _ ho₀
+    rw [support_pure, Set.mem_singleton_iff] at hSub; subst hSub; cases hEq
   · obtain ⟨_, hc0_t, hc0_q, _⟩ := ramLoad_eq_fields hL
     refine ⟨c₀, rfl, hc0_t, hc0_q,
       NativePhaseReloc.ramRunHaltsAt_of_supportAnsAt spec hNE
@@ -2162,8 +2041,7 @@ theorem segPostPre1_cont_exec (hL : PrimLink2Layout P p_A)
       (by rw [hp2_AL]; dsimp [p2, mid2]; fast_ram_upd; exact hL.fits_le (by pm_omega))
       (by simp only [List.length_nil, Nat.zero_add, hp2_AL]; unfold Fits at hFitTot ⊢; pm_omega)
       (by rw [hp2_AO, hp2_AL]; simp only [List.length_nil, Nat.zero_add]; exact hL.fits_le (by pm_omega))
-      (by change p2.time + (21 * p2.data.regs regALen + 2) ≤ maxTime
-          rw [hp2_AL]; dsimp [p2, s4] at htPk ⊢; clear * - htPk hqLen hTime; pm_omega)
+      (by rw [hp2_AL]; dsimp [p2, s4] at htPk ⊢; clear * - htPk hqLen hTime; pm_omega)
   have hP2_P : p2.data.regs regPaused = P.qSaveBase := by dsimp [p2, mid2]; fast_ram_upd
   rw [hP2_P, hp2_AL, hp2_AO, hp2_UnpQ, List.nil_append] at hp3_mem
   rw [hp2_AL, List.length_nil, Nat.zero_add] at hp3_SB
@@ -3041,7 +2919,7 @@ theorem segFinPrep2_exec (hL : PrimLink2Layout P p_A)
       (by right; rw [hs7_SB, hs7_OP, hs7_1]; simp only [List.length_nil, Nat.zero_add, hwf1_eq]; pm_omega)
       (by rw [hs7_1]; exact hL.fits_small (by decide)) (by rw [hs7_OP, hs7_1, hwf1_eq]; exact hL.fits_le (by pm_omega))
       (by simp [hs7_1]; exact hL.fits_small (by decide)) (by simp [hs7_SB, hs7_1, hwf1_eq]; exact hL.fits_le (by pm_omega))
-      (by change s7.time + (21 * s7.data.regs regOne + 2) ≤ maxTime; rw [hs7_1]; dsimp [s7, s4]; pm_omega)
+      (by rw [hs7_1]; dsimp [s7, s4]; pm_omega)
   rw [hs7_OP, hs7_1, hs7_SB, hs7_UnpB, List.nil_append] at hc1_mem
   rw [hs7_1, List.length_nil, Nat.zero_add] at hc1_OL
   let c₂ : RAMCfg (linkRegs R.r (r_A + 2)) :=
@@ -3078,8 +2956,7 @@ theorem segFinPrep2_exec (hL : PrimLink2Layout P p_A)
       (by rw [hc2_Stg]; unfold Fits at hFit1Bs2 ⊢; pm_omega) (by rw [hc2_OP, hc2_Stg]; exact hL.fits_le (by pm_omega))
       (by rw [hc2_Stg]; simpa [Nat.add_comm] using hFit1Bs2)
       (by rw [hc2_SB, hc2_Stg]; simp only [List.length_singleton]; exact hL.fits_le (by pm_omega))
-      (by change c₂.time + (21 * c₂.data.regs regStage + 2) ≤ maxTime
-          rw [hc2_Stg]; rw [hs7_1] at ht1; dsimp [c₂, s7, s4] at ht1 ⊢; clear * - ht1 hTime; pm_omega)
+      (by rw [hc2_Stg]; rw [hs7_1] at ht1; dsimp [c₂, s7, s4] at ht1 ⊢; clear * - ht1 hTime; pm_omega)
   have hc2_UnpX2 : unpackWords P.w c₂.data.mem (c₂.data.regs regOutPtr) (c₂.data.regs regStage) = bs₂ := by
     rw [hc2_OP, hc2_Stg]
     exact (unpackWords_congr P.w _ _ fun _ _ => by

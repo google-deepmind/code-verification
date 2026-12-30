@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib
-import ProofLib.IPM
+public import ProofLib.Arm64
+import ProofLib.Arm64.IPM
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Auth
 public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-import
@@ -452,13 +452,13 @@ theorem prepare_auth_half_split {onExit : ProcessOutcome → Prop} {pl : LinkPla
   have h1 := split_byteVec_half m ptr a.rootKey capRk bufRk hr24 hr_le hr63 hr_ne hr_bnd
   have h2 := split_byteVec_half m (ptr + 24#64) a.macKey capMk bufMk hm24 hm_le hm63 hm_ne hm_bnd
   dsimp only [StatesFromPbBase.BorrowedVecHalf] at h1 h2
-  iStart as [r0 [r1 [r2 [rb [m0 [m1 [m2 mb]]]]]]]
-  iDestruct (h1) with [r0 r1 r2 rb] as [hRkH hRkR]
-  iDestruct (h2) with [m0 m1 m2 mb] as [hMkH hMkR]
-  iSplitL [hRkH hMkH]
-  · unfold ProtoAuthenticatorOwn; iSplitL []; · iPureIntro; exact ha48
-    iFrame!
-  · iFrame!
+  ipm enter as [r0, [r1, [r2, [rb, [m0, [m1, [m2, mb]]]]]]]
+  ipm have [hRkH, hRkR] consuming [r0, r1, r2, rb] by h1
+  ipm have [hMkH, hMkR] consuming [m0, m1, m2, mb] by h2
+  ipm goal split left [hRkH, hMkH]
+  · unfold ProtoAuthenticatorOwn; ipm goal split left []; · ipm goal pure; exact ha48
+    ipm frame!
+  · ipm frame!
 
 theorem rejoin_auth_half_reclaim {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (ptr : BitVec 64) (a : ProtoAuthenticator)
@@ -487,10 +487,10 @@ theorem rejoin_auth_half_reclaim {onExit : ProcessOutcome → Prop} {pl : LinkPl
   have h1 := rejoin_byteVec_half_reclaim m ptr a.rootKey capRk bufRk hr_le hr63 hr_bnd
   have h2 := rejoin_byteVec_half_reclaim m (ptr + 24#64) a.macKey capMk bufMk hm_le hm63 hm_bnd
   unfold ProtoAuthenticatorOwn
-  iStart as [[%h48 [hRkH hMkH]] [hRkR hMkR]]
-  iMod (h1) with [hRkH hRkR] as hRk
-  iMod (h2) with [hMkH hMkR] as hMk
-  iModIntro; iFrame!
+  ipm enter as [[pure h48, [hRkH, hMkH]], [hRkR, hMkR]]
+  ipm update hRk consuming [hRkH, hRkR] by h1
+  ipm update hMk consuming [hMkH, hMkR] by h2
+  ipm update intro; ipm frame!
 
 theorem forget_optNiche_none (ptr w : BitVec 64) (tail : List (BitVec 8)) (sz : Nat)
     (hsz : sz ≤ 2 ^ 64) (heq : 8 + tail.length = sz) :
@@ -592,9 +592,9 @@ theorem finish_budget_post {P : SepProp} {pa sa paLo saLo : Nat}
     {Q : Nat → Nat → SepProp} (hpa : paLo ≤ pa) (hsa : saLo ≤ sa) (hPQ : P ⊢ Q pa sa) :
     P ⊢ ∃ₛ physAfter slotsAfter : Nat,
       ⌜paLo ≤ physAfter ∧ saLo ≤ slotsAfter⌝ ∗ Q physAfter slotsAfter := by
-  iStart as hP
-  iExists pa; iExists sa
-  iSplitL []; · iPureIntro; exact ⟨hpa, hsa⟩
-  iApply (hPQ); iExact hP
+  ipm enter as hP
+  ipm goal exists pa, sa
+  ipm goal split left []; · ipm goal pure; exact ⟨hpa, hsa⟩
+  ipm goal apply by hPQ; ipm goal exact hP
 
 end LibsignalBinary.Proofs.Spqr.StatesFromPbUtil

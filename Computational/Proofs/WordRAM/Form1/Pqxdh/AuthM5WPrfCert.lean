@@ -116,9 +116,10 @@ private noncomputable def m5CkSendPack (S : Setup) : M5PrfArmPack ckFlavor S whe
   finish_queries_le := canonM5CkSend_finish_queries_le S
   handle_queries_le := canonM5CkSend_handle_queries_le S
   wireRedR_queryCaps := by
-    intro _ _ _ hs _ hAdv _ x _ j
-    exact M5PrfArmPack.ck_wireRedR_queryCaps hs (prfCkSend1KeyKindProgH S _)
-      (prfCkSend1KeyKindProgH_q_prim S _) hAdv x j
+    intro b _ _ hs _ hAdv _ x _ j
+    have hq := prfCkSend1KeyKindProgH_q_prim S b
+    generalize prfCkSend1KeyKindProgH S b = PH at hq ⊢
+    exact M5PrfArmPack.ck_wireRedR_queryCaps hs PH hq hAdv x j
   stat := m5CkSendStatic S
   shape := m5CkSendShape S
 
@@ -148,9 +149,10 @@ private noncomputable def m5CkRecvPack (S : Setup) : M5PrfArmPack ckFlavor S whe
   finish_queries_le := canonM5CkRecv_finish_queries_le S
   handle_queries_le := canonM5CkRecv_handle_queries_le S
   wireRedR_queryCaps := by
-    intro _ _ _ hs _ hAdv _ x _ j
-    exact M5PrfArmPack.ck_wireRedR_queryCaps hs (prfCkRecv1KeyKindProgH S _)
-      (prfCkRecv1KeyKindProgH_q_prim S _) hAdv x j
+    intro b _ _ hs _ hAdv _ x _ j
+    have hq := prfCkRecv1KeyKindProgH_q_prim S b
+    generalize prfCkRecv1KeyKindProgH S b = PH at hq ⊢
+    exact M5PrfArmPack.ck_wireRedR_queryCaps hs PH hq hAdv x j
   stat := m5CkRecvStatic S
   shape := m5CkRecvShape S
 

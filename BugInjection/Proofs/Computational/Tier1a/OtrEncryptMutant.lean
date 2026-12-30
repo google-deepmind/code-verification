@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model
 public import LibsignalBinary.Proofs.Runtime.Spec
@@ -76,7 +76,7 @@ open LibsignalBinary.Proofs.Cli.SpqrSendDefs
 open LibsignalBinary.Proofs.Cli.SpqrSendOwn
 open LibsignalBinary.Proofs.Cli.SpqrSend1a (
   chainKeyNextChainKeyPanicSpec chainKeyNextChainKeyPanicSpec_frameX16
-  chainKeyNextChainKeyPanicSpec_frameX30 reaches_false_elim)
+  chainKeyNextChainKeyPanicSpec_frameX30)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (
   coinsTapePad spqrSendTapeAfter step_atom_call26_enter)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (
@@ -1701,6 +1701,7 @@ theorem otr_encrypt_mutant_panic
           m.Heap pa4 sa4 ∗ abortPre) ?_
     sym_call (hck_panic (e.selfPtr + 0x98#64) (e.sp + 0xe8#64) .full
       e.otr.senderChainKey pa4 sa4)
-    exact reaches_false_elim
+    rw [Reaches.iff_execAt]
+    exact Entails.trans (by sep_perm) (AtomSep.pure_sepConj_elim_left False.elim)
 
 end BugInjection.Proofs.Computational.Tier1a.OtrEncryptMutant

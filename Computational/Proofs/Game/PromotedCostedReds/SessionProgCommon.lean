@@ -176,7 +176,7 @@ theorem liftP_unif_eq_self {S0 : Sig} (I0 : Iface S0 unifSpec)
   | pure a => simp [Iface.liftP]
   | query_bind n mx ih =>
     dsimp only [Iface.liftP] at ih ⊢
-    rw [simulateQ_bind, simulateQ_query, hfwd]
+    rw [simulateQ_bind, simulateQ_query, QueryImpl.mk_apply, hfwd]
     exact bind_congr ih
 
 /-! ## Codec transport -/
@@ -323,7 +323,10 @@ local notation "mkIdLit" Γ:arg => idKeyLitE (ℓ := ℓ) (C := C) (K := K) (dec
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 @[simp] theorem eval_idKeyLitE {Γ : List (Ty ESig)} (ik : IdentityKey) (ρ : Env Γ) :
     ((mkIdLit Γ) ik).eval ρ = ik := by
-  rcases ik with ⟨⟨v⟩⟩; simp only [idKeyLitE, eval_e2ePureOp, E2EPureOp.eval, u8Vec_toU8_vec]
+  rcases ik with ⟨⟨v⟩⟩
+  simp only [idKeyLitE, eval_e2ePureOp]
+  dsimp only [E2EPureOp.eval]
+  simp only [u8Vec_toU8_vec]
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem cost_idKeyLitE {Γ : List (Ty ESig)} (ik : IdentityKey) :

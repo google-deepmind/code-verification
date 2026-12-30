@@ -19,7 +19,7 @@ import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal
 import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 import Computational.Proofs.GameHop.Rnd
 import Mathlib.Tactic.Ring
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.MeasureTVDist.Event
 import VCVio.EvalDist.Monad.Basic
 import VCVio.EvalDist.ProbabilityBounds

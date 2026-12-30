@@ -148,7 +148,7 @@ theorem buildSecretsKemOmitted_eq_buildSecrets_nil (dh1 dh2 dh3 : Bytes) (dh4? :
     matches `pqxdhHndlKeyIndImpl1Key` on every query except that both initiation (`initiateOPK`,
     `initiateNoOPK`) and acceptance (`acceptOPK`, `acceptNoOPK`) drop `ss` from `secrets`. -/
 @[expose] def pqxdhKemSsOmittedHndlImpl (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .initPrin u => do
     let st ← get
@@ -341,7 +341,7 @@ private theorem isQueryBoundP_A_kemOmitted (P : Primitives)
       (∀ r, OracleComp.IsQueryBoundP (k r) p (m - if p (.inr q) then 1 else 0)) →
       OracleComp.IsQueryBoundP (qGame q >>= k) p m := by
     intro q m k hm hk
-    rw [OracleComp.isQueryBoundP_def, qGame, OracleComp.isQueryBound_query_bind_iff]
+    rw [qGame, OracleComp.isQueryBoundP_query_bind_iff]
     by_cases hp : p (.inr q)
     · simp only [hp, ↓reduceIte] at hm hk ⊢
       exact ⟨Or.inr (by omega), hk⟩
@@ -349,17 +349,17 @@ private theorem isQueryBoundP_A_kemOmitted (P : Primitives)
       exact hk
   unfold A_kemOmitted
   refine step _ _ (by omega) fun _ => step _ _ (by omega) fun _ => step _ _ (by omega) fun rB => ?_
-  cases rB <;> try exact trivial
+  cases rB <;> try exact OracleComp.isQueryBoundP_pure p _ _
   case bundleResp bundle =>
     have hb := h4 bundle
     refine step _ _ (by omega) fun _ => step _ _ (by omega) fun rDh => ?_
     cases rDh with
     | dhSecretsResp iks spks _ eks =>
-      rcases iks with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> try exact trivial
-      rcases spks with _ | ⟨_, _ | _⟩ <;> try exact trivial
-      rcases eks with _ | ⟨_, _ | _⟩ <;> try exact trivial
-      exact step _ _ (by omega) fun rT => by cases rT <;> exact trivial
-    | _ => exact trivial
+      rcases iks with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> try exact OracleComp.isQueryBoundP_pure p _ _
+      rcases spks with _ | ⟨_, _ | _⟩ <;> try exact OracleComp.isQueryBoundP_pure p _ _
+      rcases eks with _ | ⟨_, _ | _⟩ <;> try exact OracleComp.isQueryBoundP_pure p _ _
+      exact step _ _ (by omega) fun rT => by cases rT <;> exact OracleComp.isQueryBoundP_pure p _ _
+    | _ => exact OracleComp.isQueryBoundP_pure p _ _
 
 /-- `A_kemOmitted P` strictly respects the minimal post-quantum HNDL attack profile `piMinHndl`. -/
 theorem A_kemOmitted_profileBounded (P : Primitives) :
@@ -460,22 +460,6 @@ private theorem evalDist_bind_const_prob {α β : Type}
     MeasureTheory.Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable]
   simp only [hf, MeasureTheory.lintegral_const, MeasureTheory.measure_univ, mul_one]
 
-private theorem evalDist_sampleBytes32_singleton
-    [MeasurableSpace Bytes] [DiscreteMeasurableSpace Bytes]
-    (target : Bytes) (ht : target.length = 32) :
-    𝒟[sampleBytes32] {target} = 1 / (2 : ℝ≥0∞) ^ 256 := by
-  obtain ⟨w₀, hw₀⟩ := word256ToBytes_surj_len32 target ht
-  unfold sampleBytes32
-  rw [evalDist_map_apply_of_discrete _ _ MeasurableSet.of_discrete]
-  have hpre : word256ToBytes ⁻¹' {target} = {w : BitVec 256 | w = w₀} := by
-    ext w
-    simp only [Set.mem_preimage, Set.mem_singleton_iff, Set.mem_ofPred_eq]
-    exact ⟨fun hw => word256ToBytes_inj (hw.trans hw₀.symm), fun hw => hw ▸ hw₀⟩
-  rw [hpre, ← prEvent_eq_evalDist_of_discrete, SampleableType.prEvent_uniformSample]
-  have hfilt : (Finset.univ.filter (fun w : BitVec 256 => w = w₀)).card = 1 := by
-    rw [show Finset.univ.filter (fun w : BitVec 256 => w = w₀) = {w₀} by ext w; simp, Finset.card_singleton]
-  simp only [hfilt, Nat.cast_one, Fintype.card_bitVec, Nat.cast_pow, Nat.cast_ofNat]
-
 private theorem evalDist_bind_if_eq_singleton {α : Type} [DecidableEq α]
     [MeasurableSpace α] [DiscreteMeasurableSpace α]
     (mx : ProbComp α) (a : α) (c : ℝ≥0∞) (f : α → ProbComp Bool)
@@ -496,6 +480,21 @@ private theorem evalDist_sampleDRKey96_eq_target (target : DRKey)
   rcases target with ⟨rk0, ck0, pk0⟩
   let _ : MeasurableSpace Bytes := ⊤
   have _ : DiscreteMeasurableSpace Bytes := ⟨fun _ => trivial⟩
+  have evalDist_sampleBytes32_singleton :
+      ∀ (target : Bytes), target.length = 32 →
+        𝒟[sampleBytes32] {target} = 1 / (2 : ℝ≥0∞) ^ 256 := by
+    intro target ht
+    obtain ⟨w₀, hw₀⟩ := word256ToBytes_surj_len32 target ht
+    unfold sampleBytes32
+    rw [evalDist_map_apply_of_discrete _ _ MeasurableSet.of_discrete]
+    have hpre : word256ToBytes ⁻¹' {target} = {w : BitVec 256 | w = w₀} := by
+      ext w
+      simp only [Set.mem_preimage, Set.mem_singleton_iff, Set.mem_ofPred_eq]
+      exact ⟨fun hw => word256ToBytes_inj (hw.trans hw₀.symm), fun hw => hw ▸ hw₀⟩
+    rw [hpre, ← prEvent_eq_evalDist_of_discrete, SampleableType.prEvent_uniformSample]
+    have hfilt : (Finset.univ.filter (fun w : BitVec 256 => w = w₀)).card = 1 := by
+      rw [show Finset.univ.filter (fun w : BitVec 256 => w = w₀) = {w₀} by ext w; simp, Finset.card_singleton]
+    simp only [hfilt, Nat.cast_one, Fintype.card_bitVec, Nat.cast_pow, Nat.cast_ofNat]
   unfold sampleDRKey96
   simp only [bind_assoc, pure_bind]
   have hstep1 : ∀ rk ck : Bytes,
@@ -760,7 +759,7 @@ private theorem pqxdhKemSsOmitted_exp_eq_branches (P : Primitives) (hP : WellFor
         StateT.run_bind, StateT.run_get, StateT.run_pure, List.map_cons, List.map_nil,
         Bool.false_eq_true, ↓reduceIte, pure_bind]
       rw [simulateQ_qGame_bind]
-      simp only [pqxdhKemSsOmittedHndlImpl, pqxdhKeyIndImpl,
+      simp only [
         StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
         SignalPqxdh.isKeyIndSessionTestable, List.find?_cons,
         beq_self_eq_true, Bool.not_false, Bool.not_true, Bool.false_eq_true,
@@ -865,7 +864,7 @@ theorem pqxdhKemSsOmitted_hndl_cond_disproof_inClass
     `.revealDhSecrets` is disabled (returns `.noneResp`), so the adversary does not learn the
     X25519 secret scalars. -/
 @[expose] def pqxdhKemSsOmittedClassicalImpl (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .revealDhSecrets => return .noneResp
   | q => pqxdhKemSsOmittedHndlImpl S P q

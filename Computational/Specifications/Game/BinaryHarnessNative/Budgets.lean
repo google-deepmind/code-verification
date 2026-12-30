@@ -151,7 +151,7 @@ def cliGameAdversaryReassoc {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC : Type}
     (A : CliGameAdversary S ℓ PQC) :
     OracleComp (unifSpec + bhGameSpec S ℓ PQC) Bool :=
   simulateQ
-    (fun q => match q with
+    (QueryImpl.mk fun q => match q with
       | .inl (.inl (.inl n)) =>
         query (spec := unifSpec + bhGameSpec S ℓ PQC) (.inl n)
       | .inl (.inl (.inr kq)) =>
@@ -420,7 +420,7 @@ def stageOneAsProbComp {ℓ : ℕ} {PQC α : Type}
     ProbComp α :=
   simulateQ
     (QueryImpl.ofLift unifSpec ProbComp +
-      (fun q => pure (bhModelSmDefault q) :
+      (QueryImpl.mk fun q => pure (bhModelSmDefault q) :
         QueryImpl (SM.spec (GhostState Bytes) (Plain ℓ) PQC Bytes) ProbComp))
     oa
 

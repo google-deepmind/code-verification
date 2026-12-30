@@ -218,7 +218,8 @@ private theorem bug13_spqr_model_ok (pqr0 : BitVec 256) :
       CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith,
       CryptoVerification.LibsignalSpqrV1.recvPanicsB]
     rw [show realPEParams.C.F = realCrypto.F from rfl,
-      show realPEParams.Q.K = realPqxdhPrims.K from rfl, hspqr]; try rfl)
+      show realPEParams.Q.K = realPqxdhPrims.K from rfl, hspqr])
+  rfl
 
 /-! ## 2. Concrete Post-`init` Alice `bug13StA1` & Non-Canonical Whisper Witness -/
 
@@ -813,12 +814,12 @@ theorem bug13_ratchetDecSignal_dom_and_eval :
     let lDev := BitVec.ofNat 8 (partyAddress .A).device
     let coinsBs := keyToBytes32 0#256
     ratchetDecSignalDom realCrypto.F realPqxdhPrims.K bug13ProtocolOps bug13StoresSpqrOps
-      fs0.entries bug13SmCanon rName rDev lName lDev [] [] [] coinsBs ∧
+      fs0.tree bug13SmCanon rName rDev lName lDev [] [] [] coinsBs ∧
     ∃ chPeers' chSess',
       ratchetDecSignalEval realCrypto.F realPqxdhPrims.K bug13ProtocolOps bug13StoresSpqrOps
         fs0.entries bug13SmCanon rName rDev lName lDev [] [] [] coinsBs =
         .ok (bug13Plaintext, [], chPeers', chSess') ∧
-      LibsignalBinary.Proofs.Cli.MainExecDefs.CommitStoresValid fs0.entries
+      LibsignalBinary.Proofs.Cli.MainExecDefs.CommitStoresValid fs0.tree
         { identityOwn := [], identityPeers := chPeers', signed := [], kyberOneTime := [],
           kyberLastResort := [], oneTime := [], sessions := chSess', pubDir := [] } := by
   intro fs0 rName rDev lName lDev coinsBs
@@ -835,11 +836,16 @@ theorem bug13_ratchetDecSignal_dom_and_eval :
   have hb := reachPqFor_session_clone_bounds hR rfl
   have hparts := sessionDataParts_reachPqFor hR rfl
   set cmd := Cmd.recv (partyAddress .B)
+  have hfs0_tree_eq : fs0.tree = (initFsState (cliProcessInputs
+      (LibsignalBinary.Proofs.Cli.AddressParamDefs.pqInputsFor realPEParams
+        (partyAddress .A) (partyAddress .B) bug13StA1 cmd []
+        coinsBs (wireWhisper :: bug13WireBody)))).tree := by
+    dsimp only [fs0, bug13RecvInp, cmd, coinsBs]; rw [← pqRecvInputsFor_partyAddress]; rfl
   have hfs0_eq : fs0.entries = (initFsState (cliProcessInputs
       (LibsignalBinary.Proofs.Cli.AddressParamDefs.pqInputsFor realPEParams
         (partyAddress .A) (partyAddress .B) bug13StA1 cmd []
-        coinsBs (wireWhisper :: bug13WireBody)))).entries := by
-    dsimp only [fs0, bug13RecvInp, cmd, coinsBs]; rw [← pqRecvInputsFor_partyAddress]; rfl
+        coinsBs (wireWhisper :: bug13WireBody)))).entries :=
+    congrArg AsmCore.FsTree.entries hfs0_tree_eq
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams)
     (aA := partyAddress .A) (aB := partyAddress .B) (st := bug13StA1)
     (cmd := cmd) (extra := []) (coins := coinsBs) (stdin := wireWhisper :: bug13WireBody)
@@ -1023,18 +1029,18 @@ theorem bug13_ratchetDecSignal_dom_and_eval :
   have hct_len : bug13SmCanon.ciphertext.length = 16 := bug13Ctext_length
   have hsm_pq : bug13SmCanon.pqRatchet = bug13PqMsg := rfl
   have hdom_dec : ratchetDecSignalDom realCrypto.F realPqxdhPrims.K bug13ProtocolOps
-      bug13StoresSpqrOps fs0.entries bug13SmCanon rName rDev lName lDev [] [] [] coinsBs := by
+      bug13StoresSpqrOps fs0.tree bug13SmCanon rName rDev lName lDev [] [] [] coinsBs := by
     refine ⟨hp_len .B, hp_len .A,
       serviceIdParse_validCliName (validCliAddress_of_pair hpair .B),
       serviceIdParse_validCliName (validCliAddress_of_pair hpair .A),
       hsm_ser_len.1, hsm_ser_len.2, by rw [hsm_pq]; decide,
       by rw [hct_len]; decide, by rw [hct_len]; omega,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.1 (partyAddress .B) (validCliAddress_of_pair hpair .B) [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.1 (partyAddress .B) (validCliAddress_of_pair hpair .B) [] nofun,
       by decide, by decide, fun bs hg hne => by
-        rw [hfs0_eq] at hg
+        rw [hfs0_tree_eq] at hg
         exact sessDeserBounded_pqInputsFor (cmd := cmd) (extra := []) (coins := coinsBs)
           (stdin := wireWhisper :: bug13WireBody) hlaws hpair hdom (by intro _ h; cases h)
           (by intro _ h; cases h) hg hne, ?_⟩
@@ -1096,7 +1102,7 @@ theorem bug13_ratchetDecSignal_dom_and_eval :
           { bug13GA with session := sA1 }) by
           dsimp only [bug13StoresSpqrOps, cliStoresSpqrOps]; rw [hsd1_eq]; exact hlaws.sessEnc_curr hR1 rfl]
     rfl
-  · rw [hfs0_eq]
+  · rw [hfs0_tree_eq]
     exact (commit_peer_session_fsView_for (W := realPEParams)
       (aA := partyAddress .A) (aB := partyAddress .B) (st := bug13StA1)
       (cmd := cmd) (extra := []) (coins := coinsBs) (stdin := wireWhisper :: bug13WireBody) hpair
@@ -1136,7 +1142,7 @@ theorem bug13_recv_exec_and_ne :
     let coinsBs : List (BitVec 8) := keyToBytes32 0#256
     let fs0 := initFsState (cliProcessInputs bug13RecvInp)
     cliExecPre (cliRunDomWith bug13ProtocolOps bug13Hops)
-      (cliRunEvalWith bug13ProtocolOps bug13Hops) cmd fs0.entries coinsBs stdinBs ∧
+      (cliRunEvalWith bug13ProtocolOps bug13Hops) cmd fs0.tree coinsBs stdinBs ∧
     cliExecEval (cliRunEvalWith bug13ProtocolOps bug13Hops) cmd fs0 coinsBs stdinBs ≠
       pqxdhExpectedOutcome realPEParams bug13RecvInp
         (pqRecvWhisperModel realPEParams bug13StA1 bug13WireBody 0#256) := by
@@ -1144,10 +1150,14 @@ theorem bug13_recv_exec_and_ne :
   have hpair := validAddressPair_partyAddress
   have hdom : PqxdhPartyInSpecDomainFor realPEParams (partyAddress .A) (partyAddress .B) bug13StA1 :=
     pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr bug13_stA1_in_domain
+  have hfs0_tree_eq : fs0.tree = (initFsState (cliProcessInputs
+      (LibsignalBinary.Proofs.Cli.AddressParamDefs.pqInputsFor realPEParams
+        (partyAddress .A) (partyAddress .B) bug13StA1 cmd [] coinsBs stdinBs))).tree := by
+    dsimp only [fs0, bug13RecvInp, cmd, coinsBs, stdinBs]; rw [← pqRecvInputsFor_partyAddress]; rfl
   have hfs0_eq : fs0.entries = (initFsState (cliProcessInputs
       (LibsignalBinary.Proofs.Cli.AddressParamDefs.pqInputsFor realPEParams
-        (partyAddress .A) (partyAddress .B) bug13StA1 cmd [] coinsBs stdinBs))).entries := by
-    dsimp only [fs0, bug13RecvInp, cmd, coinsBs, stdinBs]; rw [← pqRecvInputsFor_partyAddress]; rfl
+        (partyAddress .A) (partyAddress .B) bug13StA1 cmd [] coinsBs stdinBs))).entries :=
+    congrArg AsmCore.FsTree.entries hfs0_tree_eq
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams)
     (aA := partyAddress .A) (aB := partyAddress .B) (st := bug13StA1)
     (cmd := cmd) (extra := []) (coins := coinsBs) (stdin := stdinBs)
@@ -1165,14 +1175,14 @@ theorem bug13_recv_exec_and_ne :
   have hns : ¬ (LibsignalBinary.Proofs.Cli.MainBridge8.cmdIsSend cmd = true ∧
       maxPlaintextBytes < stdinBs.length) := fun h => Bool.noConfusion h.1
   have hrun_dom :
-      cliRunDomWith bug13ProtocolOps bug13Hops fs0.entries
+      cliRunDomWith bug13ProtocolOps bug13Hops fs0.tree
         (LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal cmd
           (bytesOfString (partyAddress .B).name) (BitVec.ofNat 8 (partyAddress .B).device))
         {} (LibsignalBinary.Proofs.Cli.MainBridge8.cmdEffInput cmd stdinBs) coinsBs := by
     dsimp only [cliRunDomWith, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
       LibsignalBinary.Proofs.Cli.MainBridge8.cmdEffInput, cmd, stdinBs]
-    rw [hres_own]
-    refine ⟨by rw [hfs0_eq]; exact hdvr.1 [] nofun, rfl, fun sm hsm => ?_⟩
+    rw [show fs0.tree.entries = fs0.entries from rfl, hres_own]
+    refine ⟨by rw [hfs0_tree_eq]; exact hdvr.1 [] nofun, rfl, fun sm hsm => ?_⟩
     dsimp only [bug13ProtocolOps] at hsm; rw [bug13_tryFrom_mutant] at hsm
     injection hsm with hsm'; subst hsm'; exact hdom_dec
   have hrun_eval :

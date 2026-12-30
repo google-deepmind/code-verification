@@ -13,7 +13,7 @@ public import LibsignalBinary.Specifications.CryptoGames.Hash.Keccak
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import BugInjection.Proofs.Spec.CliExec.FastCrypto.FastKeccak -- proof-setup: allow-public-import
 import BugInjection.Proofs.Spec.CliExec.FastCrypto.FastKeccakProof
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Forced-`BitVec 64` Bitwise Primitives and FIPS 202 Keccak Wrappers for Kernel Evaluation

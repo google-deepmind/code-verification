@@ -14,7 +14,7 @@ public import Computational.Proofs.SignalPqxdh.Security.FgGapDhOpkInv -- proof-s
 import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.SignalPqxdh.Security.FgGapDhE
 import Computational.Proofs.SpecLemmas.SignalPqxdh.Game
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Cases B (`DH2`) and D (`DH4`) Step Couplings

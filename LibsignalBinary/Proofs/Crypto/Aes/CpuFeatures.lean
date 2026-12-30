@@ -10,11 +10,16 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Crypto.Aes.Base
-public import ProofLib.Process.ElfInit
-import ProofLib.ABI.FrameAuto
+public import ProofLib.Arm64.Process.ElfInit
+import ProofLib.Arm64.ABI.FrameAuto
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.CryptoV5AesCpuFeat1Decomp
+import GeneratedLean.VDec.CryptoV5AesCpuFeat2Decomp
 
 /-!
 # Verification of `cpufeatures::aarch64::getauxval_hwcap` & `features_aes::init_inner`
+
+Clean-room ProofLib V5 (`MidProg` / `Arm64ProgLinked`) proofs for both atoms.
 -/
 
 set_option autoImplicit false
@@ -25,8 +30,8 @@ namespace LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures
 
 open Arm64 Arm64.Process
 open AtomSep (
-  SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk Reaches
-  regsOwn StackBelow ptsTo ptsToU8 ptsToU64 emp Entails step_atom_tail_jump26_conseq
+  SepProp SepPersistent Dfrac AbiSpec AbiCallOk Reaches
+  ptsTo ptsToU8 ptsToU64 emp Entails
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RWDataAtomInit rwDataAtomInit_realizes_bytes)
 open AtomSep.Process (execveAuxvEntries)
@@ -42,9 +47,38 @@ open LibsignalBinary.Generated.Crypto (
 open LibsignalBinary.Proofs.Crypto.Aes.Base (
   getauxvalHwcapSym AesPlacement AesLoadedCtx getauxvalHwcapSpec
 )
+open AtomSep.ABI.V2 (AtomVeneersLoaded atomVeneersLoaded_of_relocs)
+open ProofLib.V4 (CallConv CallConvTable V4Fn SymId)
+open ProofLib.Arm64.V4 (
+  Arm64Loc Arm64EnvCtx aapcs64CallConv arm64CallConvTableOf
+  arm64AtomBridge_abiLowerSoundTermNoTpidrWith
+)
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec)
+open ProofLib.Core.V5 (MidProg)
+open ProofLib.Arm64.V5 (
+  Arm64ExtSound Arm64ProgLinked arm64ExtSound_empty arm64ExtSound_withCall_abiCallOk_gpr
+  arm64ProgLinked_empty arm64ProgLinked_add arm64NoTpidr_to_with
+  abiCallOk_of_wpProgCall_gpr wpProgTerm_tailCall_ext_gpr1 wpProgOps_call_ext_gpr1
+)
+open GeneratedLean.VDec.CryptoV5AesCpuFeat1Decomp (
+  cryptoAesCpuFeat1_ccTable cryptoAesCpuFeat1_hints
+  cryptoAesCpuFeat1_l2 cryptoAesCpuFeat1_lowerSoundWith
+)
+open GeneratedLean.VDec.CryptoV5AesCpuFeat2Decomp (
+  cryptoAesCpuFeat2_hints cryptoAesCpuFeat2_l1 cryptoAesCpuFeat2_no_tpidr
+)
 
 private abbrev hwcapAtom := rNvNtCs9WMq6Y82iGR_11cpufeatures7aarch6415getauxval_hwcapAtom
+private abbrev initInnerAtom :=
+  rNvNvNtNtNtCsb7bNH8B6C8Z_3aes5armv88features12features_aes8init_get10init_innerAtom
 private abbrev storageAtom := rNvNtNtNtCsb7bNH8B6C8Z_3aes5armv88features12features_aes7STORAGEAtom
+
+private theorem hwcapAtom_veneers {pl : LinkPlacement} {ctx : SepProp}
+    (hven : pl.veneerAt hwcapAtom.id 0x04 = none) :
+    ctx ⊢ AtomVeneersLoaded hwcapAtom pl :=
+  Entails.trans (by sep_cancel : ctx ⊢ emp) <| atomVeneersLoaded_of_relocs fun r hr _ => by
+    have hoff : r.offset = 0x04 := by revert r hr; decide
+    rw [hoff]; exact hven
 
 /-- Context-polymorphic `AbiCallOk` for `getauxval_hwcap` at its atom address. -/
 theorem getauxval_hwcap_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -60,26 +94,67 @@ theorem getauxval_hwcap_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     AbiCallOk onExit
       (pl.atomAddr rNvNtCs9WMq6Y82iGR_11cpufeatures7aarch6415getauxval_hwcapAtom.id)
       ctx (getauxvalHwcapSpec libcAddr auxvPtr dqLibc dqAuxv pairs) := by
-  apply AbiCallOk.of_exact_stack; intro rb0 hsp; dsimp only [getauxvalHwcapSpec]
-  refine Reaches.mono_pre
-    (P' := ⌜(∀ p ∈ pairs, p.1 ≠ 0#64) ∧ auxvPtr.toNat + (pairs.length + 1) * 16 ≤ 2 ^ 64⌝ ∗ _)
-    (by sep_perm) (Reaches.pure_left fun ⟨hnz, hbnd⟩ => ?_)
-  sym_step
-  have hok_target :
-      AbiCallOk onExit (pl.callTarget hwcapAtom.id 0x04 (.sym "getauxval" false)) ctx
-        (getauxvalSpec libcAddr auxvPtr dqLibc dqAuxv pairs) := by
-    simpa [LinkPlacement.callTarget, hven, LinkPlacement.targetBase] using hgetauxval
-  refine Reaches.mono_pre ?_ (step_atom_tail_jump26_conseq
-      (atom := hwcapAtom) (off := 0x04)
-      (r := { offset := 0x04, kind := .jump26, target := .sym "getauxval" false, addend := 0 })
-      (rb0 := rb0) (rb := { rb0 with x0 := 16#64 }) (cap := 32)
-      (spec := getauxvalSpec libcAddr auxvPtr dqLibc dqAuxv pairs) (R := emp)
-      hcode (by decide) (by decide) (by decide) rfl (by decide) (by decide) rfl
-      {} hsp (Nat.le_refl 32) hok_target fun _ _ => by dsimp only [getauxvalSpec]; sep_perm)
-  dsimp only [getauxvalSpec]
-  have hp : 16#64 ≠ 23#64 ∧ 16#64 ≠ 0#64 ∧ (∀ p ∈ pairs, p.1 ≠ 0#64) ∧
-      auxvPtr.toNat + (pairs.length + 1) * 16 ≤ 2 ^ 64 := ⟨by decide, by decide, hnz, hbnd⟩
-  exact Entails.trans (AtomSep.pure_sepConj_intro_left hp Entails.rfl) (by sep_perm)
+  let symAddr : SymId → BitVec 64
+    | 0 => pl.symAddr "getauxval"
+    | _ => pl.atomAddr hwcapAtom.id
+  let stackOf : SymId → Nat := fun _ => 32
+  let auxvRes : SepProp :=
+    ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
+    ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗ ErrnoOwn
+  let preGetauxval : List (BitVec 64) → SepProp
+    | [x0] =>
+      ⌜x0 ≠ 23#64 ∧ x0 ≠ 0#64 ∧ (∀ p ∈ pairs, p.1 ≠ 0#64) ∧
+        auxvPtr.toNat + (pairs.length + 1) * 16 ≤ 2 ^ 64⌝ ∗ auxvRes
+    | _ => ⌜False⌝
+  let postGetauxval : List (BitVec 64) → List (BitVec 64) → SepProp
+    | [x0], [r0] => ⌜r0 = lookupAuxvFirst pairs x0⌝ ∗ auxvRes
+    | _, _ => ⌜False⌝
+  let ext := (Arm64EnvCtx.empty symAddr cryptoAesCpuFeat1_ccTable).withCall 0 1
+    (mkV4GprSpec 1 1 1 preGetauxval postGetauxval)
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv :=
+    arm64ExtSound_withCall_abiCallOk_gpr
+      (arm64ExtSound_empty symAddr cryptoAesCpuFeat1_ccTable stackOf)
+      rfl (Nat.le_refl 32) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hgetauxval
+  let P : MidProg := MidProg.add MidProg.empty 1 { fn := cryptoAesCpuFeat1_l2, cc := 0 }
+  have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv :=
+    arm64ProgLinked_add (arm64ProgLinked_empty hExt) rfl
+      fun envCtx hSym _ hConvs hCalls => by
+        refine arm64NoTpidr_to_with <|
+          (cryptoAesCpuFeat1_lowerSoundWith
+            (onExit := onExit) (pl := pl) (ctx := ctx) (envCtx := envCtx)
+            (maxCalleeStack := 32) (calleeStack := fun _ => 32)
+            (hCode := hcode) (hVen := hwcapAtom_veneers hven)
+            (hStackLe := fun _ _ => Nat.le_refl 32) (hCalls := ?_)).forget
+        intro desc calleeCc sig spec hmem hcc hsig hcall
+        simp only [cryptoAesCpuFeat1_hints, List.mem_singleton] at hmem; subst hmem
+        refine ⟨rfl, ?_⟩
+        simpa [ext, symAddr, stackOf, hSym, hConvs,
+          Arm64EnvCtx.withCall, Arm64EnvCtx.empty,
+          AtomSep.ObjLink.LinkPlacement.resolveTarget,
+          AtomSep.ObjLink.LinkPlacement.targetBase] using
+          hCalls 0 1 calleeCc sig spec hcc hsig hcall
+  let preHwcap : List (BitVec 64) → SepProp := fun _ =>
+    ⌜(∀ p ∈ pairs, p.1 ≠ 0#64) ∧ auxvPtr.toNat + (pairs.length + 1) * 16 ≤ 2 ^ 64⌝ ∗ auxvRes
+  let postHwcap : List (BitVec 64) → List (BitVec 64) → SepProp
+    | _, [r0] => ⌜r0 = lookupAuxvFirst pairs 16#64⌝ ∗ auxvRes
+    | _, _ => ⌜False⌝
+  refine abiCallOk_of_wpProgCall_gpr (P := P) (ext := ext) (tp := 0#64) (sym := 1) (ccId := 0)
+    (nArgs := 0) (nRets := 1) hLinked rfl (Nat.le_refl 32)
+    preHwcap postHwcap (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro xs hxs; rcases List.eq_nil_of_length_eq_zero hxs with rfl
+  refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
+  prog_inline; intro ab _; dsimp only [List.map]; prog_enter; prog_steps
+  refine wpProgTerm_tailCall_ext_gpr1 (P := P) (ext := ext) (xs := [16#64]) (F := emp)
+    rfl (ProofLib.Arm64.V5.Arm64EnvCtx.withCall_self _ _ _ _) rfl rfl ?_ ?_
+  · dsimp only [preHwcap, preGetauxval]
+    refine Entails.trans (by sep_perm : _ ⊢
+      ⌜(∀ p ∈ pairs, p.1 ≠ 0#64) ∧ auxvPtr.toNat + (pairs.length + 1) * 16 ≤ 2 ^ 64⌝ ∗ _) ?_
+    refine AtomSep.pure_sepConj_elim_left fun ⟨hnz, hbnd⟩ => ?_
+    have hp : 16#64 ≠ 23#64 ∧ 16#64 ≠ 0#64 ∧ (∀ p ∈ pairs, p.1 ≠ 0#64) ∧
+        auxvPtr.toNat + (pairs.length + 1) * 16 ≤ 2 ^ 64 := ⟨by decide, by decide, hnz, hbnd⟩
+    exact Entails.trans (AtomSep.pure_sepConj_intro_left hp Entails.rfl) (by sep_perm)
+  · intro r0; dsimp only [postGetauxval, postHwcap]
+    exact AtomSep.sepConj_elim_left _ _
 
 /-- Symbol-addressed `AbiCallOk` for `getauxval_hwcap` against `VerifiedLibraries.MuslRust`. -/
 theorem getauxval_hwcap_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -208,6 +283,30 @@ theorem getauxval_hwcap_pers_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     ptsToU8 (pl.symAddr featuresAesStorageSym) .full (aesHwcapDetectByte hwcapVal) ∗
     hwcapPost
 
+private def initInnerCc : CallConv Arm64Loc := aapcs64CallConv 0 1 0 0 false
+
+private def initInnerCcTable : CallConvTable Arm64Loc :=
+  arm64CallConvTableOf [(0, initInnerCc), (1, aapcs64CallConv 0 1 0 0 false)]
+
+/-- `CryptoV5AesCpuFeat2Decomp` decompiled `init_inner` with `retLocs := []`; keep its ops
+and expose the `x0` return value (SSA index `5`) so `featuresAesInitInnerSpec`'s `rb'.x0`
+postcondition is verified directly by the kernel V5 bridge. -/
+private def initInnerL1 : V4Fn :=
+  { cryptoAesCpuFeat2_l1 with
+    blocks := cryptoAesCpuFeat2_l1.blocks.map fun b => { b with term := .ret [5] } }
+
+private theorem initInner_atom_ok :
+    ProofLib.Arm64.V4.checkArm64Atom initInnerAtom initInnerCcTable
+      cryptoAesCpuFeat2_hints initInnerL1 = true := by
+  decide +kernel
+
+private theorem initInnerAtom_veneers {pl : LinkPlacement} {ctx : SepProp}
+    (hven : pl.veneerAt initInnerAtom.id 0x08 = none) :
+    ctx ⊢ AtomVeneersLoaded initInnerAtom pl :=
+  Entails.trans (by sep_cancel : ctx ⊢ emp) <| atomVeneersLoaded_of_relocs fun r hr hkind => by
+    have hoff : r.offset = 0x08 := by revert r hr hkind; decide
+    rw [hoff]; exact hven
+
 /-- Atom-addressed `AbiCallOk` for `features_aes::init_get::init_inner` (`0-sorry`). -/
 theorem features_aes_init_inner_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -226,16 +325,76 @@ theorem features_aes_init_inner_atom_ok {onExit : ProcessOutcome → Prop} {pl :
       (pl.atomAddr
         rNvNvNtNtNtCsb7bNH8B6C8Z_3aes5armv88features12features_aes8init_get10init_innerAtom.id)
       ctx (featuresAesInitInnerSpec pl oldVal hwcapVal hwcapStackNeed hwcapPre hwcapPost) := by
-  apply AbiCallOk.of_exact_stack; intro rb _hsp
-  dsimp only [featuresAesInitInnerSpec]
-  sym_stack_alloc 16; sym_steps; sym_call hhwcap
-  refine Reaches.mono_pre (P' := ⌜rb_ret.x0 = hwcapVal⌝ ∗ _) (by sep_perm)
-    (Reaches.pure_left fun hx0 => ?_)
-  rw [hx0]; sym_steps; sym_stack_free; sym_ret
-  · by_cases hz : (hwcapVal &&& 0x18#64) = 0#64 <;> simp [aesHwcapDetectByte, hz]
-  · by_cases hz : (hwcapVal &&& 0x18#64) = 0#64 <;>
-      · simp [aesHwcapDetectByte, hz]
-        exact Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.bupd_intro _)
+  let symAddr : SymId → BitVec 64
+    | 0 => pl.symAddr getauxvalHwcapSym
+    | 1 => pl.symAddr featuresAesStorageSym
+    | _ => pl.atomAddr initInnerAtom.id
+  let stackOf : SymId → Nat
+    | 0 => hwcapStackNeed
+    | _ => 16 + hwcapStackNeed
+  let preHwcap : List (BitVec 64) → SepProp := fun _ => hwcapPre
+  let postHwcap : List (BitVec 64) → List (BitVec 64) → SepProp
+    | _, [r0] => ⌜r0 = hwcapVal⌝ ∗ hwcapPost
+    | _, _ => ⌜False⌝
+  let ext := (Arm64EnvCtx.empty symAddr initInnerCcTable).withCall 0 1
+    (mkV4GprSpec 1 0 1 preHwcap postHwcap)
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv :=
+    arm64ExtSound_withCall_abiCallOk_gpr
+      (arm64ExtSound_empty symAddr initInnerCcTable stackOf)
+      rfl (Nat.le_refl hwcapStackNeed) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hhwcap
+  let P : MidProg := MidProg.add MidProg.empty 2 { fn := initInnerL1, cc := 0 }
+  have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv :=
+    arm64ProgLinked_add (arm64ProgLinked_empty hExt) rfl
+      fun envCtx hSym _ hConvs hCalls => by
+        refine arm64NoTpidr_to_with <|
+          (arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit initInnerAtom pl ctx
+            initInnerCcTable initInnerCc cryptoAesCpuFeat2_hints initInnerL1 envCtx
+            hwcapStackNeed (fun _ => hwcapStackNeed) rfl (fun _ hl => hl)
+            hcode (initInnerAtom_veneers hven) initInner_atom_ok cryptoAesCpuFeat2_no_tpidr
+            (fun _ _ => Nat.le_refl _) ?_ ?_).forget
+        · intro desc calleeCc sig spec hmem hcc hsig hcall
+          simp only [cryptoAesCpuFeat2_hints, List.mem_singleton] at hmem; subst hmem
+          refine ⟨rfl, ?_⟩
+          simpa [ext, symAddr, stackOf, hSym, hConvs, getauxvalHwcapSym,
+            Arm64EnvCtx.withCall, Arm64EnvCtx.empty,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget,
+            AtomSep.ObjLink.LinkPlacement.targetBase] using
+            hCalls 0 1 calleeCc sig spec hcc hsig hcall
+        · intro dr hdr
+          simp only [cryptoAesCpuFeat2_hints, List.mem_singleton] at hdr; subst hdr
+          simp [ext, symAddr, hSym, featuresAesStorageSym,
+            Arm64EnvCtx.withCall, Arm64EnvCtx.empty,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget,
+            AtomSep.ObjLink.LinkPlacement.targetBase]
+  let preInit : List (BitVec 64) → SepProp := fun _ =>
+    ptsToU8 (pl.symAddr featuresAesStorageSym) .full oldVal ∗ hwcapPre
+  let postInit : List (BitVec 64) → List (BitVec 64) → SepProp
+    | _, [r0] =>
+      ⌜r0 = (aesHwcapDetectByte hwcapVal).zeroExtend 64⌝ ∗
+      ptsToU8 (pl.symAddr featuresAesStorageSym) .full (aesHwcapDetectByte hwcapVal) ∗ hwcapPost
+    | _, _ => ⌜False⌝
+  refine abiCallOk_of_wpProgCall_gpr (P := P) (ext := ext) (tp := 0#64) (sym := 2) (ccId := 0)
+    (nArgs := 0) (nRets := 1) hLinked rfl (Nat.le_refl (16 + hwcapStackNeed))
+    preInit postInit (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro xs hxs; rcases List.eq_nil_of_length_eq_zero hxs with rfl
+  refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
+  prog_inline; intro ab _; dsimp only [List.map]; prog_enter; prog_steps
+  refine wpProgOps_call_ext_gpr1 (P := P) (ext := ext) (xs := [])
+    (F := ptsToU8 (pl.symAddr featuresAesStorageSym) .full oldVal)
+    rfl (ProofLib.Arm64.V5.Arm64EnvCtx.withCall_self _ _ _ _) rfl rfl
+    (by dsimp only [preInit, preHwcap]; sep_perm) ?_
+  intro r0; dsimp only [postHwcap]
+  refine Entails.trans (by sep_perm : _ ⊢ ⌜r0 = hwcapVal⌝ ∗ _) ?_
+  refine AtomSep.pure_sepConj_elim_left fun hr0 => ?_; subst hr0
+  prog_steps
+  dsimp only [postInit, ProofLib.Arm64.V4.Bridges.matchGprList]
+  by_cases hz : (r0 &&& 0x18#64) = 0#64
+  · simp only [aesHwcapDetectByte, hz, beq_self_eq_true, ↓reduceIte]
+    exact AtomSep.pure_sepConj_intro_left (by decide)
+      (by change ptsToU8 _ _ _ ∗ _ ⊢ _; sep_cancel)
+  · simp only [aesHwcapDetectByte, hz, beq_iff_eq, ↓reduceIte]
+    exact AtomSep.pure_sepConj_intro_left (by decide)
+      (by change ptsToU8 _ _ _ ∗ _ ⊢ _; sep_cancel)
 
 /-- Symbol-addressed `AbiCallOk` for `features_aes::init_get::init_inner` (`0-sorry`). -/
 theorem features_aes_init_inner_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

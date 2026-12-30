@@ -14,6 +14,7 @@ public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfCost -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.Size
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKCostBaseRo
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.PqAstSpecs
 import Computational.Proofs.WordRAM.Compile.Auto.AstMetric
 meta import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 
@@ -117,6 +118,12 @@ open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.Aut
   evalIdealRootCacheKC evalMkSaltCacheKC evalCorruptedTailKC finishRecvG3_7TailKC
   evalRecvScheduleG3_7KC finalizeAuthM5BodyKC finalizeAuthM5HybKC finalizeAuthM5ClosedKC)
 open Computational.Proofs.WordRAM.Compile.Auto.AstMetric (AstCostSpec astCompM astExprM astCompW astExprW sqWeightSpec)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.PqAstSpecs (
+  dslSizeSpec expr_size_eq_astM comp_size_eq_astM dslCostSpec expr_cost_eq_astW comp_cost_eq_astW
+  expr_sqWeight_zero comp_queries_eq_astW litSpec expr_lit_eq_astM comp_lit_le_astM
+  astM_let1_guard_le astM_let2_guard_le astW_let1_guard_le astW_let2_guard_le
+  samplePrim_r64_eq queryPrim_r64_eq samplePrim_prim_eq queryPrim_prim_eq v_cost
+  bool_ite_eq_cond pqxdhOps_opSize_inl pqxdhOps_opSize_inr)
 
 set_option allowUnsafeReducibility true in
 attribute [local implicit_reducible]
@@ -128,19 +135,19 @@ attribute [local implicit_reducible]
 
 theorem liftPrimComp_size {C : ChallengerOracle} {Γ : List PT} {t : PT}
     (c : Comp pqxdhOps pqPrimIface Γ t) :
-    (liftPrimComp (C := C) c).size = c.size := by
-  induction c <;> simp only [liftPrimComp, Comp.size, *]
+    (liftPrimComp (C := C) c).size = c.size :=
+  PqAstSpecs.liftPrimComp_size (C := C) c
 
 theorem liftPrimComp_litSize {C : ChallengerOracle} {Γ : List PT} {t : PT}
     (c : Comp pqxdhOps pqPrimIface Γ t) :
-    compLitSize (liftPrimComp (C := C) c) = compLitSize c := by
-  induction c <;> simp only [liftPrimComp, compLitSize, *]
+    compLitSize (liftPrimComp (C := C) c) = compLitSize c :=
+  PqAstSpecs.liftPrimComp_litSize (C := C) c
 
 theorem liftPrimComp_queries {C : ChallengerOracle} {Γ : List PT} {t : PT}
     (w : (pqChalIface C).Tag → ℕ) (ws : PSamp → ℕ)
     (c : Comp pqxdhOps pqPrimIface Γ t) :
-    (liftPrimComp (C := C) c).queries w ws = c.queries (fun g => w (.inl g)) ws := by
-  induction c <;> simp only [liftPrimComp, Comp.queries, *]
+    (liftPrimComp (C := C) c).queries w ws = c.queries (fun g => w (.inl g)) ws :=
+  PqAstSpecs.liftPrimComp_queries (C := C) w ws c
 
 theorem liftM5Comp1_cost_two_mul_le {ι : Type} {T : OracleSpec ι}
     {I : Iface pqSig T} {A : AtomicIface T}
@@ -406,173 +413,11 @@ theorem syncM5ShadowRespC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface pqA
   have h3 := m5RootRoCacheE_size (Γ := Γ1) (.snd (.fst .v0))
   dsimp only [Expr.v0, Expr.v1] at h1 h2 h3 ⊢; simp only [Comp.size, Expr.size] at h1 h2 h3 ⊢; omega
 
-/-! ## Section 2: `AstMetric` Specs & Helpers for `pqxdhOps` -/
+/-! ## Section 2: `AstMetric` Local Simp Attributes (Definitions Factored to `PqAstSpecs`) -/
 
-@[local simp] private theorem samplePrim_r64_eq {Γ : List PT} (s : PSamp) :
-    (samplePrim (Γ := Γ) s).queries (fun _ => 0) (sampR64W rfl) = r64W s := rfl
-
-@[local simp] private theorem queryPrim_r64_eq {Γ : List PT} (g : PTag)
-    (e : Expr pqxdhOps Γ g.dom) :
-    (queryPrim g e).queries (fun _ => 0) (sampR64W rfl) = 0 := rfl
-
-@[local simp] private theorem samplePrim_prim_eq {Γ : List PT} (s : PSamp) :
-    (samplePrim (Γ := Γ) s).queries primW primWS = 0 := rfl
-
-@[local simp] private theorem queryPrim_prim_eq {Γ : List PT} (g : PTag)
-    (e : Expr pqxdhOps Γ g.dom) :
-    (queryPrim g e).queries primW primWS = 1 := rfl
-
-@[local simp] private theorem v_cost {Γ₁ Δ : List PT} {t : PT} (x : Var Γ₁ t) [Ext Γ₁ Δ] :
-    (v (Δ := Δ) x).cost = 1 := rfl
-
-private theorem bool_ite_eq_cond {α : Sort*} (b : Bool) (t e : α) :
-    (if b = true then t else e) = cond b t e := by
-  cases b <;> rfl
-
-@[local simp] private theorem m5_pqxdhOps_opSize_inl (o : _root_.SignalPqxdh.LegacyCosted.BOp) :
-    pqxdhOps.opSize (@Sum.inl _root_.SignalPqxdh.LegacyCosted.BOp _root_.SignalPqxdh.LegacyCosted.UOp o) = 0 := rfl
-
-@[local simp] private theorem m5_pqxdhOps_opSize_inr (o : _root_.SignalPqxdh.LegacyCosted.UOp) :
-    pqxdhOps.opSize (@Sum.inr _root_.SignalPqxdh.LegacyCosted.BOp _root_.SignalPqxdh.LegacyCosted.UOp o) = 0 := rfl
-
-private def sizeSpec {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T) :
-    AstCostSpec pqSig pqxdhOps I where
-  cVar := 1; cUnit := 1; cBool := 1; cNat := bits; cNone := 1; cNil := 1
-  cOp := fun o => pqxdhOps.opSize o + 1
-  cNot := 1; cFst := 1; cSnd := 1; cInl := 1; cInr := 1; cSome := 1; cLen := 1; cTconst := 1
-  cMulK := bits; cDivK := bits; cModK := bits
-  cAdd := 1; cSub := 1; cLt := 1; cEqN := 1; cAnd := 1; cPair := 1; cCons := 1
-  cTake := 1; cTget := 1; cLetE := 1
-  cAppendL := fun k => bits k + 1; cFindB := fun k => bits k + 1
-  cAnyB := fun k => bits k + 1; cMapB := fun k => bits k + 1
-  cIte := 1; cCaseOpt := 1; cCaseSum := 1; cTset := 1; cFoldrB := fun k => bits k + 1
-  cRet := 1; cBind := 1; cCIte := 1; cCCaseOpt := 1; cCCaseSum := 1
-  cSample := fun _ => 1; cQuery := fun _ => 1
-  cIter := fun k => bits k + 1; cFindM := fun k => bits k + 1
-  cAnyM := fun k => bits k + 1; cMapM := fun k => bits k + 1
-  cConsumeFirstM := fun k => bits k + 1; cFoldM := fun k => bits k + 1
-
-private theorem expr_size_eq_astM {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T)
-    {Γ : List PT} {t : PT} (e : Expr pqxdhOps Γ t) :
-    e.size = astExprM (sizeSpec I) e := by
-  induction e <;> simp only [Expr.size, astExprM, *] <;> dsimp only [sizeSpec] <;> omega
-
-private theorem comp_size_eq_astM {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    {Γ : List PT} {t : PT} (c : Comp pqxdhOps I Γ t) :
-    c.size = astCompM (sizeSpec I) c := by
-  induction c <;> simp only [Comp.size, astCompM, ← expr_size_eq_astM I, *] <;>
-    dsimp only [sizeSpec] <;> omega
-
-private def litSpec {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T) :
-    AstCostSpec pqSig pqxdhOps I where
-  cVar := 0; cUnit := 0; cBool := 0; cNat := fun _ => 0; cNone := 0; cNil := 0
-  cOp := pqOpLitSize
-  cNot := 0; cFst := 0; cSnd := 0; cInl := 0; cInr := 0; cSome := 0; cLen := 0; cTconst := 0
-  cMulK := fun _ => 0; cDivK := fun _ => 0; cModK := fun _ => 0
-  cAdd := 0; cSub := 0; cLt := 0; cEqN := 0; cAnd := 0; cPair := 0; cCons := 0
-  cTake := 0; cTget := 0; cLetE := 0
-  cAppendL := fun _ => 0; cFindB := fun _ => 0; cAnyB := fun _ => 0; cMapB := fun _ => 0
-  cIte := 0; cCaseOpt := 0; cCaseSum := 0; cTset := 0; cFoldrB := fun _ => 0
-  cRet := 0; cBind := 0; cCIte := 0; cCCaseOpt := 0; cCCaseSum := 0
-  cSample := fun _ => 0; cQuery := fun _ => 0
-  cIter := fun _ => 0; cFindM := fun _ => 0; cAnyM := fun _ => 0; cMapM := fun _ => 0
-  cConsumeFirstM := fun _ => 0; cFoldM := fun _ => 0
-
-private theorem expr_lit_eq_astM {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T)
-    {Γ : List (Ty pqSig)} {t : Ty pqSig} (e : Expr pqxdhOps Γ t) :
-    exprLitSize e = astExprM (litSpec I) e := by
-  induction e <;> simp only [exprLitSize, astExprM, *] <;> dsimp only [litSpec] at * <;> omega
-
-private theorem comp_lit_le_astM {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    {Γ : List (Ty pqSig)} {t : Ty pqSig} (c : Comp pqxdhOps I Γ t) :
-    compLitSize c ≤ astCompM (litSpec I) c := by
-  induction c <;> simp only [compLitSize, astCompM, ← expr_lit_eq_astM I, *] <;>
-    dsimp only [litSpec] at * <;> omega
-
-private theorem astM_let1_guard_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    (sp : AstCostSpec pqSig pqxdhOps I) {Γ : List PT} {a t : PT}
-    (e : Expr pqxdhOps Γ a) (checkAuth : Bool)
-    (c : Expr pqxdhOps (a :: Γ) .bool) (r : Expr pqxdhOps (a :: Γ) t)
-    (body : Comp pqxdhOps I (a :: Γ) t) :
-    astCompM sp (.bind (.ret e) ((if checkAuth then fun b => .ite c (.ret r) b else id) body)) ≤
-      astCompM sp (.bind (.ret e) (.ite c (.ret r) body)) := by
-  cases checkAuth <;> simp only [Bool.false_eq_true, ↓reduceIte, id, astCompM] <;> omega
-
-private theorem astM_let2_guard_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    (sp : AstCostSpec pqSig pqxdhOps I) {Γ : List PT} {a b t : PT}
-    (e₁ : Expr pqxdhOps Γ a) (e₂ : Expr pqxdhOps (a :: Γ) b) (checkAuth : Bool)
-    (c : Expr pqxdhOps (b :: a :: Γ) .bool) (r : Expr pqxdhOps (b :: a :: Γ) t)
-    (body : Comp pqxdhOps I (b :: a :: Γ) t) :
-    astCompM sp (.bind (.ret e₁) (.bind (.ret e₂)
-      ((if checkAuth then fun k => .ite c (.ret r) k else id) body))) ≤
-      astCompM sp (.bind (.ret e₁) (.bind (.ret e₂) (.ite c (.ret r) body))) := by
-  cases checkAuth <;> simp only [Bool.false_eq_true, ↓reduceIte, id, astCompM] <;> omega
-
-private theorem astW_let1_guard_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    (sp : AstCostSpec pqSig pqxdhOps I) {Γ : List PT} {a t : PT}
-    (e : Expr pqxdhOps Γ a) (checkAuth : Bool)
-    (c : Expr pqxdhOps (a :: Γ) .bool) (r : Expr pqxdhOps (a :: Γ) t)
-    (body : Comp pqxdhOps I (a :: Γ) t) :
-    astCompW sp (.bind (.ret e) ((if checkAuth then fun b => .ite c (.ret r) b else id) body)) ≤
-      astCompW sp (.bind (.ret e) (.ite c (.ret r) body)) := by
-  cases checkAuth <;> simp only [Bool.false_eq_true, ↓reduceIte, id, astCompW] <;> omega
-
-private theorem astW_let2_guard_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    (sp : AstCostSpec pqSig pqxdhOps I) {Γ : List PT} {a b t : PT}
-    (e₁ : Expr pqxdhOps Γ a) (e₂ : Expr pqxdhOps (a :: Γ) b) (checkAuth : Bool)
-    (c : Expr pqxdhOps (b :: a :: Γ) .bool) (r : Expr pqxdhOps (b :: a :: Γ) t)
-    (body : Comp pqxdhOps I (b :: a :: Γ) t) :
-    astCompW sp (.bind (.ret e₁) (.bind (.ret e₂)
-      ((if checkAuth then fun k => .ite c (.ret r) k else id) body))) ≤
-      astCompW sp (.bind (.ret e₁) (.bind (.ret e₂) (.ite c (.ret r) body))) := by
-  cases checkAuth <;> simp only [Bool.false_eq_true, ↓reduceIte, id, astCompW] <;> omega
-
-private def costSpec {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T) :
-    AstCostSpec pqSig pqxdhOps I where
-  cVar := 1; cUnit := 1; cBool := 1; cNat := bits; cNone := 1; cNil := 1
-  cOp := pqxdhOps.cost
-  cNot := 1; cFst := 1; cSnd := 1; cInl := 1; cInr := 1; cSome := 1; cLen := 1; cTconst := 1
-  cMulK := bits; cDivK := bits; cModK := bits
-  cAdd := 1; cSub := 1; cLt := 1; cEqN := 1; cAnd := 1; cPair := 1; cCons := 1
-  cTake := 1; cTget := 64; cLetE := 1
-  cAppendL := fun k => k + 1; cFindB := fun k => k + 1
-  cAnyB := fun k => k + 1; cMapB := fun k => k + 1
-  cIte := 1; cCaseOpt := 1; cCaseSum := 1; cTset := 128; cFoldrB := fun k => k + 1
-  cRet := 1; cBind := 1; cCIte := 1; cCCaseOpt := 1; cCCaseSum := 1
-  cSample := I.smp.sCost; cQuery := I.qCost
-  cIter := fun k => k + 1; cFindM := fun k => k + 1
-  cAnyM := fun k => k + 1; cMapM := fun k => k + 1
-  cConsumeFirstM := fun k => k + 1; cFoldM := fun k => k + 1
-
-private theorem expr_cost_eq_astW {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T)
-    {Γ : List PT} {t : PT} (e : Expr pqxdhOps Γ t) :
-    e.cost = astExprW (costSpec I) e := by
-  induction e <;>
-    simp only [Expr.cost, astExprW, *] <;>
-    dsimp only [costSpec] <;>
-    (try rw [Nat.mul_add, Nat.mul_one]) <;> omega
-
-private theorem comp_cost_eq_astW {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    {Γ : List PT} {t : PT} (c : Comp pqxdhOps I Γ t) :
-    c.cost = astCompW (costSpec I) c := by
-  induction c <;>
-    simp only [Comp.cost, astCompW, ← expr_cost_eq_astW I, *] <;>
-    dsimp only [costSpec] <;>
-    (try rw [Nat.mul_add, Nat.mul_one]) <;> omega
-
-private theorem expr_sqWeight_zero {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T)
-    (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ)
-    {Γ : List PT} {t : PT} (e : Expr pqxdhOps Γ t) :
-    astExprW (sqWeightSpec I ws w) e = 0 := by
-  induction e <;> simp only [astExprW, *] <;> dsimp only [sqWeightSpec] <;> omega
-
-private theorem comp_queries_eq_astW {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ)
-    {Γ : List PT} {t : PT} (c : Comp pqxdhOps I Γ t) :
-    c.queries w ws = astCompW (sqWeightSpec I ws w) c := by
-  induction c <;>
-    simp only [Comp.queries, astCompW, expr_sqWeight_zero, *] <;>
-    dsimp only [sqWeightSpec] <;> simp only [Nat.zero_add, Nat.add_zero]
+attribute [local simp]
+  samplePrim_r64_eq queryPrim_r64_eq samplePrim_prim_eq queryPrim_prim_eq
+  v_cost pqxdhOps_opSize_inl pqxdhOps_opSize_inr
 
 /-! ### Shared Base M5 Handlers (`m5InitPrin1KeyB`, `m5CorruptB`, `m5GenSpkB`, `m5GenOpkB`, `m5RegisterB`) -/
 

@@ -981,8 +981,8 @@ theorem prefixRedHalted_makesAtMostQueries
         ((prefixRedHalted subs b qStart qDR qep k).eval2 o.2 flip qTot false) qsK := by
     intro hqb
     unfold MakesAtMostQueries IsQueryBoundP at hqb ⊢
-    convert hqb using 1 <;>
-      (funext x qb; rcases x with _ | _ <;> simp [isSmTargetQuery])
+    convert hqb using 1
+    funext x; rcases x with _ | _ <;> simp [isSmTargetQuery]
   apply hgoal
   rcases o with ⟨c0, m⟩
   dsimp only
@@ -1018,8 +1018,8 @@ theorem prefixRedHalted_makesAtMostQueries
       (by
         have hc0 := hcont ((e2eTargetGameCodec S ℓ Pt).rdec t (.inl (.inr p)))
         unfold IsQueryBoundP at hc0 ⊢
-        convert hc0 using 1 <;>
-          (funext x qb; rcases x with _ | _ <;> simp [bhClassifyTarget]))
+        convert hc0 using 1
+        funext x; rcases x with _ | _ <;> simp [bhClassifyTarget])
       qTot s₁
     dsimp only [TwoStageCostedReduction.eval2]
     rw [hres_eval, pure_bind]

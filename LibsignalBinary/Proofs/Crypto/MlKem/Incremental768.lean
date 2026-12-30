@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import GeneratedLean.RuntimeAtoms -- proof-setup: allow-public-import
@@ -27,7 +27,7 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2 -- proof-setup: allow-
 public import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Select -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Top -- proof-setup: allow-public-import
-import ProofLib.Process.StaticCarve
+import ProofLib.Arm64.Process.StaticCarve
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon
 import LibsignalBinary.Proofs.Crypto.MlKem.ValidatePk
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Top

@@ -11,7 +11,7 @@ module
 
 public import Computational.Specifications.Session.ACD19.Ratchet.LibsignalSim
 import Computational.Proofs.CryptoGames.SM.Theorem7Proof
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Receiver-chain and symmetric-ratchet invariants

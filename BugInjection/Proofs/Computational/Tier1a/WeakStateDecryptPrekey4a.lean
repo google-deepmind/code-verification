@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.DefsLayout
@@ -20,10 +20,13 @@ public import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr
 public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol
 public import LibsignalBinary.Proofs.Cli.HandshakeBase
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
+public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
+public import BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey1
 public import BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms
 public import BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyBase
 public import BugInjection.Proofs.Computational.Tier1a.WeakStateTryDecryptErr1
+import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1
 import VerifiedLibraries.MuslRust
 import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpecs
 import LibsignalBinary.Proofs.Cli.ExtDepsProtocol2
@@ -92,12 +95,13 @@ open LibsignalBinary.Proofs.Cli.RatchetDrop1 (reaches_merge_uninit)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpArgsBlock MdpFrontArgs MdpFrontArgsValid reaches_pers_extract
-  sepImp_mp_swap simdV10To15Eq_upd
-)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 (sepImp_mp_swap)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (MdpArgsBlock)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1 (
   split_vec24_4_16_4
+)
+open BugInjection.Proofs.Computational.Tier1a.Bug33DecryptPrekey1 (
+  MdpFrontArgsValid reaches_pers_extract
 )
 open BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms
 open BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyBase

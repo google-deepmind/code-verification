@@ -46,7 +46,7 @@ import Computational.Proofs.WordRAM.Link.BankedChainExec
 import Computational.Proofs.WordRAM.Link.NativePhaseReloc
 import Computational.Proofs.WordRAM.Link.NativeRelocCap
 import Computational.Proofs.WordRAM.Link.TransducerLink1
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Deliverable 1 — Concrete Flat 2-Stage CLI Clause-1 Bound (`D_cli_flat = 2 ^ 29 = 64 MiB`)

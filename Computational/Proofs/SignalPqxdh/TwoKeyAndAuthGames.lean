@@ -50,7 +50,7 @@ structure GapDhAdv where
   let v ← sampleScalar32
   let U := P.x25519Base u
   let V := P.x25519Base v
-  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) =>
+  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) =>
     pure (isValidDhTriple X Y Z)
   let Z ← simulateQ (primBaseImpl P + ddhImpl) (A.run U V)
   return (pow8 Z == pow8 (P.x25519 u V))
@@ -94,7 +94,7 @@ structure SigEufCmaAdv where
 @[expose] def sigEufCmaExp (P : Primitives) (A : SigEufCmaAdv) : ProbComp Bool := do
   let sk ← sampleScalar32
   let pk := P.sigPkGen sk
-  let impl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := fun (.sign m) => do
+  let impl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := QueryImpl.mk fun (.sign m) => do
     let r ← liftM sampleRandom64
     let sig := P.sigSign sk m r
     modify (m :: ·)

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 
 /-!
 # `prost::encoding` Spatial Framing & `ptsToU64` Split Helpers (`Protocol.CodecsProst6`)

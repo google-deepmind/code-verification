@@ -86,8 +86,8 @@ private theorem dagRealOpBytesOk_of_id {id : Nat} (hid : id < dagSize) :
   have h := dagRealNodeOk_of_id hid; unfold dagRealNodeOk dagRealNodeOkWith at h
   exact ((Bool.and_eq_true _ _).mp h).1
 
-private theorem hmacSha256Fast_length (k m : HwBytes) : (hmacSha256Fast k m).length = 32 := by
-  unfold hmacSha256Fast; simp only [forceListBV8_eq, id_eq]; exact length_hmacWith_32 _ k m
+private theorem hmacSha256Fast_length (k m : HwBytes) : (hmacSha256Fast k m).length = 32 :=
+  Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_length k m
 
 private theorem bytesOfReal_tail_ai_length {id : Nat}
     (hge : zPrkId ≤ id) (hlt : id < dagSize) (hai : (opOf id).isAI = true) :

@@ -449,7 +449,8 @@ private theorem simFig8HaltedSendHookC_eval (qep q : ℕ) {Γ : List (Ty (atomic
             have hidx0 : (pGet (mIdx (ssMir (scBase (.fst (.fst v4))))) (.fst (.snd v4)) : Expr AOps Γ5 .nat).eval ρ5 = sC.base.mir.idx Q := by cases Q <;> rfl
             have hpn0 : (pGet (ssPn (scBase (.fst (.fst v4)))) (.fst (.snd v4)) : Expr AOps Γ5 U32).eval ρ5 = sC.base.pn Q := by cases Q <;> rfl
             dsimp only [pn]; rw [ite_eval]
-            simp only [Expr.eval, eval_sOpPure, AtomicPureOp.eval, hep1, hep0, hidx0, hpn0]
+            simp only [Expr.eval, eval_sOpPure, hep1, hep0, hidx0, hpn0]
+            dsimp only [AtomicPureOp.eval]
             by_cases heq : s₁.epoch Q = sC.base.mir.epoch Q <;> simp [heq]
           erw [hpn]; rw [pure_bind]
           let Γ6 := U32 :: Γ5; let ρ6 := Env.cons (t := U32) pn ρ5
@@ -609,7 +610,7 @@ private theorem semSendHookHalted_mem_inv {qep q m : ℕ}
                   then BitVec.ofNat 32 (sC.base.mir.idx Q - 1) else sC.base.pn Q) = pn from rfl, hmk]
                 cases chal <;> (
                   simp only [mem_support_bind_iff, CryptoGames.SM.transmitQuery, CryptoGames.SM.challQuery] at hres_q ⊢
-                  exact ⟨(some c, ()), ⟨some c, hres_q, rfl⟩, by
+                  exact ⟨(some c, ()), ⟨some c, hres_q, by simp only [support_pure, Set.mem_singleton_iff]⟩, by
                     unfold CryptoGames.Ratchet.LibsignalSim.scPostSendPure
                     simp only [support_pure, Set.mem_singleton_iff]; cases (sC.kept Q).full <;> rfl⟩)
               have hExtra' : SanSnapExtra C K sC' := by
@@ -876,18 +877,18 @@ private theorem simFig8HaltedRawStepC_step (hℓ : ℓ < 10 ^ 6) (qep q m : ℕ)
   · refine ⟨?_, semSendHookHalted_mem_inv C K idA idB Dh encPt encT lam ⟨hm, hSim, hExtra, hTr⟩ Q m₀ none r⟩
     rw [simFig8HaltedRawStepC, simHaltedStepDispatchC_run_tr]
     dsimp only [simFig8HaltedStepSendC, handlerImpl, e2eSessionCodec,
-      smQenc, smRdec, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
+      smQenc, smRdec, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAdd,
       QueryImpl.add, StateT.run, StateT.mk]
     exact hSendEval Q m₀ none r _
   · refine ⟨?_, semSendHookHalted_mem_inv C K idA idB Dh encPt encT lam ⟨hm, hSim, hExtra, hTr⟩ Q m₀ (some m₁) r⟩
     rw [simFig8HaltedRawStepC, simHaltedStepDispatchC_run_ch]
     dsimp only [simFig8HaltedStepSendC, handlerImpl, e2eSessionCodec,
-      smQenc, smRdec, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
+      smQenc, smRdec, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAdd,
       QueryImpl.add, StateT.run, StateT.mk]
     exact hSendEval Q m₀ (some m₁) r _
   · refine ⟨?_, ?_⟩
     · rw [simFig8HaltedRawStepC, simHaltedStepDispatchC_run_del]
-      dsimp only [simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
+      dsimp only [simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAdd,
         QueryImpl.add, StateT.run, StateT.mk]
       refine (hRecvEval Q w true _).trans ?_
       rw [← simFig8OracleSan_deliver_eq C K Dh encPt encT decT lam idA idB qep
@@ -898,7 +899,7 @@ private theorem simFig8HaltedRawStepC_step (hℓ : ℓ < 10 ^ 6) (qep q m : ℕ)
         cases sC.base.honest.reverse.findIdx? (fun wc => wc.1 == w && Party.senderOf wc.2.1.1 == Q.other) <;> rfl
     · rintro ⟨res₀, sC₀, tr₀⟩ hr
       let tr₀' : KemFailTrackState C.F := tr₀; change HaltedEvalInv C K q m (sC₀, tr₀')
-      dsimp only [simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
+      dsimp only [simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAdd,
         QueryImpl.add, StateT.run, StateT.mk] at hr
       simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hr
       rcases hr with ⟨⟨res, sC'⟩, hmem, heq⟩
@@ -916,7 +917,7 @@ private theorem simFig8HaltedRawStepC_step (hℓ : ℓ < 10 ^ 6) (qep q m : ℕ)
         · exact (kemTrackDeliverInv_step C.F K (q - (m + 1)) tr Q j hTr).mono (by omega)
   · refine ⟨?_, fun _ hr => hSimpleInv (.inl (.inr (Q, w))) hr⟩
     rw [simFig8HaltedRawStepC, simHaltedStepDispatchC_run_inj]
-    dsimp only [simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
+    dsimp only [simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAdd,
       QueryImpl.add, StateT.run, StateT.mk]
     refine (hRecvEval Q w false _).trans ?_
     rw [← simFig8OracleSan_inject_eq C K Dh encPt encT decT lam idA idB qep
@@ -927,7 +928,7 @@ private theorem simFig8HaltedRawStepC_step (hℓ : ℓ < 10 ^ 6) (qep q m : ℕ)
     rcases res with _ | (_ | _) <;> rfl
   · refine ⟨?_, fun _ hr => hSimpleInv (.inr Q) hr⟩
     rw [simFig8HaltedRawStepC, simHaltedStepDispatchC_run_corr]
-    dsimp only [simHaltedEnc, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
+    dsimp only [simHaltedEnc, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAdd,
       QueryImpl.add, StateT.run, StateT.mk]
     have hcorr0 := simFig8StepCorrC_run (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB qep q hℓ Q (simFullEnc sC)

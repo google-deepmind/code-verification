@@ -291,7 +291,8 @@ theorem dynX_compUnInl {O₁ O₂ : Ops S₀} {ι : Type} {T : OracleSpec ι}
       congr 3; ext v; simp only [Set.mem_ofPred_eq, dynX_compUnInl A W f h.2.2]
 
 @[expose] def inlWireImpl {ι : Type} {T : OracleSpec ι} (I : Iface S₀ T) (R : RestQ S₀ T) :
-    QueryImpl (unifSpec + wireSpec I) (OracleComp (unifSpec + wireSpec (Iface.addRest I R)))
+    QueryImpl (unifSpec + wireSpec I) (OracleComp (unifSpec + wireSpec (Iface.addRest I R))) where
+  toFun
   | .inl u => (query (spec := unifSpec + wireSpec (Iface.addRest I R)) (.inl u) :
       OracleComp (unifSpec + wireSpec (Iface.addRest I R)) (unifSpec.Range u))
   | .inr ⟨g, x⟩ => (query (spec := unifSpec + wireSpec (Iface.addRest I R)) (.inr ⟨.inl g, x⟩) :

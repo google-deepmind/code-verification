@@ -46,7 +46,7 @@ import Computational.Proofs.WordRAM.Session.LiftCompileJ
 import Computational.Proofs.WordRAM.Session.LinkInst
 import Computational.Proofs.WordRAM.Session.LinkSlices
 import Computational.Proofs.WordRAM.Session.NatFieldsFit
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Concrete 1-Stage Simulation for `lWireRed` (`lWire_init_ok` / `lWire_finish_ok` / `lWire_hdflt` / `lWire_step_ok`, SESS-FS-5)
@@ -132,7 +132,7 @@ namespace Computational.Proofs.WordRAM.Session.FsSimLWireInst
 /-! ## 1. Arithmetic, wire-answer length, and pure-macro `exprExtra`/`exprFitsW` helpers -/
 
 local macro "ioW_fit_tac" : tactic => `(tactic|
-  (simp only [ReductionDsl.Ops.ioW, atomicFsOps, ReductionDsl.Ops.sum, Sum.elim, atomicPureOps,
+  (dsimp only [ReductionDsl.Ops.ioW, atomicFsOps, ReductionDsl.Ops.sum, Sum.elim, atomicPureOps,
     ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io]; omega))
 
 private theorem encode_bytes_ge_mul9 (bs : List (BitVec 8)) : 9 * bs.length ≤ (BitCodec.encode bs).length := by
@@ -218,8 +218,8 @@ private theorem pkLitExpr_x_fit (pk : PublicKey) {Γ : List (Ty (atomicSig ℓ P
       CryptoVerification.E2E.vecU8 pk.bytes := rfl
   refine ⟨by dsimp only [pkLitExpr, opPure, exprExtra, Expr.eval]; rw [hev]; omega, ?_⟩
   dsimp only [pkLitExpr, opPure, exprFitsW, Expr.eval]; rw [hev]
-  refine ⟨⟨trivial, ?_, lWire_ioW_fits hWin.2 hW _ (by simp only [ReductionDsl.Ops.ioW, atomicFsOps, ReductionDsl.Ops.sum, Sum.elim, atomicPureOps, ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io, hlen]; omega)⟩,
-    valFitsW_pk hWin.1 _, lWire_ioW_fits hWin.2 hW _ (by simp only [ReductionDsl.Ops.ioW, atomicFsOps, ReductionDsl.Ops.sum, Sum.elim, atomicPureOps, ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io, hlen]; omega)⟩
+  refine ⟨⟨trivial, ?_, lWire_ioW_fits hWin.2 hW _ (by dsimp only [ReductionDsl.Ops.ioW, atomicFsOps, ReductionDsl.Ops.sum, Sum.elim, atomicPureOps, ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io]; simp only [hlen]; omega)⟩,
+    valFitsW_pk hWin.1 _, lWire_ioW_fits hWin.2 hW _ (by dsimp only [ReductionDsl.Ops.ioW, atomicFsOps, ReductionDsl.Ops.sum, Sum.elim, atomicPureOps, ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io]; simp only [hlen]; omega)⟩
   show (BitCodec.encode (CryptoVerification.E2E.vecU8 pk.bytes)).length < 2 ^ w
   have h' : ∀ bs : List UInt8, (BitCodec.encode bs).length = 9 * bs.length + 1 := fun bs => by
     induction bs with | nil => rfl | cons b tl ih =>
@@ -246,10 +246,10 @@ private theorem lIdsExpr_x_fit (idOf : Party → IdentityKey) {Γ : List (Ty (at
   cases ((Expr.modK 2 tE).eqN (.nat 1)).eval ρ
   · simp only [Bool.false_eq_true, ↓reduceIte]
     exact ⟨trivial, valFitsW_bytes_fixed hWin.1 _ (by change (CryptoGames.Ratchet.LibsignalInst.lIds idOf 0).toList.length ≤ 256; omega),
-      lWire_ioW_fits hWin.2 hW _ (by simp only [ReductionDsl.Ops.ioW, atomicFsOps, ReductionDsl.Ops.sum, Sum.elim, atomicPureOps, ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io, h0]; omega)⟩
+      lWire_ioW_fits hWin.2 hW _ (by dsimp only [ReductionDsl.Ops.ioW, atomicFsOps, ReductionDsl.Ops.sum, Sum.elim, atomicPureOps, ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io]; simp only [h0]; omega)⟩
   · simp only [↓reduceIte]
     exact ⟨trivial, valFitsW_bytes_fixed hWin.1 _ (by change (CryptoGames.Ratchet.LibsignalInst.lIds idOf 1).toList.length ≤ 256; omega),
-      lWire_ioW_fits hWin.2 hW _ (by simp only [ReductionDsl.Ops.ioW, atomicFsOps, ReductionDsl.Ops.sum, Sum.elim, atomicPureOps, ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io, h1]; omega)⟩
+      lWire_ioW_fits hWin.2 hW _ (by dsimp only [ReductionDsl.Ops.ioW, atomicFsOps, ReductionDsl.Ops.sum, Sum.elim, atomicPureOps, ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io]; simp only [h1]; omega)⟩
 
 omit [Zero Pt] in
 include hWin hW in

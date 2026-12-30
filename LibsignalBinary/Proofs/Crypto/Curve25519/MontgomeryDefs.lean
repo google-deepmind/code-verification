@@ -11,7 +11,7 @@ module
 
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Montgomery Kummer-Line & `x25519-dalek` Layouts, Placement, & `AbiSpec`s (`MontgomeryDefs`)

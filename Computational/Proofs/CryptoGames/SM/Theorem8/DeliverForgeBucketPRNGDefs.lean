@@ -582,7 +582,7 @@ in `LocalBucketState`. -/
   if gMain then
     withWinEpDF (fun c => c.1.1) (fun es => es.g.win) impl
   else
-    fun q => StateT.mk fun ⟨es0, winEp0⟩ => do
+    QueryImpl.mk fun q => StateT.mk fun ⟨es0, winEp0⟩ => do
       let wasWin := es0.g.win
       let (r, es') ← (impl q).run es0
       let winEp' :=

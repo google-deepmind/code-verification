@@ -32,7 +32,7 @@ open OracleComp OracleSpec ENNReal
 
 /-- Stage-flag one-key `Auth` oracle agreeing with `pqxdhAuthImpl` outside `.initPrin`. -/
 @[expose] def pqxdhAuthImpl1KeyG (useRo checkAuth : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := fun q => do
+    QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) := QueryImpl.mk fun q => do
   let st ← get
   match q with
   | .initPrin u =>
@@ -280,7 +280,8 @@ open OracleComp OracleSpec ENNReal
 
 theorem pqxdhAuthImpl1KeyG_true_true (S : Setup) (P : Primitives) :
     pqxdhAuthImpl1KeyG true true S P = pqxdhAuthImpl1Key S P := by
-  funext q
+  apply QueryImpl.ext
+  intro q
   cases q <;> rfl
 
 theorem pqxdhAuthImpl1KeyG_eq_of_ne_initPrin (useRo checkAuth : Bool) (S : Setup)

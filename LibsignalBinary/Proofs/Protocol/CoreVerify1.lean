@@ -9,7 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib
+import ProofLib.Arm64.ABI.FrameAuto
+public import ProofLib.Core.Pure.Bytes
 public import LibsignalBinary.Specifications.Curve25519
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
@@ -17,13 +18,17 @@ public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsCrypto -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsHkdf -- proof-setup: allow-public-import
 
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.ProtoV5CoreVerifyIsCanonicalDecomp
+
 /-!
 # Relational Dalek Contracts & `PublicKey::is_canonical` Verification (`Protocol.CoreVerify1`)
 
-Defines the relational `Curve25519/Top.lean` `AbiSpec`s (`[EXTDEPS-CONTRACT-FIX-4]`) and proves
+Re-exports the relational `Curve25519/Top.lean` `AbiSpec`s (`[EXTDEPS-CONTRACT-FIX-4]`) and proves
 `0-sorry` layout-generic `AbiCallOk` contracts for `PublicKey::is_canonical` (`P011`,
-`publicKeyIsCanonicalAtom`, `59` instructions) with the `8192`-byte `is_torsion_free` stack budget
-(`[CRYPTO-STACK-FIX]`) in [LibsignalBinary](../../../README.md).
+`publicKeyIsCanonicalAtom`, `59` instructions) via ProofLib V5
+(`GeneratedLean.VDec.ProtoV5CoreVerifyIsCanonicalDecomp`) with the `8192`-byte `is_torsion_free`
+stack budget (`[CRYPTO-STACK-FIX]`) in [LibsignalBinary](../../../README.md).
 -/
 
 set_option autoImplicit false
@@ -35,9 +40,8 @@ namespace LibsignalBinary.Proofs.Protocol.CoreVerify1
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk Reaches
-  regsOwn ptsTo ptsToU64 ptsToUninit CodeAtomLoaded
-  ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
+  SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
+  ptsTo ptsToU64 ptsToUninit CodeAtomLoaded ptsTo_append
 )
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Common (
@@ -140,69 +144,43 @@ private theorem leBytesToNat_eq_all_ff_iff :
 private theorem p25519_decomp :
     p25519 = 237 + 256 * (256 ^ 30 - 1) + 256 ^ 31 * 127 := by unfold p25519; decide
 
-private theorem bv8_getLsbD7_aux : ∀ hi lo : Fin 16,
-    (BitVec.ofNat 8 (16 * hi.val + lo.val)).getLsbD 7 =
-      decide (128 ≤ 16 * hi.val + lo.val) := by decide
-
-private theorem bv8_getLsbD7_iff (b : BitVec 8) :
-    b.getLsbD 7 = decide (128 ≤ b.toNat) := by
+private theorem bv8_forall_of_fin16 (P : BitVec 8 → Prop)
+    (h : ∀ hi lo : Fin 16, P (BitVec.ofNat 8 (16 * hi.val + lo.val))) (b : BitVec 8) : P b := by
   have hlt := b.isLt
   have hb : BitVec.ofNat 8 b.toNat = b :=
     BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt])
-  have h1 := bv8_getLsbD7_aux ⟨b.toNat / 16, by omega⟩ ⟨b.toNat % 16, by omega⟩
-  dsimp only at h1; rw [Nat.div_add_mod, hb] at h1; exact h1
+  have h1 := h ⟨b.toNat / 16, by omega⟩ ⟨b.toNat % 16, by omega⟩
+  dsimp only at h1; rwa [Nat.div_add_mod, hb] at h1
 
-private theorem bv8_sext32_eq_7f_aux : ∀ hi lo : Fin 16,
-    (16 * hi.val + lo.val < 128) →
-      (BitVec.signExtend 32 (BitVec.ofNat 8 (16 * hi.val + lo.val)) == 127#32) =
-        decide (16 * hi.val + lo.val = 127) := by decide
+private theorem bv8_msb_mask_iff : ∀ b : BitVec 8,
+    ((BitVec.zeroExtend 64 (BitVec.signExtend 32 b) &&& 2147483648#64) != 0#64) =
+      decide (128 ≤ b.toNat) :=
+  bv8_forall_of_fin16 _ (by decide)
 
-private theorem bv8_sext32_eq_7f_iff (b : BitVec 8) (h : b.toNat < 128) :
-    (BitVec.signExtend 32 b = 127#32) ↔ b.toNat = 127 := by
-  have hlt := b.isLt
-  have hb : BitVec.ofNat 8 b.toNat = b :=
-    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt])
-  have h1 := bv8_sext32_eq_7f_aux ⟨b.toNat / 16, by omega⟩ ⟨b.toNat % 16, by omega⟩
-    (by rw [Nat.div_add_mod]; exact h)
-  dsimp only at h1; rw [Nat.div_add_mod, hb] at h1
-  rw [← beq_iff_eq, h1, decide_eq_true_iff]
+private theorem bv8_sext32_eq_7f_iff : ∀ b : BitVec 8, b.toNat < 128 →
+    (BitVec.signExtend 32 b == 127#32) = decide (b.toNat = 127) :=
+  bv8_forall_of_fin16 _ (by decide)
 
-private theorem bv8_zext32_lt_237_aux : ∀ hi lo : Fin 16,
-    decide (BitVec.zeroExtend 32 (BitVec.ofNat 8 (16 * hi.val + lo.val)) < 237#32) =
-      decide (16 * hi.val + lo.val < 237) := by decide
-
-private theorem bv8_zext32_lt_237 (b : BitVec 8) :
-    decide (BitVec.zeroExtend 32 b < BitVec.truncate 32 237#64) = decide (b.toNat < 237) := by
-  have hlt := b.isLt
-  have hb : BitVec.ofNat 8 b.toNat = b :=
-    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt])
-  have h1 := bv8_zext32_lt_237_aux ⟨b.toNat / 16, by omega⟩ ⟨b.toNat % 16, by omega⟩
-  dsimp only at h1; rw [Nat.div_add_mod, hb] at h1; exact h1
+private theorem bv8_zext32_ult_237 : ∀ b : BitVec 8,
+    (BitVec.zeroExtend 32 b).ult 237#32 = decide (b.toNat < 237) :=
+  bv8_forall_of_fin16 _ (by decide)
 
 private theorem bs32_val_decomp {bs : List (BitVec 8)} (hbs : bs.length = 32) :
     leBytesToNat bs =
-      ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8).toNat +
+      (bs[0]'(by omega)).toNat +
       256 * leBytesToNat ((bs.drop 1).take 30) +
-      256 ^ 31 * ((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).toNat := by
-  set b0 := (AtomSep.Pure.readSlice bs 0 1).getD 0 0#8
+      256 ^ 31 * (bs[31]'(by omega)).toNat := by
+  set b0 := bs[0]'(by omega)
   set mid := (bs.drop 1).take 30
-  set b31 := (AtomSep.Pure.readSlice bs 31 1).getD 0 0#8
+  set b31 := bs[31]'(by omega)
   have hmid_len : mid.length = 30 := by simp [mid, hbs]
   have hbs_eq : bs = [b0] ++ mid ++ [b31] := by
     refine List.ext_getElem (by simp [hmid_len, hbs]) fun i hi1 hi2 => ?_
     by_cases h0 : i = 0
-    · subst h0
-      have h0r : ([b0] ++ mid ++ [b31])[0]'hi2 = b0 := rfl
-      rw [h0r]
-      simp [b0, AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD,
-            List.getElem?_eq_getElem (by simp [hbs] : 0 < (bs.take 1).length)]
+    · subst h0; rfl
     · by_cases h31 : i = 31
       · subst h31
-        have hm : ([b0] ++ mid ++ [b31])[31]'(by simp [hmid_len]) = b31 := by
-          rw [List.getElem_append_right (by simp [hmid_len])]; simp [hmid_len]
-        rw [hm]
-        simp [b31, AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD,
-              List.getElem?_eq_getElem (by simp [hbs] : 0 < ((bs.drop 31).take 1).length)]
+        rw [List.getElem_append_right (by simp [hmid_len])]; simp [hmid_len, b31]
       · have him : i - 1 < mid.length := by omega
         have hstep : ([b0] ++ (mid ++ [b31]))[i]'(by simp [hmid_len]; omega) =
             (mid ++ [b31])[i - 1]'(by simp [hmid_len]; omega) := by
@@ -216,18 +194,19 @@ private theorem bs32_val_decomp {bs : List (BitVec 8)} (hbs : bs.length = 32) :
     show leBytesToNat [] = 0 from rfl]; omega
 
 private theorem canonical_ge_of_msb {bs : List (BitVec 8)} (hbs : bs.length = 32)
-    (hmsb : ((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = true) :
+    (hmsb : (BitVec.zeroExtend 64 (BitVec.signExtend 32 (bs[31]'(by omega))) &&&
+      2147483648#64 != 0#64) = true) :
     p25519 ≤ leBytesToNat bs := by
-  rw [bv8_getLsbD7_iff, decide_eq_true_eq] at hmsb
+  rw [bv8_msb_mask_iff, decide_eq_true_eq] at hmsb
   rw [bs32_val_decomp hbs, p25519_decomp]; omega
 
 private theorem canonical_lt_of_lo {bs : List (BitVec 8)} (hbs : bs.length = 32)
-    (hmsb : ((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = false)
-    (hlo : decide (BitVec.zeroExtend 32 ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8) <
-      BitVec.truncate 32 237#64) = true) :
+    (hmsb : ¬(BitVec.zeroExtend 64 (BitVec.signExtend 32 (bs[31]'(by omega))) &&&
+      2147483648#64 != 0#64) = true)
+    (hlo : (BitVec.zeroExtend 32 (bs[0]'(by omega))).ult 237#32 = true) :
     leBytesToNat bs < p25519 := by
-  rw [bv8_getLsbD7_iff, decide_eq_false_iff_not] at hmsb
-  rw [bv8_zext32_lt_237, decide_eq_true_eq] at hlo
+  rw [bv8_msb_mask_iff, decide_eq_true_eq] at hmsb
+  rw [bv8_zext32_ult_237, decide_eq_true_eq] at hlo
   have hmid_lt : leBytesToNat ((bs.drop 1).take 30) < 256 ^ 30 := by
     simpa [hbs] using leBytesToNat_lt_pow ((bs.drop 1).take 30)
   rw [bs32_val_decomp hbs, p25519_decomp]; omega
@@ -255,15 +234,15 @@ private theorem bv64_and_allOnes {a b : BitVec 64} (h : a &&& b = 0xffffffffffff
     rw [allOnes64_getLsbD ⟨i, hi⟩]; exact h1.2
 
 private theorem mid30_all_ff_iff {bs : List (BitVec 8)} (hbs : bs.length = 32) :
-    (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 1 8) 0 &&&
-     Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 9 8) 0 &&&
-     (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 17 8) 0 &&&
-      Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 23 8) 0) = 0xffffffffffffffff#64) ↔
+    (Arm64.word64OfBytesLE (List.take 8 (List.drop 1 bs)) 0 &&&
+     Arm64.word64OfBytesLE (List.take 8 (List.drop 9 bs)) 0 &&&
+     (Arm64.word64OfBytesLE (List.take 8 (List.drop 17 bs)) 0 &&&
+      Arm64.word64OfBytesLE (List.take 8 (List.drop 23 bs)) 0) = 0xffffffffffffffff#64) ↔
     (bs.drop 1).take 30 = List.replicate 30 0xff#8 := by
-  set w1 := Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 1 8) 0
-  set w2 := Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 9 8) 0
-  set w3 := Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 17 8) 0
-  set w4 := Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 23 8) 0
+  set w1 := Arm64.word64OfBytesLE (List.take 8 (List.drop 1 bs)) 0
+  set w2 := Arm64.word64OfBytesLE (List.take 8 (List.drop 9 bs)) 0
+  set w3 := Arm64.word64OfBytesLE (List.take 8 (List.drop 17 bs)) 0
+  set w4 := Arm64.word64OfBytesLE (List.take 8 (List.drop 23 bs)) 0
   have hand : (w1 &&& w2 &&& (w3 &&& w4) = 0xffffffffffffffff#64) ↔
       (w1 = 0xffffffffffffffff#64 ∧ w2 = 0xffffffffffffffff#64 ∧
        w3 = 0xffffffffffffffff#64 ∧ w4 = 0xffffffffffffffff#64) := by
@@ -275,10 +254,10 @@ private theorem mid30_all_ff_iff {bs : List (BitVec 8)} (hbs : bs.length = 32) :
       exact ⟨h1, h2, h3, h4⟩
     · rintro ⟨h1, h2, h3, h4⟩; rw [h1, h2, h3, h4]; rfl
   rw [hand]
-  have hl1 : (AtomSep.Pure.readSlice bs 1 8).length = 8 := by simp [AtomSep.Pure.readSlice, hbs]
-  have hl2 : (AtomSep.Pure.readSlice bs 9 8).length = 8 := by simp [AtomSep.Pure.readSlice, hbs]
-  have hl3 : (AtomSep.Pure.readSlice bs 17 8).length = 8 := by simp [AtomSep.Pure.readSlice, hbs]
-  have hl4 : (AtomSep.Pure.readSlice bs 23 8).length = 8 := by simp [AtomSep.Pure.readSlice, hbs]
+  have hl1 : (List.take 8 (List.drop 1 bs)).length = 8 := by simp [hbs]
+  have hl2 : (List.take 8 (List.drop 9 bs)).length = 8 := by simp [hbs]
+  have hl3 : (List.take 8 (List.drop 17 bs)).length = 8 := by simp [hbs]
+  have hl4 : (List.take 8 (List.drop 23 bs)).length = 8 := by simp [hbs]
   rw [word64_all_ff_iff hl1, word64_all_ff_iff hl2, word64_all_ff_iff hl3, word64_all_ff_iff hl4]
   constructor
   · rintro ⟨h1, h2, h3, h4⟩
@@ -287,13 +266,11 @@ private theorem mid30_all_ff_iff {bs : List (BitVec 8)} (hbs : bs.length = 32) :
     have hi30 : i < 30 := by rw [hi_len] at hi1; exact hi1
     simp only [List.getElem_replicate, List.getElem_take, List.getElem_drop]
     have get_slice (off : Nat) (ho : off + 8 ≤ 32)
-        (hs : AtomSep.Pure.readSlice bs off 8 = List.replicate 8 0xff#8)
+        (hs : List.take 8 (List.drop off bs) = List.replicate 8 0xff#8)
         (k : Nat) (hk : k < 8) : bs[off + k]'(by omega) = 0xff#8 := by
-      have hlen_s : (AtomSep.Pure.readSlice bs off 8).length = 8 := by
-        simp [AtomSep.Pure.readSlice, hbs]; omega
+      have hlen_s : (List.take 8 (List.drop off bs)).length = 8 := by simp [hbs]; omega
       have h := List.getElem_of_eq hs (hk.trans_eq hlen_s.symm)
-      rw [List.getElem_replicate] at h
-      simpa [AtomSep.Pure.readSlice] using h
+      rw [List.getElem_replicate] at h; simpa using h
     by_cases hc1 : i < 8
     · exact get_slice 1 (by decide) h1 i hc1
     · by_cases hc2 : i < 16
@@ -305,40 +282,59 @@ private theorem mid30_all_ff_iff {bs : List (BitVec 8)} (hbs : bs.length = 32) :
             get_slice 23 (by decide) h4 (i - 22) (by omega)
   · intro hmid
     have slice_of_mid (off : Nat) (ho1 : 1 ≤ off) (ho2 : off + 8 ≤ 31) :
-        AtomSep.Pure.readSlice bs off 8 = List.replicate 8 0xff#8 := by
-      have hlen_s : (AtomSep.Pure.readSlice bs off 8).length = 8 := by
-        simp [AtomSep.Pure.readSlice, hbs]; omega
+        List.take 8 (List.drop off bs) = List.replicate 8 0xff#8 := by
+      have hlen_s : (List.take 8 (List.drop off bs)).length = 8 := by simp [hbs]; omega
       refine List.ext_getElem (by simp [hlen_s]) fun k hk1 hk2 => ?_
       have hk8 : k < 8 := by rw [hlen_s] at hk1; exact hk1
       have hlen_m : ((bs.drop 1).take 30).length = 30 := by simp [hbs]
       have hm := List.getElem_of_eq hmid (show off - 1 + k < ((bs.drop 1).take 30).length by omega)
       rw [List.getElem_replicate] at hm
       simp only [List.getElem_take, List.getElem_drop] at hm
-      simp only [AtomSep.Pure.readSlice, List.getElem_take, List.getElem_drop,
-        List.getElem_replicate]
+      simp only [List.getElem_take, List.getElem_drop, List.getElem_replicate]
       simpa [show 1 + (off - 1 + k) = off + k by omega] using hm
     exact ⟨slice_of_mid 1 (by decide) (by decide), slice_of_mid 9 (by decide) (by decide),
            slice_of_mid 17 (by decide) (by decide), slice_of_mid 23 (by decide) (by decide)⟩
 
-private theorem canonical_iff_not_top {bs : List (BitVec 8)} (hbs : bs.length = 32)
-    (hmsb : ((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = false)
-    (hlo : decide (BitVec.zeroExtend 32 ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8) <
-      BitVec.truncate 32 237#64) = false) :
-    (leBytesToNat bs < p25519) ↔
-      ¬(((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).toNat = 127 ∧
-        (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 1 8) 0 &&&
-         Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 9 8) 0 &&&
-         (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 17 8) 0 &&&
-          Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 23 8) 0) = 0xffffffffffffffff#64)) := by
-  rw [bv8_getLsbD7_iff, decide_eq_false_iff_not] at hmsb
-  rw [bv8_zext32_lt_237, decide_eq_false_iff_not] at hlo
-  have hb0_lt : ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8).toNat < 256 :=
-    ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8).isLt
+private theorem canonical_select_eq {bs : List (BitVec 8)} (hbs : bs.length = 32)
+    (hmsb : ¬(BitVec.zeroExtend 64 (BitVec.signExtend 32 (bs[31]'(by omega))) &&&
+      2147483648#64 != 0#64) = true)
+    (hlo : ¬(BitVec.zeroExtend 32 (bs[0]'(by omega))).ult 237#32 = true) :
+    let m :=
+      (Arm64.word64OfBytesLE (List.take 8 (List.drop 1 bs)) 0 &&&
+       Arm64.word64OfBytesLE (List.take 8 (List.drop 9 bs)) 0) &&&
+      (Arm64.word64OfBytesLE (List.take 8 (List.drop 17 bs)) 0 &&&
+       Arm64.word64OfBytesLE (List.take 8 (List.drop 23 bs)) 0)
+    (if (if (BitVec.signExtend 32 (bs[31]'(by omega)) == 127#32) = true then
+          (m + 1#64 == 0#64) else false) = true
+     then 0#32 else 1#32) =
+    (if decide (leBytesToNat bs < p25519) = true then 1#32 else 0#32) := by
+  intro m
+  rw [bv8_msb_mask_iff, decide_eq_true_eq] at hmsb
+  rw [bv8_zext32_ult_237, decide_eq_true_eq] at hlo
+  have hb0_lt : (bs[0]'(by omega)).toNat < 256 := (bs[0]'(by omega)).isLt
   have hmid_len : ((bs.drop 1).take 30).length = 30 := by simp [hbs]
   have hmid_lt : leBytesToNat ((bs.drop 1).take 30) < 256 ^ 30 := by
     simpa [hbs] using leBytesToNat_lt_pow ((bs.drop 1).take 30)
-  rw [mid30_all_ff_iff hbs, ← leBytesToNat_eq_all_ff_iff 30 ((bs.drop 1).take 30) hmid_len,
-      bs32_val_decomp hbs, p25519_decomp]; omega
+  have hcan : (leBytesToNat bs < p25519) ↔
+      ¬((bs[31]'(by omega)).toNat = 127 ∧ m = 0xffffffffffffffff#64) := by
+    rw [mid30_all_ff_iff hbs, ← leBytesToNat_eq_all_ff_iff 30 ((bs.drop 1).take 30) hmid_len,
+        bs32_val_decomp hbs, p25519_decomp]; omega
+  have hm_add : (m + 1#64 == 0#64) = decide (m = 0xffffffffffffffff#64) := by
+    by_cases hm : m = 0xffffffffffffffff#64
+    · rw [hm]; rfl
+    · simp only [hm, decide_false, beq_eq_false_iff_ne]
+      intro hc; apply hm
+      have hsub := congrArg (· - 1#64) hc
+      simpa [BitVec.add_sub_cancel] using hsub
+  rw [bv8_sext32_eq_7f_iff (bs[31]'(by omega)) (by omega), hm_add]
+  by_cases h127 : (bs[31]'(by omega)).toNat = 127
+  · by_cases hm : m = 0xffffffffffffffff#64
+    · have hnot : ¬(leBytesToNat bs < p25519) := fun h => (hcan.mp h) ⟨h127, hm⟩
+      simp [h127, hm, hnot]
+    · have hyes : leBytesToNat bs < p25519 := hcan.mpr (fun ⟨_, h⟩ => hm h)
+      simp [h127, hm, hyes]
+  · have hyes : leBytesToNat bs < p25519 := hcan.mpr (fun ⟨h, _⟩ => h127 h)
+    simp [h127, hyes]
 
 /-! ## 3. Frame Chunking & `ccmn` Step Helpers -/
 
@@ -371,174 +367,418 @@ theorem ptsTo_merge_at (p : BitVec 64) (dq : Dfrac) (bs1 bs2 : List (BitVec 8)) 
   have h := ptsTo_append (addr := p) (dq := dq) (bs1 := bs1) (bs2 := bs2) (by omega)
   rw [hn1] at h; exact h.symm
 
-private theorem merge_160_readSlice (base : BitVec 64) {bs : List (BitVec 8)}
-    (hbnd : (base + 208#64).toNat + 160 ≤ 2 ^ 64) (hlen : bs.length = 160) :
-    (ptsTo (base + 208#64) .full
-        (Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 0 32) 0) ++
-         Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 0 32) 16)) ∗
-     ptsTo (base + 240#64) .full
-        (Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 32 32) 0) ++
-         Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 32 32) 16)) ∗
-     ptsTo (base + 272#64) .full
-        (Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 64 16) 0) ++
-         Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 80 16) 0)) ∗
-     ptsTo (base + 304#64) .full
-        (Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 96 16) 0) ++
-         Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 112 16) 0)) ∗
-     ptsTo (base + 336#64) .full
-        (Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 128 16) 0) ++
-         Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 144 16) 0))) =
-    ptsTo (base + 208#64) .full bs := by
-  rw [readSlice_pair32 0 (by omega), readSlice_pair32 32 (by omega),
-      readSlice_16 64 (by omega), readSlice_16 80 (by omega),
-      readSlice_16 96 (by omega), readSlice_16 112 (by omega),
-      readSlice_16 128 (by omega), readSlice_16 144 (by omega)]
-  have hp16 (off : Nat) (ho : off + 32 ≤ 160) :
-      (bs.drop off).take 16 ++ (bs.drop (off + 16)).take 16 = (bs.drop off).take 32 := by
-    have htd := List.take_append_drop 16 ((bs.drop off).take 32)
-    have ht1 : ((bs.drop off).take 32).take 16 = (bs.drop off).take 16 := List.take_take
-    have hd1 : ((bs.drop off).take 32).drop 16 = (bs.drop (off + 16)).take 16 := by
-      rw [List.drop_take, List.drop_drop]
-    rw [← ht1, ← hd1, htd]
-  rw [hp16 64 (by decide), hp16 96 (by decide), hp16 128 (by decide)]
-  have ha1 : base + 240#64 = (base + 208#64) + 32#64 := by bv_omega
-  have ha2 : base + 272#64 = (base + 208#64) + 64#64 := by bv_omega
-  have ha3 : base + 304#64 = (base + 208#64) + 96#64 := by bv_omega
-  have ha4 : base + 336#64 = (base + 208#64) + 128#64 := by bv_omega
-  rw [ha1, ha2, ha3, ha4]
-  set p := base + 208#64
-  have hl0 : ((bs.drop 0).take 32).length = 32 := by simp [hlen]
-  have hl1 : ((bs.drop 32).take 32).length = 32 := by simp [hlen]
-  have hl2 : ((bs.drop 64).take 32).length = 32 := by simp [hlen]
-  have hl3 : ((bs.drop 96).take 32).length = 32 := by simp [hlen]
-  have hl4 : ((bs.drop 128).take 32).length = 32 := by simp [hlen]
-  have hm1 := ptsTo_merge_at p .full ((bs.drop 0).take 32) ((bs.drop 32).take 32) 32 hl0
-    (by rw [hl1]; omega)
-  have hm2 := ptsTo_merge_at p .full ((bs.drop 0).take 32 ++ (bs.drop 32).take 32)
-    ((bs.drop 64).take 32) 64 (by rw [List.length_append, hl0, hl1]) (by rw [hl2]; omega)
-  have hm3 := ptsTo_merge_at p .full
-    (((bs.drop 0).take 32 ++ (bs.drop 32).take 32) ++ (bs.drop 64).take 32)
-    ((bs.drop 96).take 32) 96
-    (by rw [List.length_append, List.length_append, hl0, hl1, hl2]) (by rw [hl3]; omega)
-  have hm4 := ptsTo_merge_at p .full
-    ((((bs.drop 0).take 32 ++ (bs.drop 32).take 32) ++ (bs.drop 64).take 32) ++
-      (bs.drop 96).take 32)
-    ((bs.drop 128).take 32) 128
-    (by rw [List.length_append, List.length_append, List.length_append, hl0, hl1, hl2, hl3])
-    (by rw [hl4]; omega)
-  have hbs_cat : ((((bs.drop 0).take 32 ++ (bs.drop 32).take 32) ++ (bs.drop 64).take 32) ++
-      (bs.drop 96).take 32) ++ (bs.drop 128).take 32 = bs := by
-    have hcat1 : (bs.drop 0).take 32 ++ (bs.drop 32).take 32 = bs.take 64 := by
-      have htd := List.take_append_drop 32 (bs.take 64)
-      have ht : (bs.take 64).take 32 = bs.take 32 := List.take_take
-      have hd : (bs.take 64).drop 32 = (bs.drop 32).take 32 := by rw [List.drop_take]
-      rw [List.drop_zero, ← ht, ← hd, htd]
-    have hcat2 : bs.take 64 ++ (bs.drop 64).take 32 = bs.take 96 := by
-      have htd := List.take_append_drop 64 (bs.take 96)
-      have ht : (bs.take 96).take 64 = bs.take 64 := List.take_take
-      have hd : (bs.take 96).drop 64 = (bs.drop 64).take 32 := by rw [List.drop_take]
-      rw [← ht, ← hd, htd]
-    have hcat3 : bs.take 96 ++ (bs.drop 96).take 32 = bs.take 128 := by
-      have htd := List.take_append_drop 96 (bs.take 128)
-      have ht : (bs.take 128).take 96 = bs.take 96 := List.take_take
-      have hd : (bs.take 128).drop 96 = (bs.drop 96).take 32 := by rw [List.drop_take]
-      rw [← ht, ← hd, htd]
-    have hcat4 : bs.take 128 ++ (bs.drop 128).take 32 = bs := by
-      have hrem : (bs.drop 128).take 32 = bs.drop 128 := List.take_of_length_le (by simp [hlen])
-      rw [hrem, List.take_append_drop]
-    rw [hcat1, hcat2, hcat3, hcat4]
-  rw [← AtomSep.sepConj_assoc, ← AtomSep.sepConj_assoc, ← AtomSep.sepConj_assoc,
-      hm1, hm2, hm3, hm4, hbs_cat]
+/-! ## 4. ProofLib V5 Linking & `PublicKey::is_canonical` Proof (`0-sorry`) -/
 
-private theorem eval_ccmn_x9_1 (pc : BitVec 64) (rb : MachineRegs) :
-    AtomSep.evalPureInstr? pc (.condCompareImm .W64 false (.gpr 9#5) 1#5 0#4 .EQ) rb =
-      some (pc + 4#64, { rb with pstate :=
-        (if ConditionHolds .EQ rb.pstate = true then
-          AtomSep.addPState rb.x9 1#64
-        else PState.ofBits4 0#4) }) := by
-  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalCondComparePure]
-  cases ConditionHolds .EQ rb.pstate <;>
-    simp [AtomSep.evalAddSubNoCarry, AtomSep.applyOptPState,
-          MachineRegs.readReg, MachineRegs.readReg64, MachineRegs.readGpr, MachineRegs.setPState]
+section V5Proof
 
-set_option maxRecDepth 20000 in
-private theorem step_is_canonical_ccmn {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx P R : SepProp} [SepPersistent ctx] {rb : MachineRegs} {post : BitVec 64 → SepProp}
+open ProofLib.V4 (Val MemW SymId V4CallSpec)
+open ProofLib.Arm64.V4 (Arm64EnvCtx FrameChunksAbLayout arm64V4Arch aapcs64CallConv aapcs64Sret)
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec)
+open ProofLib.Core.V5 (MidProg wpProgCall)
+open ProofLib.Arm64.V5 (
+  Arm64ExtSound Arm64ProgLinked arm64ProgLinked_empty arm64ProgLinked_add
+  abiCallOk_seam_fnSpecAt mkV4SretSpec wpProgOps_call_ext_sret wpProgOps_call_ext_gpr1
+)
+open GeneratedLean.VDec.ProtoV5CoreVerifyIsCanonicalDecomp (
+  protoCoreVerifyIsCanonical_cc protoCoreVerifyIsCanonical_ccTable
+  protoCoreVerifyIsCanonical_hints protoCoreVerifyIsCanonical_l2
+  protoCoreVerifyIsCanonical_lowerSoundWith
+)
+
+private def montV4Spec (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
+    (uPtr sretPtr : BitVec 64) (u : List.Vector (BitVec 8) 32) : V4CallSpec SepProp :=
+  mkV4SretSpec 1 2
+    (fun sret xs =>
+      ⌜xs = [uPtr, 0#64] ∧ sret = sretPtr ∧
+        uPtr.toNat + 32 ≤ 2 ^ 64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 168 ≤ 2 ^ 64⌝ ∗
+      ptsTo uPtr .full u.toList ∗ ptsToUninit sretPtr 168)
+    (fun _ _ =>
+      ptsTo uPtr .full u.toList ∗ MontToEdRelOutOwn Rep sretPtr (montLiftEd u 0#8))
+
+private def tfV4Spec (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
+    (ptPtr : BitVec 64) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) : V4CallSpec SepProp :=
+  mkV4GprSpec 2 1 1
+    (fun xs =>
+      ⌜xs = [ptPtr] ∧ Rep pt P ∧ ptPtr.toNat % 8 = 0 ∧ ptPtr.toNat + 160 ≤ 2 ^ 64⌝ ∗
+      ptsTo ptPtr .full pt.toList)
+    (fun _ rs =>
+      ⌜match rs with
+       | [r0] => BitVec.truncate 32 r0 = if (edSmul edOrderL P == edZero) = true then 1#32 else 0#32
+       | _ => False⌝ ∗
+      ptsTo ptPtr .full pt.toList)
+
+private def isCanonExt (pl : LinkPlacement)
+    (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
+    (u : List.Vector (BitVec 8) 32) : Arm64EnvCtx :=
+  { symAddr := fun s =>
+      if s == 0 then pl.symAddr montgomeryToEdwardsSym
+      else if s == 1 then pl.symAddr edwardsIsTorsionFreeSym
+      else pl.atomAddr publicKeyIsCanonicalAtom.id
+    calls := fun s c sp =>
+      (s = 0 ∧ c = 1 ∧ ∃ uPtr sretPtr, sp = montV4Spec Rep uPtr sretPtr u) ∨
+      (s = 1 ∧ c = 2 ∧ ∃ ptPtr pt P, sp = tfV4Spec Rep ptPtr pt P)
+    callsInd := fun _ _ _ => False
+    callConvs := protoCoreVerifyIsCanonical_ccTable }
+
+private def isCanonStackOf (s : SymId) : Nat :=
+  if s == 0 then 4096 else if s == 1 then 8192 else 400 + 8192
+
+private def isCanonProg : MidProg :=
+  MidProg.add MidProg.empty 2
+    { fn := protoCoreVerifyIsCanonical_l2
+      cc := 0
+      abPred := FrameChunksAbLayout protoCoreVerifyIsCanonical_hints.frameSize
+        protoCoreVerifyIsCanonical_hints.chunks }
+
+private theorem isCanonExtSound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop}
+    (u : List.Vector (BitVec 8) 32)
+    (hmont : ∀ uPtr sretPtr dqU u sign,
+      AbiCallOk onExit (pl.symAddr montgomeryToEdwardsSym) ctx
+        (montToEdRelCallSpec Rep 4096 uPtr sretPtr dqU u sign))
+    (htf : ∀ ptPtr dqPt pt P,
+      AbiCallOk onExit (pl.symAddr edwardsIsTorsionFreeSym) ctx
+        (edIsTorsionFreeRelCallSpec Rep 8192 ptPtr dqPt pt P)) :
+    Arm64ExtSound onExit ctx (isCanonExt pl Rep u) isCanonStackOf .sysv := by
+  intro s cId cc sig sp hCall hCc hSig
+  rcases hCall with ⟨rfl, rfl, uPtr, sretPtr, rfl⟩ | ⟨rfl, rfl, ptPtr, pt, P, rfl⟩
+  · have hccEq : cc = aapcs64Sret 2 := by
+      have : protoCoreVerifyIsCanonical_ccTable.lookup 1 = some (aapcs64Sret 2) := by decide
+      rw [show (isCanonExt pl Rep u).callConvs = protoCoreVerifyIsCanonical_ccTable from rfl, this] at hCc
+      exact Option.some.inj hCc.symm
+    subst hccEq
+    refine abiCallOk_seam_fnSpecAt hSig (Nat.le_refl _) (fun rb => ?_) (fun rb rb' => ?_)
+      (hmont uPtr sretPtr .full u 0#8)
+    · dsimp only [montV4Spec, mkV4SretSpec, montToEdRelCallSpec, ProofLib.Arm64.V4.readCallConvArgs,
+        aapcs64Sret, ProofLib.Arm64.V4.Arm64Loc.readMachineRegs, ProofLib.Arm64.V4.Bridges.matchGprList,
+        List.map]
+      refine AtomSep.pure_sepConj_elim_left fun h => ?_
+      rcases h with ⟨hxs, hsret, hu, hal, hsr⟩
+      injection hxs with hx0 hxs1
+      injection hxs1 with hx1 _
+      change rb.x0 = uPtr at hx0; change rb.x1 = 0#64 at hx1; change rb.x8 = sretPtr at hsret
+      refine AtomSep.pure_sepConj_intro_left ?_ (AtomSep.Entails.refl _)
+      exact ⟨hx0, by rw [hx1]; rfl, by decide, hsret, hu, hal, hsr⟩
+    · dsimp only [montV4Spec, mkV4SretSpec, montToEdRelCallSpec, ProofLib.Arm64.V4.readCallConvArgs,
+        ProofLib.Arm64.V4.readCallConvRets, aapcs64Sret, ProofLib.Arm64.V4.Arm64Loc.readMachineRegs,
+        ProofLib.Arm64.V4.Bridges.matchGprList, List.map]
+      exact AtomSep.Entails.refl _
+  · have hccEq : cc = aapcs64CallConv 1 1 0 0 false := by
+      have : protoCoreVerifyIsCanonical_ccTable.lookup 2 = some (aapcs64CallConv 1 1 0 0 false) := by decide
+      rw [show (isCanonExt pl Rep u).callConvs = protoCoreVerifyIsCanonical_ccTable from rfl, this] at hCc
+      exact Option.some.inj hCc.symm
+    subst hccEq
+    refine abiCallOk_seam_fnSpecAt hSig (Nat.le_refl _) (fun rb => ?_) (fun rb rb' => ?_)
+      (htf ptPtr .full pt P)
+    · dsimp only [tfV4Spec, mkV4GprSpec, edIsTorsionFreeRelCallSpec, ProofLib.Arm64.V4.readCallConvArgs,
+        aapcs64CallConv, ProofLib.Arm64.V4.aapcs64GprLocs, ProofLib.Arm64.V4.Arm64Loc.readMachineRegs,
+        ProofLib.Arm64.V4.Bridges.matchGprList, List.map]
+      refine AtomSep.pure_sepConj_elim_left fun ⟨hxs, hrep, hal, hbnd⟩ => ?_
+      injection hxs with hx0 _
+      change rb.x0 = ptPtr at hx0
+      exact AtomSep.pure_sepConj_intro_left ⟨hx0, hrep, hal, hbnd⟩ (AtomSep.Entails.refl _)
+    · dsimp only [tfV4Spec, mkV4GprSpec, edIsTorsionFreeRelCallSpec, ProofLib.Arm64.V4.readCallConvArgs,
+        ProofLib.Arm64.V4.readCallConvRets, aapcs64CallConv, ProofLib.Arm64.V4.aapcs64GprLocs,
+        ProofLib.Arm64.V4.Arm64Loc.readMachineRegs, ProofLib.Arm64.V4.Bridges.matchGprList, List.map]
+      exact AtomSep.Entails.refl _
+
+private theorem isCanonLinked {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop}
+    (u : List.Vector (BitVec 8) 32)
+    (hpl : ProtocolPlacementCore pl)
     (hcode : ctx ⊢ CodeAtomLoaded publicKeyIsCanonicalAtom pl)
-    (hperm : P ⊢ ctx ∗ regsOwn rb ∗ R)
-    (hcont : Reaches onExit (pl.atomAddr publicKeyIsCanonicalAtom.id + 176#64)
-      (ctx ∗ regsOwn { rb with pstate :=
-        (if ConditionHolds .EQ rb.pstate = true then
-          AtomSep.addPState rb.x9 1#64
-        else PState.ofBits4 0#4) } ∗ R)
-      post) :
-    Reaches onExit (pl.atomAddr publicKeyIsCanonicalAtom.id + 172#64) P post := by
-  have hw : Arm64.word32OfBytesLE publicKeyIsCanonicalAtom.bytes 172 = 0xba410920#32 := rfl
-  refine Reaches.mono_pre hperm
-    (AtomSep.step_atom_pure_noReloc (off := 172)
-      (inst := .condCompareImm .W64 false (.gpr 9#5) 1#5 0#4 .EQ)
-      hcode rfl (Nat.le_of_ble_eq_true rfl) rfl rfl (hw ▸ (by decide))
-      (eval_ccmn_x9_1 _ _) ?_)
-  have hpc : (pl.atomAddr publicKeyIsCanonicalAtom.id + BitVec.ofNat 64 172) + 4#64 =
-      pl.atomAddr publicKeyIsCanonicalAtom.id + 176#64 := by
-    rw [BitVec.add_assoc]; rfl
-  rwa [hpc]
+    (hmont : ∀ uPtr sretPtr dqU u sign,
+      AbiCallOk onExit (pl.symAddr montgomeryToEdwardsSym) ctx
+        (montToEdRelCallSpec Rep 4096 uPtr sretPtr dqU u sign))
+    (htf : ∀ ptPtr dqPt pt P,
+      AbiCallOk onExit (pl.symAddr edwardsIsTorsionFreeSym) ctx
+        (edIsTorsionFreeRelCallSpec Rep 8192 ptPtr dqPt pt P)) :
+    Arm64ProgLinked onExit ctx isCanonProg (isCanonExt pl Rep u) isCanonStackOf .sysv := by
+  refine arm64ProgLinked_add (arm64ProgLinked_empty (isCanonExtSound u hmont htf))
+    (cc := protoCoreVerifyIsCanonical_cc)
+    (show protoCoreVerifyIsCanonical_ccTable.lookup 0 = some protoCoreVerifyIsCanonical_cc by decide) ?_
+  intro envCtx hSym hInd hConv hCalls
+  have hven : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded publicKeyIsCanonicalAtom pl :=
+    AtomSep.Entails.trans (by sep_cancel)
+      (AtomSep.ABI.V2.atomVeneersLoaded_of_noVeneers (hpl.no_veneers publicKeyIsCanonicalAtom.id))
+  refine protoCoreVerifyIsCanonical_lowerSoundWith onExit pl ctx envCtx 8192
+    (fun d => isCanonStackOf d.sym) hcode hven (by decide) ?_
+  intro desc calleeCc sig spec hMem hCc hSig hCall
+  simp only [protoCoreVerifyIsCanonical_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+  rcases hMem with rfl | rfl
+  · refine ⟨rfl, ?_⟩
+    change ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit
+      (pl.resolveTarget (.sym montgomeryToEdwardsSym false) 0) _
+    rw [show pl.resolveTarget (.sym montgomeryToEdwardsSym false) 0 = pl.symAddr montgomeryToEdwardsSym
+      by simp [LinkPlacement.resolveTarget]]
+    exact hCalls 0 1 calleeCc sig spec hCc hSig hCall
+  · refine ⟨rfl, ?_⟩
+    change ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit
+      (pl.resolveTarget (.sym edwardsIsTorsionFreeSym false) 0) _
+    rw [show pl.resolveTarget (.sym edwardsIsTorsionFreeSym false) 0 = pl.symAddr edwardsIsTorsionFreeSym
+      by simp [LinkPlacement.resolveTarget]]
+    exact hCalls 1 2 calleeCc sig spec hCc hSig hCall
 
-private theorem ccmn_cset_eq_canonical {bs : List (BitVec 8)} (hbs : bs.length = 32)
-    (hmsb : ((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = false)
-    (hlo : decide (BitVec.zeroExtend 32 ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8) <
-      BitVec.truncate 32 237#64) = false) :
-    BitVec.setWidth 32
-      (if ConditionHolds .EQ
-            (if BitVec.signExtend 32 ((AtomSep.Pure.readSlice bs 31 1)[0]?.getD 0#8) = 127#32 then
-              AtomSep.addPState
-                (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 1 8) 0 &&&
-                 Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 9 8) 0 &&&
-                 (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 17 8) 0 &&&
-                  Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 23 8) 0))
-                1#64
-            else PState.ofBits4 0#4) = true then
-        0#64
-      else 1#64) =
-    (if leBytesToNat bs < p25519 then 1#32 else 0#32) := by
-  have hb31_eq : (AtomSep.Pure.readSlice bs 31 1)[0]?.getD 0#8 =
-      (AtomSep.Pure.readSlice bs 31 1).getD 0 0#8 := List.getD_eq_getElem?_getD.symm
-  rw [hb31_eq]
-  set b31 := (AtomSep.Pure.readSlice bs 31 1).getD 0 0#8
-  have hb31_lt : b31.toNat < 128 := by
-    rw [bv8_getLsbD7_iff, decide_eq_false_iff_not] at hmsb; omega
-  set m := Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 1 8) 0 &&&
-           Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 9 8) 0 &&&
-           (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 17 8) 0 &&&
-            Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 23 8) 0)
-  have hm_add : ConditionHolds .EQ (AtomSep.addPState m 1#64) =
-      decide (m = 0xffffffffffffffff#64) := by
-    rw [AtomSep.conditionHolds_EQ_addPState]
-    by_cases hm : m = 0xffffffffffffffff#64
-    · rw [hm]; rfl
-    · simp only [hm, decide_false, beq_eq_false_iff_ne]
-      intro hc; apply hm
-      have hsub := congrArg (· - 1#64) hc
-      simpa [BitVec.add_sub_cancel] using hsub
-  have hp0 : ConditionHolds .EQ (PState.ofBits4 0#4) = false := rfl
-  have hcan := canonical_iff_not_top hbs hmsb hlo
-  change (leBytesToNat bs < p25519) ↔ ¬(b31.toNat = 127 ∧ m = 0xffffffffffffffff#64) at hcan
-  by_cases hsext : BitVec.signExtend 32 b31 = 127#32
-  · have h127 : b31.toNat = 127 := (bv8_sext32_eq_7f_iff b31 hb31_lt).mp hsext
-    simp only [hsext, ↓reduceIte, hm_add]
-    by_cases hm : m = 0xffffffffffffffff#64
-    · have hnot : ¬(leBytesToNat bs < p25519) := fun h => (hcan.mp h) ⟨h127, hm⟩
-      simp [hm, hnot]
-    · have hyes : leBytesToNat bs < p25519 := hcan.mpr (fun ⟨_, h⟩ => hm h)
-      simp [hm, hyes]
-  · have h127 : b31.toNat ≠ 127 := fun h => hsext ((bv8_sext32_eq_7f_iff b31 hb31_lt).mpr h)
-    have hyes : leBytesToNat bs < p25519 := hcan.mpr (fun ⟨h, _⟩ => h127 h)
-    simp only [hsext, ↓reduceIte, hp0, Bool.false_eq_true, hyes]
-    rfl
+private theorem ab0_align16 {ab : ProofLib.V4.AllocaId → BitVec 64}
+    (hab : FrameChunksAbLayout protoCoreVerifyIsCanonical_hints.frameSize
+      protoCoreVerifyIsCanonical_hints.chunks ab) :
+    (ab 0).toNat % 16 = 0 := by
+  rcases hab with ⟨entrySp, hsp, rfl⟩
+  change (entrySp + 0xfffffffffffffe70#64).toNat % 16 = 0
+  bv_omega
 
-/-! ## 4. `PublicKey::is_canonical` Machine Contracts (`0-sorry`) -/
+private theorem ab0_frame_bounds {a : BitVec 64} (hal : a.toNat % 16 = 0) (hbnd : a.toNat + 368 ≤ 2 ^ 64) :
+    a.toNat + 32 ≤ 2 ^ 64 ∧
+    (a + 40#64).toNat % 8 = 0 ∧ (a + 40#64).toNat + 168 ≤ 2 ^ 64 ∧
+    (a + 40#64) + 8#64 = a + 48#64 ∧ (a + 48#64).toNat + 160 ≤ 2 ^ 64 ∧
+    (a + 208#64).toNat % 8 = 0 ∧ (a + 208#64).toNat + 160 ≤ 2 ^ 64 := by
+  exact ⟨by omega, by bv_omega, by bv_omega, by bv_omega, by bv_omega, by bv_omega, by bv_omega⟩
 
-set_option maxHeartbeats 400000 in
+private theorem ptsTo_split2_16 (p : BitVec 64) (dq : Dfrac) {bs : List (BitVec 8)}
+    (hlen : bs.length = 32) :
+    ptsTo p dq bs = (ptsTo p dq (bs.take 16) ∗ ptsTo (p + 16#64) dq (bs.drop 16)) := by
+  have h1 : (bs.take 16).length = 16 := by simp [hlen]
+  have h2 : (bs.drop 16).length = 16 := by simp [hlen]
+  have h := ptsTo_append (addr := p) (dq := dq) (bs1 := bs.take 16) (bs2 := bs.drop 16) (by omega)
+  rw [List.take_append_drop, h1] at h; exact h
+
+private theorem encodeLE_decodeLE_w128_slice {bs : List (BitVec 8)} (h : bs.length = 16) :
+    Val.encodeLE .w128 (Val.decodeLE .w128 (List.take MemW.w128.bytes (List.drop 0 bs))) = bs := by
+  have htake : List.take MemW.w128.bytes (List.drop 0 bs) = bs := by
+    rw [List.drop_zero]; exact List.take_of_length_le (by simp [MemW.bytes, h])
+  rw [htake]; exact ProofLib.V4.Val.encodeLE_decodeLE .w128 (by simp [MemW.bytes, h])
+
+private theorem ptsTo_split10_16_at (base : BitVec 64) (off : Nat) (dq : Dfrac) {bs : List (BitVec 8)}
+    (hlen : bs.length = 160) (hbnd : (base + BitVec.ofNat 64 off).toNat + 160 ≤ 2 ^ 64) :
+    ptsTo (base + BitVec.ofNat 64 off) dq bs =
+      (ptsTo (base + BitVec.ofNat 64 off) dq ((bs.drop 0).take 16) ∗
+       ptsTo (base + BitVec.ofNat 64 (off + 16)) dq ((bs.drop 16).take 16) ∗
+       ptsTo (base + BitVec.ofNat 64 (off + 32)) dq ((bs.drop 32).take 16) ∗
+       ptsTo (base + BitVec.ofNat 64 (off + 48)) dq ((bs.drop 48).take 16) ∗
+       ptsTo (base + BitVec.ofNat 64 (off + 64)) dq ((bs.drop 64).take 16) ∗
+       ptsTo (base + BitVec.ofNat 64 (off + 80)) dq ((bs.drop 80).take 16) ∗
+       ptsTo (base + BitVec.ofNat 64 (off + 96)) dq ((bs.drop 96).take 16) ∗
+       ptsTo (base + BitVec.ofNat 64 (off + 112)) dq ((bs.drop 112).take 16) ∗
+       ptsTo (base + BitVec.ofNat 64 (off + 128)) dq ((bs.drop 128).take 16) ∗
+       ptsTo (base + BitVec.ofNat 64 (off + 144)) dq ((bs.drop 144).take 16)) := by
+  have hstep (k : Nat) (hk : k ≤ 128) :
+      ptsTo (base + BitVec.ofNat 64 (off + k)) dq (bs.drop k) =
+        (ptsTo (base + BitVec.ofNat 64 (off + k)) dq ((bs.drop k).take 16) ∗
+         ptsTo (base + BitVec.ofNat 64 (off + (k + 16))) dq (bs.drop (k + 16))) := by
+    have h1 : (bs.drop k).take 16 ++ bs.drop (k + 16) = bs.drop k := by
+      rw [← List.drop_drop]; exact List.take_append_drop 16 (bs.drop k)
+    have hl : ((bs.drop k).take 16).length = 16 := by simp [hlen]; omega
+    have ha : (base + BitVec.ofNat 64 (off + k)) + 16#64 = base + BitVec.ofNat 64 (off + (k + 16)) := by
+      rw [BitVec.add_assoc]; congr 1; rw [← Nat.add_assoc]; exact (BitVec.ofNat_add (off + k) 16).symm
+    have hto : (base + BitVec.ofNat 64 (off + k)).toNat = (base + BitVec.ofNat 64 off).toNat + k := by
+      have hadd : base + BitVec.ofNat 64 (off + k) = (base + BitVec.ofNat 64 off) + BitVec.ofNat 64 k := by
+        rw [BitVec.add_assoc]; congr 1; exact BitVec.ofNat_add off k
+      rw [hadd, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    have h := ptsTo_append (addr := base + BitVec.ofNat 64 (off + k)) (dq := dq)
+      (bs1 := (bs.drop k).take 16) (bs2 := bs.drop (k + 16)) (by simp [hlen]; omega)
+    rw [h1, hl, ha] at h; exact h
+  have h9 : bs.drop 144 = (bs.drop 144).take 16 := (List.take_of_length_le (by simp [hlen])).symm
+  have h0 := hstep 0 (by decide)
+  rw [Nat.add_zero, List.drop_zero] at h0
+  rw [h0, hstep 16 (by decide), hstep 32 (by decide), hstep 48 (by decide), hstep 64 (by decide),
+      hstep 80 (by decide), hstep 96 (by decide), hstep 112 (by decide), hstep 128 (by decide), ← h9]
+  rfl
+
+private theorem ptsToUninit_split10_16_at (base : BitVec 64) (off : Nat) :
+    ptsToUninit (base + BitVec.ofNat 64 off) 160 =
+      (ptsToUninit (base + BitVec.ofNat 64 off) 16 ∗
+       ptsToUninit (base + BitVec.ofNat 64 (off + 16)) 16 ∗
+       ptsToUninit (base + BitVec.ofNat 64 (off + 32)) 16 ∗
+       ptsToUninit (base + BitVec.ofNat 64 (off + 48)) 16 ∗
+       ptsToUninit (base + BitVec.ofNat 64 (off + 64)) 16 ∗
+       ptsToUninit (base + BitVec.ofNat 64 (off + 80)) 16 ∗
+       ptsToUninit (base + BitVec.ofNat 64 (off + 96)) 16 ∗
+       ptsToUninit (base + BitVec.ofNat 64 (off + 112)) 16 ∗
+       ptsToUninit (base + BitVec.ofNat 64 (off + 128)) 16 ∗
+       ptsToUninit (base + BitVec.ofNat 64 (off + 144)) 16) := by
+  have hstep (k rem : Nat) (hrem : 16 ≤ rem) (hrem_le : rem ≤ 160) :
+      ptsToUninit (base + BitVec.ofNat 64 (off + k)) rem =
+        (ptsToUninit (base + BitVec.ofNat 64 (off + k)) 16 ∗
+         ptsToUninit (base + BitVec.ofNat 64 (off + (k + 16))) (rem - 16)) := by
+    have ha : (base + BitVec.ofNat 64 (off + k)) + 16#64 = base + BitVec.ofNat 64 (off + (k + 16)) := by
+      rw [BitVec.add_assoc]; congr 1; rw [← Nat.add_assoc]; exact (BitVec.ofNat_add (off + k) 16).symm
+    have h := AtomSep.ptsToUninit_add (addr := base + BitVec.ofNat 64 (off + k)) (m := 16) (n := rem - 16)
+      (by omega)
+    rw [show 16 + (rem - 16) = rem by omega, ha] at h; exact h
+  have h0 := hstep 0 160 (by decide) (by decide)
+  rw [Nat.add_zero] at h0
+  rw [h0, hstep 16 144 (by decide) (by decide), hstep 32 128 (by decide) (by decide),
+      hstep 48 112 (by decide) (by decide), hstep 64 96 (by decide) (by decide),
+      hstep 80 80 (by decide) (by decide), hstep 96 64 (by decide) (by decide),
+      hstep 112 48 (by decide) (by decide), hstep 128 32 (by decide) (by decide)]
+
+private theorem isCanon_wp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop}
+    (pkPtr : BitVec 64) (dq : Dfrac) (pk : PublicKey)
+    (xs : List (BitVec 64)) (_hLen : xs.length = 1) :
+    (ctx ∗ ⌜xs = [pkPtr] ∧ pkPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗ PublicKeyAt pkPtr dq pk) ⊢
+      wpProgCall arm64V4Arch .erased isCanonProg (isCanonExt pl Rep pk.bytes) { tlsBase := 0#64 }
+        (fun o _ => onExit o) 2 0 (xs.map (Val.int .w64))
+        (fun rets => ProofLib.Arm64.V4.Bridges.matchGprList 1 rets fun rs =>
+          ⌜match rs with
+           | [r0] => BitVec.truncate 32 r0 =
+               if publicKeyIsCanonicalPure pk = true then 1#32 else 0#32
+           | _ => False⌝ ∗ PublicKeyAt pkPtr dq pk) := by
+  refine AtomSep.Entails.trans
+    (Q := ⌜xs = [pkPtr] ∧ pkPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗ PublicKeyAt pkPtr dq pk) (by sep_cancel) ?_
+  refine AtomSep.pure_sepConj_elim_left fun ⟨hxs, hpkBnd⟩ => ?_
+  subst hxs
+  dsimp only [PublicKeyAt]
+  refine AtomSep.pure_sepConj_elim_left fun _hpk32 => ?_
+  have hpk_len : pk.bytes.toList.length = 32 := pk.bytes.toList_length
+  prog_inline
+  intro ab hab
+  dsimp only [List.map]
+  have habAl : (ab 0).toNat % 16 = 0 := ab0_align16 hab
+  prog_alloca_split (ab 0) into [16, 16, 8, 168, 160]
+  refine AtomSep.Entails.trans (by rw [AtomSep.sepConj_left_comm]; exact AtomSep.Entails.refl _) ?_
+  refine AtomSep.pure_sepConj_elim_left fun habBnd => ?_
+  obtain ⟨hab0_32, hab40_al, hab40_bnd, hab48_eq, hab48_bnd, hab208_al, hab208_bnd⟩ :=
+    ab0_frame_bounds habAl habBnd
+  have hpk16_0 : (pk.bytes.toList.take 16).length = 16 := by simp [hpk_len]
+  have hpk16_1 : (pk.bytes.toList.drop 16).length = 16 := by simp [hpk_len]
+  conv_lhs => rw [ptsTo_split2_16 pkPtr dq hpk_len]
+  wp_erased_enter_l2
+  prog_steps_block
+  rw [encodeLE_decodeLE_w128_slice hpk16_0, encodeLE_decodeLE_w128_slice hpk16_1]
+  have hmerge_ab0 : (ptsTo (ab 0 + 16#64) .full (pk.bytes.toList.drop 16) ∗
+      ptsTo (ab 0) .full (pk.bytes.toList.take 16)) = ptsTo (ab 0) .full pk.bytes.toList := by
+    rw [AtomSep.sepConj_comm, ← ptsTo_split2_16 (ab 0) .full hpk_len]
+  rw [← ptsTo_split2_16 pkPtr dq hpk_len]
+  have hMontExt : (isCanonExt pl Rep pk.bytes).calls 0 1 (montV4Spec Rep (ab 0) (ab 0 + 40#64) pk.bytes) :=
+    Or.inl ⟨rfl, rfl, ab 0, ab 0 + 40#64, rfl⟩
+  refine wpProgOps_call_ext_sret (P := isCanonProg) (ext := isCanonExt pl Rep pk.bytes)
+    (F := ptsTo pkPtr dq pk.bytes.toList ∗ ptsToUninit (ab 0 + 32#64) 8 ∗ ptsToUninit (ab 0 + 208#64) 160)
+    (sretPtr := ab 0 + 40#64) (xs := [ab 0, 0#64])
+    rfl hMontExt rfl rfl ?_ ?_
+  · conv_rhs => rw [AtomSep.sepConj_assoc]
+    refine AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, hab0_32, hab40_al, hab40_bnd⟩ ?_
+    rw [← AtomSep.sepConj_assoc, hmerge_ab0]; sep_perm
+  unfold publicKeyIsCanonicalPure
+  cases hlift : montLiftEd pk.bytes 0#8 with
+  | none =>
+    dsimp only [MontToEdRelOutOwn, ptsToU64]
+    prog_steps_block; prog_branch_true; wp_erased_enter_l2; prog_steps_block; prog_reclaim
+    · simp only [ProofLib.Arm64.V4.Bridges.matchGprList]
+      exact AtomSep.pure_sepConj_intro_left rfl (AtomSep.pure_sepConj_intro_left hpkBnd (by sep_perm))
+  | some P =>
+    dsimp only [MontToEdRelOutOwn, ptsToU64]
+    refine AtomSep.Entails.trans (Q := (∃ₛ v : List.Vector (BitVec 8) 160,
+      ⌜Rep v P⌝ ∗ ptsTo ((ab 0 + 40#64) + 8#64) .full v.toList) ∗
+      ptsTo (ab 0) .full pk.bytes.toList ∗ ptsTo (ab 0 + 40#64) .full (Arm64.leBytes64 1#64) ∗
+      ptsTo pkPtr dq pk.bytes.toList ∗ ptsToUninit (ab 0 + 32#64) 8 ∗
+      ptsToUninit (ab 0 + 208#64) 160) (by sep_perm) ?_
+    rw [AtomSep.sepExists_sepConj_left]
+    refine AtomSep.sepExists_elim fun pt => ?_
+    rw [AtomSep.sepConj_assoc]
+    refine AtomSep.pure_sepConj_elim_left fun hrep => ?_
+    have hpt_len : pt.toList.length = 160 := pt.toList_length
+    rw [hab48_eq]
+    prog_steps_block; prog_branch_false; prog_enter
+    have huninit208 := ptsToUninit_split10_16_at (ab 0) 208
+    have hsplit48 := ptsTo_split10_16_at (ab 0) 48 .full hpt_len hab48_bnd
+    have hsplit208 := ptsTo_split10_16_at (ab 0) 208 .full hpt_len hab208_bnd
+    simp only [Nat.reduceAdd] at huninit208 hsplit48 hsplit208
+    rw [huninit208, hsplit48]
+    have hpt16_0 : ((pt.toList.drop 0).take 16).length = 16 := by simp [hpt_len]
+    have hpt16_1 : ((pt.toList.drop 16).take 16).length = 16 := by simp [hpt_len]
+    have hpt16_2 : ((pt.toList.drop 32).take 16).length = 16 := by simp [hpt_len]
+    have hpt16_3 : ((pt.toList.drop 48).take 16).length = 16 := by simp [hpt_len]
+    have hpt16_4 : ((pt.toList.drop 64).take 16).length = 16 := by simp [hpt_len]
+    have hpt16_5 : ((pt.toList.drop 80).take 16).length = 16 := by simp [hpt_len]
+    have hpt16_6 : ((pt.toList.drop 96).take 16).length = 16 := by simp [hpt_len]
+    have hpt16_7 : ((pt.toList.drop 112).take 16).length = 16 := by simp [hpt_len]
+    have hpt16_8 : ((pt.toList.drop 128).take 16).length = 16 := by simp [hpt_len]
+    have hpt16_9 : ((pt.toList.drop 144).take 16).length = 16 := by simp [hpt_len]
+    prog_steps_block
+    rw [encodeLE_decodeLE_w128_slice hpt16_0, encodeLE_decodeLE_w128_slice hpt16_1,
+        encodeLE_decodeLE_w128_slice hpt16_2, encodeLE_decodeLE_w128_slice hpt16_3,
+        encodeLE_decodeLE_w128_slice hpt16_4, encodeLE_decodeLE_w128_slice hpt16_5,
+        encodeLE_decodeLE_w128_slice hpt16_6, encodeLE_decodeLE_w128_slice hpt16_7,
+        encodeLE_decodeLE_w128_slice hpt16_8, encodeLE_decodeLE_w128_slice hpt16_9,
+        ← hsplit48]
+    have hTfExt : (isCanonExt pl Rep pk.bytes).calls 1 2 (tfV4Spec Rep (ab 0 + 208#64) pt P) :=
+      Or.inr ⟨rfl, rfl, ab 0 + 208#64, pt, P, rfl⟩
+    refine wpProgOps_call_ext_gpr1 (P := isCanonProg) (ext := isCanonExt pl Rep pk.bytes)
+      (F := ptsTo (ab 0 + 48#64) .full pt.toList ∗
+        ptsTo (ab 0) .full pk.bytes.toList ∗ ptsTo (ab 0 + 40#64) .full (Arm64.leBytes64 1#64) ∗
+        ptsTo pkPtr dq pk.bytes.toList ∗ ptsToUninit (ab 0 + 32#64) 8)
+      (xs := [ab 0 + 208#64])
+      rfl hTfExt rfl rfl ?_ ?_
+    · conv_rhs => rw [AtomSep.sepConj_assoc]
+      refine AtomSep.pure_sepConj_intro_left ⟨rfl, hrep, hab208_al, hab208_bnd⟩ ?_
+      rw [hsplit208]; sep_perm
+    intro r0
+    rw [AtomSep.sepConj_assoc]
+    refine AtomSep.pure_sepConj_elim_left fun htf_ret => ?_
+    dsimp only at htf_ret
+    prog_steps_block
+    by_cases hed : (edSmul edOrderL P == edZero) = true
+    · simp only [hed, ↓reduceIte] at htf_ret
+      have hne0 : (BitVec.truncate 32 r0 == 0#32) = false := by rw [htf_ret]; rfl
+      prog_branch_false
+      wp_erased_enter_l2
+      prog_steps_block
+      prog_branch
+      · rename_i hmsb
+        wp_erased_enter_l2
+        prog_steps_block
+        prog_reclaim
+        · simp only [ProofLib.Arm64.V4.Bridges.matchGprList, hed, Bool.true_and]
+          refine AtomSep.pure_sepConj_intro_left ?_ (AtomSep.pure_sepConj_intro_left hpkBnd (by sep_perm))
+          have hge : p25519 ≤ leBytesToNat pk.bytes.toList := canonical_ge_of_msb hpk_len hmsb
+          have hnot : ¬(leBytesToNat pk.bytes.toList < p25519) := by omega
+          simp [hnot]
+      · rename_i hmsb
+        wp_erased_enter_l2
+        prog_steps_block
+        prog_branch
+        · rename_i hlo
+          wp_erased_enter_l2
+          prog_steps_block
+          prog_reclaim
+          · simp only [ProofLib.Arm64.V4.Bridges.matchGprList, hed, Bool.true_and]
+            refine AtomSep.pure_sepConj_intro_left ?_ (AtomSep.pure_sepConj_intro_left hpkBnd (by sep_perm))
+            have hlt : leBytesToNat pk.bytes.toList < p25519 := canonical_lt_of_lo hpk_len hmsb hlo
+            simp [hlt]
+        · rename_i hlo
+          wp_erased_enter_l2
+          prog_steps 8
+          simp only [ProofLib.V4.Val.decodeLE, MemW.bytes]
+          set w1 := AsmCore.word64OfBytesLE (List.take 8 (List.drop 1 pk.bytes.toList)) 0
+          set w2 := AsmCore.word64OfBytesLE (List.take 8 (List.drop 9 pk.bytes.toList)) 0
+          set w3 := AsmCore.word64OfBytesLE (List.take 8 (List.drop 17 pk.bytes.toList)) 0
+          set w4 := AsmCore.word64OfBytesLE (List.take 8 (List.drop 23 pk.bytes.toList)) 0
+          prog_steps_block
+          wp_erased_enter_l2
+          prog_steps_block
+          prog_reclaim
+          · dsimp only [ProofLib.V4.evalCorePureOp, ProofLib.V4.evalBinOp, ProofLib.V4.evalCmpPred,
+              ProofLib.V4.Val.asInt, ProofLib.V4.Val.asBool, ProofLib.V4.Val.ty, ProofLib.V4.argAt,
+              ProofLib.V4.W.bits, ProofLib.Arm64.V4.Bridges.matchGprList]
+            simp only [hed, Bool.true_and]
+            refine AtomSep.pure_sepConj_intro_left ?_ (AtomSep.pure_sepConj_intro_left hpkBnd (by sep_perm))
+            have hsel := canonical_select_eq hpk_len hmsb hlo
+            dsimp only at hsel
+            rw [← hsel]
+            cases (BitVec.signExtend 32 (pk.bytes.toList[31]'(by omega)) == 127#32) <;>
+              cases ((w1 &&& w2 &&& (w3 &&& w4)) + 1#64 == 0#64) <;> rfl
+    · have hedF : (edSmul edOrderL P == edZero) = false := Bool.eq_false_iff.mpr hed
+      simp only [hedF, Bool.false_eq_true, ↓reduceIte] at htf_ret
+      prog_branch_true
+      wp_erased_enter_l2
+      prog_steps_block
+      prog_reclaim
+      · simp only [ProofLib.Arm64.V4.Bridges.matchGprList, hedF, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        exact AtomSep.pure_sepConj_intro_left htf_ret (AtomSep.pure_sepConj_intro_left hpkBnd (by sep_perm))
+
+end V5Proof
+
 /-- `publicKeyIsCanonicalAtom` (`PublicKey::is_canonical`) satisfies `publicKeyIsCanonicalSpec8k`
 (`0-sorry`). -/
 theorem public_key_is_canonical_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -554,114 +794,25 @@ theorem public_key_is_canonical_atom_ok {onExit : ProcessOutcome → Prop} {pl :
         (edIsTorsionFreeRelCallSpec Rep 8192 ptPtr dqPt pt P)) :
     AbiCallOk onExit (pl.atomAddr publicKeyIsCanonicalAtom.id) ctx
       (publicKeyIsCanonicalSpec8k pkPtr dq pk) := by
-  have v28 := hpl.no_veneers publicKeyIsCanonicalAtom.id 0x28
-  have v70 := hpl.no_veneers publicKeyIsCanonicalAtom.id 0x70
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [publicKeyIsCanonicalSpec8k, publicKeyIsCanonicalSpec, PublicKeyAt]
-  sym_open_inv as ⟨hx0, hpk32, _hpk32'⟩
-  subst hx0
-  have hpk_len : pk.bytes.toList.length = 32 := pk.bytes.toList_length
-  sym_stack_alloc 400
-  have h400 : 400 ≤ rb.sp.toNat := by omega
-  have hsp_lt := rb.sp.isLt
-  stack_frame split (rb.sp - 400#64) [32, 8, 168, 32, 32, 32, 32, 32, 16, 16]
-  sym_steps
-  rw [leBytes128_pair32 hpk_len]
-  have h40_al : ((rb.sp - 400#64) + 40#64).toNat % 8 = 0 := by bv_omega
-  have h40_bnd : ((rb.sp - 400#64) + 40#64).toNat + 168 ≤ 2 ^ 64 := by bv_omega
-  have hu_bnd : (rb.sp - 400#64).toNat + 32 ≤ 2 ^ 64 := by bv_omega
-  sym_call (hmont (rb.sp - 400#64) ((rb.sp - 400#64) + 40#64) .full pk.bytes 0#8)
-  unfold publicKeyIsCanonicalPure
-  cases hlift : montLiftEd pk.bytes 0#8 with
-  | none =>
-    dsimp only [MontToEdRelOutOwn]
-    sym_steps
-    have hu0 := ptsTo_uninit_of_full (rb.sp - 400#64) pk.bytes.toList
-    rw [hpk_len] at hu0
-    have hu40 := ptsTo_uninit_of_full ((rb.sp - 400#64) + 40#64) (Arm64.leBytes64 0#64)
-    have hle64_len : (Arm64.leBytes64 0#64).length = 8 := rfl
-    rw [hle64_len] at hu40
-    unfold ptsToU64
-    sep_rw [hu0]; sep_rw [hu40]
-    have hm168 : (ptsToUninit ((rb.sp - 400#64) + 40#64) 8 ∗
-        ptsToUninit (((rb.sp - 400#64) + 40#64) + 8#64) 160) =
-        ptsToUninit ((rb.sp - 400#64) + 40#64) 168 := by
-      rw [← ptsToUninit_add (addr := (rb.sp - 400#64) + 40#64) (m := 8) (n := 160) (by decide)]
-    sep_rw [Entails.of_eq hm168]
-    stack_frame join (rb.sp - 400#64)
-    sym_stack_free
-    sym_ret
-  | some P =>
-    dsimp only [MontToEdRelOutOwn, ptsToU64]
-    sym_open_inv as ⟨pt, hrep⟩
-    have hpt_len : pt.toList.length = 160 := pt.toList_length
-    sym_steps
-    have h208_al : ((rb.sp - 400#64) + 208#64).toNat % 8 = 0 := by bv_omega
-    have h208_bnd : ((rb.sp - 400#64) + 208#64).toNat + 160 ≤ 2 ^ 64 := by bv_omega
-    have hx0_208 : rb.sp - 400#64 + 368#64 - 160#64 = (rb.sp - 400#64) + 208#64 := by bv_omega
-    rw [hx0_208]
-    sep_rw [Entails.of_eq (merge_160_readSlice (rb.sp - 400#64) h208_bnd hpt_len)]
-    sym_call (htf ((rb.sp - 400#64) + 208#64) .full pt P)
-    sym_open_inv as ⟨htf_ret⟩
-    have hu0 := ptsTo_uninit_of_full (rb.sp - 400#64) pk.bytes.toList
-    rw [hpk_len] at hu0
-    have hu40 := ptsTo_uninit_of_full ((rb.sp - 400#64) + 40#64) (Arm64.leBytes64 1#64)
-    have hle64_len : (Arm64.leBytes64 1#64).length = 8 := rfl
-    rw [hle64_len] at hu40
-    have hu48 := ptsTo_uninit_of_full (((rb.sp - 400#64) + 40#64) + 8#64) pt.toList
-    rw [hpt_len] at hu48
-    have hu208 := ptsTo_uninit_of_full ((rb.sp - 400#64) + 208#64) pt.toList
-    rw [hpt_len] at hu208
-    have hm168 : (ptsToUninit ((rb.sp - 400#64) + 40#64) 8 ∗
-        ptsToUninit (((rb.sp - 400#64) + 40#64) + 8#64) 160) =
-        ptsToUninit ((rb.sp - 400#64) + 40#64) 168 := by
-      rw [← ptsToUninit_add (addr := (rb.sp - 400#64) + 40#64) (m := 8) (n := 160) (by decide)]
-    sym_branch hbr_tf
-    · have hed_f : edSmul edOrderL P ≠ edZero := by
-        intro heq
-        have hb : (edSmul edOrderL P == edZero) = true := beq_iff_eq.mpr heq
-        rw [hb] at htf_ret; simp [htf_ret] at hbr_tf
-      have hx0_z : BitVec.setWidth 32 rb_ret.x0 = 0#32 := by simpa [beq_iff_eq] using hbr_tf
-      sym_steps
-      sep_rw [hu0]; sep_rw [hu40]; sep_rw [hu48]; sep_rw [hu208]
-      sep_rw [Entails.of_eq hm168]
-      stack_frame join (rb.sp - 400#64)
-      sym_stack_free
-      sym_ret
-      simp [hx0_z, hed_f]
-    · have hed_t : edSmul edOrderL P = edZero := by
-        by_contra hne
-        have hb : (edSmul edOrderL P == edZero) = false := beq_eq_false_iff_ne.mpr hne
-        rw [hb] at htf_ret; simp [htf_ret] at hbr_tf
-      sym_steps
-      sym_branch hbr_msb
-      · sym_steps
-        sep_rw [hu0]; sep_rw [hu40]; sep_rw [hu48]; sep_rw [hu208]
-        sep_rw [Entails.of_eq hm168]
-        stack_frame join (rb.sp - 400#64)
-        sym_stack_free
-        sym_ret
-        exact fun _ => canonical_ge_of_msb hpk_len hbr_msb
-      · sym_steps
-        sym_branch hbr_lo
-        · sym_steps
-          sep_rw [hu0]; sep_rw [hu40]; sep_rw [hu48]; sep_rw [hu208]
-          sep_rw [Entails.of_eq hm168]
-          stack_frame join (rb.sp - 400#64)
-          sym_stack_free
-          sym_ret
-          exact ⟨hed_t, canonical_lt_of_lo hpk_len hbr_msb hbr_lo⟩
-        · sym_steps
-          refine step_is_canonical_ccmn hcode (by sep_cancel; exact Entails.rfl) ?_; rw [AtomSep.conditionHolds_EQ_subPState]
-          sym_steps
-          sep_rw [hu0]; sep_rw [hu40]; sep_rw [hu48]; sep_rw [hu208]
-          sep_rw [Entails.of_eq hm168]
-          stack_frame join (rb.sp - 400#64)
-          sym_stack_free
-          sym_ret
-          simp only [hed_t, true_and]
-          exact ccmn_cset_eq_canonical hpk_len hbr_msb hbr_lo
+  exact ProofLib.Arm64.V5.abiCallOk_of_wpProgCall_gpr
+    (isCanonLinked pk.bytes hpl hcode hmont htf)
+    (show GeneratedLean.VDec.ProtoV5CoreVerifyIsCanonicalDecomp.protoCoreVerifyIsCanonical_ccTable.lookup 0 =
+      some (ProofLib.Arm64.V4.aapcs64CallConv 1 1 0 0 false) by decide)
+    (Nat.le_refl _)
+    (fun xs => ⌜xs = [pkPtr] ∧ pkPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗ PublicKeyAt pkPtr dq pk)
+    (fun _ rs =>
+      ⌜match rs with
+       | [r0] => BitVec.truncate 32 r0 =
+           if publicKeyIsCanonicalPure pk = true then 1#32 else 0#32
+       | _ => False⌝ ∗ PublicKeyAt pkPtr dq pk)
+    (fun rb => by
+      dsimp only [publicKeyIsCanonicalSpec8k, publicKeyIsCanonicalSpec, ProofLib.Arm64.V5.aapcs64GprVals]
+      refine AtomSep.pure_sepConj_elim_left fun ⟨hx0, hbnd⟩ => ?_
+      exact AtomSep.pure_sepConj_intro_left ⟨by simp [hx0], hbnd⟩ (AtomSep.Entails.refl _))
+    (fun rb rb' => by
+      dsimp only [publicKeyIsCanonicalSpec8k, publicKeyIsCanonicalSpec, ProofLib.Arm64.V5.aapcs64GprVals]
+      exact AtomSep.Entails.refl _)
+    (fun xs hLen => isCanon_wp pkPtr dq pk xs hLen)
 
 /-- Symbol-addressed wrapper for `PublicKey::is_canonical` at `pl.symAddr publicKeyIsCanonicalSym`
 (`hplCanon.sym_22`). -/

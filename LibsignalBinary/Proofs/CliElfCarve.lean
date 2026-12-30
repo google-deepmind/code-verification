@@ -14,7 +14,7 @@ public import LibsignalBinary.Proofs.LinkBase
 public import LibsignalBinary.Proofs.Protocol.KeygenCodecsDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.KeygenCryptoDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.KeygenPlacement -- proof-setup: allow-public-import
-public import ProofLib.Process.StaticCarve
+public import ProofLib.Arm64.Process.StaticCarve
 public import GeneratedLean.LibsignalCliBinPlacement -- proof-setup: allow-public-import
 import GeneratedLean.RuntimeAtoms
 import GeneratedLean.CryptoAtoms

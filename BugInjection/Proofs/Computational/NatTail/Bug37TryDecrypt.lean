@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64 -- proof-setup: allow-public-import
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol -- proof-setup: allow-public-import
@@ -20,7 +20,7 @@ public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol3 -- proof-setup: allow-
 public import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.RatchetDefs -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Computational.NatTail.Bug37ConsumeMk -- proof-setup: allow-public-import
-import ProofLib.VDec
+import ProofLib.Arm64.VDec
 import LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout
 import LibsignalBinary.Proofs.Cli.HandshakeBase
 import LibsignalBinary.Proofs.Cli.HandshakeClone0

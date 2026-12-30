@@ -48,7 +48,8 @@ private def runAuthFgSim1Key (S : Setup) (P : Primitives) (A : AuthAdversary S) 
 
 private def pqxdhAuthFgPreImpl1KeyDh3 (targetIdx targetSpkIdx : ℕ)
     (optUsk optVsk : Option Bytes) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthFgCutoffState S) ProbComp) where
+  toFun
   | .initPrin u => liftAuthFgBase (pqxdhAuthImpl1Key S P (.initPrin u))
   | q => pqxdhAuthFgPreImpl false targetIdx targetSpkIdx optUsk optVsk S P q
 
@@ -201,10 +202,10 @@ private theorem evalDist_runAuthFgSim1Key_eq_preSample_dh3 {S : Setup}
       | _ => exact Or.inl (fun _ => rfl)
   rw [hU]
   have hNone : pqxdhAuthFgPreImpl1KeyDh3 sIdx bIdx none none S P = pqxdhAuthFgImpl1Key S P := by
-    funext q; cases q with
+    apply QueryImpl.ext; intro q; cases q with
     | initPrin _ => rfl
-    | _ => simpa [pqxdhAuthFgPreImpl1KeyDh3, pqxdhAuthFgImpl1Key] using
-        congrFun (pqxdhAuthFgPreImpl_none_none_eq (S := S) false sIdx bIdx P) _
+    | _ => simp [pqxdhAuthFgPreImpl1KeyDh3, pqxdhAuthFgImpl1Key,
+        pqxdhAuthFgPreImpl_none_none_eq (S := S) false sIdx bIdx P]
   rw [hNone]; simp only [pure_bind]
 
 private theorem pqxdhAuthFgPreImpl1KeyDh3_preserves_deadAuthDh3 {S : Setup} (P : Primitives)

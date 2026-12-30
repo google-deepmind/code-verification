@@ -47,7 +47,7 @@ derivation (`P.hkdfDerive96`). `.initPrin u` shares one sampled scalar across X2
 `.roQuery` evaluates `P.hkdfDerive96`, `.revealDhSecrets` returns `.noneResp`, and all other
 queries delegate to `pqxdhKeyIndImpl false S P`. -/
 def pqxdhKeyIndImpl1KeyReal (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .initPrin u => do
     let st ← get

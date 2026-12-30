@@ -47,7 +47,7 @@ set_option maxRecDepth 200000
 
 namespace BugInjection.Proofs.Computational.PrekeyReject.V3Witness
 
-open Arm64 (FS_SAFE_MAX_FILESIZE FsEntry FsPath)
+open Arm64 (FS_SAFE_MAX_FILESIZE FsEntry FsPath FsTree)
 open Arm64.Process (bytesOfString initFsState)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open CryptoGames.HMAC (keyToBytes32)
@@ -127,7 +127,7 @@ accepting downgraded v3 (`0x33`, `messageVersion = 3#8`) `PreKeySignalMessage` f
 fresh Bob PQXDH receive with `preKeyId = none` (skipping both `get_pre_key` and
 `remove_pre_key`). -/
 @[expose] def v3DecPrekeyDom
-    (entries : FsPath → Option FsEntry) (pm : PreKeySignalMessage)
+    (tree : FsTree) (pm : PreKeySignalMessage)
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
     (chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess : DirChanges)
@@ -144,44 +144,44 @@ fresh Bob PQXDH receive with `preKeyId = none` (skipping both `get_pre_key` and
   pm.message.ciphertext.length ≤ MAX_MALLOC_REQ ∧
   pm.message.ciphertext.length ≤ pm.serialized.length + 4096 ∧
   pm.messageVersion = 3#8 ∧
-  DirValidRead entries sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
-  DirValidRead entries identitiesDirBytes chIdPeers rName ∧
-  DirValidRead entries [] chIdOwn idKeyPairFileBytes ∧
-  DirValidRead entries [] chIdOwn regIdFileBytes ∧
-  DirValidRead entries signedPreKeysDirBytes chSpk (decimalBytes pm.signedPreKeyId.toNat) ∧
-  SpkFileBounded entries signedPreKeysDirBytes chSpk (decimalBytes pm.signedPreKeyId.toNat) ∧
+  DirValidRead tree sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
+  DirValidRead tree identitiesDirBytes chIdPeers rName ∧
+  DirValidRead tree [] chIdOwn idKeyPairFileBytes ∧
+  DirValidRead tree [] chIdOwn regIdFileBytes ∧
+  DirValidRead tree signedPreKeysDirBytes chSpk (decimalBytes pm.signedPreKeyId.toNat) ∧
+  SpkFileBounded tree.entries signedPreKeysDirBytes chSpk (decimalBytes pm.signedPreKeyId.toNat) ∧
   chIdPeers.length ≤ 64 ∧
   chKpkOt.length ≤ 64 ∧
   chKpkLr.length ≤ 64 ∧
   chOpk.length ≤ 64 ∧
   chSess.length ≤ 64 ∧
-  evalLoadSession cliStoresSpqrOps.sessDec entries chSess rName rDev = some none ∧
-  evalPeerIdentity entries chIdPeers rName = some none ∧
+  evalLoadSession cliStoresSpqrOps.sessDec tree.entries chSess rName rDev = some none ∧
+  evalPeerIdentity tree.entries chIdPeers rName = some none ∧
   synOpkProtocolOps.promoteMatchingBounded [] none ∧
   synOpkProtocolOps.promoteMatch [] none pm.messageVersion.toNat pm.baseKey.serialize =
     some (false, [], none) ∧
   (∃ spkRec ourSpkKp kp kpkRec kpkPub kpkSec ourIk ourIdSk bobSd0
       localRegId pt sd'' chKpkOt' chKpkLr' serBs,
-    evalGetSignedPreKey entries chSpk pm.signedPreKeyId = some spkRec ∧
+    evalGetSignedPreKey tree.entries chSpk pm.signedPreKeyId = some spkRec ∧
     curveKeyPairDecode spkRec.publicKey spkRec.privateKey = .ok ourSpkKp ∧
     pm.kyberPayload = some kp ∧
     kp.ciphertext.length < 2 ^ 58 ∧
     kp.ciphertext.length ≤ MAX_MALLOC_REQ ∧
-    DirValidRead entries oneTimeKyberDirBytes chKpkOt (decimalBytes kp.preKeyId.toNat) ∧
-    SpkFileBounded entries oneTimeKyberDirBytes chKpkOt (decimalBytes kp.preKeyId.toNat) ∧
-    DirValidRead entries lastResortKyberDirBytes chKpkLr (decimalBytes kp.preKeyId.toNat) ∧
-    SpkFileBounded entries lastResortKyberDirBytes chKpkLr (decimalBytes kp.preKeyId.toNat) ∧
-    DirValidRead entries lastResortKyberDirBytes chKpkLr
+    DirValidRead tree oneTimeKyberDirBytes chKpkOt (decimalBytes kp.preKeyId.toNat) ∧
+    SpkFileBounded tree.entries oneTimeKyberDirBytes chKpkOt (decimalBytes kp.preKeyId.toNat) ∧
+    DirValidRead tree lastResortKyberDirBytes chKpkLr (decimalBytes kp.preKeyId.toNat) ∧
+    SpkFileBounded tree.entries lastResortKyberDirBytes chKpkLr (decimalBytes kp.preKeyId.toNat) ∧
+    DirValidRead tree lastResortKyberDirBytes chKpkLr
       (decimalBytes kp.preKeyId.toNat ++ baseKeysSuffixBytes) ∧
-    evalGetKyberPreKey entries chKpkOt chKpkLr kp.preKeyId = some kpkRec ∧
+    evalGetKyberPreKey tree.entries chKpkOt chKpkLr kp.preKeyId = some kpkRec ∧
     kemKeyPairOpt kpkRec.publicKey kpkRec.privateKey = some (kpkPub, kpkSec) ∧
     Kyber1024DecapsTerminates kpkSec ∧
     pm.preKeyId = none ∧
-    evalGetIdentityKeyPair entries chIdOwn = some (ourIk, ourIdSk) ∧
+    evalGetIdentityKeyPair tree.entries chIdOwn = some (ourIk, ourIdSk) ∧
     synOpkProtocolOps.bobEval ourIk ourIdSk ourSpkKp pm.identityKey pm.baseKey kpkPub kpkSec
       kp.ciphertext none (isSameAccountBool ourIk lName pm.identityKey rName) ourSpkKp =
       .ok bobSd0 ∧
-    evalGetLocalRegId entries chIdOwn = some localRegId ∧
+    evalGetLocalRegId tree.entries chIdOwn = some localRegId ∧
     let bobSd := { bobSd0 with remoteRegistrationId := pm.registrationId
                                localRegistrationId := localRegId }
     (if bobSd.sessionVersion == 0#32 then 2#32 else bobSd.sessionVersion) =
@@ -192,7 +192,7 @@ fresh Bob PQXDH receive with `preKeyId = none` (skipping both `get_pre_key` and
     evalTryDecryptWithState realCrypto.F realPqxdhPrims.K synOpkProtocolOps
       bobSd pm.message .preKey rName (rDev.zeroExtend 32) lName (lDev.zeroExtend 32) tape =
       .ok (pt, sd'') ∧
-    evalMarkKyberUsed entries chKpkOt chKpkLr kp.preKeyId pm.signedPreKeyId pm.baseKey =
+    evalMarkKyberUsed tree.entries chKpkOt chKpkLr kp.preKeyId pm.signedPreKeyId pm.baseKey =
       (true, chKpkOt', chKpkLr') ∧
     cliStoresSpqrOps.sessSerBounded [] (some sd'') ∧
     cliStoresSpqrOps.sessEnc [] (some sd'') = some serBs)
@@ -343,7 +343,7 @@ theorem v3_recv_exec_and_ne :
     let inp := pqRecvInputs realPEParams prekeyStB (wirePrekey :: v3Body) 0#256
     let fs0 := initFsState (cliProcessInputs inp)
     let cmd := Cmd.recv (partyAddress prekeyStB.party.other)
-    cliExecPre (cliRunDom v3Hops) (cliRunEval v3Hops) cmd fs0.entries
+    cliExecPre (cliRunDom v3Hops) (cliRunEval v3Hops) cmd fs0.tree
       (keyToBytes32 0#256) (wirePrekey :: v3Body) ∧
     cliExecEval (cliRunEval v3Hops) cmd fs0 (keyToBytes32 0#256)
       (wirePrekey :: v3Body) ≠ .exited 1 [] (filesOf inp.files) := by
@@ -354,12 +354,16 @@ theorem v3_recv_exec_and_ne :
     (pqxdhPartyInSpecDomainFor_partyAddress_iff).mpr prekeyStB_in_domain
   have hlaws := cliProtocolFullLawsFor_holds
   have hcap : (wirePrekey :: v3Body).length ≤ stdinCapBytes := v3Body_stdin_cap
-  have hfs0_eq : fs0.entries = (initFsState (cliProcessInputs
+  have hfs0_tree_eq : fs0.tree = (initFsState (cliProcessInputs
       (pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) prekeyStB cmd []
-        (keyToBytes32 0#256) (wirePrekey :: v3Body)))).entries := by
+        (keyToBytes32 0#256) (wirePrekey :: v3Body)))).tree := by
     dsimp only [fs0, inp, cmd]
     rw [← pqRecvInputsFor_partyAddress]
     rfl
+  have hfs0_eq : fs0.entries = (initFsState (cliProcessInputs
+      (pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) prekeyStB cmd []
+        (keyToBytes32 0#256) (wirePrekey :: v3Body)))).entries :=
+    congrArg FsTree.entries hfs0_tree_eq
   set rName := bytesOfString (partyAddress .A).name
   set rDev := BitVec.ofNat 8 (partyAddress .A).device
   set lName := bytesOfString (partyAddress .B).name
@@ -468,7 +472,7 @@ theorem v3_recv_exec_and_ne :
     rw [hfs0_eq]; exact hstores.2.1
   have hreg_eq : evalGetLocalRegId fs0.entries [] = some meB.regId := by
     rw [hfs0_eq]; exact hstores.2.2.1
-  have hdom_pk : v3DecPrekeyDom fs0.entries v3Pm rName rDev lName lDev
+  have hdom_pk : v3DecPrekeyDom fs0.tree v3Pm rName rDev lName lDev
       [] [] [] [] [] [] [] (keyToBytes32 0#256) := by
     have hp_len (Q : CryptoGames.Party) :
         (bytesOfString (addrOfParty (partyAddress .A) (partyAddress .B) Q).name).length ≤ 8180 := by
@@ -488,15 +492,15 @@ theorem v3_recv_exec_and_ne :
       serviceIdParse_validCliName (validCliAddress_of_pair hpair .B),
       by omega, by omega, by omega, by omega, by omega, by omega, by omega,
       by decide,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.1 (partyAddress .A) (validCliAddress_of_pair hpair .A) [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.1 (partyAddress .A) (validCliAddress_of_pair hpair .A) [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸ hdvr.2.1 [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸ hdvr.2.2.1 [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸ hdvr.2.1 [] nofun,
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸ hdvr.2.2.1 [] nofun,
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.2.1 v3Pm.signedPreKeyId [] nofun,
-      by rw [hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.1 v3Pm.signedPreKeyId),
+      by rw [show fs0.tree.entries = fs0.entries from rfl, hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.1 v3Pm.signedPreKeyId),
       by decide, by decide, by decide, by decide, by decide,
       hload', hpeer',
       by rw [synOpkProtocolOps_promoteMatchingBounded]
@@ -520,13 +524,13 @@ theorem v3_recv_exec_and_ne :
       encodeRecordUnderExtras (fun _ => prekeyXB') prekeyGB',
       hspk_eq, curveKeyPairDecode_spkPriv, rfl,
       by dsimp only; omega, by dsimp only; omega,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.2.2.2.1 1#32 [] nofun,
-      by rw [hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.2.1 1#32 [] nofun),
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [show fs0.tree.entries = fs0.entries from rfl, hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.2.1 1#32 [] nofun),
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.2.2.2.2.1 1#32 [] nofun,
-      by rw [hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.2.2 1#32 [] rfl),
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [show fs0.tree.entries = fs0.entries from rfl, hfs0_eq]; exact (ext_spkFileBounded_nil _ _ _).mpr (hspk_b.2.2 1#32 [] rfl),
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.2.2.2.2.2 1#32 [] nofun,
       hkpk_eq, kemKeyPairOpt_klr, bug04KlrSec_terminates, rfl,
       hid_eq, hbob_ev_syn, hreg_eq, ?_, ?_, ?_, ?_, hmk_res, hser_bnd, hrec_enc⟩
@@ -562,11 +566,11 @@ theorem v3_recv_exec_and_ne :
     hpair hdom prekey_markKyberUsed_eq
     (Or.inr ⟨hnot_ot, klr', seen', hlr_eq, hcap_seen, hnot_mem, rfl⟩)
     nofun (by unfold FS_SAFE_MAX_FILESIZE; omega)
-  have hrun_dom : cliRunDom v3Hops fs0.entries (cmdToCallVal cmd rName rDev) {}
+  have hrun_dom : cliRunDom v3Hops fs0.tree (cmdToCallVal cmd rName rDev) {}
       (cmdEffInput cmd (wirePrekey :: v3Body)) (keyToBytes32 0#256) := by
     dsimp only [cliRunDom, cmdToCallVal, cmdEffInput, cmd, wirePrekey, v3Hops, mkSynOpkHops]
-    rw [hres_own]
-    refine ⟨by rw [hfs0_eq]; exact hdvr.1 [] nofun, fun pm' hpm' => ?_⟩
+    rw [show fs0.tree.entries = fs0.entries from rfl, hres_own]
+    refine ⟨by rw [hfs0_tree_eq]; exact hdvr.1 [] nofun, fun pm' hpm' => ?_⟩
     rw [v3Body_parse] at hpm'; injection hpm' with hEq; subst hEq; exact hdom_pk
   have hrun_ev : cliRunEval v3Hops fs0.entries (cmdToCallVal cmd rName rDev) {}
       (cmdEffInput cmd (wirePrekey :: v3Body)) (keyToBytes32 0#256) =
@@ -597,7 +601,7 @@ theorem v3_recv_exec_and_ne :
     (fun st' out hok => by
       rw [hrun_ev] at hok; injection hok with hp'
       rcases Prod.mk.inj hp' with ⟨rfl, _⟩
-      rw [hfs0_eq]; exact hcom_bug.1)
+      rw [hfs0_tree_eq]; exact hcom_bug.1)
   refine ⟨hpre, ?_⟩
   rw [hev, hrun_ev]
   intro h; cases h

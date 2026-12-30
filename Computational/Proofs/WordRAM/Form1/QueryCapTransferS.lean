@@ -35,7 +35,7 @@ variable {ι : Type} {T : OracleSpec ι} {k : ℕ} {ι' : Type} {spec' : OracleS
 @[expose] def capChalS (ps : Fin k → ι → Bool) (d : (i : ι) → T i)
     (implS : QueryImpl T (StateT σ (OracleComp spec'))) :
     QueryImpl T (StateT ((Fin k → ℕ) × σ) (OracleComp spec')) :=
-  fun i bs =>
+  QueryImpl.mk fun i bs =>
     if ∃ j, ps j i = true ∧ bs.1 j = 0 then pure (d i, bs)
     else (fun p => (p.1, (capDec ps i bs.1, p.2))) <$> (implS i).run bs.2
 

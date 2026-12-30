@@ -51,7 +51,7 @@ import Computational.Proofs.WordRAM.Session.OuterDFSimQPredDF
 import Computational.Proofs.WordRAM.Session.OuterDFSimSuppC
 import Computational.Proofs.WordRAM.Session.OuterDFSimSuppCCore
 import Computational.Proofs.WordRAM.Session.SessRestRegimeChalNatInv
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # `#52` `hStepQPred` and `DFChalNatInv` Step Assembly (`SimDelivForgeQPred52`)

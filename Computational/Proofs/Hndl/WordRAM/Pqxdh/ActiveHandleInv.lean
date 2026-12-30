@@ -441,7 +441,7 @@ private theorem mem_of_eFirstSlot_some {Γ : PCtx} {M_send : ℕ}
     (h : (eFirstSlot M_send revSlots ct).eval ρ = some sl) : sl ∈ revSlots.eval ρ := by
   unfold eFirstSlot at h; dsimp only [Expr.eval] at h
   exact List.mem_of_mem_take (mem_of_foldr_first (fun _ acc => by
-    cases acc <;> (try split_ifs) <;> simp) _ _ h)
+    cases acc <;> split_ifs <;> simp) _ _ h)
 
 private theorem mem_of_eFindPrfCache_some {Γ : PCtx} {M_sess : ℕ}
     {cache : HExpr Γ (.list prfCacheEntryT)} {bIdx sIdx : HExpr Γ .nat}
@@ -971,11 +971,11 @@ private theorem initiateCoreC_inv (hA : PrimAnsBounds A B isHon) (isOpk : Bool) 
   · have hPre' : bu.2.2.2.2.2.2.1.length = kyberPkLen ∧ vSendCnt st < activeMSend S b := by
       simp only [expr_eval_and, Bool.and_eq_true] at hPre
       have hLen := hPre.2.1.2.2.1; have hSend := hPre.2.2.1
-      simp only [Expr.eval, buPqspkB, ePbLen, pqOp, ActiveProgs.hv, HExt.wk,
-        envGet_zero, pqAtomicOps, AtomicPureOp.eval, decide_eq_true_eq] at hLen
-      simp only [Expr.eval, stSendCnt, stCtrs, stCtrl, ActiveProgs.hv, HExt.wk,
-        envGet_zero, envGet_succ, decide_eq_true_eq] at hSend
-      exact ⟨hLen, hSend⟩
+      dsimp only [Expr.eval, buPqspkB, ePbLen, pqOp, ActiveProgs.hv, HExt.wk,
+        envGet_zero, pqAtomicOps, AtomicPureOp.eval] at hLen
+      dsimp only [Expr.eval, stSendCnt, stCtrs, stCtrl, ActiveProgs.hv, HExt.wk,
+        envGet_zero, envGet_succ] at hSend
+      exact ⟨of_decide_eq_true hLen, of_decide_eq_true hSend⟩
     rcases mem_gsupp_caseOptV hv with ⟨_, hv⟩ | ⟨uPair, hFU, hv⟩
     · exact ret_none_inv hv hSt hOn
     · have hUMem : uPair ∈ vPrins st := mem_of_findB_some hFU
@@ -1086,10 +1086,9 @@ private theorem acceptCoreC_inv (hA : PrimAnsBounds A B isHon) (isOpk : Bool) {q
         vRecvCnt st < activeMRecv S b := by
       simp only [expr_eval_and, Bool.and_eq_true] at hPre
       have h1 := hPre.1.2.2.2.2.1; have h2 := hPre.1.2.2.2.2.2.1; have h3 := hPre.1.2.2.2.2.2.2
-      simp only [Expr.eval, hdEkAPk, hdKemCt, stRecvCnt, stCtrs, stCtrl, ePbLen, pqOp,
-        ActiveProgs.hv, HExt.wk, envGet_zero, envGet_succ, pqAtomicOps, AtomicPureOp.eval,
-        decide_eq_true_eq] at h1 h2 h3
-      exact ⟨h1, h2, h3⟩
+      dsimp only [Expr.eval, hdEkAPk, hdKemCt, stRecvCnt, stCtrs, stCtrl, ePbLen, pqOp,
+        ActiveProgs.hv, HExt.wk, envGet_zero, envGet_succ, pqAtomicOps, AtomicPureOp.eval] at h1 h2 h3
+      exact ⟨of_decide_eq_true h1, of_decide_eq_true h2, of_decide_eq_true h3⟩
     clear hPre
     obtain ⟨ikAP8, hIkP8, hv7⟩ := mem_gsupp_bindV hv6; clear hv6
     have hIkP8B := hA.pow8 _ ikAP8 (mem_gsupp_query hIkP8); clear hIkP8

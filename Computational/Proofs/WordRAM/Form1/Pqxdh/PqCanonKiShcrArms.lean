@@ -233,7 +233,8 @@ private theorem kiRawHonestAns_of_primAnsHonest {w : ℕ} (hw0 : 0 < w) (pt : PT
   cases pt with
   | isCanonical | sigVerify _ => trivial
   | _ =>
-    simp [kiPrWS, pqAuthPrimWireSecW, primImpl] at ha
+    simp [kiPrWS, pqAuthPrimWireSecW, WireIso.WireSec.reSamp, SignalPqxdh.Costed.AuthPTag.enc,
+      PTag.enc, primImpl] at ha
     subst ha
     first
     | exact hP.x25519_len _ _ | exact hP.x25519Base_len _ | exact hP.pow8_len _

@@ -41,8 +41,11 @@ open Arm64
 /-- The loader's files fold (`Process.initFsState`). -/
 @[expose] def filesFold (files : List (String × List (BitVec 8))) (a : FsState) : FsState :=
   files.foldl (fun fs (p, bs) =>
-    (((FsPath.nonEmptyPrefixes (normalizePath p)).dropLast).foldl
-      (fun acc pref => acc.setEntry pref (some .dir)) fs).setFile p (some (.file bs))) a
+    let norm := normalizePath p
+    if norm.isEmpty then fs
+    else
+      (((FsPath.nonEmptyPrefixes norm).dropLast).foldl
+        (fun acc pref => acc.setEntry pref (some .dir)) fs).setEntry norm (some (.file bs))) a
 
 /-- The loader's directories fold (`Process.initFsState`). -/
 @[expose] def dirsFold (dirs : List String) (a : FsState) : FsState :=
@@ -51,6 +54,13 @@ open Arm64
 
 /-- A file system that holds no regular file (only directories). -/
 @[expose] def NoFiles (a : FsState) : Prop := ∀ q, fileOfEntry (a.entries q) = none
+
+/-- Well-formedness invariant on an inode-backed `FsTree`: every linked inode id is below
+`nextIno`, no two distinct paths share an inode (no hardlinks), and path keys are unique. -/
+@[expose] def FsTreeWf (t : FsTree) : Prop :=
+  (∀ kv ∈ t.names, kv.2 < t.nextIno) ∧
+  (∀ p q ino, (p, ino) ∈ t.names → (q, ino) ∈ t.names → p = q) ∧
+  (t.names.map Prod.fst).Nodup
 
 /-- Nonempty printable/NUL-free ASCII string (`0 < c.toNat < 128`), preserved losslessly by
 `bytesOfString` and C-string parsing. -/

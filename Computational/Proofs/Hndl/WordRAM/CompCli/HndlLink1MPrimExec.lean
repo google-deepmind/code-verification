@@ -602,7 +602,8 @@ theorem hmBoot_exec {ι : Type} {spec : OracleSpec ι}
           c1.data.regs regKiFuel = qFuel ∧ c1.data.regs regKiRem0 = cnt0 ∧
           c1.data.regs regKiRem1 = cnt1 ∧ c1.data.regs regKiSavePh = 0 := by
         refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-        · dsimp only [c1, hdr13]; hm_sval; try exact hMinEq _ ‹_›
+          (dsimp only [c1, hdr13]; hm_sval)
+        all_goals exact hMinEq _ ‹_›
       obtain ⟨hCZ, hJmpInitP⟩ := ProgAt.split_append hParts.2.2.2.2.1
       rw [List.length_append, copyWordsCode_length, zeroWordsCode_length] at hJmpInitP
       obtain ⟨hCopyP, hZeroP⟩ := ProgAt.split_append hCZ
@@ -1225,7 +1226,8 @@ theorem hmRQueryHandler_exec {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     obtain ⟨hOP67, hOL67, hStg67, hP67⟩ : c67.data.regs regOutPtr = c.data.regs regAPtr ∧
         c67.data.regs regOutLen = c.data.regs regALen ∧
         c67.data.regs regStage = hmPrimBufBase w ∧ c67.data.regs regPaused = 0 := by
-      refine ⟨?_, ?_, ?_, ?_⟩ <;> · dsimp only [c67, c63, c57, prep4]; hm_sval; try exact hInv.hZ
+      refine ⟨?_, ?_, ?_, ?_⟩ <;> (dsimp only [c67, c63, c57, prep4]; hm_sval)
+      exact hInv.hZ
     have hDivWF : c.data.regs regALen / w + 1 = wordsFor w (c.data.regs regALen + 1) := (wordsFor_succ hw0 _).symm
     have hDivLeWF : c.data.regs regALen / w ≤ wordsFor w (c.data.regs regALen) := wordsFor_ge hw0 _
     obtain ⟨c93, eWSL, hpc93, hStg93, hSB93, hMem93, hq93, hTc93, ht93, hFr93⟩ :=
@@ -1382,7 +1384,8 @@ theorem hmRQueryHandler_exec {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     obtain ⟨hT1D, hT2D, hSBD, hRCD⟩ : cD.data.regs regTmp1 = c.data.regs regAPtr ∧
         cD.data.regs regTmp2 = c.data.regs regAOut ∧ cD.data.regs regSrcB = c.data.regs regALen ∧
         cD.data.regs regRCaller = 1 := by
-      refine ⟨?_, ?_, ?_, ?_⟩ <;> · dsimp only [cD, c58, c57, fwd4]; hm_sval; try exact hInv.hO
+      refine ⟨?_, ?_, ?_, ?_⟩ <;> (dsimp only [cD, c58, c57, fwd4]; hm_sval)
+      exact hInv.hO
     have hInvD : HMGlobalInv w bankSize Q_L cD :=
       hInv.of_frame hFrD hm_inv_disj (hMD ▸ hInv.hMemFit)
         (fun x hx => (Finset.mem_insert.1 hx).elim (fun h => h ▸ hPtrIn8) (hInv.hTouched x)) rfl
@@ -1511,7 +1514,8 @@ theorem hmHdlExit_exec {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
   obtain ⟨hOP4, hOL4, hAL4, hT1_4⟩ : c4.data.regs regOutPtr = c.data.regs regAPtr ∧
       c4.data.regs regOutLen = c.data.regs regALen ∧
       c4.data.regs regALen = (BitCodec.encode kq).length ∧ c4.data.regs regTmp1 = 2 ^ 10 := by
-    refine ⟨?_, ?_, ?_, ?_⟩ <;> · dsimp only [c4, pre4]; hm_sval; try exact hSaveQL
+    refine ⟨?_, ?_, ?_, ?_⟩ <;> (dsimp only [c4, pre4]; hm_sval)
+    exact hSaveQL
   have hOutLenEq : c.data.regs regALen = out_R.length := by rw [← hUnpO, unpackWords_length hw0]
   have hMid : ∃ (c27 : HMCfg r_B) (ans_eff : KeyIndResponse),
       ramExec (spec := MPrimGA ℓ Pt + C) w p maxTime c4 =
@@ -1585,9 +1589,10 @@ theorem hmHdlExit_exec {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
       c33.data.regs regSaveOL = c27.data.regs regOutLen ∧ c33.data.regs regOutPtr = hmStageBase w ∧
       c33.data.regs regOutLen = (BitCodec.encode kq).length ∧
       c33.data.regs regStage = hmPrimBufBase w ∧ c33.data.regs regPaused = 1 := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-    · dsimp only [c33, pre6]; hm_sval
-      try first | rfl | exact (hFr27 _ hm_nm).trans hStg | exact (hFr27 _ hm_nm).trans hSaveQL | exact (hFr27 _ hm_nm).trans hInv.hO
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (dsimp only [c33, pre6]; hm_sval)
+    · exact (hFr27 _ hm_nm).trans hStg
+    · exact (hFr27 _ hm_nm).trans hSaveQL
+    · exact (hFr27 _ hm_nm).trans hInv.hO
   have hDivWF : (BitCodec.encode kq).length / w + 1 = wordsFor w ((BitCodec.encode kq).length + 1) := (wordsFor_succ hw0 _).symm
   obtain ⟨c59, eWSL, hpc59, hStg59, hSB59, hMem59, hq59, hTc59, ht59, hFr59⟩ :=
     wordShiftLeft1Code_exec (spec := MPrimGA ℓ Pt + C) (maxTime := maxTime) hw2 hWSL true c33 rfl
@@ -1817,7 +1822,8 @@ theorem hmAdvQHandler_mprim_exec {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     simpa [c', c3, RAMData.set, Function.update_of_ne hrg.2.2.1] using h1
   obtain ⟨hT1, hT2, hSB, hRC⟩ : c'.data.regs regTmp1 = c.data.regs regAPtr ∧ c'.data.regs regTmp2 = c.data.regs regAOut ∧
       c'.data.regs regSrcB = c.data.regs regALen ∧ c'.data.regs regRCaller = 0 := by
-    refine ⟨?_, ?_, ?_, ?_⟩ <;> · dsimp only [c', c3, cp4]; hm_sval; try exact hInv.hZ
+    refine ⟨?_, ?_, ?_, ?_⟩ <;> (dsimp only [c', c3, cp4]; hm_sval)
+    exact hInv.hZ
   exact ⟨c', ePre.trans eTail, rfl,
     hInv.of_frame hFrC' hm_inv_disj (hMC' ▸ hInv.hMemFit)
       (fun a ha => (Finset.mem_insert.1 ha).elim (fun h => by omega) (hInv.hTouched a)) rfl,
@@ -1959,9 +1965,11 @@ theorem hmAdvQHandler_ki_exec {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
         c14.data.regs regOutLen = (BitCodec.encode kq).length + 1 ∧
         c14.data.regs regKiFuel = c.data.regs regKiFuel - 1 ∧
         c14.data.regs regBSaveOut = c.data.regs regAOut ∧ c14.data.regs regBSaveRet = c.data.regs regRetIdx := by
-      refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;>
-      · dsimp only [c14, c12, c11, cp2]; hm_sval
-        try first | exact hFr10 _ hm_nm | exact (hFr10 _ hm_nm).trans hALen | rfl | exact hBO10 | exact hBR10
+      refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> (dsimp only [c14, c12, c11, cp2]; hm_sval)
+      · exact hFr10 _ hm_nm
+      · exact (hFr10 _ hm_nm).trans hALen
+      · exact hBO10
+      · exact hBR10
     have hKWF : wordsFor w (BitCodec.encode kq).length ≤ n_ki := le_trans (wordsFor_le_self w _) hkLen
     have hKDiv : (BitCodec.encode kq).length / w ≤ n_ki := le_trans (Nat.div_le_self _ _) hkLen
     have hPtrHiK : c.data.regs regAPtr + wordsFor w ((BitCodec.encode kq).length + 1) ≤ 4 * bankSz w := hALen ▸ hPtrHi
@@ -2279,6 +2287,11 @@ private theorem embedChalHndl_inr_eq {ℓ : ℕ} {Pt : Type} {ιC : Type} {C : O
         OracleComp (unifSpec + (MPrimGA ℓ Pt + C))
           ((MPrimGA ℓ Pt + C).Range (liftRQuery (ℓ := ℓ) (Pt := Pt) gq))) := by
   cases gq <;> exact (id_map _).symm
+
+private theorem restrictHonest_inr {ι : Type} {spec : OracleSpec ι}
+    (H : (q : spec.Domain) → spec.Range q → Prop) (q : spec.Domain) :
+    restrictHonest H (.inr q) =
+      Subtype.val <$> liftM ((unifSpec + specHonest spec H).query (.inr q)) := rfl
 
 /-- Preserve `HMGlobalInv` across a `detStep` of a relocated `R`-phase. -/
 private theorem hmRPhase_det_inv {r_B w bankSize Q_L r₀ : ℕ} {hr₀ : r₀ ≤ 20}
@@ -2916,7 +2929,7 @@ theorem hmRPhase_obs {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samplea
                 fun res => match res with | some (outBits, c₀') => contM outBits c₀' | none => dfltM)) := by
         rw [hRunQ]
         simp only [simulateQ_bind, simulateQ_spec_query, embedChalHndl_inr_eq,
-          restrictHonest, map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]; congr 1
+          restrictHonest_inr, map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]; congr 1
       rw [hRhsQ] at hQB0 hQB1 hQB2 ⊢; dsimp only at hRQ
       split_ifs at hRQ with hCap
       · exfalso; rw [hFrQ _ (by cases gq <;> exact hm_nm)] at hCap
@@ -2925,7 +2938,7 @@ theorem hmRPhase_obs {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samplea
         | inr _ => have := ((isQueryBoundP_query_bind_iff ..).1 hQB2).1.resolve_left (by simp [liftRQuery]); dsimp [hmRQueryCapReg] at hCap; omega
       obtain ⟨cont, eRQ, hCont⟩ := hRQ
       rw [eQStub, eRQ, simulateQ_bind, simulateQ_spec_query, map_bind]
-      simp only [restrictHonest, map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+      simp only [restrictHonest_inr, map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
       refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨aM, haM⟩ _ => ?_
       obtain ⟨hFitP, hFitOut, htNext, hOutBk, hHalts'⟩ :=
         hAns (unliftRResp gq aM) (shortAnsAt_unliftRResp gq aM (mprimChalHonest_shortAnsAt _ aM haM))

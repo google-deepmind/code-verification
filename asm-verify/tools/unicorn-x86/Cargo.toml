@@ -1,0 +1,12 @@
+[package]
+name = "unicorn-x86"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Thin typed x86-64 ISA oracle wrapper around `unicorn-engine` (`UC_ARCH_X86`,
+# `UC_MODE_64`) implementing `isa_oracle::x86::X86Oracle` (`[TEST ONLY]`).
+
+[dependencies]
+isa-oracle = { path = "../isa-oracle" }
+unicorn-engine = { version = "=2.1.3", default-features = false, features = ["arch_x86"] }

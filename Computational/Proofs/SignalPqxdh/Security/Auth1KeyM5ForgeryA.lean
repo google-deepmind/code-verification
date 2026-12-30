@@ -994,7 +994,7 @@ theorem simulateQ_runWithMuStep_gen {α : Type}
       (fun p => ((p.1, p.2.1), p.2.2)) <$>
         (simulateQ
           ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5MuAState S × CSt) ProbComp) +
-            (fun q => StateT.mk fun s =>
+            QueryImpl.mk (fun q => StateT.mk fun s =>
               (simulateQ cImpl (step q s.1)).run s.2 >>= fun z =>
                 pure (z.1.1, (z.1.2, z.2)))) oa).run (muSt, cst) := by
   induction oa using OracleComp.inductionOn generalizing muSt cst with
@@ -1319,9 +1319,8 @@ private theorem authM5SendStep_g4_eq_prepare {S : Setup} (P : Primitives)
     dsimp only; cases findHonestPrincipal P mst.hyb.base.principals bundle.ikB
     on_goal 2 => rename_i pp; rcases pp with ⟨_, ⟨_, _, _, _, corr⟩⟩; dsimp only; cases corr
     all_goals (
-      cases m0 != m1 <;> (
-        simp only [Bool.not_false, Bool.not_true, Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte, pure_bind]
-        try (
+      cases m0 != m1 <;>
+        simp only [Bool.not_false, Bool.not_true, Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte, pure_bind] <;> (
           cases (!koskBundleOk P mst.hyb.base.principals mst.hyb.base.spkBundles mst.hyb.base.opkEntries mst.hyb.base.advKeys bundle)
           swap; · simp only [↓reduceIte, pure_bind]
           simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc]
@@ -1335,7 +1334,7 @@ private theorem authM5SendStep_g4_eq_prepare {S : Setup} (P : Primitives)
           | some _ =>
             simp only [Option.isSome_none, Option.isSome_some, Bool.false_and, Bool.true_and,
               Bool.false_or, Bool.true_or, Bool.false_eq_true, ↓reduceIte]
-            try cases (checkBundleSpkHonIdeal P mst.hyb.base.principals mst.hyb.base.spkBundles bundle &&
+            cases (checkBundleSpkHonIdeal P mst.hyb.base.principals mst.hyb.base.spkBundles bundle &&
               (checkBundleProvenanceExact P mst.hyb.base.principals mst.hyb.base.spkBundles
                 mst.hyb.base.opkEntries bundle).2.2)
             all_goals (
@@ -1346,8 +1345,8 @@ private theorem authM5SendStep_g4_eq_prepare {S : Setup} (P : Primitives)
               cases P.spqrInitSend _ _ with
               | none => rfl
               | some _ =>
-                dsimp only; try (refine bind_congr fun _ => ?_); try simp only [pure_bind]
-                rw [finishAuthM5SendNoP_eq P]))))
+                dsimp only; try (refine bind_congr fun _ => ?_)
+                rw [finishAuthM5SendNoP_eq P])))
 
 private theorem authM5MonAStep_recv_eq_prepare {S : Setup} (P : Primitives)
     (q : AuthQuery S) (mSt : AuthM5MonAState S)
@@ -1578,7 +1577,7 @@ private theorem evalDist_monA_eq_aeadMuIntCtxtExp (S : Setup) (P : Primitives)
   simp only [simulateQ_pure, StateT.run_pure, pure_bind]
   have hCpl := Cpl_simulateQ
     ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5MuAState S × AeadMuIntState) ProbComp) +
-      (fun q => StateT.mk fun s =>
+      QueryImpl.mk (fun q => StateT.mk fun s =>
         (simulateQ (haMuFull P) (stepAuthM5MuAPrim S q s.1)).run s.2 >>= fun z =>
           pure (z.1.1, (z.1.2, z.2))))
     ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5MonAState S) ProbComp) +

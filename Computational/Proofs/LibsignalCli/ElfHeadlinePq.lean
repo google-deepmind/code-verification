@@ -43,6 +43,7 @@ public import Computational.Proofs.WordRAM.Form1.Cli.Link -- proof-setup: allow-
 public import Computational.Proofs.WordRAM.Form1.Cli.LinkDecomp -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Cli.AbstractBridge -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.Keygen.AbstractBridgeKeygen -- proof-setup: allow-public-import
+public import Computational.Proofs.Hndl.CompCli.KeygenHndlAbstractBridge -- proof-setup: allow-public-import
 
 public section
 
@@ -321,6 +322,16 @@ theorem libsignal_cli_pq_secure_random_oracle_hkdf_proof
     CryptoVerification.LibsignalCli.Readable.CliSecureRandomOracleHkdf cliElfBytes :=
   Computational.Proofs.WordRAM.Abstract.ReadableHeadlineProofs.cli_secure_random_oracle_hkdf_of_correct_and_secure
     libsignal_cli_pq_binary_correct_proof (libsignal_cli_pq_secure_elf_binary_proof hLinks)
+
+/-- Proof wrapper for promoted Theorem 2c (`CliSecurePostQuantumHndl cliElfBytes`) in `Main.lean`
+(`CliKeygenHndlAbstractLinks` is passed from `KeygenHndlLinks` at the theorem site so
+`ElfHeadlinePq` stays outside the Word-RAM HNDL closer cone). -/
+theorem libsignal_cli_pq_secure_post_quantum_hndl_proof
+    (hLinks : ∀ (S : SignalPqxdh.Setup) (ℓ : ℕ),
+      Computational.Proofs.Hndl.CompCli.KeygenHndlAbstractBridge.CliKeygenHndlAbstractLinks S ℓ) :
+    CryptoVerification.LibsignalCli.Readable.CliSecurePostQuantumHndl cliElfBytes :=
+  Computational.Proofs.Hndl.CompCli.KeygenHndlAbstractBridge.cliSecurePostQuantumHndl_of_binaryCorrect_and_links
+    libsignal_cli_pq_binary_correct_proof hLinks
 
 /-- Proof wrapper for promoted Clause 1 concrete `T_A = 2 ^ 64` benchmark corollary
 (`CliBinaryBenchmarkClause1 cliElfBytes`) in `Main.lean`. -/

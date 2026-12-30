@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib.Object.StaticTypes
-public import ProofLib.ABI.RodataReloc
+public import ProofLib.Arm64.Object.StaticTypes
+public import ProofLib.Arm64.ABI.RodataReloc
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
 public import VerifiedLibraries.MuslRust

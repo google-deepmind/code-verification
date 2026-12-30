@@ -17,7 +17,7 @@ import Computational.Proofs.WordRAM.Form1.AdvTransfer
 import Computational.Proofs.WordRAM.Form1.QueryCapTransfer
 import Computational.Proofs.WordRAM.Session.FsQueryCaps
 import Computational.Proofs.WordRAM.Session.WireTransport
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # `WFit` & reachable-query (`Q` / `QT`) FS simulation and `MapsCongr.FsAgreeW` (`FsSimW`, SC2)
@@ -219,7 +219,7 @@ private theorem totalQueries_zero {S : Sig} {O : Ops S} {ι κ : Type} {T : Orac
 private theorem simulateQ_inl_eq_liftM {ιW : Type} (W : OracleSpec ιW) {α : Type}
     (p : ProbComp α) :
     simulateQ
-      (fun n => (liftM ((unifSpec + W).query (.inl n)) :
+      (QueryImpl.mk fun n => (liftM ((unifSpec + W).query (.inl n)) :
         OracleComp (unifSpec + W) (unifSpec.Range n)) : QueryImpl unifSpec _) p =
       (liftM p : OracleComp (unifSpec + W) α) := by
   induction p using OracleComp.inductionOn with
@@ -1091,7 +1091,9 @@ theorem FsAdv1SimW.advEqW {P : SessPrimArgs ℓ Pt} {ιW κ : Type} {W : OracleS
   have hdeq : AdvEqW WFit ((reSampR f R).eval (fun _ => X) ()) (R.eval (fun _ => X) ()) := by
     apply AdvEq.toAdvEqW
     unfold AdvEq
-    rw [← hCoin]
+    have hCoinImpl : (QueryImpl.mk fun n => I.fwdU n) = advCoin W :=
+      QueryImpl.ext (congrFun hCoin)
+    rw [← hCoinImpl]
     exact eval_reSampR f hf R (fun _ => X) ()
   intro σ impl Inv hc hFit s₀ hs₀
   have hTeq : cd.compile ℓ Pt P.C P.encT w (reSampR f R) =
@@ -1322,7 +1324,9 @@ theorem FsAdv2SimW.advEqW {P : SessPrimArgs ℓ Pt} {ιW κ : Type} {W : OracleS
       (evalTwoStage1 R qF false (fun _ => X) ()) := by
     apply AdvEq.toAdvEqW
     unfold AdvEq
-    rw [← hCoin]
+    have hCoinImpl : (QueryImpl.mk fun n => I.fwdU n) = advCoin W :=
+      QueryImpl.ext (congrFun hCoin)
+    rw [← hCoinImpl]
     exact evalTwoStage1_reSampR2 f hf R qF false (fun _ => X) ()
   intro σ impl Inv hc hFit s₀ hs₀
   have hTeq : cd.compile ℓ Pt P.C P.encT w (reSampR2 f R) =

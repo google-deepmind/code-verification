@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsProtocol -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr -- proof-setup: allow-public-import
@@ -27,12 +27,12 @@ import LibsignalBinary.Proofs.Cli.ExtDepsProtocolLayout
 import LibsignalBinary.Proofs.Cli.ExtDepsProtocol1
 import LibsignalBinary.Proofs.Cli.ExtDepsProtocol3
 import LibsignalBinary.Proofs.Cli.RatchetClone0
+import LibsignalBinary.Proofs.Cli.RatchetDecrypt1
 import LibsignalBinary.Proofs.Cli.RatchetDrop1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
-import LibsignalBinary.Proofs.Cli.HandshakeInitiate1
-import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2
+import LibsignalBinary.Proofs.Cli.RatchetEncrypt4
 import BugInjection.Proofs.Computational.NatTail.InitiateHelpers
 
 /-!
@@ -112,18 +112,16 @@ open LibsignalBinary.Proofs.Cli.RatchetEncrypt3 (
   readSlice_zero_leBytes128_pair word128OfBytesLE_leBytes128_pair_0
   word128OfBytesLE_leBytes128_pair_16 ptsToU128_pair_eq reaches_apply_sub
 )
+open LibsignalBinary.Proofs.Cli.RatchetDecrypt1 (sepImp_mp_swap)
+open LibsignalBinary.Proofs.Cli.RatchetEncrypt4 (reaches_pers_extract)
 open LibsignalBinary.Proofs.Cli.HandshakeInitiate0 (
   initKeyPairFromRaw32 initKemCoins initKemCoins_length initBuildSecrets initSpqrParams
   coinsFillUninitDropSpec_frameX16 coinsFillUninitDropSpec_frameX30 clampScalar_toList_eq
   InitiateLocals mallocPhysCost_le_of_le_1600 mallocSlotsCost_le_32
 )
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate1 (
-  regs_eq_of_fields simdCsEq_of_cs reaches_pers_extract reaches_clean_ctx sepImp_mp_swap
-)
 open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b (
   drop_min_length_eq clampScalarBytes_split32 InitiateParams75c
 )
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2 (reaches_mono_pre')
 open BugInjection.Proofs.Computational.NatTail.InitiateHelpers (
   InitiateWakerSlotsAt memcpy_uninit_ctx_ok coins_fill_uninit_drop_ctx_ok
   cst8_off48_u64_of_ro drawWord npAfter coins4StepSpec_frameX16 coins4StepSpec_frameX30
@@ -135,6 +133,7 @@ open BugInjection.Proofs.Computational.NatTail.InitiateHelpers (
 )
 open BugInjection.Proofs.Computational.NatTail.Bug34Initiate1a (
   bug34InitiateAtom bug34Cst8Off48Atom bug34WakerVtAtom Bug34InitPlacement Bug34InitCtx
+  regs_eq_of_fields simdCsEq_of_cs reaches_clean_ctx reaches_mono_pre'
 )
 
 attribute [local simp]

@@ -413,7 +413,8 @@ open Classical in
 private noncomputable def dslLoopImpl (Q_in : G.Domain → Prop)
     (R : CostedReduction O I G Cd .unit .unit .bool .bool)
     {σ : Type} (impl : QueryImpl (unifSpec + W) (StateT σ ProbComp)) :
-    QueryImpl (unifSpec + G) (StateT (DslState R.σ.denote σ) ProbComp)
+    QueryImpl (unifSpec + G) (StateT (DslState R.σ.denote σ) ProbComp) where
+  toFun
   | .inl u => fun
       | .halted overFuel bad b sR s =>
           (fun v => (v, .halted overFuel bad b sR s)) <$> ($[0..u] : ProbComp (Fin (u + 1)))
@@ -660,7 +661,7 @@ theorem dsl_congrW_and_no_badG {S : Sig} {O : Ops S} {ιW κ : Type} {W : Oracle
     obtain ⟨q', hq', hqq'⟩ := hmemL
     have hfst : q.1.1 = q'.1.1 := ((by simpa using hqq'.symm : q.1.1 = q'.1.1 ∧ q.1.2 = q'.1.2 ∧ q.2 = q'.2)).1
     let stepG : QueryImpl (unifSpec + G) (StateT (R.σ.denote × σ) ProbComp) :=
-      fun qy ⟨sR', s'⟩ =>
+      QueryImpl.mk fun qy ⟨sR', s'⟩ =>
         (fun p : ((unifSpec + G).Range qy × R.σ.denote) × σ => (p.1.1, (p.1.2, p.2))) <$>
           (simulateQ impl ((R.impl qy).run sR')).run s'
     have hStepEq : ∀ (oa : OracleComp (unifSpec + G) Bool) (sR' : R.σ.denote) (s' : σ),
@@ -1006,7 +1007,7 @@ private theorem support_simulateQ_liftM_probComp'
       ∀ q ∈ support ((simulateQ impl (liftM oa : OracleComp (unifSpec + W) α)).run s),
         q.1 ∈ support (liftM oa : OracleComp (unifSpec + W) α) ∧ Inv q.2 := by
   have hSim : ∀ (p : ProbComp α),
-      simulateQ (fun n => (liftM ((unifSpec + W).query (.inl n)) :
+      simulateQ (QueryImpl.mk fun n => (liftM ((unifSpec + W).query (.inl n)) :
         OracleComp (unifSpec + W) (unifSpec.Range n)) : QueryImpl unifSpec _) p = liftM p := fun p => by
     induction p using OracleComp.inductionOn with
     | pure _ => simp

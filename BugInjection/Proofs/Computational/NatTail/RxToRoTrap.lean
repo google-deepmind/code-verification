@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import ProofLib.Process.StaticCarve
+public import ProofLib.Arm64
+public import ProofLib.Arm64.Process.StaticCarve
 public import BugInjection.Proofs.Computational.Tier1b.StripExecAvoid
 
 /-!
@@ -36,7 +36,8 @@ open AtomSep (addrRangeDom memPool)
 open AtomSep.Process (staticRangeDom)
 open BugInjection.Proofs.Computational.Tier1b.StripExecAvoid (
   RxWordAt except_ite_err_ok inRange loadCellAt_append regionAlignedValid_of_mem
-  rxWordAt_of_steps step_of_b_word step_of_mov_word step_preserves_rx_cell steps_trans
+  rxWordAt_of_steps step_of_b_word step_of_mov_word step_preserves_rx_cell
+  steps_preserves_rx_icache steps_trans
   stripExecCell stripExecElfImage stripExecElfImage_loadState_of_wf
   stripExecElfImage_wellFormed stripExecMem stripExecPerm stripExecState
   stripExec_runsTo_inv
@@ -108,7 +109,7 @@ theorem processRunsTo_ro_transfer {S : BitVec 64 → Bool} {onExit : ProcessOutc
     (fun s s' hstep h a hs => by
       have hc := step_preserves_rx_cell hstep (h a hs)
       unfold Mem.perm; rw [hc]; exact h a hs)
-    hall0 hpr
+    hall0 hpr (fun a hs => by dsimp only; rw [hall0 a hs]; rfl)
   exact ⟨hruns, fun u hu hru => by simpa using (havoid u hu hru).2 0 (by decide)⟩
 
 /-! ## 3. Frozen Thunk Stepping (`mov` and `b`) -/
@@ -136,6 +137,19 @@ private theorem rxWordAt_of_leBytes32 {m : Memory} {pc : BitVec 64} {w : BitVec 
       · simp [h8, show ¬(i - 8 < 8) by omega, show ¬(i - 8 - 8 < 8) by omega,
           show i - 8 - 8 - 8 < 8 by omega, show 24 + (i - 8 - 8 - 8) = i by omega]
 
+private theorem allIcacheSynced4_of_steps_rx {s0 u : State} {pc : BitVec 64}
+    (hsteps : Steps Program.pureMem s0 u)
+    (hrx : ∀ k < 4, s0.mem.perm (pc + BitVec.ofNat 64 k) = some Perm.rx)
+    (hic : ∀ a, s0.icache a = .synced) :
+    u.allIcacheSynced pc 4 = true := by
+  have hk : ∀ k < 4, u.icache (pc + BitVec.ofNat 64 k) = .synced := fun k hk =>
+    steps_preserves_rx_icache hsteps (hrx k hk) (hic _)
+  have h0 : u.icache pc = .synced := by simpa using hk 0 (by decide)
+  have h1 : u.icache (pc + 1#64) = .synced := hk 1 (by decide)
+  have h2 : u.icache (pc + 2#64) = .synced := hk 2 (by decide)
+  have h3 : u.icache (pc + 3#64) = .synced := hk 3 (by decide)
+  simp [CpuState.allIcacheSynced, h0, h1, h2, h3]
+
 /-- Step reachability across a frozen 64-bit register `mov rd, rm` (`orr rd, xzr, rm`)
 word, advancing `pc` by `4` while keeping `.status = .Running`. -/
 theorem steps_of_frozen_mov {s0 u : State} {pc : BitVec 64} {w : BitVec 32} {rd rm : Reg}
@@ -144,10 +158,17 @@ theorem steps_of_frozen_mov {s0 u : State} {pc : BitVec 64} {w : BitVec 32} {rd 
     (hbytes : ∀ k < 4,
       s0.mem.perm (pc + BitVec.ofNat 64 k) = some Perm.rx ∧
       s0.mem.read8 (pc + BitVec.ofNat 64 k) = (leBytes32 w)[k]!)
-    (hdec : decode w = some (.logicalShift .W64 .ORR rd .xzr rm .LSL 0)) :
+    (hdec : decode w = some (.logicalShift .W64 .ORR rd .xzr rm .LSL 0))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a)) :
     ∃ u', Steps Program.pureMem s0 u' ∧ u'.status = .Running ∧ u'.pc = pc + 4#64 := by
   have hrx := hpc ▸ rxWordAt_of_steps hsteps (rxWordAt_of_leBytes32 hal hbytes)
-  obtain ⟨u', hst, hru', hpc', _⟩ := step_of_mov_word hrun hrx hdec
+  have hic := hpc ▸ allIcacheSynced4_of_steps_rx hsteps (fun k hk => (hbytes k hk).1) hicache
+  obtain ⟨u', hst, hru', hpc', _⟩ := step_of_mov_word hrun hrx hdec hic
   exact ⟨u', steps_trans hsteps (Steps.step hst (Steps.refl _)), hru', hpc ▸ hpc'⟩
 
 /-- Step reachability across a frozen unconditional branch `b off` word, jumping to
@@ -158,10 +179,17 @@ theorem steps_of_frozen_branch {s0 u : State} {pc off : BitVec 64} {w : BitVec 3
     (hbytes : ∀ k < 4,
       s0.mem.perm (pc + BitVec.ofNat 64 k) = some Perm.rx ∧
       s0.mem.read8 (pc + BitVec.ofNat 64 k) = (leBytes32 w)[k]!)
-    (hdec : decode w = some (.b off)) :
+    (hdec : decode w = some (.b off))
+    (hicache : ∀ a, s0.icache a = .synced := by
+      first
+      | (intro _; rfl)
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
+      | (intro a; exact congrFun (by with_reducible assumption) a)) :
     ∃ u', Steps Program.pureMem s0 u' ∧ u'.status = .Running ∧ u'.pc = pc + off := by
   have hrx := hpc ▸ rxWordAt_of_steps hsteps (rxWordAt_of_leBytes32 hal hbytes)
-  obtain ⟨u', hst, hru', hpc'⟩ := step_of_b_word hrun hrx hdec
+  have hic := hpc ▸ allIcacheSynced4_of_steps_rx hsteps (fun k hk => (hbytes k hk).1) hicache
+  obtain ⟨u', hst, hru', hpc'⟩ := step_of_b_word hrun hrx hdec hic
   exact ⟨u', steps_trans hsteps (Steps.step hst (Steps.refl _)), hru', hpc ▸ hpc'⟩
 
 /-! ## 4. `ElfImage` Segment Masking `maskElfRo` & Segment-Range `memPool` Equality -/

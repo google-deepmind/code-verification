@@ -78,16 +78,16 @@ def nativeGameCodec {ι : Type} {G : OracleSpec ι} [BitCodec G.Domain]
 
 /-- Route the reduction's coins to `unifSpec` and its wire queries unchanged to `W`. -/
 def unifBridge {ι : Type} (W : OracleSpec ι) : TargetWireBridge W (unifSpec + W) where
-  fwdUnif u := (query (spec := unifSpec + W) (.inl u) : OracleComp (unifSpec + W) (unifSpec.Range u))
-  fwdChal q := (query (spec := unifSpec + W) (.inr q) : OracleComp (unifSpec + W) (W.Range q))
+  fwdUnif := QueryImpl.mk fun u => (query (spec := unifSpec + W) (.inl u) : OracleComp (unifSpec + W) (unifSpec.Range u))
+  fwdChal := QueryImpl.mk fun q => (query (spec := unifSpec + W) (.inr q) : OracleComp (unifSpec + W) (W.Range q))
 
 /-- As `unifBridge`, but a wire query whose encoding exceeds `n` bits is not forwarded: it is
 answered by the statement-fixed default `dflt q`. Used to make the composed adversary's queries fit
 the wire bound `n` without changing the reduction's view of short queries. -/
 def fitBridge {ι : Type} (W : OracleSpec ι) [BitCodec W.Domain] (n : Nat)
     (dflt : (q : W.Domain) → W.Range q) : TargetWireBridge W (unifSpec + W) where
-  fwdUnif u := (query (spec := unifSpec + W) (.inl u) : OracleComp (unifSpec + W) (unifSpec.Range u))
-  fwdChal q :=
+  fwdUnif := QueryImpl.mk fun u => (query (spec := unifSpec + W) (.inl u) : OracleComp (unifSpec + W) (unifSpec.Range u))
+  fwdChal := QueryImpl.mk fun q =>
     if (BitCodec.encode q).length ≤ n then
       (query (spec := unifSpec + W) (.inr q) : OracleComp (unifSpec + W) (W.Range q))
     else pure (dflt q)
@@ -96,9 +96,9 @@ def fitBridge {ι : Type} (W : OracleSpec ι) [BitCodec W.Domain] (n : Nat)
 native specs of the shape `(unifSpec + W₁) + W₂` (for example `PrimBaseSpec + challenger`). -/
 def unifAssocBridge {ι₁ ι₂ : Type} (W₁ : OracleSpec ι₁) (W₂ : OracleSpec ι₂) :
     TargetWireBridge (W₁ + W₂) ((unifSpec + W₁) + W₂) where
-  fwdUnif u := (query (spec := (unifSpec + W₁) + W₂) (.inl (.inl u)) :
+  fwdUnif := QueryImpl.mk fun u => (query (spec := (unifSpec + W₁) + W₂) (.inl (.inl u)) :
     OracleComp ((unifSpec + W₁) + W₂) (unifSpec.Range u))
-  fwdChal
+  fwdChal := QueryImpl.mk fun
     | .inl q => (query (spec := (unifSpec + W₁) + W₂) (.inl (.inr q)) :
         OracleComp ((unifSpec + W₁) + W₂) (W₁.Range q))
     | .inr q => (query (spec := (unifSpec + W₁) + W₂) (.inr q) :

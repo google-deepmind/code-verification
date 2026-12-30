@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64 -- proof-setup: allow-public-import
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import VerifiedLibraries.RustStd -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
@@ -23,6 +23,9 @@ public import LibsignalBinary.Proofs.Cli.StoresDrop1 -- proof-setup: allow-publi
 import VerifiedLibraries.MuslRust
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Protocol.Placement
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.CliV5RtTryDecryptRecDecomp
+import GeneratedLean.VDec.CliV5RtOptMapKyberDecomp
 
 /-!
 # Ratchet Uninit/Dealloc Helpers, `closure#0`, & `Option::map<KyberPayload>` (`Cli.RatchetDrop1`)
@@ -244,20 +247,68 @@ theorem closure0_atom_rd_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl) :
     AbiCallOk onExit (pl.atomAddr closure0Atom.id) ctx closure0Spec := by
   have hcode : ctx ⊢ CodeAtomLoaded closure0Atom pl := rd_ctx_closure0_code hctx
-  apply AbiCallOk.of_exact_stack
-  intro rb0 _hsp0
-  dsimp only [closure0Spec]
-  have hdup : ctx ⊢ ctx ∗ ptsToU64 (pl.symAddr maxLogLevelFilterSym) .discarded 0#64 :=
-    Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono_right ctx hlog)
-  refine Reaches.mono_pre (Entails.trans (sepConj_mono_left _ hdup) (by rw [sepConj_assoc]; exact Entails.rfl)) ?_
-  sym_stack_alloc 384
-  sym_steps to 0x2c
-  sym_branch _hblo
-  sym_steps
-  sym_stack_free
-  refine Reaches.mono_pre
-    (sepConj_mono_right _ (sepConj_mono_right _ (AtomSep.sepConj_elim_left _ _))) ?_
-  sym_ret
+  have hchk :
+      closure0Atom.relocs.all (fun r =>
+        !(r.kind == .call26 || r.kind == .jump26) ||
+        !(GeneratedLean.VDec.CliV5RtTryDecryptRecDecomp.cliRtTryDecryptRec_hints.blocks.any (fun b =>
+          !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4)))) = true := by
+    decide +kernel
+  have hven_emp :
+      emp ⊢ ProofLib.Arm64.V4.AtomLiveVeneersLoaded closure0Atom
+        GeneratedLean.VDec.CliV5RtTryDecryptRecDecomp.cliRtTryDecryptRec_hints pl :=
+    ProofLib.Arm64.V4.atomLiveVeneersLoaded_of_relocs fun r hr hk hl => by
+      exfalso
+      have h1 := List.all_eq_true.mp hchk r hr
+      rcases hl with ⟨b, hb, hdead, hlo, hhi⟩
+      have h2 : GeneratedLean.VDec.CliV5RtTryDecryptRecDecomp.cliRtTryDecryptRec_hints.blocks.any
+          (fun b => !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4)) = true :=
+        List.any_eq_true.mpr ⟨b, hb, by simp [hdead, hlo, hhi]⟩
+      rcases hk with hk | hk <;> simp [hk, h2] at h1
+  have hven :
+      ctx ⊢ ProofLib.Arm64.V4.AtomLiveVeneersLoaded closure0Atom
+        GeneratedLean.VDec.CliV5RtTryDecryptRecDecomp.cliRtTryDecryptRec_hints pl :=
+    Entails.trans (Entails.of_eq (AtomSep.sepConj_emp ctx).symm)
+      (Entails.trans (AtomSep.sepConj_elim_right ctx emp) hven_emp)
+  have hraw :=
+    ProofLib.Arm64.V5.abiCallOk_of_midFn_ext_raw (onExit := onExit) (ctx := ctx)
+      (ccTable := GeneratedLean.VDec.CliV5RtTryDecryptRecDecomp.cliRtTryDecryptRec_ccTable)
+      (flavor := .sysv)
+      (entryAddr := pl.atomAddr closure0Atom.id)
+      (spec := { cc := 0, pre := fun _ => emp, post := fun _ _ => emp })
+      1 0 GeneratedLean.VDec.CliV5RtTryDecryptRecDecomp.cliRtTryDecryptRec_l2 []
+      (GeneratedLean.VDec.CliV5RtTryDecryptRecDecomp.cliRtTryDecryptRec_hints.frameSize +
+        GeneratedLean.VDec.CliV5RtTryDecryptRecDecomp.cliRtTryDecryptRec_hints.maxCalleeStack)
+      (fun _ => pl.symAddr maxLogLevelFilterSym)
+      (fun envCtx hSym _ _ _ =>
+        GeneratedLean.VDec.CliV5RtTryDecryptRecDecomp.cliRtTryDecryptRec_lowerSoundWith_liveVeneers
+          onExit pl ctx envCtx hcode hven (by
+            intro d hd
+            simp [GeneratedLean.VDec.CliV5RtTryDecryptRecDecomp.cliRtTryDecryptRec_hints] at hd
+            subst hd
+            simp [hSym, ProofLib.Arm64.V5.Arm64ExtCallee.symAddrOf, maxLogLevelFilterSym]))
+      (fun args => by
+        open ProofLib.V4 ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V5 in
+        have hdup : ctx ⊢ ctx ∗ ctx := by
+          have hp := AtomSep.pers_dup_box ctx
+          rw [AtomSep.pers_eq_self] at hp
+          exact Entails.of_eq hp
+        have hlog' : (ctx ∗ emp) ⊢ ctx ∗ MaxLogOffCtx pl :=
+          Entails.trans (AtomSep.sepConj_elim_left ctx emp)
+            (Entails.trans hdup (AtomSep.sepConj_mono_right ctx hlog))
+        refine Entails.trans hlog' ?_
+        dsimp only [MaxLogOffCtx]
+        prog_inline
+        intro ab _
+        prog_alloca_split (ab 0) into [8, 8, 8, 296]
+        prog_steps
+        prog_term
+        prog_steps
+        prog_reclaim)
+      (hEntryCc := by decide +kernel)
+      (hSig := by rfl)
+      (hNodup := by simp)
+      (hSelfNotIn := by simp)
+  refine AbiCallOk.conseq (by exact Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hraw
 
 theorem closure0_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -331,96 +382,230 @@ theorem opt_map_kyber_rd_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     AbiCallOk onExit (pl.atomAddr optMapKyberAtom.id) ctx
       (optMapKyberSpec m.Heap m.Block sretPtr srcPtr dqSrc dqSlice opt
         physAvail slotsAvail m.mallocStackNeed) := by
+  open ProofLib.V4 ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V5 in
   have hcode : ctx ⊢ CodeAtomLoaded optMapKyberAtom pl := rd_ctx_opt_map_kyber_code hctx
-  have hven_shim := hpl.no_veneers optMapKyberAtom.id 0x2c
-  have hven_alloc := hpl.no_veneers optMapKyberAtom.id 0x38
-  have hven_memcpy := hpl.no_veneers optMapKyberAtom.id 0x4c
-  have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) hpl.runtime hrt
-  have halloc := rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hrt hm
-  apply AbiCallOk.of_exact_stack
-  intro rb0 _hsp0
-  dsimp only [optMapKyberSpec]
-  refine reaches_pure_4th fun ⟨hx0, hx1, hsret24, hphys, hslots⟩ => ?_
-  subst hx0 hx1
-  sym_stack_alloc 64
-  cases opt with
-  | none =>
-    dsimp only [OptKyberSrcOwn, optMapKyberPhysCost, optMapKyberSlotsCost, Option.map, Nat.sub_zero]
-    sym_steps
-    sym_stack_free
-    refine reaches_mat_uninit (rb0.x0 + 8#64) 16 (by sep_frame; exact Entails.rfl) fun tail16 htail16 => ?_
-    sym_ret
-    dsimp only [OptKyberPayloadOwn]
-    sym_pack_post [tail16]
-  | some val =>
-    rcases val with ⟨id, slicePtr, bs⟩
-    dsimp only [OptKyberSrcOwn, optMapKyberPhysCost, optMapKyberSlotsCost, Option.map] at hphys hslots ⊢
-    sym_open_inv as ⟨hslice_nz, hslice_bnd, hbs_max⟩
-    have hbs_lt63 : bs.length < 2 ^ 63 := Nat.lt_of_le_of_lt hbs_max max_malloc_req_lt_pow63
-    have hbs_tn : (BitVec.ofNat 64 bs.length).toNat = bs.length := ofNat64_toNat (by omega)
-    sym_steps to 0x1c
-    sym_branch hcbz_slice
-    · exfalso; exact hslice_nz (beq_iff_eq.mp hcbz_slice)
-    · sym_steps to 0x28
-      sym_branch hcbz_len
-      · have hl0 : bs.length = 0 := (ofNat64_eq_zero_iff (by omega)).mp hcbz_len
-        have hbs_nil : bs = [] := List.eq_nil_of_length_eq_zero hl0
-        subst hbs_nil
-        simp only [List.length_nil, ↓reduceIte, Nat.sub_zero] at hphys hslots ⊢
-        sym_steps
-        sym_stack_free
-        refine reaches_mat_uninit (rb0.x0 + 20#64) 4 (by sep_frame; exact Entails.rfl) fun pad4 hpad4 => ?_
-        sym_ret
-        dsimp only [OptKyberPayloadOwn, RustBoxSliceOwn]
-        sym_pack_post [pad4, (1#64 : BitVec 64)]
-        simp only [List.length_nil, ↓reduceIte]
-        sep_frame
-      · have hl_ne : bs.length ≠ 0 := fun h0 => by rw [h0] at hcbz_len; simp at hcbz_len
-        have hl_pos : 1 ≤ bs.length := Nat.pos_of_ne_zero hl_ne
-        simp only [hl_ne, ↓reduceIte] at hphys hslots ⊢
-        have hmemcpy : AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dqSlice bs) :=
-          AbiCallOk.mono_ctx (rd_ctx_memcpy_code hctx) (memcpy_uninit_sym_ok dqSlice bs hpl.sym_memcpy)
-        sym_call hshim
-        sym_steps
-        have halign1 : (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat = 1 := rfl
-        have hpure_alloc :
-            1 ≤ (BitVec.ofNat 64 bs.length).toNat ∧
-              (BitVec.ofNat 64 bs.length).toNat ≤ MAX_MALLOC_REQ ∧
-              (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat ≤ 16 ∧
-              (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat ≤
-                (BitVec.ofNat 64 bs.length).toNat ∧
-              mallocPhysCost (BitVec.ofNat 64 bs.length).toNat ≤ physAvail ∧
-              mallocSlotsCost (BitVec.ofNat 64 bs.length).toNat ≤ slotsAvail := by
-          rw [hbs_tn, halign1]
-          exact ⟨hl_pos, hbs_max, by decide, hl_pos, hphys, hslots⟩
-        obtain ⟨_, _, _, _, _, _⟩ := hpure_alloc
-        sym_call halloc
-        sym_branch hbr_oom
-        · simp only [beq_iff_eq] at hbr_oom
-          simp only [hbr_oom, ne_eq, not_true_eq_false, false_and]
-          exact reaches_contradict_false (by sep_cancel)
-        · let allocPtr := rb_ret.x0
-          rw [hbs_tn]
-          refine reaches_strip_alloc_pure (o := allocPtr) (n := bs.length)
-            (by sep_frame; exact Entails.rfl) fun hnew_nz _hnew_al hnew_bnd => ?_
-          sym_steps
-          have hpure_memcpy :
-              bs.length = (BitVec.ofNat 64 bs.length).toNat ∧
-                allocPtr.toNat + (BitVec.ofNat 64 bs.length).toNat ≤ 2 ^ 64 ∧
-                slicePtr.toNat + (BitVec.ofNat 64 bs.length).toNat ≤ 2 ^ 64 := by
-            rw [hbs_tn]
-            exact ⟨rfl, hnew_bnd, hslice_bnd⟩
-          obtain ⟨_, _, _⟩ := hpure_memcpy
-          sym_call hmemcpy
-          sym_steps
-          repeat rw [← ptsToU64_pair_eq]
-          sym_stack_free
-          refine reaches_mat_uninit (rb0.x0 + 20#64) 4 (by sep_frame; exact Entails.rfl) fun pad4 hpad4 => ?_
-          sym_ret
-          dsimp only [OptKyberPayloadOwn, RustBoxSliceOwn]
-          sym_pack_post [pad4, allocPtr]
-          simp only [hl_ne, ↓reduceIte]
-          sep_frame
+  have hven : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded optMapKyberAtom pl :=
+    Entails.trans (Entails.of_eq (AtomSep.sepConj_emp ctx).symm)
+      (Entails.trans (AtomSep.sepConj_elim_right ctx emp)
+        (AtomSep.ABI.V2.atomVeneersLoaded_of_noVeneers (hpl.no_veneers optMapKyberAtom.id)))
+  let bs0 : List (BitVec 8) := match opt with | none => [] | some (_, _, bs) => bs
+  let cShim : Arm64ExtCallee onExit ctx
+      GeneratedLean.VDec.CliV5RtOptMapKyberDecomp.cliRtOptMapKyber_ccTable .sysv :=
+    Arm64ExtCallee.ofAbiCallOk 0 1 0 0 (pl.symAddr VerifiedLibraries.RustStd.rustNoAllocShimSym)
+      (fun _ => emp) (fun _ _ => emp)
+      (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+      (rust_no_alloc_shim_in_runtime_ctx hpl.runtime hrt)
+      (hCc := by decide +kernel)
+  let cAlloc : Arm64ExtCallee onExit ctx
+      GeneratedLean.VDec.CliV5RtOptMapKyberDecomp.cliRtOptMapKyber_ccTable .sysv :=
+    Arm64ExtCallee.ofAbiCallOk 1 2 2 1 (pl.symAddr VerifiedLibraries.RustStd.rustAllocSym)
+      (fun xs => match xs with
+        | [sz, al] =>
+          ⌜1 ≤ sz.toNat ∧ sz.toNat ≤ MAX_MALLOC_REQ ∧ al.toNat ≤ 16 ∧ al.toNat ≤ sz.toNat ∧
+            mallocPhysCost sz.toNat ≤ physAvail ∧ mallocSlotsCost sz.toNat ≤ slotsAvail⌝ ∗
+          m.Heap physAvail slotsAvail
+        | _ => ⌜False⌝)
+      (fun xs rs => match xs, rs with
+        | [sz, _], [ptr] =>
+          ⌜ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧ ptr.toNat + sz.toNat ≤ USER_VA_LIMIT ∧
+            ptr.toNat + sz.toNat ≤ 2 ^ 64⌝ ∗
+          ptsToUninit ptr sz.toNat ∗ m.Block ptr sz.toNat ∗
+          m.Heap (physAvail - mallocPhysCost sz.toNat) (slotsAvail - mallocSlotsCost sz.toNat)
+        | _, _ => ⌜False⌝)
+      (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+      (rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hrt hm)
+      (hCc := by decide +kernel)
+  let cMemcpy : Arm64ExtCallee onExit ctx
+      GeneratedLean.VDec.CliV5RtOptMapKyberDecomp.cliRtOptMapKyber_ccTable .sysv :=
+    Arm64ExtCallee.ofAbiCallOk 2 3 3 1 (pl.symAddr "memcpy")
+      (fun xs => match xs with
+        | [dst, src, len] =>
+          ⌜bs0.length = len.toNat ∧ dst.toNat + len.toNat ≤ 2 ^ 64 ∧ src.toNat + len.toNat ≤ 2 ^ 64⌝ ∗
+          ptsToUninit dst len.toNat ∗ ptsTo src dqSlice bs0
+        | _ => ⌜False⌝)
+      (fun xs rs => match xs, rs with
+        | [dst, src, _], [ret] =>
+          ptsTo dst .full bs0 ∗ ptsTo src dqSlice bs0 ∗ ⌜ret = dst⌝
+        | _, _ => ⌜False⌝)
+      (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+      (AbiCallOk.mono_ctx (rd_ctx_memcpy_code hctx) (memcpy_uninit_sym_ok dqSlice bs0 hpl.sym_memcpy))
+      (hCc := by decide +kernel)
+  have hOomOk : AbiCallOk onExit
+      (pl.symAddr "_RNvNtCshlmZ2E5RoO1_5alloc5alloc18handle_alloc_error") ctx
+      { stackNeed := 0, pre := fun _ => ⌜False⌝, post := fun _ _ => emp } :=
+    fun _ _ _ _ => reaches_contradict_false (by ipm enter as [_, _, _, pure hf]; exact hf.elim)
+  let cOom : Arm64ExtCallee onExit ctx
+      GeneratedLean.VDec.CliV5RtOptMapKyberDecomp.cliRtOptMapKyber_ccTable .sysv :=
+    Arm64ExtCallee.ofAbiCallOk 3 4 2 1
+      (pl.symAddr "_RNvNtCshlmZ2E5RoO1_5alloc5alloc18handle_alloc_error")
+      (fun _ => ⌜False⌝) (fun _ _ => emp)
+      (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+      hOomOk
+      (hCc := by decide +kernel)
+  let callees := [cShim, cAlloc, cMemcpy, cOom]
+  refine abiCallOk_of_midFn_ext (onExit := onExit) (ctx := ctx)
+    (ccTable := GeneratedLean.VDec.CliV5RtOptMapKyberDecomp.cliRtOptMapKyber_ccTable)
+    (flavor := .sysv) (entryAddr := pl.atomAddr optMapKyberAtom.id)
+    4 0 2 1 GeneratedLean.VDec.CliV5RtOptMapKyberDecomp.cliRtOptMapKyber_l2 callees
+    (64 + m.mallocStackNeed)
+    (fun xs => match xs with
+      | [x0, x1] =>
+        ⌜x0 = sretPtr ∧ x1 = srcPtr ∧ sretPtr.toNat + 24 ≤ 2 ^ 64 ∧
+          optMapKyberPhysCost opt ≤ physAvail ∧ optMapKyberSlotsCost opt ≤ slotsAvail⌝ ∗
+        ptsToUninit sretPtr 24 ∗ OptKyberSrcOwn srcPtr dqSrc dqSlice opt ∗ m.Heap physAvail slotsAvail
+      | _ => ⌜False⌝)
+    (fun _ _ =>
+      OptKyberPayloadOwn m.Block sretPtr .full (opt.map fun (id, _, bs) => ⟨id, bs⟩) ∗
+      OptKyberSrcOwn srcPtr dqSrc dqSlice opt ∗
+      m.Heap (physAvail - optMapKyberPhysCost opt) (slotsAvail - optMapKyberSlotsCost opt))
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+    (fun envCtx hSym _ _ hEnvCalls =>
+      GeneratedLean.VDec.CliV5RtOptMapKyberDecomp.cliRtOptMapKyber_lowerSoundWith
+        onExit pl ctx envCtx m.mallocStackNeed
+        (fun d => Arm64ExtCallee.stackOf 4 (64 + m.mallocStackNeed) callees d.sym)
+        hcode hven
+        (by
+          intro d hd
+          simp only [GeneratedLean.VDec.CliV5RtOptMapKyberDecomp.cliRtOptMapKyber_hints,
+            List.mem_cons, List.not_mem_nil, or_false] at hd
+          rcases hd with rfl | rfl | rfl | rfl <;>
+            simp [callees, cShim, cAlloc, cMemcpy, cOom, Arm64ExtCallee.stackOf,
+              Arm64ExtCallee.ofAbiCallOk, VerifiedLibraries.RustStd.rustNoAllocShimSpec,
+              VerifiedLibraries.RustStd.rdlAllocSpec, memcpyUninitSpec])
+        (Arm64ExtCallee.lowerCallsBridge hEnvCalls (by
+          intro d hd
+          simp only [GeneratedLean.VDec.CliV5RtOptMapKyberDecomp.cliRtOptMapKyber_hints,
+            List.mem_cons, List.not_mem_nil, or_false] at hd
+          rcases hd with rfl | rfl | rfl | rfl <;>
+            simp [callees, cShim, cAlloc, cMemcpy, cOom, Arm64ExtCallee.symAddrOf,
+              Arm64ExtCallee.ofAbiCallOk, VerifiedLibraries.RustStd.rustNoAllocShimSym,
+              VerifiedLibraries.RustStd.rustAllocSym, AtomSep.ObjLink.LinkPlacement.isUndefWeakTarget])))
+    (fun xs hlen => by
+      match xs with
+      | [x0, x1] =>
+        ipm enter as [hCtx, pure hPure, hSret, hSrc, hHeap]
+        rcases hPure with ⟨rfl, rfl, hsret24, hpa, hsa⟩
+        cases opt with
+        | none =>
+          dsimp only [OptKyberSrcOwn, optMapKyberPhysCost, optMapKyberSlotsCost, Option.map,
+            Nat.sub_zero] at hpa hsa ⊢
+          ipm have [hS0, hS1] consuming hSret by
+            (ProofLib.Core.V5.ptsToUninit_split_at x0 8 16 (by omega))
+          ipm exit
+          prog_materialize (x0 + 8#64)
+          intro tail16 htail16
+          prog_inline
+          intro ab _
+          prog_steps_block
+          prog_enter
+          prog_steps_block
+          dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList, OptKyberPayloadOwn]
+          ipm enter
+          ipm frame!
+          ipm goal exists tail16
+          ipm goal split
+          · exact ⟨hsret24, htail16⟩
+          · ipm frame!
+        | some val =>
+          rcases val with ⟨id, slicePtr, bs⟩
+          dsimp only [OptKyberSrcOwn, optMapKyberPhysCost, optMapKyberSlotsCost, Option.map,
+            bs0] at hpa hsa ⊢
+          ipm have [pure hSrcPure, hId, hPtr, hLen, hSlice] from hyp hSrc
+          rcases hSrcPure with ⟨hslice_nz, hslice_bnd, hbs_max⟩
+          have hbs_lt63 : bs.length < 2 ^ 63 := lt_of_le_of_lt hbs_max max_malloc_req_lt_pow63
+          have hbs_toNat : (BitVec.ofNat 64 bs.length).toNat = bs.length :=
+            ofNat64_toNat (by omega)
+          have hadd16 : x0 + 8#64 + 8#64 = x0 + 16#64 := by bv_omega
+          have hadd20 : x0 + 16#64 + 4#64 = x0 + 20#64 := by bv_omega
+          ipm have [hS0, hS123] consuming hSret by
+            (ProofLib.Core.V5.ptsToUninit_split_at x0 8 16 (by omega))
+          ipm have [hS1, hS23] consuming hS123 by
+            (ProofLib.Core.V5.ptsToUninit_split_at (x0 + 8#64) 8 8 (by bv_omega))
+          rw [hadd16]
+          ipm have [hS2, hS3] consuming hS23 by
+            (ProofLib.Core.V5.ptsToUninit_split_at (x0 + 16#64) 4 4 (by bv_omega))
+          rw [hadd20]
+          ipm exit
+          prog_materialize (x0 + 20#64)
+          intro pad4 hpad4
+          prog_inline
+          intro ab _
+          prog_steps_block
+          have hnz_eq : (slicePtr == 0#64) = false := beq_false_of_ne hslice_nz
+          simp only [hnz_eq, Bool.false_eq_true, ↓reduceIte]
+          prog_enter
+          prog_steps_block
+          by_cases hlen0 : bs.length = 0
+          · simp only [hlen0, ↓reduceIte, Nat.sub_zero] at hpa hsa ⊢
+            have hbe : (BitVec.ofNat 64 0 == 0#64) = true := rfl
+            simp only [hbe, ↓reduceIte]
+            prog_enter
+            prog_steps_block
+            prog_enter
+            prog_steps_block
+            dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList, OptKyberPayloadOwn, RustBoxSliceOwn,
+              ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.asInt, ProofLib.V4.Val.as64,
+              ptsToU64, ptsToU32]
+            simp only [hlen0, ↓reduceIte, ↓reduceDIte]
+            ipm enter
+            ipm frame!
+            ipm goal split
+            · ipm goal exists pad4
+              ipm goal split
+              · exact ⟨hsret24, hpad4⟩
+              · ipm frame!
+                ipm goal exists (1#64 : BitVec 64)
+                ipm goal split
+                · exact ⟨by omega, by omega, by decide +kernel, by decide +kernel⟩
+                · ipm frame!
+            · exact ⟨hslice_nz, by omega, by omega⟩
+          · simp only [hlen0, ↓reduceIte] at hpa hsa ⊢
+            have hbe : (BitVec.ofNat 64 bs.length == 0#64) = false := by
+              refine beq_false_of_ne fun heq => hlen0 ?_
+              have := congrArg BitVec.toNat heq
+              simpa [hbs_toNat] using this
+            simp only [hbe, Bool.false_eq_true, ↓reduceIte]
+            prog_enter
+            prog_ext_call! => _
+            prog_steps_block
+            prog_ext_call! => o
+            · exact ⟨by simp [hbs_toNat]; omega, by simp [hbs_toNat]; omega,
+                by decide +kernel, by simp [hbs_toNat]; omega,
+                by simpa [hbs_toNat] using hpa, by simpa [hbs_toNat] using hsa⟩
+            ipm enter as [[pure hAllocPure, hOBuf, hOBlk, hHeap'], hRest]
+            rcases hAllocPure with ⟨ho_nz, _, _, ho_bnd⟩
+            ipm exit
+            prog_steps_block
+            have ho_eq : (o == 0#64) = false := beq_false_of_ne ho_nz
+            simp only [ho_eq, Bool.false_eq_true, ↓reduceIte]
+            prog_enter
+            prog_steps_block
+            prog_ext_call! => ret
+            · exact ⟨hbs_toNat.symm, ho_bnd, by simpa [hbs_toNat] using hslice_bnd⟩
+            ipm enter as [[hOBuf', hSlice', pure hRetEq], hRest']
+            rw [hRetEq]
+            ipm exit
+            prog_steps
+            dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList, OptKyberPayloadOwn, RustBoxSliceOwn,
+              ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.asInt, ProofLib.V4.Val.as64,
+              ptsToU64, ptsToU32]
+            simp only [hlen0, ↓reduceIte, ↓reduceDIte, hbs_toNat] at ho_bnd ⊢
+            ipm enter
+            ipm frame!
+            ipm goal split
+            · ipm goal exists pad4
+              ipm goal split
+              · exact ⟨hsret24, hpad4⟩
+              · ipm frame!
+                ipm goal exists o
+                ipm goal split
+                · exact ⟨by omega, hbs_lt63, ho_nz, ho_bnd⟩
+                · ipm frame!
+            · exact ⟨hslice_nz, hslice_bnd, hbs_max⟩)
+    (hEntryCc := by decide +kernel)
+    (hStack := by exact Nat.le_refl _)
+    (hNodup := by simp [callees, cShim, cAlloc, cMemcpy, cOom, Arm64ExtCallee.ofAbiCallOk])
+    (hSelfNotIn := by simp [callees, cShim, cAlloc, cMemcpy, cOom, Arm64ExtCallee.ofAbiCallOk])
 
 theorem opt_map_kyber_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)

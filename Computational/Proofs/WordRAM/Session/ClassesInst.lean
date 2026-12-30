@@ -16,7 +16,7 @@ import Computational.Proofs.E2E.RefuseCorrB0Core
 import Computational.Proofs.ReductionDsl.Soundness
 import LibsignalBinary.Specifications.CryptoGames.FSAEAD.Defs
 import LibsignalBinary.Specifications.CryptoGames.SM.Game
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Concrete adversary classes `qbClasses` and unconditional `adv` / `refuse` / `pres` proofs
@@ -56,10 +56,7 @@ private theorem isQueryBoundP_congr_pred {ι α : Type} {sp : OracleSpec ι}
     {p₁ p₂ : sp.Domain → Prop} [DecidablePred p₁] [DecidablePred p₂]
     (hp : ∀ i : sp.Domain, p₁ i ↔ p₂ i) {oa : OracleComp sp α} {n : ℕ} :
     oa.IsQueryBoundP p₁ n ↔ oa.IsQueryBoundP p₂ n :=
-  isQueryBound_congr (fun t _ => by simp only [hp t]) fun t _ => by
-    by_cases h : p₁ t
-    · simp [h, (hp t).mp h]
-    · simp [h, mt (hp t).mpr h]
+  OracleComp.isQueryBoundP_congr_pred hp
 
 /-- `GRedBounded` at uniform tag weight `1` and sampler weight `0` bounds `.inr` target queries of
 `R.eval (fun _ => X) x` by `qOut` whenever `X` makes at most `q` `.inr` game queries. -/

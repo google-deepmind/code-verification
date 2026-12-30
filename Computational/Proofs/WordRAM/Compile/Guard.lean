@@ -30,6 +30,16 @@ variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
 @[expose] def AnswersIn : Prop :=
   ∀ (g : I.Tag) (x : (I.dom g).denote), ∀ y ∈ support (impl (.inr ⟨g, x⟩)), A g x y
 
+private theorem ansGuard_inl (u : ℕ) :
+    ansGuard I A (.inl u) =
+      OptionT.lift (liftM ((unifSpec + wireSpec I).query (.inl u))) := rfl
+
+open Classical in
+private theorem ansGuard_inr (g : I.Tag) (x : (I.dom g).denote) :
+    ansGuard I A (.inr ⟨g, x⟩) = (do
+      let y ← OptionT.lift (liftM ((unifSpec + wireSpec I).query (.inr ⟨g, x⟩)))
+      if A g x y then pure y else failure) := rfl
+
 theorem simulateQ_ansGuard_run (hA : AnswersIn impl A) {α : Type}
     (oa : OracleComp (unifSpec + wireSpec I) α) :
     simulateQ impl (simulateQ (ansGuard I A) oa).run = some <$> simulateQ impl oa := by
@@ -37,9 +47,9 @@ theorem simulateQ_ansGuard_run (hA : AnswersIn impl A) {α : Type}
   | pure a => simp
   | query_bind t mx ih =>
     rcases t with u | ⟨g, x⟩
-    · simp [ansGuard, ih]
+    · simp [ansGuard_inl, ih]
     · simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query]
-      simp [ansGuard, OptionT.run_bind, Option.elimM, OptionT.run_lift]
+      simp [ansGuard_inr, OptionT.run_bind, Option.elimM, OptionT.run_lift]
       refine bind_congr_of_forall_mem_support _ fun y hy => by simp [hA g x y hy, ih]
 
 theorem simulateQ_guardRun (hA : AnswersIn impl A) {α : Type}

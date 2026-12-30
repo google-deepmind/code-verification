@@ -11,7 +11,7 @@ module
 
 public import BugInjection.Framework.ComputationalDisproof
 public import GeneratedLean.BugInjectionMutant
-import ProofLib
+import ProofLib.Arm64
 import VerifiedLibraries.MuslRust
 import VerifiedLibraries.Mallocng
 import LibsignalBinary.Proofs.Cli.MainExecStartup
@@ -101,11 +101,11 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
   have htd_addr : bug12Pl.atomAddr bug12TryDecryptAtom.id =
       bug12Pl.atomAddr tryDecryptWithStateAtom.id := by decide
   intro sretPtr smPtr remotePtr localPtr sessPtr idPtr nextPtr dqSm dqR dqL dqFs dqTape
-    entries sm smAddrs rName rDev lName lDev chIdOwn chIdPeers chSess tape pa sa
+    tree sm smAddrs rName rDev lName lDev chIdOwn chIdPeers chSess tape pa sa
   exact bug12_decrypt_signal_happy_ok m hpool realCrypto.F realPqxdhPrims.K
     (evalTryDecryptWithState realCrypto.F realPqxdhPrims.K synProtocolOps) _
     sretPtr smPtr remotePtr localPtr sessPtr idPtr nextPtr dqSm dqR dqL dqFs dqTape
-    entries sm smAddrs rName rDev lName lDev chIdOwn chIdPeers chSess tape pa sa
+    tree sm smAddrs rName rDev lName lDev chIdOwn chIdPeers chSess tape pa sa
     hdec_deps mainCtx_to_maxLogOff hproto.session_state_remote_ik_ok hs evalTryDecryptClean_rik
     (by
       simp only [htd_addr]

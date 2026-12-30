@@ -153,21 +153,22 @@ using `tr.2.reverse.findIdx?` computed before `deliver`. -/
     (Dh : DHFun (BitVec 256) Pt) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (qep : ℕ) (s : BitVec 256) :
     QueryImpl (unifSpec + spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (SpkTrackHaltedM P.C.F Pt ℓ)
-  | .inl u =>
-    StateT.lift (StateT.lift (OracleSpec.query (spec := unifSpec + prfSpec Pt (BitVec 256)) (.inl u)))
-  | .inr (.inl (.inl (.inl (.inl x)))) =>
-    liftSpkGameTrackHaltedM
-      (transmitRTrackHalted P.C.F K (sessionSchemeU P ℓ) 3 qep (configRefuseEarlyBobCorr decT encT) x)
-  | .inr (.inl (.inl (.inl (.inr x)))) =>
-    liftSpkGameTrackHaltedM
-      (challRTrackHalted P.C.F K (sessionSchemeU P ℓ) 3 qep (configRefuseEarlyBobCorr decT encT) x)
-  | .inr (.inl (.inl (.inr x))) =>
-    deliverSpkTrackHalted P K ℓ Dh encT decT s x
-  | .inr (.inl (.inr x)) =>
-    liftSpkNoTrackM (injectSpk P ℓ Dh encT decT qep s x)
-  | .inr (.inr x) =>
-    liftSpkNoTrackM (liftSpkGameM (corrR (configRefuseEarlyBobCorr decT encT) x))
+      (SpkTrackHaltedM P.C.F Pt ℓ) where
+  toFun
+    | .inl u =>
+      StateT.lift (StateT.lift (OracleSpec.query (spec := unifSpec + prfSpec Pt (BitVec 256)) (.inl u)))
+    | .inr (.inl (.inl (.inl (.inl x)))) =>
+      liftSpkGameTrackHaltedM
+        (transmitRTrackHalted P.C.F K (sessionSchemeU P ℓ) 3 qep (configRefuseEarlyBobCorr decT encT) x)
+    | .inr (.inl (.inl (.inl (.inr x)))) =>
+      liftSpkGameTrackHaltedM
+        (challRTrackHalted P.C.F K (sessionSchemeU P ℓ) 3 qep (configRefuseEarlyBobCorr decT encT) x)
+    | .inr (.inl (.inl (.inr x))) =>
+      deliverSpkTrackHalted P K ℓ Dh encT decT s x
+    | .inr (.inl (.inr x)) =>
+      liftSpkNoTrackM (injectSpk P ℓ Dh encT decT qep s x)
+    | .inr (.inr x) =>
+      liftSpkNoTrackM (liftSpkGameM (corrR (configRefuseEarlyBobCorr decT encT) x))
 
 /-- `KemFailSessionTrack`-halted PRF reduction for Hops 1 and 3. -/
 @[expose] def spkLeakRedTrackHalted (K : MlKem) : SpkLeakRed Pt ℓ (BitVec 512) :=
@@ -225,18 +226,19 @@ abbrev Hop2TrackHaltedM (F : ShaCompress) (Pt : Type) (ℓ : ℕ) : Type → Typ
     (Dh : DHFun (BitVec 256) Pt) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (qep : ℕ) (s : BitVec 256) (h : Hop2Hyb Pt) :
     QueryImpl (unifSpec + spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (Hop2TrackHaltedM P.C.F Pt ℓ)
-  | .inl u =>
-    StateT.lift (StateT.lift (OracleSpec.query (spec := unifSpec + prfSpec Pt (BitVec 256)) (.inl u)))
-  | .inr (.inl (.inl (.inl (.inl y)))) =>
-    hop2LiftTrackHalted
-      (transmitRTrackHalted P.C.F K (sessionSchemeU P ℓ) 3 qep (configRefuseEarlyBobCorr decT encT) y)
-  | .inr (.inl (.inl (.inl (.inr y)))) =>
-    hop2LiftTrackHalted
-      (challRTrackHalted P.C.F K (sessionSchemeU P ℓ) 3 qep (configRefuseEarlyBobCorr decT encT) y)
-  | .inr (.inl (.inl (.inr y))) => hop2DeliverTrackHalted P K Dh encT decT s h y
-  | .inr (.inl (.inr y)) => liftHop2NoTrackM (hop2Inject P Dh encT decT qep s h y)
-  | .inr (.inr y) => liftHop2NoTrackM (hop2Lift (corrR (configRefuseEarlyBobCorr decT encT) y))
+      (Hop2TrackHaltedM P.C.F Pt ℓ) where
+  toFun
+    | .inl u =>
+      StateT.lift (StateT.lift (OracleSpec.query (spec := unifSpec + prfSpec Pt (BitVec 256)) (.inl u)))
+    | .inr (.inl (.inl (.inl (.inl y)))) =>
+      hop2LiftTrackHalted
+        (transmitRTrackHalted P.C.F K (sessionSchemeU P ℓ) 3 qep (configRefuseEarlyBobCorr decT encT) y)
+    | .inr (.inl (.inl (.inl (.inr y)))) =>
+      hop2LiftTrackHalted
+        (challRTrackHalted P.C.F K (sessionSchemeU P ℓ) 3 qep (configRefuseEarlyBobCorr decT encT) y)
+    | .inr (.inl (.inl (.inr y))) => hop2DeliverTrackHalted P K Dh encT decT s h y
+    | .inr (.inl (.inr y)) => liftHop2NoTrackM (hop2Inject P Dh encT decT qep s h y)
+    | .inr (.inr y) => liftHop2NoTrackM (hop2Lift (corrR (configRefuseEarlyBobCorr decT encT) y))
 
 /-- `KemFailSessionTrack`-halted hybrid game `G(k)` for Hop 2. -/
 @[expose] def hop2GameTrackHalted (P : Params Bytes (BitVec 512)) (K : MlKem) (ℓ : ℕ)
@@ -276,7 +278,7 @@ abbrev Hop2TrackHaltedM (F : ShaCompress) (Pt : Type) (ℓ : ℕ) : Type → Typ
     PRGScheme.PRGAdversary (RootKey × BitVec 256) := fun rc =>
   let step : Pt → Hop2Comp Pt (BitVec 256) := fun I =>
     (pure ((extractPRF P.C.F encPt).tag rc.1 I) : Hop2Comp Pt (BitVec 256))
-  let prfReal : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp := fun I =>
+  let prfReal : QueryImpl (prfSpec Pt (BitVec 256)) ProbComp := QueryImpl.mk fun I =>
     (pure ((extractPRF P.C.F encPt).tag rc.1 I) : ProbComp (BitVec 256))
   let impl : QueryImpl (unifSpec + prfSpec Pt (BitVec 256)) ProbComp :=
     QueryImpl.ofLift unifSpec ProbComp + prfReal
@@ -636,7 +638,7 @@ theorem simulateQ_run2_stateT {ι₁ ι₂ : Type} {spec₁ : OracleSpec.{0, 0} 
     (impl₁ : QueryImpl spec₁ (StateT S₁ (StateT S₂ (OracleComp spec₂))))
     (oa : OracleComp spec₁ α) (s₁ : S₁) (s₂ : S₂) :
     simulateQ impl₂ (((simulateQ impl₁ oa).run s₁).run s₂) =
-      (((simulateQ (fun q => StateT.mk fun s₁' => StateT.mk fun s₂' =>
+      (((simulateQ (QueryImpl.mk fun q => StateT.mk fun s₁' => StateT.mk fun s₂' =>
           simulateQ impl₂ (((impl₁ q).run s₁').run s₂')) oa).run s₁).run s₂) := by
   induction oa using OracleComp.inductionOn generalizing s₁ s₂ with
   | pure a => simp

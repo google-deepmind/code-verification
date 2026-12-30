@@ -255,7 +255,7 @@ private def noQueriesC {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I 
 
 private theorem sSup_le_of_forall (S : Set ℕ) (B : ℕ) (h : ∀ v ∈ S, v ≤ B) : sSup S ≤ B := by
   rcases S.eq_empty_or_nonempty with rfl | hne
-  · rw [csSup_empty]; exact Nat.zero_le B
+  · rw [sSup_empty]; exact Nat.zero_le B
   · exact csSup_le hne h
 
 private theorem sSup_eq_zero_of_forall_zero (S : Set ℕ) (h : ∀ v ∈ S, v = 0) : sSup S = 0 :=

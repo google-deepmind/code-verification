@@ -13,7 +13,7 @@ public import Computational.Proofs.SpecLemmas.Pqxdh.Security.BoundProofDefs
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveShallow -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndGapDhGrow -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndGapDhStep -- proof-setup: allow-public-import
-import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs
+public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveBounds
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDhEvalEq
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndGapDhStepInit

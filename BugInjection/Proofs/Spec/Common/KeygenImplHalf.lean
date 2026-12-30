@@ -12,6 +12,7 @@ module
 public import BugInjection.Framework.DirectElfCompat
 public import BugInjection.Framework.KeygenSatisfiable
 public import BugInjection.Framework.KeygenShape
+import LibsignalBinary.Proofs.SpecLemmas.FsFold
 
 /-!
 # Directory-Opaque `keygen` Implementation-Half Driver (`KeygenImplHalf`)
@@ -329,23 +330,20 @@ private def entryFileBytesKg : Option FsEntry → Option HwBytes
   | some (.file bs) => some bs
   | _ => none
 
-private def fsStepFileKg (fs : FsState) (x : String × HwBytes) : FsState :=
-  (((FsPath.nonEmptyPrefixes (normalizePath x.1)).dropLast).foldl
-    (fun acc pref => acc.setEntry pref (some .dir)) fs).setFile x.1 (some (.file x.2))
-
 private theorem setDir_foldl_nonFile {ancs : List FsPath} {np : FsPath} (fs : FsState)
+    (hwf : CryptoVerification.SignalSession.FsTreeWf fs.tree)
     (h0 : entryFileBytesKg (fs.entries np) = none) :
     entryFileBytesKg
       ((ancs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).entries np) = none := by
   induction ancs generalizing fs with
   | nil => exact h0
   | cons a rest ih =>
-    apply ih
-    unfold FsState.setEntry
-    dsimp only
+    apply ih _ (CryptoVerification.SignalSession.FsTreeWf.setEntry hwf a (some .dir))
+    rw [CryptoVerification.SignalSession.FsTreeWf.state_entries_setEntry hwf]
     split <;> [rfl; exact h0]
 
 private theorem setDir_foldl_outside {ancs : List FsPath} {np : FsPath} (fs : FsState)
+    (hwf : CryptoVerification.SignalSession.FsTreeWf fs.tree)
     (hancs : ∀ pref ∈ ancs, pref ∈ cliDirPathsKg) (hnp : np ∉ cliDirPathsKg) :
     (ancs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).entries np =
       fs.entries np := by
@@ -353,38 +351,72 @@ private theorem setDir_foldl_outside {ancs : List FsPath} {np : FsPath} (fs : Fs
   | nil => rfl
   | cons a rest ih =>
     have ha : a ∈ cliDirPathsKg := hancs a (List.mem_cons_self ..)
-    have hne : (np == a) = false := beq_eq_false_iff_ne.mpr (fun h => hnp (h ▸ ha))
+    have hne : np ≠ a := fun h => hnp (h ▸ ha)
     have hstep : (fs.setEntry a (some .dir)).entries np = fs.entries np := by
-      unfold FsState.setEntry; dsimp only; rw [hne]; rfl
-    rw [List.foldl_cons, ih _ (fun p hp => hancs p (List.mem_cons_of_mem a hp)), hstep]
+      rw [CryptoVerification.SignalSession.FsTreeWf.state_entries_setEntry hwf, ite_eq_right hne]
+    rw [List.foldl_cons,
+      ih _ (CryptoVerification.SignalSession.FsTreeWf.setEntry hwf a (some .dir))
+        (fun p hp => hancs p (List.mem_cons_of_mem a hp)),
+      hstep]
 
-private theorem foldl_fsStepFileKg_nonFile {l : FileListKg} {np : FsPath} (fs : FsState)
+private theorem foldl_filesFold_nonFile {l : FileListKg} {np : FsPath} (fs : FsState)
+    (hwf : CryptoVerification.SignalSession.FsTreeWf fs.tree)
     (hl : ∀ x ∈ l, isCliFilePathKg x.1 = true) (hnp : np = [] ∨ np ∈ cliDirPathsKg)
     (h0 : entryFileBytesKg (fs.entries np) = none) :
-    entryFileBytesKg ((l.foldl fsStepFileKg fs).entries np) = none := by
+    entryFileBytesKg
+      ((CryptoVerification.SignalSession.filesFold l fs).entries np) = none := by
   induction l generalizing fs with
   | nil => exact h0
   | cons x rest ih =>
     obtain ⟨hne_nil, _, hnot_dir, _⟩ := isCliFilePathKg_props (hl x (List.mem_cons_self ..))
-    have hne : (np == normalizePath x.1) = false := beq_eq_false_iff_ne.mpr fun heq =>
+    have hne : np ≠ normalizePath x.1 := fun heq =>
       hnp.elim (fun h => hne_nil (heq.symm.trans h)) (fun hdir => hnot_dir (heq ▸ hdir))
-    apply ih _ (fun y hy => hl y (List.mem_cons_of_mem x hy))
-    unfold fsStepFileKg FsState.setFile; rw [FsState.setEntry]; dsimp only; rw [hne]
-    exact setDir_foldl_nonFile fs h0
+    let fs1 := ((FsPath.nonEmptyPrefixes (normalizePath x.1)).dropLast).foldl
+      (fun acc pref => acc.setEntry pref (some .dir)) fs
+    have hwf1 : CryptoVerification.SignalSession.FsTreeWf fs1.tree :=
+      CryptoVerification.SignalSession.FsTreeWf.foldl_dir hwf _
+    have hstep_wf : CryptoVerification.SignalSession.FsTreeWf
+        (fs1.setEntry (normalizePath x.1) (some (.file x.2))).tree :=
+      CryptoVerification.SignalSession.FsTreeWf.setEntry hwf1 _ _
+    have hstep_none : entryFileBytesKg
+        ((fs1.setEntry (normalizePath x.1) (some (.file x.2))).entries np) = none := by
+      rw [CryptoVerification.SignalSession.FsTreeWf.state_entries_setEntry hwf1, ite_eq_right hne]
+      exact setDir_foldl_nonFile fs hwf h0
+    simpa [CryptoVerification.SignalSession.filesFold, hne_nil, fs1] using
+      ih (fs1.setEntry (normalizePath x.1) (some (.file x.2))) hstep_wf
+        (fun y hy => hl y (List.mem_cons_of_mem x hy)) hstep_none
 
-private theorem foldl_fsStepFileKg_file {l : FileListKg} {np : FsPath} (fs : FsState)
+private theorem foldl_filesFold_file {l : FileListKg} {np : FsPath} (fs : FsState)
+    (hwf : CryptoVerification.SignalSession.FsTreeWf fs.tree)
     (acc : Option HwBytes) (hl : ∀ x ∈ l, isCliFilePathKg x.1 = true)
     (hnot_dir : np ∉ cliDirPathsKg) (h0 : entryFileBytesKg (fs.entries np) = acc) :
-    entryFileBytesKg ((l.foldl fsStepFileKg fs).entries np) = l.foldl (foldStepKg np) acc := by
+    entryFileBytesKg
+      ((CryptoVerification.SignalSession.filesFold l fs).entries np) =
+        l.foldl (foldStepKg np) acc := by
   induction l generalizing fs acc with
   | nil => exact h0
   | cons x rest ih =>
-    have hanc_eq := setDir_foldl_outside fs
-      (isCliFilePathKg_props (hl x (List.mem_cons_self ..))).2.2.2.1 hnot_dir
-    have hstep : entryFileBytesKg ((fsStepFileKg fs x).entries np) = foldStepKg np acc x := by
-      unfold fsStepFileKg FsState.setFile; rw [FsState.setEntry]; dsimp only; unfold foldStepKg
-      split <;> [rfl; rw [hanc_eq, h0]]
-    exact ih (fsStepFileKg fs x) _ (fun y hy => hl y (List.mem_cons_of_mem x hy)) hstep
+    obtain ⟨hne_nil, _, _, hancs, _, _⟩ := isCliFilePathKg_props (hl x (List.mem_cons_self ..))
+    let fs1 := ((FsPath.nonEmptyPrefixes (normalizePath x.1)).dropLast).foldl
+      (fun acc pref => acc.setEntry pref (some .dir)) fs
+    have hwf1 : CryptoVerification.SignalSession.FsTreeWf fs1.tree :=
+      CryptoVerification.SignalSession.FsTreeWf.foldl_dir hwf _
+    have hanc_eq := setDir_foldl_outside fs hwf hancs hnot_dir
+    have hstep_wf : CryptoVerification.SignalSession.FsTreeWf
+        (fs1.setEntry (normalizePath x.1) (some (.file x.2))).tree :=
+      CryptoVerification.SignalSession.FsTreeWf.setEntry hwf1 _ _
+    have hstep : entryFileBytesKg
+        ((fs1.setEntry (normalizePath x.1) (some (.file x.2))).entries np) =
+          foldStepKg np acc x := by
+      rw [CryptoVerification.SignalSession.FsTreeWf.state_entries_setEntry hwf1]
+      unfold foldStepKg
+      by_cases heq : np = normalizePath x.1
+      · simp only [heq, ↓reduceIte, beq_self_eq_true, entryFileBytesKg]
+      · simp only [heq, ↓reduceIte, beq_eq_false_iff_ne.mpr heq, Bool.false_eq_true]
+        exact hanc_eq.symm ▸ h0
+    simpa [CryptoVerification.SignalSession.filesFold, hne_nil, fs1] using
+      ih (fs1.setEntry (normalizePath x.1) (some (.file x.2))) hstep_wf _
+        (fun y hy => hl y (List.mem_cons_of_mem x hy)) hstep
 
 private theorem foldStepKg_eq_none_of_not_match {l : FileListKg} {np : FsPath}
     (h : ∀ x ∈ l, (np == normalizePath x.1) = false) :
@@ -401,32 +433,42 @@ theorem filesOf_eq_evalFileListKg {l : FileListKg}
     (hl : l.all (fun x => isCliFilePathKg x.1) = true) (p : String) :
     filesOf l p = evalFileListKg l p := by
   have hall : ∀ x ∈ l, isCliFilePathKg x.1 = true := fun x hx => List.all_eq_true.mp hl x hx
-  unfold filesOf CryptoVerification.SignalSession.fsView Arm64.Process.initFsState evalFileListKg
-  dsimp only [FsState.files, FsState.getEntry, FsState.setFd]
+  unfold filesOf CryptoVerification.SignalSession.fsView evalFileListKg
   by_cases hstd : normalizePath p ∈ stdioPaths.map normalizePath
   · simp only [hstd, ↓reduceIte]
     exact (foldStepKg_eq_none_of_not_match fun x hx =>
       beq_eq_false_iff_ne.mpr fun heq => (isCliFilePathKg_props (hall x hx)).2.1 (heq ▸ hstd)).symm
   · simp only [hstd, ↓reduceIte]
-    by_cases hemp : (normalizePath p).isEmpty = true
-    · simp only [hemp, ↓reduceIte]
-      have hnil : normalizePath p = [] := List.isEmpty_iff.mp hemp
+    by_cases hemp : normalizePath p = []
+    · simp only [FsState.files, FsState.getEntry, Arm64.FsTree.getEntry, hemp, List.isEmpty_nil,
+        ↓reduceIte]
       exact (foldStepKg_eq_none_of_not_match fun x hx =>
         beq_eq_false_iff_ne.mpr fun heq =>
-          (isCliFilePathKg_props (hall x hx)).1 (heq.symm.trans hnil)).symm
-    · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
-      have hempty_init : entryFileBytesKg (({} : FsState).entries (normalizePath p)) = none := by
-        show entryFileBytesKg (if (normalizePath p).isEmpty then some .dir else none) = none
-        simp [hemp, entryFileBytesKg]
+          (isCliFilePathKg_props (hall x hx)).1 heq.symm).symm
+    · have hent : (Arm64.Process.initFsState { files := l }).files p =
+          (CryptoVerification.SignalSession.filesFold l ({} : FsState)).entries (normalizePath p) := by
+        have h1 : (Arm64.Process.initFsState { files := l }).files p =
+            (Arm64.Process.initFsState { files := l }).entries (normalizePath p) := by
+          simp only [FsState.files, FsState.getEntry, Arm64.FsTree.getEntry, FsState.entries,
+            List.isEmpty_eq_false_iff.mpr hemp, Bool.false_eq_true, ↓reduceIte]
+        rw [h1]
+        exact CryptoVerification.SignalSession.initFsState_entries { files := l } (normalizePath p) hstd
+      rw [hent]
+      have hempty_init : entryFileBytesKg (({} : FsState).entries (normalizePath p)) = none :=
+        CryptoVerification.SignalSession.NoFiles.base (normalizePath p)
       by_cases hdir : normalizePath p ∈ cliDirPathsKg
-      · have lhs_none := foldl_fsStepFileKg_nonFile ({} : FsState) hall (Or.inr hdir) hempty_init
+      · have lhs_none := foldl_filesFold_nonFile ({} : FsState)
+          CryptoVerification.SignalSession.FsTreeWf.base hall (Or.inr hdir) hempty_init
         have rhs_none := foldStepKg_eq_none_of_not_match fun x hx =>
           beq_eq_false_iff_ne.mpr fun heq =>
             (isCliFilePathKg_props (hall x hx)).2.2.1 (heq ▸ hdir)
-        change entryFileBytesKg ((l.foldl fsStepFileKg ({} : FsState)).entries (normalizePath p)) = _
+        change entryFileBytesKg
+          ((CryptoVerification.SignalSession.filesFold l ({} : FsState)).entries (normalizePath p)) = _
         rw [lhs_none, rhs_none]
-      · change entryFileBytesKg ((l.foldl fsStepFileKg ({} : FsState)).entries (normalizePath p)) = _
-        exact foldl_fsStepFileKg_file ({} : FsState) none hall hdir hempty_init
+      · change entryFileBytesKg
+          ((CryptoVerification.SignalSession.filesFold l ({} : FsState)).entries (normalizePath p)) = _
+        exact foldl_filesFold_file ({} : FsState)
+          CryptoVerification.SignalSession.FsTreeWf.base none hall hdir hempty_init
 
 private theorem foldStepKg_init (np : FsPath) (l : FileListKg) (init : Option HwBytes) :
     l.foldl (foldStepKg np) init = (l.foldl (foldStepKg np) none).or init := by

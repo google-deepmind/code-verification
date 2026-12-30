@@ -194,9 +194,10 @@ private theorem keyIndRedsOfPqxdh_ok_and_body (S : Setup) (w n : ℕ)
 
 @[expose] def restrictAnsPred {ι : Type} {spec : OracleSpec ι}
     (P : (q : spec.Domain) → spec.Range q → Prop) :
-    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + specAnsPred spec P))
-  | .inl u => query (spec := unifSpec + specAnsPred spec P) (.inl u)
-  | .inr q => Subtype.val <$> (query (spec := unifSpec + specAnsPred spec P) (.inr q))
+    QueryImpl (unifSpec + spec) (OracleComp (unifSpec + specAnsPred spec P)) where
+  toFun
+    | .inl u => query (spec := unifSpec + specAnsPred spec P) (.inl u)
+    | .inr q => Subtype.val <$> (query (spec := unifSpec + specAnsPred spec P) (.inr q))
 
 @[expose] def eqOnAnsPred {ι : Type} {spec : OracleSpec ι}
     (P : (q : spec.Domain) → spec.Range q → Prop) {α : Type}

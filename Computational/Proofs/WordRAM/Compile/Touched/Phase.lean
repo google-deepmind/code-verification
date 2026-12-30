@@ -64,7 +64,7 @@ theorem supportAnsAt_eq_supportWhere {ι : Type} {spec : OracleSpec ι}
     (ansW : spec.Domain → Nat) {α : Type} (oa : OracleComp (unifSpec + spec) α) :
     supportAnsAt (spec := spec) ansW oa = supportWhere (ShortAnsAt spec ansW) oa := by
   have h : restrictAnsAt (spec := spec) ansW = implWhere (ShortAnsAt spec ansW) := by
-    funext t; cases t <;> rfl
+    apply QueryImpl.ext; intro t; cases t <;> rfl
   rw [supportAnsAt, h, ← supportWhere_eq_support_simulateQ]
 
 theorem supportHonest_eq_supportWhere {ι : Type} {spec : OracleSpec ι}
@@ -72,7 +72,7 @@ theorem supportHonest_eq_supportWhere {ι : Type} {spec : OracleSpec ι}
     (oa : OracleComp (unifSpec + spec) α) :
     supportHonest (spec := spec) honestW oa = supportWhere honestW oa := by
   have h : restrictHonest (spec := spec) honestW = implWhere honestW := by
-    funext t; cases t <;> rfl
+    apply QueryImpl.ext; intro t; cases t <;> rfl
   rw [supportHonest, h, ← supportWhere_eq_support_simulateQ]
 
 theorem emptySnap_touched_lt (r B : Nat) : ∀ a ∈ (RAMSnapshot.empty r).touched, a < B := by

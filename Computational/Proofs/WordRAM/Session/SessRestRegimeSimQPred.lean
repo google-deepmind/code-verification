@@ -40,7 +40,7 @@ import Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKRecvSame
 import Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKSendCorr
 import Computational.Proofs.WordRAM.Session.OuterDFSliceInst
 import Computational.Proofs.WordRAM.Session.SessLiftSOK
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Unified `#51` / `#52` `sessChalQPred` & `liftSessReC` `compQFit` Combinators (`SessRestRegimeSimQPred`, `#22`)

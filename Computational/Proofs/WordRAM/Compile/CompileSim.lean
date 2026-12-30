@@ -14,8 +14,8 @@ public import Computational.Proofs.WordRAM.Compile.CodeSizeDepth  -- proof-setup
 public import Computational.Proofs.WordRAM.Compile.CompIter  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompCompileOpsOn  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.AutoCompileMiscCore
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-!
 # Packaged 1-stage simulation theorem (`compile_sim`)
@@ -117,7 +117,16 @@ theorem simulateQ_ansGuard_opt {ι' : Type} {spec' : OracleSpec ι'}
   | pure a => simp [Option.join]
   | query_bind t mx ih =>
     simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query]
-    rcases t with u | ⟨g, x⟩ <;> simp [ansGuard, OptionT.run_bind, Option.elimM, OptionT.run_lift]
+    have hInl (u : unifSpec.Domain) :
+        ansGuard I A (.inl u) =
+          OptionT.lift (query (spec := unifSpec + wireSpec I) (.inl u) :
+            OracleComp (unifSpec + wireSpec I) (unifSpec.Range u)) := rfl
+    have hInr (g : I.Tag) (x : (I.dom g).denote) :
+        ansGuard I A (.inr ⟨g, x⟩) = (do
+          let y ← OptionT.lift (query (spec := unifSpec + wireSpec I) (.inr ⟨g, x⟩) :
+            OracleComp (unifSpec + wireSpec I) ((wireSpec I).Range ⟨g, x⟩))
+          if A g x y then pure y else failure) := rfl
+    rcases t with u | ⟨g, x⟩ <;> simp [hInl, hInr, OptionT.run_bind, Option.elimM, OptionT.run_lift]
     · exact bind_congr fun | none => by simp [Option.join] | some y => by simpa using ih y
     · exact bind_congr_of_forall_mem_support _ fun
         | none, _ => by simp [Option.join]
@@ -1483,7 +1492,7 @@ open Classical in
 `AT := AnswerWireFits w n I`). -/
 @[expose] noncomputable def tGuard (T : OracleSpec ι) (AT : ∀ i : ι, T i → Prop) :
     QueryImpl T (OptionT (OracleComp T)) :=
-  fun i => do
+  QueryImpl.mk fun i => do
     let u ← OptionT.lift (liftM (T.query i) : OracleComp T (T i))
     if AT i u then pure u else failure
 
@@ -1494,7 +1503,10 @@ theorem run_simulateQ_tGuard (T : OracleSpec ι) (AT : ∀ i : ι, T i → Prop)
       liftM (T.query i) >>= fun u =>
         if AT i u then (simulateQ (tGuard T AT) (mx u)).run else pure none := by
   simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query]
-  simp [tGuard, OptionT.run_bind, Option.elimM, OptionT.run_lift]
+  have hTG : tGuard T AT i = (do
+      let u ← OptionT.lift (liftM (T.query i) : OracleComp T (T i))
+      if AT i u then pure u else failure) := rfl
+  simp [hTG, OptionT.run_bind, Option.elimM, OptionT.run_lift]
   refine bind_congr fun u => ?_
   by_cases hu : AT i u <;> simp [hu]
 

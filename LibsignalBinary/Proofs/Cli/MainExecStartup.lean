@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
@@ -43,10 +43,10 @@ namespace LibsignalBinary.Proofs.Cli.MainExecStartup
 open Arm64 ProofLib
 open Arm64.Process (ElfImage ProcessInit ProcessInputs ProcessOutcome STACK_BASE_MIN bytesOfString
   initFsState ProcessRunsTo)
-open AtomSep (SepProp SepPersistent GName VaGranularity Entails AbiCallOk ExecAt fullStateWorldAt memPool
-  emp stdinStream fdCredit fsEntries stdoutStream stderrStream
+open AtomSep (SepProp SepPersistent GName VaGranularity Entails AbiCallOk ExecAt fullStateWorldTreeAt memPool
+  emp stdinStream fdCredit fsTreeOwn stdoutStream stderrStream
   pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro sepExists_elim sepConj_emp
-  elf_loadState_adequacy_at)
+  elf_loadState_adequacy_fsTree_at)
 open AtomSep.ObjLink (LinkPlacement)
 open AtomSep.Process (execveArgvPtr execveAuxvPtr)
 open VerifiedLibraries.MuslRust (MuslRustTlsPhdrLayout builtin_tlsAtom)
@@ -81,7 +81,7 @@ open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
   brk_bounds_of_wellFormed transparentArgvPairs_cliInputs0_length
   transparentArgvPairs_cliInputs0_snd
   cliMuslAllocDepsGib2 cliMuslAllocDepsGib2_ctx
-  cliMainSym CliStartupPlacement)
+  cliMainSym CliStartupPlacement fsViewOfEntries fsView_eq_fsViewOfEntries)
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
   CliAbortEnv CliAbortTidEnv CliAbortPre
   CliMainStartupCtx CliMainSpatialPre CliMainStepPlainAt
@@ -148,7 +148,7 @@ bundling `cliShaHwStorageInv pl` into `Heap` / `HeapCore`. -/
 theorem cli_elf_execAt_of_main_gib2 {elf : ElfImage} {i : Inputs} {s0 : State}
     {P : Outcome → Prop} {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64}
     {phnum tlsIdx : Nat} {phdrBytes tdataBytes finalOut : List (BitVec 8)}
-    {finalEntries : FsPath → Option FsEntry} {LoadedCtx ExtraCtx WritableInit : SepProp}
+    {finalTree : FsTree} {LoadedCtx ExtraCtx WritableInit : SepProp}
     [SepPersistent LoadedCtx] [SepPersistent ExtraCtx]
     (hpl : CliStartupPlacement pl entryAddr)
     (htls : MuslRustTlsPhdrLayout phdrAddr phnum tdataVaddr tlsIdx phdrBytes tdataBytes)
@@ -162,8 +162,8 @@ theorem cli_elf_execAt_of_main_gib2 {elf : ElfImage} {i : Inputs} {s0 : State}
     (hwritable : WritableInit ⊢ LibsignalCliStaticWritable pl)
     (hmain : CliMainStepPlainAt .gib2 pl (LoadedCtx ∗ ExtraCtx) s0.sp i P
       (cliMkMallocngGib2 hpl s0.sp i P phdrAddr phnum)
-      phdrAddr entryAddr phnum tdataBytes finalOut finalEntries) :
-    (fullStateWorldAt .gib2 s0 ∗ ExtraCtx) ⊢
+      phdrAddr entryAddr phnum tdataBytes finalOut finalTree) :
+    (fullStateWorldTreeAt .gib2 s0 ∗ ExtraCtx) ⊢
       ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry := by
   have hwf := (cli_loadState_sp_and_cap hbrk hascii hfit hload).1
   obtain ⟨hb_min, hb_lim⟩ := brk_bounds_of_wellFormed hwf hentry hpl.full.entry_ge_mmap_min hbrk
@@ -194,7 +194,7 @@ theorem cli_elf_execAt_of_main_gib2 {elf : ElfImage} {i : Inputs} {s0 : State}
 theorem cli_elf_run_plain_adequacy_of_main_gib2 {elf : ElfImage} {i : Inputs} {P : Outcome → Prop}
     {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64}
     {phnum tlsIdx : Nat} {phdrBytes tdataBytes finalOut : List (BitVec 8)}
-    {finalEntries : FsPath → Option FsEntry} {LoadedCtx WritableInit : SepProp} [SepPersistent LoadedCtx]
+    {finalTree : FsTree} {LoadedCtx WritableInit : SepProp} [SepPersistent LoadedCtx]
     (hpl : CliStartupPlacement pl entryAddr)
     (htls : MuslRustTlsPhdrLayout phdrAddr phnum tdataVaddr tlsIdx phdrBytes tdataBytes)
     (hsymtab : CryptoSampleNttSymtab elf pl)
@@ -214,18 +214,18 @@ theorem cli_elf_run_plain_adequacy_of_main_gib2 {elf : ElfImage} {i : Inputs} {P
       CliMainStepPlainAt .gib2 pl
         (LoadedCtx ∗ SampleNttExcuseCtx (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) pl)
         s0.sp i P (cliMkMallocngGib2 hpl s0.sp i P phdrAddr phnum)
-        phdrAddr entryAddr phnum tdataBytes finalOut finalEntries) :
+        phdrAddr entryAddr phnum tdataBytes finalOut finalTree) :
     OutcomeOrExcusedAbort (CliReachesSampleNttStuck elf) (cliRun elf) i P := by
   obtain ⟨s0, hload⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
   exact hadeq i s0 P hdet hload hsymtab
     (cli_elf_execAt_of_main_gib2 hpl htls hentry hphdr hphent hphnum hbrk hascii hfit hload
       (hcarve s0 hload) hloaded_static hloaded_cli hwritable (hmain s0 hload))
 
-/-- Unconditional (`0`-excuse) `.gib2` `cliRun elf i = some o` adequacy via `elf_loadState_adequacy_at`. -/
+/-- Unconditional (`0`-excuse) `.gib2` `cliRun elf i = some o` adequacy via `elf_loadState_adequacy_fsTree_at`. -/
 theorem cli_elf_runsTo_of_main_gib2 {elf : ElfImage} {i : Inputs} {o : Outcome}
     {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64}
     {phnum tlsIdx : Nat} {phdrBytes tdataBytes finalOut : List (BitVec 8)}
-    {finalEntries : FsPath → Option FsEntry} {LoadedCtx WritableInit : SepProp} [SepPersistent LoadedCtx]
+    {finalTree : FsTree} {LoadedCtx WritableInit : SepProp} [SepPersistent LoadedCtx]
     (hpl : CliStartupPlacement pl entryAddr)
     (htls : MuslRustTlsPhdrLayout phdrAddr phnum tdataVaddr tlsIdx phdrBytes tdataBytes)
     (hwf : elf.WellFormed = true) (hentry : elf.entry = entryAddr)
@@ -241,12 +241,12 @@ theorem cli_elf_runsTo_of_main_gib2 {elf : ElfImage} {i : Inputs} {o : Outcome}
     (hmain : ∀ s0, elf.loadState (cliProcessInputs i) = .ok s0 →
       CliMainStepPlainAt .gib2 pl (LoadedCtx ∗ emp) s0.sp i (· = o)
         (cliMkMallocngGib2 hpl s0.sp i (· = o) phdrAddr phnum)
-        phdrAddr entryAddr phnum tdataBytes finalOut finalEntries) :
+        phdrAddr entryAddr phnum tdataBytes finalOut finalTree) :
     CliRunsTo elf i o ∧ cliRun elf i = some o := by
   obtain ⟨s0, hload⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
-  have hexec : fullStateWorldAt .gib2 s0 ⊢
+  have hexec : fullStateWorldTreeAt .gib2 s0 ⊢
       ExecAt (fun out => ∃ o', o' = o ∧ OutcomeMatchesProcess o' out) elf.entry := by
-    rw [← sepConj_emp (fullStateWorldAt .gib2 s0)]
+    rw [← sepConj_emp (fullStateWorldTreeAt .gib2 s0)]
     exact cli_elf_execAt_of_main_gib2 hpl htls hentry hphdr hphent hphnum hbrk hascii hfit hload
       (hcarve s0 hload) hloaded_static hloaded_cli hwritable (hmain s0 hload)
   have htop : (cliProcessInputs i).init.stackTop.toNat ≤ USER_VA_LIMIT := by
@@ -254,7 +254,7 @@ theorem cli_elf_runsTo_of_main_gib2 {elf : ElfImage} {i : Inputs} {o : Outcome}
     decide
   have hruns : CliRunsTo elf i o :=
     ⟨s0, hload, processRunsTo_mono (fun _ ⟨_, rfl, hm⟩ => hm)
-      (elf_loadState_adequacy_at .gib2 htop rfl hload hexec)⟩
+      (elf_loadState_adequacy_fsTree_at .gib2 htop rfl hload hexec)⟩
   exact ⟨hruns, cliRun_eq_some_of_runsTo hruns⟩
 
 /-- Complete (`0`-excuse, `0`-`hpanic_hook`) `.gib2` `cliRun elf i = some (.exited 2 [] ...)` rejection of
@@ -299,7 +299,7 @@ theorem cli_elf_rejects_malformed_of_carve {elf : ElfImage} {i : Inputs}
   let target : Outcome := .exited 2 [] (fsView (initFsState (cliProcessInputs i)))
   have hrun_eq : cliRun elf i = some target := by
     refine (cli_elf_runsTo_of_main_gib2 (o := target)
-      (finalOut := []) (finalEntries := (initFsState (cliProcessInputs i)).entries)
+      (finalOut := []) (finalTree := (initFsState (cliProcessInputs i)).tree)
       hpl htls hwf hentry hphdr hphent hphnum hbrk hascii hfit hdirs hfiles hcarve
       hloaded_static hloaded_cli hwritable fun s0 hload γ lseFlag featWord _ => ?_).2
     let m := cliMkMallocngGib2 hpl s0.sp i (· = target) phdrAddr phnum γ
@@ -307,7 +307,7 @@ theorem cli_elf_rejects_malformed_of_carve {elf : ElfImage} {i : Inputs}
     have hv0 := cliInputs0_valid hascii hfit
     let pairs := transparentArgvPairs (cliInputs0 i)
     have hplen := transparentArgvPairs_cliInputs0_length i
-    let entries0 := (initFsState (cliProcessInputs i)).entries
+    let tree0 := (initFsState (cliProcessInputs i)).tree
     let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
     let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ emp) s0.sp i phdrAddr entryAddr tp phnum lseFlag featWord
     have hload_proj : mainCtx ⊢ LoadedCtx := by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
@@ -317,7 +317,7 @@ theorem cli_elf_rejects_malformed_of_carve {elf : ElfImage} {i : Inputs}
         (Entails.trans hloaded_static (by unfold LibsignalCliStaticLoaded LibsignalCliCoreLoaded; sep_cancel))
     have hm_ctx : mainCtx ⊢ m.Ctx := by dsimp only [mainCtx, CliMainStartupCtx]; sep_cancel
     refine ⟨_, false, CoinsGlobalsOwn pl 1#64 0 ∗ stdinStream i.stdin ∗ AesHwStorageInv pl ∗
-      fdCredit 1 ∗ fsEntries .full entries0 ∗ stdoutStream [] ∗ SpqrWritableInit pl ∗
+      fdCredit 1 ∗ fsTreeOwn .full tree0 ∗ stdoutStream [] ∗ SpqrWritableInit pl ∗
       fdCredit (FsState.maxOpenFds - 4), ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩, ?_,
       hmal_main m (execveArgvPtr s0.sp) pairs hload_proj hcli_ctx hrt_ctx hm_ctx, ?_, ?_⟩
     · dsimp only; unfold mainStackNeed
@@ -325,7 +325,7 @@ theorem cli_elf_rejects_malformed_of_carve {elf : ElfImage} {i : Inputs}
     · intro rb_in hx0 hx1
       have htail_bnd : (execveArgvPtr s0.sp + 8#64).toNat + 8 * pairs.length ≤ 2 ^ 64 := by
         rw [hsp_eq]; exact transparent_argvPtr_tail_bound hv0
-      dsimp only [CliMainSpatialPre, pairs, entries0, VaGranularity.initSupply]
+      dsimp only [CliMainSpatialPre, pairs, tree0, VaGranularity.initSupply]
       simp only [Bool.false_eq_true, ↓reduceIte, AtomSep.sepConj_emp]
       conv => rhs; rw [AtomSep.sepConj_assoc]
       exact pure_sepConj_intro_left
@@ -340,19 +340,19 @@ theorem cli_elf_rejects_malformed_of_carve {elf : ElfImage} {i : Inputs}
           ((⌜2 ^ 30 - MAIN_MALFORMED_PHYS ≤ pa' ∧ 130800 - MAIN_MALFORMED_SLOTS ≤ sa' ∧ rb_out.x0 = 2#64⌝ ∗
               m.Heap pa' sa') ∗
             (CoinsGlobalsOwn pl 1#64 0 ∗ stdinStream i.stdin ∗ AesHwStorageInv pl ∗ fdCredit 1 ∗
-              fsEntries .full entries0 ∗ stdoutStream [] ∗ SpqrWritableInit pl ∗
+              fsTreeOwn .full tree0 ∗ stdoutStream [] ∗ SpqrWritableInit pl ∗
               fdCredit (FsState.maxOpenFds - 4)) ∗
             CliAbortEnv pl tp tdataBytes) ⊢
           ⌜2 ^ 30 - MAIN_MALFORMED_PHYS ≤ pa' ∧ 130800 - MAIN_MALFORMED_SLOTS ≤ sa' ∧ rb_out.x0 = 2#64⌝ ∗
-            (stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full entries0) := by
+            (stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full tree0) := by
         dsimp only [CliAbortEnv]; sep_cancel
       refine Entails.trans hpure_p (pure_sepConj_elim_left fun ⟨_, _, hr0⟩ => ?_)
       refine Entails.trans ?_ (sepExists_intro
         (fun code =>
           ⌜code < 256 ∧ rb_out.x0 = BitVec.ofNat 64 code ∧
-            Outcome.exited code [] (fsView { initFsState (cliProcessInputs i) with entries := entries0 }) = target⌝ ∗
-          stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full entries0) 2)
-      exact pure_sepConj_intro_left ⟨by decide, hr0, rfl⟩ Entails.rfl
+            Outcome.exited code [] (fsViewOfEntries tree0.entries) = target⌝ ∗
+          stdoutStream [] ∗ stderrStream [] ∗ fsTreeOwn .full tree0) 2)
+      exact pure_sepConj_intro_left ⟨by decide, hr0, by dsimp only [target, tree0]; rw [fsView_eq_fsViewOfEntries]; rfl⟩ Entails.rfl
   rw [hrun_eq]; dsimp only [target]; rw [fsView_initFsState]; rfl
 
 /-- Turnkey `CliRejectsMalformedCommandLine (cliRun elf)` discharge over any carved ELF image. -/

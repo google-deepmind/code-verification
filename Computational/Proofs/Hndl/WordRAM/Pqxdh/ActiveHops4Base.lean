@@ -305,7 +305,7 @@ theorem richEvalSlot_support {S : Setup} {st : ActiveCoreState S} {tag : ActiveT
     (roMode allowRevealDh : Bool) :
     QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × Hop4Meta S) ProbComp) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × Hop4Meta S) ProbComp) +
-    (fun q => StateT.mk fun (st, m) => do
+    (QueryImpl.mk fun q => StateT.mk fun (st, m) => do
       let ((r, st'), m') ← (activePrfRichStep P M_send roMode allowRevealDh q st).run m
       pure (r, (st', m')) : QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S × Hop4Meta S) ProbComp))
 
@@ -331,9 +331,14 @@ private theorem richInitPlug_support_none {S : Setup} {P : Primitives} {sid? : O
   | none =>
       simp only [hFB, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, mem_support_bind_iff] at hPlug
       rcases hPlug with ⟨coins, _, hPlug⟩
-      cases hEnc : P.kemEncaps bu.pqspkB coins <;>
-        (simp only [hEnc, StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
-          pure_bind, mem_support_pure_iff] at hPlug; cases hPlug <;> rfl)
+      cases hEnc : P.kemEncaps bu.pqspkB coins with
+      | none =>
+          simp only [hEnc, StateT.run_pure, mem_support_pure_iff] at hPlug
+          cases hPlug; rfl
+      | some _ =>
+          simp only [hEnc, StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
+            pure_bind, mem_support_pure_iff] at hPlug
+          cases hPlug
   | some bPair =>
       simp only [hFB] at hPlug
       cases hFSl : bPair.2.revSlots.find? fun sl => sl.sIdx == st.sendCnt with
@@ -462,9 +467,14 @@ private theorem richAccPlug_support_none {S : Setup} {P : Primitives} {sid? : Op
   cases hFirst : activeFirstSlot bEntry.revSlots hdr.kemCt with
   | none =>
       simp only [hFirst] at hPlug
-      cases hDec : P.kemDecaps bEntry.pqSk hdr.kemCt <;>
-        (simp only [hDec, StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
-          pure_bind, mem_support_pure_iff] at hPlug; cases hPlug <;> exact ⟨rfl, rfl⟩)
+      cases hDec : P.kemDecaps bEntry.pqSk hdr.kemCt with
+      | none =>
+          simp only [hDec, StateT.run_pure, mem_support_pure_iff] at hPlug
+          cases hPlug; exact ⟨rfl, rfl⟩
+      | some _ =>
+          simp only [hDec, StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
+            pure_bind, mem_support_pure_iff] at hPlug
+          cases hPlug
   | some _ =>
       simp only [hFirst, StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
         pure_bind, mem_support_bind_iff, mem_support_pure_iff] at hPlug

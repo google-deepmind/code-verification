@@ -1651,7 +1651,10 @@ private theorem ki2_qb_unif_step {α : Type} {q : ℕ} {u : unifSpec.Domain}
       (fun t => t.isRight = true) q) (v : unifSpec.Range u) :
     IsQueryBoundP (simulateQ ki2ResP (k v)) (fun t => t.isRight = true) q := by
   rw [simulateQ_bind, simulateQ_spec_query] at hQB
-  dsimp only [ki2ResP, restrictAnsAt] at hQB
+  have hq : ki2ResP (.inl u) =
+      (liftM (OracleSpec.query (spec := unifSpec + specAnsAt primSpec primAnsBudget) (.inl u)) :
+        OracleComp _ _) := rfl
+  rw [hq] at hQB
   simpa using ((isQueryBoundP_query_bind_iff _ _ _ _).1 hQB).2 v
 
 private theorem ki2_qb_prob_step {α β : Type} {q : ℕ} {P : ProbComp α}

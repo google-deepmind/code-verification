@@ -56,7 +56,8 @@ namespace Proofs.SignalPqxdh.Security
 
 /-- Stage-parameterized one-key `Auth` oracle wrapper recording `advRoLog` and `respRecs`. -/
 @[expose] def pqxdhAuthAdvStageImpl1Key (stage : AuthHybridStage) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthAdvCutoffState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthAdvCutoffState S) ProbComp) where
+  toFun
   | .roQuery secrets => StateT.mk (fun hst => do
     let (resp, h') ← (pqxdhAuthHybridKoskImpl1Key stage true true S P (.roQuery secrets)).run hst.hyb
     return (resp, { hst with hyb := h', advRoLog := secrets :: hst.advRoLog }))
@@ -78,7 +79,8 @@ namespace Proofs.SignalPqxdh.Security
 
 /-- Stage-parameterized one-key `Auth` oracle wrapper updating `latchedDh1` at `.corruptIK`. -/
 @[expose] def pqxdhAuthAdvLatchedStageImpl1Key (stage : AuthHybridStage) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthAdvLatchedState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthAdvLatchedState S) ProbComp) where
+  toFun
   | .corruptIK u => StateT.mk (fun s => do
     let latched' :=
       latchDh1ForPrincipal S P u.val s.adv.hyb.base s.adv.advRoLog s.adv.respRecs s.latchedDh1
@@ -90,7 +92,8 @@ namespace Proofs.SignalPqxdh.Security
 
 /-- One-key `Auth` stage wrapper latching responder-EK collisions on `.sendOPK`/`.sendNoOPK`. -/
 @[expose] def pqxdhAuthSendLatchedStageImpl1Key (stage : AuthHybridStage) (S : Setup) (P : Primitives) :
-    QueryImpl (authSpec S) (StateT (AuthSendLatchedState S) ProbComp)
+    QueryImpl (authSpec S) (StateT (AuthSendLatchedState S) ProbComp) where
+  toFun
   | .sendOPK u i bundle m0 m1 => StateT.mk (fun s =>
     ((pqxdhAuthAdvLatchedStageImpl1Key stage S P (.sendOPK u i bundle m0 m1)).run
       s.toAuthAdvLatchedState) >>= fun p => pure (wrapSendLatched P s p))
@@ -753,6 +756,31 @@ theorem validAuthHybridRunInv_pqxdhAuthAdvLatchedStageImpl1Key
 
 /-! ## Non-RO, `.roQuery`, and `.send*` step couplings -/
 
+private theorem pqxdhAuthImpl1KeyG_nonRo_withAuthBaseRoCache
+    {S : Setup} (P : Primitives) (q : AuthQuery S) (hq : isAuthNonRoQuery q = true)
+    (c : List (Bytes × DRKey)) (st : AuthState S) :
+    (pqxdhAuthImpl1KeyG true true S P q).run (withAuthBaseRoCache c st) =
+      Prod.map id (withAuthBaseRoCache c) <$> ((pqxdhAuthImpl1KeyG true true S P q).run st) := by
+  cases q with
+  | roQuery _ | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ =>
+    nomatch hq
+  | corruptIK u | genSPK u _ =>
+    simp only [pqxdhAuthImpl1KeyG, QueryImpl.mk_apply, withAuthBaseRoCache, StateT.run_bind,
+      StateT.run_get, pure_bind]
+    cases st.principals.find? (fun (idx, _) => idx == u.val) with
+    | none => simp [StateT.run_pure, Prod.map, withAuthBaseRoCache]
+    | some p =>
+      rcases p with ⟨_, _⟩
+      (try split_ifs) <;>
+        simp [StateT.run_pure, StateT.run_set, StateT.run_monadLift, monadLift_self, Prod.map,
+          withAuthBaseRoCache]
+  | initPrin _ | genOPK _ _ _ | registerKey _ | roRootQuery _ _ | revealDhSecrets =>
+    simp only [pqxdhAuthImpl1KeyG, QueryImpl.mk_apply, registerAdvKey, withAuthBaseRoCache,
+      StateT.run_bind, StateT.run_get, pure_bind]
+    split_ifs <;>
+      simp [StateT.run_pure, StateT.run_set, StateT.run_monadLift, monadLift_self, Prod.map,
+        withAuthBaseRoCache]
+
 private theorem pqxdhAuthAdvLatchedStageImpl_nonRo_withAuthAdvLatchedRoCache1Key
     {S : Setup} (P : Primitives) (q : AuthQuery S) (hq : isAuthNonRoQuery q = true)
     (c : List (Bytes × DRKey)) (s : AuthAdvLatchedState S) :
@@ -762,36 +790,29 @@ private theorem pqxdhAuthAdvLatchedStageImpl_nonRo_withAuthAdvLatchedRoCache1Key
   have hAdv : (pqxdhAuthAdvStageImpl1Key .g3_5 S P q).run (withAuthAdvRoCache c s.adv) =
       Prod.map id (withAuthAdvRoCache c) <$> ((pqxdhAuthAdvStageImpl1Key .g3 S P q).run s.adv) := by
     by_cases hWon : s.adv.hyb.base.hasWonAuth = true
-    · cases q with
-      | roQuery _ | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ => nomatch hq
-      | _ =>
-        simp [pqxdhAuthAdvStageImpl1Key, pqxdhAuthHybridKoskImpl1Key, withAuthAdvRoCache,
-          withAuthHybRoCache, withAuthBaseRoCache, hWon, StateT.run_mk, Prod.map]
-    · have hWonF : s.adv.hyb.base.hasWonAuth = false := Bool.eq_false_iff.mpr hWon
+    · have hWonRun : ∀ (st : AuthHybridStage) (hst : AuthHybridState S),
+          hst.base.hasWonAuth = true →
+          (pqxdhAuthHybridKoskImpl1Key st true true S P q).run hst = pure (.noneResp, hst) := by
+        intro st hst hW
+        simp only [pqxdhAuthHybridKoskImpl1Key, QueryImpl.mk_apply, StateT.run_bind,
+          StateT.run_get, pure_bind, Bool.true_and, hW, ↓reduceIte, StateT.run_pure]
       cases q with
       | roQuery _ | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ => nomatch hq
-      | corruptIK u | genSPK u _ =>
-        simp only [pqxdhAuthAdvStageImpl1Key, pqxdhAuthHybridKoskImpl1Key, liftAuthBase,
-          pqxdhAuthImpl1KeyG, withAuthAdvRoCache, withAuthHybRoCache, withAuthBaseRoCache, hWonF,
-          Bool.and_false, Bool.false_eq_true, ↓reduceIte, StateT.run_mk, StateT.run_bind,
-          StateT.run_get, pure_bind]
-        cases s.adv.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
-        | none =>
-          simp [StateT.run_pure, Prod.map, withAuthAdvRoCache, withAuthHybRoCache,
-            withAuthBaseRoCache, hWonF]
-        | some p =>
-          rcases p with ⟨_, _⟩
-          (try split_ifs) <;>
-            simp [StateT.run_pure, StateT.run_set, StateT.run_monadLift, monadLift_self, Prod.map,
-              withAuthAdvRoCache, withAuthHybRoCache, withAuthBaseRoCache, hWonF]
-      | initPrin _ | genOPK _ _ _ | registerKey _ | roRootQuery _ _ | revealDhSecrets =>
-        simp only [pqxdhAuthAdvStageImpl1Key, pqxdhAuthHybridKoskImpl1Key, liftAuthBase,
-          pqxdhAuthImpl1KeyG, registerAdvKey, withAuthAdvRoCache, withAuthHybRoCache,
-          withAuthBaseRoCache, hWonF, Bool.and_false, Bool.false_eq_true, ↓reduceIte, StateT.run_mk,
-          StateT.run_bind, StateT.run_get, pure_bind]
-        (try split_ifs) <;>
-          simp [StateT.run_pure, StateT.run_set, StateT.run_monadLift, monadLift_self, Prod.map,
-            withAuthAdvRoCache, withAuthHybRoCache, withAuthBaseRoCache, hWonF]
+      | _ =>
+        simp only [pqxdhAuthAdvStageImpl1Key, StateT.run_mk,
+          hWonRun .g3_5 (withAuthAdvRoCache c s.adv).hyb hWon,
+          hWonRun .g3 s.adv.hyb hWon, pure_bind, map_pure, Prod.map, id_eq]
+    · have hWonF : s.adv.hyb.base.hasWonAuth = false := Bool.eq_false_iff.mpr hWon
+      have hWonC : (withAuthBaseRoCache c s.adv.hyb.base).hasWonAuth = false := hWonF
+      cases q with
+      | roQuery _ | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ => nomatch hq
+      | _ =>
+        simp only [pqxdhAuthAdvStageImpl1Key, pqxdhAuthHybridKoskImpl1Key, QueryImpl.mk_apply,
+          liftAuthBase, withAuthAdvRoCache, withAuthHybRoCache, hWonF, hWonC, Bool.true_and,
+          Bool.false_eq_true, ↓reduceIte, StateT.run_mk, StateT.run_bind, StateT.run_get,
+          StateT.run_monadLift, monadLift_self, StateT.run_set, StateT.run_pure,
+          pure_bind, pqxdhAuthImpl1KeyG_nonRo_withAuthBaseRoCache P _ hq c s.adv.hyb.base,
+          map_eq_bind_pure_comp, bind_assoc, Function.comp_def, Prod.map, id_eq]
   cases q with
   | corruptIK u =>
     unfold pqxdhAuthAdvLatchedStageImpl1Key withAuthAdvLatchedRoCache; dsimp only [StateT.run_mk]
@@ -1571,8 +1592,10 @@ private theorem simulateQ_bad_mono_qb1Key {S : Setup} {σ α : Type}
     intro x hx; simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
     subst hx; exact hBad
   | query_bind q mx ih =>
+    rw [isQueryBoundP_query_bind_iff] at hQbRo hQbRecv
     rcases q with uq | gq
     · rcases hQbRo with ⟨_, hCRo⟩; rcases hQbRecv with ⟨_, hCRecv⟩
+      simp only [isAuthRoQuery, ↓reduceIte] at hCRo; simp only [isAuthRecvQuery, ↓reduceIte] at hCRecv
       intro x hx; dsimp only [full] at hx; rw [simulateQ_run_query_inl] at hx
       simp only [support_bind, Set.mem_iUnion] at hx; rcases hx with ⟨u, _, hx'⟩
       exact ih u fuelRo fuelRecv (hCRo u) (hCRecv u) s hInv hRoB hRecvB hBad x hx'
@@ -1694,8 +1717,11 @@ theorem evalDist_simulateQ_sendLatchedStage_qb_runInv_le_of_step_or_abort_or_won
           exact ⟨le_trans MeasureTheory.prob_le_one le_add_self,
                  le_trans MeasureTheory.prob_le_one le_add_self⟩
         · have hbF : badSend s3 = false := Bool.eq_false_iff.mpr hb
+          rw [isQueryBoundP_query_bind_iff] at hQbRo hQbRecv
           rcases q with uq | gq
           · rcases hQbRo with ⟨_, hCRo⟩; rcases hQbRecv with ⟨_, hCRecv⟩
+            simp only [isAuthRoQuery, ↓reduceIte] at hCRo
+            simp only [isAuthRecvQuery, ↓reduceIte] at hCRecv
             dsimp only [full35, full3, full3F]
             rw [simulateQ_run_query_inl, simulateQ_run_query_inl, simulateQ_run_query_inl,
                 bind_assoc, bind_assoc, bind_assoc]
@@ -1976,6 +2002,8 @@ theorem prob_badAuthFgDh3AnyMono_sendLatchedFrozen_le_fgLatched1Key
       (simp only [StateT.run_mk, MonadAttach.mem_support_bind, support_pure,
          Set.mem_singleton_iff] at hy
        rcases hy with ⟨⟨_, h'⟩, hh, rfl⟩
+       try rw [← pqxdhAuthHybridKoskImpl1Key_eq_of_ne_initPrin .g3 true false S P _
+         (by intro _ h; cases h)] at hh
        refine ⟨fun hV => validAuthKeyStoresFull_pqxdhAuthHybridKoskImpl1Key .g3 true false P _
            (mkG3Hybrid hst.base) hV hh,
          (authHybridTraceSub_pqxdhAuthHybridKoskImpl1Key .g3 true false P _
@@ -2017,13 +2045,16 @@ theorem prob_badAuthFgDh3AnyMono_sendLatchedFrozen_le_fgLatched1Key
     | pure _ => simp [simulateQ_pure, probExpect_pure]
     | query_bind q k ih =>
       rcases q with uq | gq
-      · rcases hQbRo with ⟨_, hCRo⟩; rcases hQbRecv with ⟨_, hCRecv⟩
+      · rw [isQueryBoundP_query_bind_iff] at hQbRo hQbRecv
+        rcases hQbRo with ⟨_, hCRo⟩; rcases hQbRecv with ⟨_, hCRecv⟩
+        simp only [isAuthRoQuery, ↓reduceIte] at hCRo; simp only [isAuthRecvQuery, ↓reduceIte] at hCRecv
         dsimp only [fullFr, fullFg]
         rw [simulateQ_run_query_inl, simulateQ_run_query_inl, probExpect_bind, probExpect_bind]
         exact probExpect_mono_of_support _ _ _ (fun u _ =>
           ih u fuelRo fuelRecv (hCRo u) (hCRecv u) s hKS hRoB hRecvB)
       · cases hWon : s.hyb.base.hasWonAuth
-        · rcases hQbRo with ⟨hRoG, hCRo⟩; rcases hQbRecv with ⟨hRecvG, hCRecv⟩
+        · rw [isQueryBoundP_query_bind_iff] at hQbRo hQbRecv
+          rcases hQbRo with ⟨hRoG, hCRo⟩; rcases hQbRecv with ⟨hRecvG, hCRecv⟩
           have hRo := authRoStepInc_le_of_queryGuard gq hRoG hRoB
           have hRecv := authRecvStepInc_le_of_queryGuard gq hRecvG hRecvB
           dsimp only [fullFr, fullFg]

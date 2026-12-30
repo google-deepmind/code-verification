@@ -28,7 +28,7 @@ import Computational.Proofs.WordRAM.Form1.Composition.Inst1
 import Computational.Proofs.WordRAM.Form1.Composition.Inst2
 import Computational.Proofs.WordRAM.Form1.Composition.PureifyOps
 import Computational.Proofs.WordRAM.Session.WireBijIso
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Concrete Hole Discharges & Query-Codec Specifications (`HaltedNativeHolesInst`)
@@ -209,7 +209,7 @@ private theorem support_sim_liftM {ι ι' α : Type} {W : OracleSpec ι} {W' : O
     (hf : ∀ u, f (.inl u) = (liftM ((unifSpec + W').query (.inl u)) : OracleComp (unifSpec + W') _))
     (pc : ProbComp α) : support (simulateQ f (liftM pc : OracleComp (unifSpec + W) α)) = support pc := by
   have hInl : ∀ (p : ProbComp α),
-      simulateQ (fun n => (liftM ((unifSpec + W).query (.inl n)) : OracleComp (unifSpec + W) _) : QueryImpl unifSpec _) p =
+      simulateQ (QueryImpl.mk fun n => (liftM ((unifSpec + W).query (.inl n)) : OracleComp (unifSpec + W) _) : QueryImpl unifSpec _) p =
         (liftM p : OracleComp (unifSpec + W) α) := fun p => by
     induction p using OracleComp.inductionOn with
     | pure _ => simp

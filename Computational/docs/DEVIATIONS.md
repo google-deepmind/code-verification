@@ -9,11 +9,11 @@ secure messaging", USENIX Security 2024, and its CryptoVerif model `PQXDH.m4.ocv
 v0.105.4, as each entry's **Reference** says. Start with [`README.md`](README.md); its §2 lists the
 deviations that define the headline's game.
 
-> **Current theorems.** All nine computational theorems in `Computational/Theorems/`
+> **Current theorems.** All ten computational theorems in `Computational/Theorems/`
 > (`Lemmas.lean`: Lemma 1 `headlineδ`, Lemma 2 `session_secure`, Lemma 3 `model_secure_abstract`,
 > and `kyber1024_kem_delta_correct`; `Main.lean`: Lemma 4 `libsignal_cli_pq_binary_correct`,
-> Theorems 2a–2b `libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}`, and the two
-> `T_A = 2^64` benchmark corollaries `libsignal_cli_pq_benchmark_clause{1,2}`) are proved from
+> Theorems 2a–2c `libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf,post_quantum_hndl}`,
+> and the two `T_A = 2^64` benchmark corollaries `libsignal_cli_pq_benchmark_clause{1,2}`) are proved from
 > standard Lean 4 kernel axioms (`std3`) with no `sorry` in reduction-free Word-RAM form
 > (`ReadableHeadline.lean`, `ReadableHeadlines.lean`, `ConcreteBenchmark.lean`). Intermediate
 > `ReductionDsl`, `HeadlineRAM`, and legacy headline formulations live under
@@ -29,9 +29,10 @@ chosen-ciphertext security (Def. 2); AD = associated data; MAC = message authent
 HKDF / HMAC = HMAC-based key derivation function / hash-based MAC; SPK = Bob's signed pre-key;
 SPQR = Sparse Post-Quantum Ratchet (libsignal's name; v1.6.0 active and verified in the image, see
 [DEV-SPQR1](#dev-spqr1)–[DEV-SPQR7](#dev-spqr7)); PQXDH = Signal's name for its hybrid X25519 +
-Kyber1024 extended Diffie–Hellman handshake ("post-quantum" is part of the protocol's name only:
-the promoted PQXDH headlines in `Computational/Theorems/` are classical, see
-[DEV-PQ19](#dev-pq19), while a companion Word-RAM HNDL proof lives under `Computational/Proofs/Hndl/`); KEM =
+Kyber1024 extended Diffie–Hellman handshake (Lemmas 1–3, Theorems 2a–2b, and the benchmarks are
+classical `-D DH`, see [DEV-PQ19](#dev-pq19), while Theorem 2c
+`libsignal_cli_pq_secure_post_quantum_hndl` in `Computational/Theorems/Main.lean` proves
+standard-model post-quantum HNDL `-D KEM`, Forward Secrecy only); KEM =
 key encapsulation mechanism; SH-CR = BJKS24 Def. 1 semi-honest collision resistance; KI = FG24's
 key-indistinguishability game (Fig. 8); KOSK = known-own-secret-key registration;
 `q`, `q_ep` = number of queries, of epochs; `t*`, `t*_L` = attacked epoch, last leak before it.
@@ -75,7 +76,7 @@ FG24 Thm 5.1:
 
 | ID | In one line | Effect |
 |---|---|---|
-| [DEV-PQ19](#dev-pq19) | **every PQXDH result is classical only**: GapDH for X25519 plus classical assumptions; Kyber1024 enters only through `KemShCr` (SH-CR) and a public-key collision term; **no post-quantum or HNDL security is claimed**, and the HNDL games are defined but not part of any claimed bound | out of scope (deliberate) |
+| [DEV-PQ19](#dev-pq19) | **classical `-D DH` headlines (`Lemmas.lean`, Theorems 2a–2b, Benchmarks)** assume GapDH for X25519 plus classical assumptions (Kyber1024 enters only via `KemShCr` and pk-collision); **post-quantum HNDL (`-D KEM`) security is proved separately by Theorem 2c (`libsignal_cli_pq_secure_post_quantum_hndl` in `Main.lean`) against classical Word-RAM adversaries given `.revealDhSecrets`**, with **Forward Secrecy only** (`cliDrvSMKeygenHndlM` refuses all non-`corr` SM queries once `gs.tL.isSome` — no Post-Compromise Security / post-compromise continuation, unlike Theorems 2a–2b) and uniform `≥ 2^28`-bit per-query answer floor `sessionGameAnsBound` | out of scope / restricts the adversary |
 | [DEV-LS6](#dev-ls6) | no correctness in the theorem (ACD19 App. A.1's hybrid H1) | restricts the adversary |
 | [DEV-LS1](#dev-ls1) | receive coins are always honest | restricts the adversary |
 | [DEV-LS2](#dev-ls2) | no corruption in a party's window | restricts the adversary |
@@ -97,7 +98,7 @@ FG24 Thm 5.1:
 | [DEV-M17](#dev-m17) | merged into [DEV-CLI10](#dev-cli10) (plain `ElfImage.loadState`, `aes`, `sha2`, SPQR `Once::call`, and `std_detect` LSE CPU probes run on pinned `AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`) | out of scope (other `AT_HWCAP` values) |
 | [DEV-CLI10](#dev-cli10) | pinned auxiliary vector (`AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`, `AT_RANDOM = 0^16`); plain `ElfImage.loadState` runs `aes`, `sha2`, SPQR `Once::call`, and `std_detect` CPU probes (ARMv8 hardware AES, SHA-256, SHA-512, `PMULL` GF(2¹⁶), and LSE outline atomics) | out of scope (other `AT_HWCAP` values) |
 | [DEV-CLI11](#dev-cli11) | after a pre-key `recv` over a session that does not match it is accepted, the session file's bytes and that party's later calls are not claimed (`CliSpecPqxdhNoMatch`) | out of scope |
-| [DEV-CLI15](#dev-cli15) | unconditional `.OutOfMemory` freedom on the modelled 1 GiB physical-memory machine in both Lemma 4 and Theorems 2a–2b; `OutcomeMatchesProcess` enforces `stderr = []` on every normal exit, and `stdout = []` with `stderr ∈ cliAbortStderrBanners` (8 secret-independent panic banners) on `SIGABRT`, while leaving post-abort files unconstrained | out of scope (1 GiB budget / abort fs) |
+| [DEV-CLI15](#dev-cli15) | unconditional `.OutOfMemory` freedom on the modelled 1 GiB physical-memory machine in both Lemma 4 and Theorems 2a–2c; `OutcomeMatchesProcess` enforces `stderr = []` on every normal exit, and `stdout = []` with `stderr ∈ cliAbortStderrBanners` (8 secret-independent panic banners) on `SIGABRT`, while leaving post-abort files unconstrained | out of scope (1 GiB budget / abort fs) |
 | [DEV-CLI22](#dev-cli22) | a PQXDH-mode run that reaches one of the 5 `libcrux_ml_kem` `SampleNTT` (`sample_from_xof`) entry points with a SHAKE-128 matrix seed that never yields 256 coefficients `< 3329` may fail to terminate (`CliReachesSampleNttStuck`) | availability only; the headline security bound gains an unbounded `2·CliPqxdhFlagProb` SampleNTT-divergence term |
 | [DEV-CLI13](#dev-cli13) | in the CLI security game on PQXDH directories, Alice refuses every pre-key (`3`-tagged) input without running the CLI | restricts the adversary |
 | [DEV-CLI14](#dev-cli14) | in the CLI security game on PQXDH directories, a `recv` input of `2^32` bytes or more, or a canonical pre-key message whose inner message has `2^32 - 2048` bytes or more, is refused without running the CLI (`cliPqLenOk`), and on `inject` an input above `stdinCapBytes` (`2^20`, DEV-CLI21) is refused before `receive` (`bhInjOK`, which admits canonical tag-3 wires, tag-2 whisper wires, and malformed/untyped tag-3 wires where `pksmParse = none` or `pkToE? = none`); no honest delivery is refused for `l < 10^6` | restricts the adversary |
@@ -111,7 +112,7 @@ FG24 Thm 5.1:
 | [DEV-PQ20](#dev-pq20), [DEV-PQ22](#dev-pq22) | no case of the bound rests on the KEM (no `min(ε_GDH, ε_CCA)`); no one-time Kyber pre-key: every session uses the last-resort `PQSPK` | restricts the adversary / out of scope |
 | [DEV-PQ23](#dev-pq23), [DEV-PQ24](#dev-pq24) | corruption only of identity keys and (in `KeyInd`) EC signed pre-keys, no `RevealRand`; a tested session needs its peer uncorrupted when it starts | restricts the adversary |
 | [DEV-KFF1](#dev-kff1) | adversary-chosen send coins on SPQR V1 sends require an explicit-reduction (`KemFailFind`) reading for ML-KEM-768 decapsulation failure in `SessionSecure` and the PQXDH CLI headlines | hypothesis / constants |
-| [DEV-C5](#dev-c5), [DEV-C8](#dev-c8)–[DEV-C20](#dev-c20) | model-level (Lemmas 2–3 in `Lemmas.lean`) and binary-level (Theorems 2a–2b in `Main.lean`; Clause 2 under shared-RO `KeyIndRoSoundMPrimAt`, DEV-CLI16) composition of `KeyInd` + DR with SPQR V1 (established/promoted sessions + partnered first pre-key message; unpartnered first-message privacy/authentication are covered by Lemma 1b, DEV-C5, not folded into the composed/CLI statements); `startDR` guard, byte-exact `ikA`/`ikB`/`spkB` pins, `qep²` epoch-guessing loss | out of scope / restricts the adversary / constants |
+| [DEV-C5](#dev-c5), [DEV-C8](#dev-c8)–[DEV-C20](#dev-c20) | model-level (Lemmas 2–3 in `Lemmas.lean`) and binary-level (Theorems 2a–2c in `Main.lean`; Clause 2 under shared-RO `KeyIndRoSoundMPrimAt`, DEV-CLI16) composition of `KeyInd` + DR with SPQR V1 (established/promoted sessions + partnered first pre-key message; unpartnered first-message privacy/authentication are covered by Lemma 1b, DEV-C5, not folded into the composed/CLI statements); `startDR` guard, byte-exact `ikA`/`ikB`/`spkB` pins, `qep²` epoch-guessing loss | out of scope / restricts the adversary / constants |
 
 ## Counts
 
@@ -1437,7 +1438,7 @@ scope
 - Each `init` / `send` / `recv` in `cliRun` (`CliRunsTo`) is one run of
   the ELF from plain `ElfImage.loadState` to `exit_group` or `SIGABRT`. In
   `ElfImage.loadState`, the trusted loader's `Arm64.Process.initFsState`
-  (`arm64-semantics/Arm64/Trusted/Process/Loader.lean`, l.467) opens only standard streams on file
+  (`asm-verify/Arm64/Trusted/Process/Loader.lean`, l.467) opens only standard streams on file
   descriptors `0`, `1`, and `2` (the initial state from which the proofs establish `FdsGe3Closed`,
   i.e. that `fds ≥ 3` are closed at each `read_file` call); a real process launched with extra
   inherited file descriptors is outside this fresh-process model. The allocator never frees
@@ -1611,9 +1612,12 @@ statements (`DEV-PQ12`–`DEV-PQ33`, Lemma 1 `SignalPqxdh.Security.headlineδ` i
 - **Reference.** `DEV-PQ1`–`DEV-PQ11`: libsignal v0.105.4 and the compiled image; FG24 has no
   counterpart (it abstracts primitives and has no implementation). `DEV-PQ12`–`DEV-PQ33`: FG24
   Thm 5.1 (the classical KI theorem) unless the entry names BJKS24 or `ours`.
-- **Scope.** All model-level PQXDH results are classical (DEV-PQ19). The HNDL games
-  (`pqxdhHndlKeyIndExp`, `pqxdhHndlFirstMsgExp`) and bounds (`pqxdhHndlKeyIndBound`,
-  `pqxdhHndlFirstMsgBound`) are defined in Lean but are not part of any claimed bound.
+- **Scope.** The promoted model-level PQXDH headlines in `Computational/Theorems/` are classical
+  (`-D DH`, DEV-PQ19). Companion Word-RAM post-quantum HNDL (`-D KEM`, standard-model) and hybrid
+  (`min`, tightening under an explicit hybrid RO witness `KeyIndHybridRoSoundAt`) specifications and
+  proofs live under `Computational/Specifications/Assumptions/HndlAssumptions.lean`,
+  `Computational/Specifications/Pqxdh/Security/HeadlineHndlClean.lean`, and
+  `Computational/Proofs/Hndl/`, outside the promoted `-D DH` headline bounds.
 
 ### DEV-PQ1
 
@@ -2002,9 +2006,9 @@ formalization · effect: constants
   `Computational/Specifications/Assumptions/KeyInd1Key{Ro,Real}.lean`, the standalone two-key and
   `Auth` games `KeyIndAdvantage`, `AuthAdvantage`, `PrfChainKey`, `PrfMsgKeys`, `AeadIndCpa`
   in `Computational/Proofs/SignalPqxdh/TwoKeyAndAuthStatements.lean`, `KemIndCca`, `PrfHmac` in
-  `Computational/Proofs/SpecLemmas/SignalPqxdh/Assumptions.lean`, and the unclaimed
-  `HndlKeyIndAdvantage`, `HndlFirstMsgAdvantage` in
-  `Computational/Proofs/SpecLemmas/SignalPqxdh/Game.lean`) define advantage as VCVio's `boolBias` of
+  `Computational/Proofs/SpecLemmas/SignalPqxdh/Assumptions.lean`, and the companion HNDL/hybrid
+  games `KeyInd1KeyHndl` in `Computational/Specifications/Assumptions/HndlAssumptions.lean` and
+  `KeyInd1KeyHybrid` in `Computational/Specifications/Pqxdh/Security/HndlInSec.lean`) define advantage as VCVio's `boolBias` of
   the win bit,
   `|Pr[win] - Pr[¬win]| = 2·|Pr[win] - 1/2| = |Pr[b' = true | b = true] - Pr[b' = true | b = false]|`
   (for a uniform challenge bit). There is no further factor 2.
@@ -2013,25 +2017,47 @@ formalization · effect: constants
 
 ### DEV-PQ19
 
-**Classical-only scope: no post-quantum or HNDL claim** · class: formalization · effect: out of scope
-(deliberate)
+**Classical-only scope for `-D DH` headlines (`Lemmas.lean`, Theorems 2a–2b, Benchmarks); standard-model post-quantum HNDL (`-D KEM`, FS-only) promoted separately in Theorem 2c** · class: formalization · effect: out of scope / restricts the adversary
 
-- Every PQXDH security result (the trusted one-key `PqxdhKeyIndSecureδ` in `HeadlineDelta.lean`, and
-  the standalone untrusted two-key `KeyInd` and `Auth` results in `Computational/Proofs/`)
-  assumes Gap-DH for X25519 (`GapDhWithSign` in the one-key game, `GapDH` in the two-key games)
-  together with classical assumptions (`GapSigEufCma` / `SigEufCma`, `HkdfRO`, and in standalone
-  `Auth` `RootKdfRO`, `PrfChainKey`, `PrfMsgKeys`, `AeadIndCpa`, `PrfHmac`) and classical adversaries.
-  Kyber1024 enters only through `KemShCr` (BJKS24 SH-CR, DEV-PQ26) and the public-key collision term
-  `N_spk_tot · (N_spk_tot - 1) / 2^256`. If X25519 is broken, the theorems give nothing. **No post-quantum or
-  harvest-now-decrypt-later (HNDL) security is claimed.**
-- The HNDL games `pqxdhHndlKeyIndExp` / `pqxdhHndlFirstMsgExp`, their advantages, the bounds
-  `pqxdhHndlKeyIndBound` / `pqxdhHndlFirstMsgBound` (`Bound.lean`) and the assumptions used only by
-  them (`KemIndCca`, `HkdfPRF`, `PrfRk`) are defined in Lean but are **not part of any claimed bound**
-  (`Bound.lean`: "not used by the statement"). They model a classical adversary given all X25519
-  secrets via `revealDhSecrets`, not a quantum adversary, and no headline theorem mentions them.
+- The promoted `-D DH` PQXDH headline theorems in `Computational/Theorems/` (`SignalPqxdh.Security.headlineδ`
+  in `Computational/Theorems/Lemmas.lean`, Theorems 2a–2b and the two benchmarks in `Computational/Theorems/Main.lean`,
+  as well as the legacy one-key `PqxdhKeyIndSecureδ` in `Computational/Proofs/LegacySpec/Pqxdh/Security/HeadlineDelta.lean`
+  and standalone untrusted two-key `KeyInd` and `Auth` results in `Computational/Proofs/`) assume Gap-DH for
+  X25519 (`GapDhWithSign` in the one-key game, `GapDH` in the two-key games) together with classical assumptions
+  (`GapSigEufCma` / `SigEufCma`, `HkdfRO`, and in `Auth`—including the promoted `PqxdhAuthReadable` conjunct of
+  `headlineδ`—`RootKdfRO`, `PrfChainKey`, `PrfMsgKeys`, `AeadIndCpa`, `PrfHmac`) and classical adversaries.
+  Kyber1024 enters those `-D DH` bounds only through `KemShCr` (BJKS24 SH-CR, DEV-PQ26) and the public-key
+  collision term `N_spk_tot · (N_spk_tot - 1) / 2^256`. If X25519 is broken, those `-D DH` headlines
+  give nothing: **no post-quantum or harvest-now-decrypt-later (HNDL) security is claimed by the
+  `-D DH` theorems in `Computational/Theorems/`.**
+- **Post-quantum HNDL (`-D KEM`) promotion and companions:** Theorem 2c
+  (`CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_post_quantum_hndl` in
+  `Computational/Theorems/Main.lean`, statement `CliSecurePostQuantumHndl` in
+  `Computational/Specifications/LibsignalCli/ReadableHeadlines.lean`, backed by
+  `StatementPqKeygenHndl.lean`, `HndlAssumptions.lean`, `HndlInSec.lean`, `HndlAbstractInSec.lean`,
+  `HndlKeygenBudgets.lean`, and `Computational/Proofs/Hndl/`) promotes the standard-model
+  `keygen`-backed binary post-quantum HNDL theorem (zero ROM, zero X25519/XEdDSA/CKA hardness
+  assumptions, `.revealDhSecrets` enabled). Model-level `-D KEM` HNDL (`PqxdhHndlKeyIndSecure`) and
+  hybrid `min` (`PqxdhHybridKeyIndSecure`) companions also live under `HeadlineHndlClean.lean` and
+  `Computational/Proofs/Hndl/`. Key scope and tightness restrictions on Theorem 2c (distinct from
+  Theorems 2a–2b):
+  1. **Forward Secrecy only — post-compromise SM lockout (`restricts the adversary`):**
+     `cliDrvSMKeygenHndlM` (`StatementPqKeygenHndl.lean`) refuses all non-`corr` SM queries
+     (`transmit`, `chall`, `deliver`, `inject`) on a session once `gs.tL.isSome` (a party has been
+     corrupted). Theorem 2c therefore proves Forward Secrecy only, with **no** Post-Compromise
+     Security (PCS) or post-compromise session continuation.
+  2. **Two-hop primitive advice budget (`constants`):** `D_prim = cliKeygenHndlPrimDesc D_A`
+     unfolds to `2^20 · D_A + 2^39 + 2^27 + 2^20` (`ramLinkFactor^2 = 2^20`), whereas `D_sess =
+     2^10 · D_A + 2^33` stays linear in `ramLinkFactor = 2^10`.
+  3. **Uniform per-query answer floor (`restricts the adversary`):** `KeygenHndlWordRAMAdversary`
+     uses the uniform answer bound `sessionGameAnsBound d.msgLen d.maxEpochs budget.n` (`≥ budget.n
+     + 2^28` bits on every oracle query, charging `≥ 2^22` Word-RAM steps/query at `w = 64`),
+     unlike `KeygenWordRAMAdversary`'s tighter per-query `cliKeygenGameAnsBudget`.
+  4. **Classical Word-RAM adversaries only:** Theorem 2c and the companion HNDL/hybrid proofs model
+     classical Word-RAM adversaries (not quantum adversaries).
 - Reference: FG24 Thm 5.2 (post-quantum KI under IND-CCA, PRF and LEAK+r binding against a quantum
-  adversary) and BJKS24 Thm 3 have no counterpart here. This is a scope decision, not a gap in a
-  claimed result.
+  adversary) and BJKS24 Thm 3 have no quantum-adversary counterpart here. This is a scope decision,
+  not a gap in a claimed result.
 
 ### DEV-PQ20
 
@@ -2115,7 +2141,9 @@ formalization · effect: restricts the adversary
   signed pre-key secret. There is no oracle revealing a `PQSPK` or `OPK` secret, none revealing a
   session's randomness (FG24 `RevealRand`), and the standalone `Auth` game (`Computational/Proofs/`)
   has no signed-pre-key reveal.
-- `revealDhSecrets` exists only in the unclaimed HNDL games (DEV-PQ19).
+- `revealDhSecrets` is enabled in Theorem 2c (`CliSecurePostQuantumHndl` / `StatementPqKeygenHndl.lean`)
+  and the companion `-D KEM` HNDL games (`KeyInd1KeyHndl`, DEV-PQ19), and disabled in the `-D DH`
+  headlines (`Lemmas.lean`, Theorems 2a–2b, Benchmarks).
 - Reference: FG24 Fig. 8 (CorruptLTK, CorruptSSKey for every semi-static key, RevealRand).
 
 ### DEV-PQ24
@@ -2887,10 +2915,11 @@ Homes: `Computational/Proofs/LegacySpec/Session/StatementSession.lean` (T),
   forwards them only if no mirrored principal key is a `pow8`-twin of the bundle's `ikB` without
   being byte-equal to it (`bhDrvInitiateIkOk`). The signed pre-key is not checked here: `startDR`
   checks it byte for byte (DEV-C9).
-- **`revealDhSecrets`.** `bhDrvKiQueryOk` refuses it (and `testSession`, DEV-C12). It belongs only
-  to the unclaimed HNDL games ([DEV-PQ19](#dev-pq19), [DEV-PQ23](#dev-pq23)); the model-level
-  composed driver `drvKeyInd` (`StatementComposed.lean`) forwards it, so the driver's game is
-  stricter there.
+- **`revealDhSecrets`.** `bhDrvKiQueryOk` refuses it (and `testSession`, DEV-C12) in the `-D DH`
+  driver. It is enabled in Theorem 2c (`StatementPqKeygenHndl.lean` / `CliSecurePostQuantumHndl`)
+  and the companion `-D KEM` HNDL games ([DEV-PQ19](#dev-pq19), [DEV-PQ23](#dev-pq23)); the
+  model-level composed driver `drvKeyInd` (`StatementComposed.lean`) forwards it, so the driver's
+  game is stricter there.
 
 ### DEV-C16
 
@@ -3297,7 +3326,7 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
 
 **Pinned auxiliary vector (`AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`, `AT_RANDOM = 0^16`); plain `loadState` runs `aes`, `sha2`, SPQR `Once::call`, and `std_detect` LSE CPU probes (ARMv8 hardware AES + SHA-256 + SHA-512 + `PMULL` GF(2¹⁶) + LSE outline atomics)** · class: machine model · effect: out of scope (other `AT_HWCAP` values)
 
-- Home: `LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean` (T) (`CliRunsTo` runs `Program.pureMem` directly from plain `elf.loadState (cliProcessInputs i)` with zero initial `.data` patches), `LibsignalBinary/Specifications/SignalSession/CliProcess.lean` (T) (`cliProcessInputs`), `LibsignalBinary/Specifications/SignalSession/Process.lean` (T) (`processInputs`), and `arm64-semantics/Arm64/Trusted/Process/Loader.lean` (`AuxvConfig`).
+- Home: `LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean` (T) (`CliRunsTo` runs `Program.pureMem` directly from plain `elf.loadState (cliProcessInputs i)` with zero initial `.data` patches), `LibsignalBinary/Specifications/SignalSession/CliProcess.lean` (T) (`cliProcessInputs`), `LibsignalBinary/Specifications/SignalSession/Process.lean` (T) (`processInputs`), and `asm-verify/Arm64/Trusted/Process/Loader.lean` (`AuxvConfig`).
 - The pinned ELF links `std::sys::sync::once::futex::Once::call`, `cpufeatures::aarch64::getauxval_hwcap`, `__aarch64_cas4_acq`, `__aarch64_swp4_rel`, and musl `getauxval`. On the first `aes` 0.9.1 operation, the first `sha2` 0.11.0 SHA-256 / SHA-512 compression, and the first SPQR GF(2¹⁶) operation, their runtime feature probes call `getauxval(AT_HWCAP)` against the initial stack auxiliary vector set up by `ElfImage.loadState` and read via `__libc.auxv` after musl's `__init_libc`; `aes` and `sha2` cache `1#8` (supported) in their 1-byte `STORAGE` cells and execute ARMv8 `AESE`/`AESD`/`AESMC`/`AESIMC`, `SHA256H`/`SHA256H2`/`SHA256SU0`/`SHA256SU1`, and `SHA512H`/`SHA512H2`/`SHA512SU0`/`SHA512SU1`, while SPQR's `Once::call` runs `spqr::encoding::gf::check_accelerated::use_accelerated::init`, writing `STORAGE.0 := 1#8` and `TOKEN.state := 0#32` (`COMPLETE`) so GF(2¹⁶) multiplication takes `accelerated::mul2_unreduced` (`PMULL` 64-bit polynomial multiplication over GF(2)[X], proved equal to packed `unaccelerated.polyMul`).
 - **Pinned auxv scope (not quantified over `hwcap`):** `processInputs` fixes the auxiliary vector to the pinned crypto+LSE feature set `AT_HWCAP = 0x2319fb#64` (`FP | ASIMD | AES | PMULL | SHA1 | SHA2 | CRC32 | ATOMICS | CPUID | ASIMDRDM | DCPOP | SHA3 | SHA512`), `AT_HWCAP2 = 0#64`, and `AT_RANDOM` = 16 zero bytes. This pins two runtime feature-dispatch choices in the verified run:
   1. `aes` 0.9.1, `sha2` 0.11.0, and SPQR 1.6.0 see their respective `HWCAP_AES`, `HWCAP_SHA2`, `HWCAP_SHA512`, and `HWCAP_PMULL` bits set and execute their ARMv8/ARMv8.2 Cryptographic Extension paths; CPUs with other `AT_HWCAP` / `AT_HWCAP2` configurations are not covered by the single-`hwcap` process input.
@@ -3388,7 +3417,7 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
 
 ### DEV-CLI15
 
-**1 GiB physical-memory budget and `SIGABRT` output contract (unconditional `.OutOfMemory` freedom in Lemma 4 and Theorems 2a–2b)** · class: formalization · effect: out of scope (1 GiB budget / abort fs)
+**1 GiB physical-memory budget and `SIGABRT` output contract (unconditional `.OutOfMemory` freedom in Lemma 4 and Theorems 2a–2c)** · class: formalization · effect: out of scope (1 GiB budget / abort fs)
 
 - Home: `LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean` (T) and `CliProcess.lean`
   (Tier 2, `OutcomeMatchesProcess`).
@@ -3397,7 +3426,7 @@ section that puts a term in a bound (DEV-CLI17, the excused-abort term, is retir
   modelled 1 GiB physical-memory machine) that `cliRun elf` either terminates with that clause's
   exact outcome (`run i = some o`), or `run i = none` and `i` reaches a non-terminating
   `libcrux_ml_kem` `SampleNTT` entry (`CliReachesSampleNttStuck elf i`, [DEV-CLI22](#dev-cli22)).
-  Neither Lemma 4 (`libsignal_cli_pq_binary_correct`) nor Theorems 2a–2b / the concrete benchmarks
+  Neither Lemma 4 (`libsignal_cli_pq_binary_correct`) nor Theorems 2a–2c / the concrete benchmarks
   carries an `.OutOfMemory` excuse or premise.
 - **Residual scope boundary (1 GiB budget & `Outcome.aborted`):**
   - The `.OutOfMemory`-freedom proof holds for the modelled 1 GiB physical-memory budget

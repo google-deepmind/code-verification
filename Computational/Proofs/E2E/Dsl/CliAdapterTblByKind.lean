@@ -154,12 +154,13 @@ private theorem cliToModelAdapterProgTblRo_impl_eq {S : SignalPqxdh.Setup} {ℓ 
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     (cliToModelAdapterProgTblRo (S := S) (ℓ := ℓ) decT encT).impl =
       (cliToModelAdapterProgTbl (S := S) (ℓ := ℓ) decT encT).impl := by
-  funext q
+  apply QueryImpl.ext
+  intro q
   cases q with
   | inl _ => rfl
   | inr t =>
     ext s
-    simp only [CostedReduction.impl, handlerImpl, cliToModelAdapterProgTblRo,
+    simp only [CostedReduction.impl, handlerImpl, QueryImpl.mk_apply, cliToModelAdapterProgTblRo,
       cliToModelAdapterProgTbl, cliAdapterHandleTblRo_eval_eq]
 
 /-- Unconditional monadic evaluation equality between `cliToModelAdapterProgTblRo` and

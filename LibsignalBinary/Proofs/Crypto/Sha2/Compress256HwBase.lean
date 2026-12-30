@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 public import LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math -- proof-setup: allow-public-import
@@ -18,7 +18,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Defs
 import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Pure.OpsEquiv
 import LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Armv8.Pure.OpsEquiv
 import LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Armv8.Pure.BlockEquiv
-meta import ProofLib
+meta import ProofLib.Arm64
 meta import GeneratedLean.CryptoAtoms
 
 /-!

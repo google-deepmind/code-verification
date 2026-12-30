@@ -15,11 +15,11 @@ This repository contains two independent, machine-checked Lean 4 security proofs
 
 ## Headline Theorems
 
-All **23 headline theorems** (9 computational and 14 symbolic) are proved with zero `sorry`s and only Lean's three standard axioms (`propext`, `Classical.choice`, `Quot.sound`):
+All **24 headline theorems** (10 computational and 14 symbolic) are proved with zero `sorry`s and only Lean's three standard axioms (`propext`, `Classical.choice`, `Quot.sound`):
 
-- **Computational (`Computational/Theorems/`, 9 theorems):**
+- **Computational (`Computational/Theorems/`, 10 theorems):**
   - [`Lemmas.lean`](Computational/Theorems/Lemmas.lean) (default build): Lemma 1 (PQXDH, `headlineδ`), Lemma 2 (single Triple Ratchet session, `session_secure`), Lemma 3 (multi-session composition, `model_secure_abstract`), and concrete Round-3 Kyber-1024 decapsulation correctness (`kyber1024_kem_delta_correct`).
-  - [`Main.lean`](Computational/Theorems/Main.lean) (`CliElfLib`): Lemma 4 (binary refinement, `libsignal_cli_pq_binary_correct`), Theorem 2a (standard-model binary security, `libsignal_cli_pq_secure_standard_model`), Theorem 2b (random-oracle HKDF binary security, `libsignal_cli_pq_secure_random_oracle_hkdf`), and two concrete $T_A = 2^{64}$ benchmark corollaries (`libsignal_cli_pq_benchmark_clause1`, `libsignal_cli_pq_benchmark_clause2`).
+  - [`Main.lean`](Computational/Theorems/Main.lean) (`CliElfLib`): Lemma 4 (binary refinement, `libsignal_cli_pq_binary_correct`), Theorem 2a (standard-model binary security, `libsignal_cli_pq_secure_standard_model`), Theorem 2b (random-oracle HKDF binary security, `libsignal_cli_pq_secure_random_oracle_hkdf`), Theorem 2c (standard-model post-quantum HNDL binary security, `libsignal_cli_pq_secure_post_quantum_hndl`), and two concrete $T_A = 2^{64}$ benchmark corollaries (`libsignal_cli_pq_benchmark_clause1`, `libsignal_cli_pq_benchmark_clause2`).
 - **Symbolic (`Symbolic/Theorems/`, 14 theorems):**
   - [`ModelSecurity.lean`](Symbolic/Theorems/ModelSecurity.lean) (default build): 10 security properties of the composed PQXDH + SPQR + Triple Ratchet model (forward secrecy, post-compromise security, handshake secrecy, authentication, KCI resistance, session independence, and HNDL resistance).
   - [`RefinementPreservation.lean`](Symbolic/Theorems/RefinementPreservation.lean) (default build): `comp_refinement_preservation_cli`, lifting all 10 model properties across CLI trace refinement.
@@ -48,7 +48,7 @@ For the full trusted computing base, specification deviations, and comparisons w
 ├── BugInjection/      # Bug-injection disproofs (33 symbolic + 42 computational proved across historical, synthetic, and natural suites)
 ├── LibsignalBinary/   # Shared AArch64 binary specs, pure protocol models, and machine-code proofs
 ├── comparator/        # Challenge statements, configs, and replay scripts for `lake comparator`
-├── arm64-semantics/   # Formal AArch64 ISA/process semantics, separation logic, and elf2lean
+├── asm-verify/        # Formal AArch64 ISA/process semantics, separation logic, and elf2lean
 ├── third_party/       # Official libsignal crates (v0.105.4 + spqr v1.6.0) and libsignal-cli CLI
 ├── scripts/           # Stock rust-lld CLI ELF builder (cli-elf-stock) and trusted-closure audit scripts
 └── docs/              # Paper-to-code map, symbolic paper differences, and bug-injection catalogs
@@ -58,14 +58,14 @@ For the full trusted computing base, specification deviations, and comparisons w
 
 ### Prerequisites
 
-- **Lean 4** via [`elan`](https://github.com/leanprover/elan) (`lean-toolchain` pins `leanprover/lean4:v4.36.0`).
+- **Lean 4** via [`elan`](https://github.com/leanprover/elan) (`lean-toolchain` pins `leanprover/lean4:v4.37.0`).
 - **Rust `1.98.1`** (pinned in [`rust-toolchain.toml`](rust-toolchain.toml); `.GeneratedLean/` depends on the exact `rustc` output, so do not override the pin) with cross-compilation targets, `rust-src`, and LLVM tools:
   ```bash
   rustup toolchain install 1.98.1 \
     --target aarch64-unknown-linux-gnu,aarch64-unknown-linux-musl \
     --component rust-src,llvm-tools-preview
   ```
-- **`protoc`** (Protocol Buffers compiler, used by `libsignal`'s `prost-build` scripts), **LLVM `ld.lld` `22.1.8`**, and **[Zig `0.16.0`](https://ziglang.org/)** on `PATH`.
+- **`protoc`** (Protocol Buffers compiler, used by `libsignal`'s `prost-build` scripts), **LLVM `ld.lld` `22.1.8`**, and **[Zig `0.17.1`](https://ziglang.org/)** on `PATH`.
 - **`libsignal` `v0.105.4` checkout** (commit `b2a5c30f3245c1bcad04b27b1e752a38321c793d`, required by `scripts/cli-elf-stock` and by `lake build` when extracting `.GeneratedLean/`). Set `LIBSIGNAL_SRC` to the absolute path of a Git checkout at tag `v0.105.4` (alternatively, place or symlink it at `third_party/libsignal/libsignal-session/vendor/libsignal` or `~/sw/libsignal`). For a fresh checkout, run from the repository root before `lake build`:
   ```bash
   git clone --depth 1 --branch v0.105.4 https://github.com/signalapp/libsignal.git ../libsignal
@@ -98,7 +98,7 @@ lake script run checkCliElfOwner
 
 ### Verify Headline Theorems with Comparator
 
-Lean 4.35's `lake comparator` (`comparator/run.sh`) checks that all 23 headline theorems match their trusted challenge statements (including all transitive definitions), depend only on standard Lean axioms (`propext`, `Quot.sound`, `Classical.choice`), and replay from exported declaration streams in Lean 4.35's C++ kernel (`leanchecker --from-export`), with an optional fast-fail pre-screen in Lean FRO's Aeneas-verified Rust kernel (`con-ron --verified`). See [`comparator/README.md`](comparator/README.md) for details.
+Lean 4.37's `lake comparator` (`comparator/run.sh`) checks that all 24 headline theorems match their trusted challenge statements (including all transitive definitions), depend only on standard Lean axioms (`propext`, `Quot.sound`, `Classical.choice`), and replay from exported declaration streams in Lean 4.37's C++ kernel (`leanchecker --from-export`), with an optional fast-fail pre-screen in Lean FRO's Aeneas-verified Rust kernel (`con-ron --verified`). See [`comparator/README.md`](comparator/README.md) for details.
 
 Running `comparator/install-tools.sh` and `comparator/run.sh` requires Linux with `bubblewrap` (`bwrap`) namespace sandboxing.
 
@@ -107,9 +107,10 @@ Running `comparator/install-tools.sh` and `comparator/run.sh` requires Linux wit
 comparator/install-tools.sh .lake/comparator-tools
 set -a; source .lake/comparator-tools/env; set +a
 
-# 2. Build CliElfLib, ComparatorChallenge, and ComparatorSolution, then check all headline theorems:
+# 2. Pre-build CliElfLib and ComparatorChallenge on the host, then check all headline theorems
+#    (`comparator/run.sh` builds ComparatorSolution inside `bwrap` after pinning challenge SHA-256s):
 ulimit -S -s 524288
-lake build --no-ansi CliElfLib ComparatorChallenge ComparatorSolution
+lake build --no-ansi CliElfLib ComparatorChallenge
 comparator/run.sh
 ```
 
@@ -121,7 +122,7 @@ After building (`lake build` and `CliElfLib`), [`scripts/trusted-closure.sh`](sc
 # Default computational headlines (`Lemmas.lean`):
 ./scripts/trusted-closure.sh --out-dir /tmp/closure-default
 
-# All 12 banner headlines (`scripts/trust_banner_headlines.txt`: 9 computational + 3 binary symbolic):
+# All 13 banner headlines (`scripts/trust_banner_headlines.txt`: 10 computational + 3 binary symbolic):
 ./scripts/trusted-closure.sh --headlines-file scripts/trust_banner_headlines.txt --out-dir /tmp/closure-banners
 
 # All 15 symbolic audit headlines (`Symbolic/Theorems/` + `Symbolic/Tests/ExternWitness.lean`):

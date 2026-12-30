@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.PanicHookSpec -- proof-setup: allow-public-import
@@ -66,9 +66,11 @@ open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiCallOk CodeAtomLoaded MachineRegs StackBelow Reaches
-  ValidRelFilePath cStringOfBytes updateFsEntries emp ptsTo ptsToU64 ptsToUninit ptsTo_append
-  regsOwn fdCredit fsEntries stdinStream stdoutStream
+  ValidRelFilePath cStringOfBytes emp ptsTo ptsToU64 ptsToUninit ptsTo_append
+  regsOwn fdCredit fdCredit_add fsEntries fsTreeOwn fsTreeOwn_to_fsEntries
+  fsResolveTargetIno? fsTreePathHasMode stdinStream stdoutStream stderrStream
   sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right
+  sepExists_intro sepExists_elim pure_sepConj_intro_left pure_sepConj_elim_left
 )
 open VerifiedLibraries.MuslRust (
   memcpy_uninit_sym_ok memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
@@ -84,7 +86,7 @@ open VerifiedLibraries.RustStd (
 )
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
 open LibsignalBinary.Proofs.Runtime.Defs (
-  openatCap openatCap_intro
+  openatCap openatCap_intro stdioOpenTok
   cstrPaddedPtsTo strlenPaddedSpec_frameX16 strlenPaddedSpec_frameX30
   utf8Validate FromUtf8ResultOwn fromUtf8Spec_frameX16 fromUtf8Spec_frameX30
 )
@@ -101,11 +103,11 @@ open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout (identitiesDirBytes sessionsDirBytes)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainDataCtx CliMainDataCtxPart1 CliMainDataCtxPart2)
-open LibsignalBinary.Proofs.Cli.HrmSpecs (HrmEval cliRunSpec_frameX16 cliRunSpec_frameX30 cliRunAtom)
+open LibsignalBinary.Proofs.Cli.HrmSpecs (DirChanges HrmEval cliRunSpec_frameX16 cliRunSpec_frameX30 cliRunAtom)
 open LibsignalBinary.Proofs.Cli.IoBase (write_stdout_sym_ok writeStdoutSpec_frameX16 writeStdoutSpec_frameX30)
 open LibsignalBinary.Proofs.Cli.IoDefs (
   STDIN_CAP FILE_CAP IO_STEP_PHYS IO_STEP_SLOTS IO_CALL_PHYS IO_CALL_SLOTS
-  RustVecU8Buf file_cap_le_max_malloc_req mallocPhysCost_le_io_step mallocSlotsCost_le_io_step
+  RustVecU8Buf writeFileTree file_cap_le_max_malloc_req mallocPhysCost_le_io_step mallocSlotsCost_le_io_step
   reallocPhysCost_le_io_step reallocSlotsCost_le_io_step
   reaches_bupd_focus reaches_extract_pure reaches_dealloc_vec_buf
   ptsTo_leBytes64_pair bv_add_nat64 bv_sub_of_le64
@@ -125,7 +127,7 @@ open LibsignalBinary.Proofs.Cli.StoresDrop1 (
 )
 open LibsignalBinary.Proofs.Cli.MainExecDefs (
   addressAtom cliAddressSpec_frameX16 cliAddressSpec_frameX30 cliAddressAllocLen
-  coinsPathBytes cmdSendBytes CommitEntryValid CommitStoresValid commitStoresEntries
+  coinsPathBytes cmdSendBytes CommitEntryValid CommitStoresValid commitStoresTree
   COMMIT_ENTRY_PHYS COMMIT_ENTRY_SLOTS DirHeapOwn
 )
 open LibsignalBinary.Proofs.Cli.MainExecParse1 (
@@ -137,13 +139,9 @@ open LibsignalBinary.Proofs.Cli.MainExecParse5 (
 open LibsignalBinary.Proofs.Cli.MainExecCommit1 (
   DirEntryRest dirEntry_borrow dirEntry_restore rawVecGrowCapGen_le_bound getLsbD_63_false_of_lt
 )
-open LibsignalBinary.Proofs.Cli.MainExecCommit (
-  reaches_inspect_any reaches_rw2 reaches_ent1 reaches_forget_dirHdr40 dirOwn_open_hdr4
-)
 open LibsignalBinary.Proofs.Cli.MainExecMain1 (rodata_extract)
-open LibsignalBinary.Proofs.Cli.MainExecMain2 (reaches_add_ro)
 open LibsignalBinary.Proofs.Cli.MainExecMain2a (
-  MAX_SEND_PLAINTEXT reaches_perm ofNat_add_one_ne_zero rustVecU8Buf_leak_persist
+  MAX_SEND_PLAINTEXT ofNat_add_one_ne_zero rustVecU8Buf_leak_persist
 )
 open LibsignalBinary.Proofs.Cli.ParseConcat2 (optAllocPhysCost optAllocSlotsCost)
 open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (shiftAtomPl)
@@ -193,6 +191,83 @@ private theorem selfPtr_add8 (sp : BitVec 64) :
     (sp - 96#64) - 0x20#64 = ((sp - 96#64) - 0x28#64) + 8#64 := by bv_omega
 private theorem selfPtr_eq_spF (sp : BitVec 64) :
     (sp - 96#64) - 0x28#64 = (sp - 1264#64) + 0x468#64 := by bv_omega
+
+private theorem reaches_inspect_any {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {P Frame : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    (hperm : P ⊢ regsOwn rb ∗ Frame)
+    (hk : ∀ r : MachineRegs, r = rb → Reaches onExit pc (regsOwn r ∗ Frame) post) :
+    Reaches onExit pc P post :=
+  Reaches.mono_pre hperm (hk rb rfl)
+
+private theorem reaches_rw2 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {P A B AB Frame : SepProp} {post : BitVec 64 → SepProp}
+    (heq : (A ∗ B) = AB) (hperm : P ⊢ (A ∗ B) ∗ Frame)
+    (hcont : Reaches onExit pc (AB ∗ Frame) post) : Reaches onExit pc P post := by
+  rw [heq] at hperm; exact Reaches.mono_pre hperm hcont
+
+private theorem reaches_ent1 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {P A B Frame : SepProp} {post : BitVec 64 → SepProp}
+    (hab : A ⊢ B) (hperm : P ⊢ A ∗ Frame)
+    (hcont : Reaches onExit pc (B ∗ Frame) post) : Reaches onExit pc P post :=
+  Reaches.mono_pre (Entails.trans hperm (sepConj_mono_left Frame hab)) hcont
+
+private theorem reaches_perm {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {P P' : SepProp} {post : BitVec 64 → SepProp}
+    (h : Reaches onExit pc P' post) (hp : P ⊢ P') : Reaches onExit pc P post :=
+  Reaches.mono_pre hp h
+
+private theorem reaches_add_ro {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx Ro Tail : SepProp} [SepPersistent ctx] {rb : MachineRegs} {P : Prop}
+    {post : BitVec 64 → SepProp} (hp : ctx ⊢ ⌜P⌝) (hro : ctx ⊢ Ro)
+    (hcont : P → Reaches onExit pc (ctx ∗ regsOwn rb ∗ Ro ∗ Tail) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ Tail) post :=
+  Reaches.mono_pre (P' := ⌜P⌝ ∗ (ctx ∗ regsOwn rb ∗ Ro ∗ Tail))
+    (Entails.trans (sepConj_mono_left _ (ctx_dup hp (ctx_dup Entails.rfl hro))) (by sep_perm))
+    (Reaches.pure_left hcont)
+
+private theorem reaches_forget_dirHdr40 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {P Frame : SepProp} {post : BitVec 64 → SepProp} (p w0 w1 w2 w3 w4 : BitVec 64)
+    (hperm : P ⊢ (ptsTo p .full (leBytes64 w0) ∗ ptsTo (p + 8#64) .full (leBytes64 w1 ++ leBytes64 w2) ∗
+      ptsTo (p + 24#64) .full (leBytes64 w3) ∗ ptsTo (p + 32#64) .full (leBytes64 w4)) ∗ Frame)
+    (hcont : Reaches onExit pc (ptsToUninit p 40 ∗ Frame) post) :
+    Reaches onExit pc P post := by
+  have hb : (ptsTo p .full (leBytes64 w0) ∗ ptsTo (p + 8#64) .full (leBytes64 w1 ++ leBytes64 w2) ∗
+      ptsTo (p + 24#64) .full (leBytes64 w3) ∗ ptsTo (p + 32#64) .full (leBytes64 w4)) ⊢
+      |==> ptsToUninit p 40 := by
+    rw [AtomSep.ptsToUninit_add (addr := p) (m := 8) (n := 32) (by decide),
+        AtomSep.ptsToUninit_add (addr := p + 8#64) (m := 16) (n := 16) (by decide),
+        show (p + 8#64) + BitVec.ofNat 64 16 = p + 24#64 by rw [BitVec.add_assoc]; rfl,
+        AtomSep.ptsToUninit_add (addr := p + 24#64) (m := 8) (n := 8) (by decide),
+        show (p + 24#64) + BitVec.ofNat 64 8 = p + 32#64 by rw [BitVec.add_assoc]; rfl]
+    change _ ⊢ |==> (ptsToUninit _ (leBytes64 w0).length ∗ (ptsToUninit _ (leBytes64 w1 ++ leBytes64 w2).length ∗
+      (ptsToUninit _ (leBytes64 w3).length ∗ ptsToUninit _ (leBytes64 w4).length)))
+    sep_frame
+  exact reaches_bupd_focus hb hperm Entails.rfl hcont
+
+private theorem dirOwn_open_hdr4 (block : BitVec 64 → Nat → SepProp)
+    (ptr pathPtr : BitVec 64) (pathLen : Nat) (changed : DirChanges) :
+    DirOwn block ptr pathPtr pathLen .full changed ⊢
+      ∃ₛ (cap : Nat) (bufPtr : BitVec 64),
+        ⌜changed.length ≤ cap ∧ cap < 2 ^ 63 ∧ 48 * cap < 2 ^ 63 ∧
+          bufPtr ≠ 0#64 ∧ bufPtr.toNat % 8 = 0 ∧ bufPtr.toNat + 48 * cap ≤ 2 ^ 64⌝ ∗
+        ptsTo ptr .full (leBytes64 (BitVec.ofNat 64 cap)) ∗
+        ptsTo (ptr + 8#64) .full (leBytes64 bufPtr ++ leBytes64 (BitVec.ofNat 64 changed.length)) ∗
+        ptsTo (ptr + 24#64) .full (leBytes64 pathPtr) ∗
+        ptsTo (ptr + 32#64) .full (leBytes64 (BitVec.ofNat 64 pathLen)) ∗
+        DirHeapOwn block cap bufPtr changed := by
+  unfold DirOwn DirHeapOwn
+  apply sepExists_elim; intro cap; apply sepExists_elim; intro bufPtr
+  apply pure_sepConj_elim_left; intro ⟨_, hle, hc63, h48, hnz, hal, hbnd⟩
+  refine Entails.trans ?_ (sepExists_intro _ cap); refine Entails.trans ?_ (sepExists_intro _ bufPtr)
+  refine pure_sepConj_intro_left ⟨hle, hc63, h48, hnz, hal, hbnd⟩ ?_
+  have hp16 : (ptsToU64 (ptr + 8#64) .full bufPtr ∗ ptsToU64 (ptr + 16#64) .full (BitVec.ofNat 64 changed.length)) =
+      ptsTo (ptr + 8#64) .full (leBytes64 bufPtr ++ leBytes64 (BitVec.ofNat 64 changed.length)) := by
+    rw [show ptr + 16#64 = (ptr + 8#64) + 8#64 by rw [BitVec.add_assoc]; rfl, ← ptsToU64_pair_eq]
+  rw [← hp16]; unfold ptsToU64
+  refine Entails.trans ?_ (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl
+    (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl
+      (pure_sepConj_intro_left ⟨hle, hc63, h48, hnz, hal, hbnd⟩ Entails.rfl)))))
+  by_cases hc : cap = 0 <;> simp only [hc, ↓reduceIte] <;> sep_cancel
 
 local macro "b17_join_pair " p:term "," w0:term "," w1:term : tactic =>
   `(tactic| (have hjp := ptsToU64_pair_eq $p $w0 $w1
@@ -687,11 +762,14 @@ private theorem bug17_main_read_stdin_coins {onExit : ProcessOutcome → Prop}
     {rd re rp rs rstk abortEnv} (deps : Bug17MainDeps onExit ctx m rd re rp rs rstk abortEnv)
     {rb0 rb540 : MachineRegs} {namePtr devWord : BitVec 64} {nameCap pa1 sa1 : Nat}
     {rName stdinBs coinsBs : List (BitVec 8)}
-    {entries : FsPath → Option FsEntry} {rest : SepProp} {post : BitVec 64 → SepProp}
+    {tree : FsTree} {rest : SepProp} {post : BitVec 64 → SepProp}
     (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : bug17MainStackNeed m rstk ≤ rb0.sp.toNat)
     (hstdin_le : stdinBs.length ≤ MAX_SEND_PLAINTEXT)
-    (hcoins_file : entries (normalizePath (cStringOfBytes coinsPathBytes)) = some (.file coinsBs))
-    (hcoins_anc : ancestorWalkErrno? { entries := entries } (cStringOfBytes coinsPathBytes) = none)
+    (hcoins_file : tree.entries (normalizePath (cStringOfBytes coinsPathBytes)) = some (.file coinsBs))
+    (hcoins_res : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      (cStringOfBytes coinsPathBytes) (followLast := true)) =
+      some (tree.lookupName (normalizePath (cStringOfBytes coinsPathBytes))))
+    (hcoins_mode : fsTreePathHasMode tree (normalizePath (cStringOfBytes coinsPathBytes)) S_IRUSR = true)
     (hcoins_le : coinsBs.length ≤ FILE_CAP) (hpa1 : 2 * IO_CALL_PHYS ≤ pa1) (hsa1 : 2 * IO_CALL_SLOTS ≤ sa1)
     (hsp540 : rb540.sp = rb0.sp - 1264#64) (h20_540 : rb540.x20 = BitVec.ofNat 64 rName.length)
     (h23_540 : rb540.x23 = 0#64) (h24_540 : rb540.x24 = BitVec.ofNat 64 nameCap)
@@ -711,11 +789,11 @@ private theorem bug17_main_read_stdin_coins {onExit : ProcessOutcome → Prop}
           p64 ((rb0.sp - 1264#64) + 0x1d8#64) (BitVec.ofNat 64 coinsBs.length) ∗
           pu ((rb0.sp - 1264#64) + 0x1e0#64) 320 ∗
           RustVecU8Buf m.Block inCap inPtr stdinBs ∗ RustVecU8Buf m.Block cCap cPtr coinsBs ∗
-          openatCap ∗ fsEntries .full entries ∗ m.Heap pa3 sa3 ∗ rest) post) :
+          openatCap ∗ fsTreeOwn .full tree ∗ m.Heap pa3 sa3 ∗ rest) post) :
     Reaches onExit (b17MainPC + 0x540#64)
       (ctx ∗ regsOwn rb540 ∗ StackBelow (rb0.sp - 1264#64) (bug17MainStackRem m rstk) ∗
         Frame540 (rb0.sp - 1264#64) devWord ∗
-        fdCredit 1 ∗ fsEntries .full entries ∗ stdinStream stdinBs ∗ m.Heap pa1 sa1 ∗ rest) post := by
+        fdCredit 1 ∗ fsTreeOwn .full tree ∗ stdinStream stdinBs ∗ m.Heap pa1 sa1 ∗ rest) post := by
   set spF := rb0.sp - 1264#64; dsimp only [Frame540, p64, pu]
   obtain ⟨_, hspF_al, hspF_ge, _, hspF_bnd⟩ := spF_props_1264 m rstk hsp0_al hsp0_bnd
   b17_regs rb540,
@@ -761,7 +839,7 @@ private theorem bug17_main_read_stdin_coins {onExit : ProcessOutcome → Prop}
   refine reaches_ent1 (openatCap_intro []) (by sep_frame; exact Entails.rfl) ?_
   b17_call b17Win0540, 0x540, 0x60,
     read_file_existing_sym_ok m (spF + 0x1c8#64) p97 .full .discarded
-      entries coinsPathBytes coinsBs pa2 sa2 b17IoPl deps.ioCtx deps.mallocCtx
+      tree coinsPathBytes coinsBs pa2 sa2 b17IoPl deps.ioCtx deps.mallocCtx
   simp only [hcoins_le, ↓reduceIte]
   sym_open_inv as ⟨cCap, cPtr, pa3, sa3, hcCap_le, hpa3, hsa3⟩
   b17_exit b17Win0540, 0x540, 0x5a4#64
@@ -1114,11 +1192,11 @@ private theorem bug17_run_shuffle_778 {onExit : ProcessOutcome → Prop}
     {rd re rp rs rstk abortEnv} (deps : Bug17MainDeps onExit ctx m rd re rp rs rstk abortEnv)
     {rb0 rb : MachineRegs} {inPtr cPtr : BitVec 64}
     {rName stdinBs coinsBs outBs : List (BitVec 8)} {rDev : BitVec 8}
-    {entries : FsPath → Option FsEntry} {st' : StoresState} {pa sa : Nat}
+    {tree : FsTree} {st' : StoresState} {pa sa : Nat}
     {rest : SepProp} {post : BitVec 64 → SepProp}
     (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : bug17MainStackNeed m rstk ≤ rb0.sp.toNat)
-    (hdom : rd entries (.send rName rDev) {} stdinBs coinsBs)
-    (heval : re entries (.send rName rDev) {} stdinBs coinsBs = .ok (st', outBs))
+    (hdom : rd tree (.send rName rDev) {} stdinBs coinsBs)
+    (heval : re tree.entries (.send rName rDev) {} stdinBs coinsBs = .ok (st', outBs))
     (hstdin_lt : stdinBs.length < 2 ^ 30) (hphys : rp stdinBs.length ≤ pa) (hslots : rs stdinBs.length ≤ sa)
     (hin_bnd : inPtr.toNat + stdinBs.length ≤ 2 ^ 64)
     (hsp : rb.sp = rb0.sp - 1264#64) (h0 : rb.x0 = (rb0.sp - 1264#64) + 0x1c8#64)
@@ -1136,7 +1214,7 @@ private theorem bug17_run_shuffle_778 {onExit : ProcessOutcome → Prop}
           p64 ((rb0.sp - 1264#64) + 0x50#64) 1#64 ∗ pu ((rb0.sp - 1264#64) + 0x1c8#64) 16 ∗
           StoresOwn bug17Pl m.Block ((rb0.sp - 1264#64) + 0x1d8#64) .full st' ∗
           VecHeapOwn m.Block outCap outPtr outBs ∗ ptsTo inPtr .full stdinBs ∗
-          openatCap ∗ fsEntries .full entries ∗ CliHwStorageInv bug17Pl ∗ m.Heap pa' sa' ∗ rest) post) :
+          openatCap ∗ fsTreeOwn .full tree ∗ CliHwStorageInv bug17Pl ∗ m.Heap pa' sa' ∗ rest) post) :
     Reaches onExit (b17MainPC + 0x778#64)
       (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1264#64) (bug17MainStackRem m rstk) ∗
         p64 (rb0.sp - 1264#64) 0#64 ∗ pu ((rb0.sp - 1264#64) + 0x08#64) 64 ∗
@@ -1145,7 +1223,7 @@ private theorem bug17_run_shuffle_778 {onExit : ProcessOutcome → Prop}
         pu ((rb0.sp - 1264#64) + 0xc0#64) 264 ∗ pu ((rb0.sp - 1264#64) + 0x1c8#64) 344 ∗
         StoresOwn bug17Pl m.Block ((rb0.sp - 1264#64) + 0x320#64) .full {} ∗
         ptsTo inPtr .full stdinBs ∗ CoinsState bug17Pl .discarded cPtr coinsBs ∗
-        openatCap ∗ fsEntries .full entries ∗ CliHwStorageInv bug17Pl ∗ m.Heap pa sa ∗ rest) post := by
+        openatCap ∗ fsTreeOwn .full tree ∗ CliHwStorageInv bug17Pl ∗ m.Heap pa sa ∗ rest) post := by
   set spF := rb0.sp - 1264#64; dsimp only [p64, p64x2, p128, p128x2, pu]
   obtain ⟨_, hspF_al, hspF_ge, _, hspF_bnd⟩ := spF_props_1264 m rstk hsp0_al hsp0_bnd
   b17_regs rb,
@@ -1167,11 +1245,11 @@ private theorem bug17_run_shuffle_778 {onExit : ProcessOutcome → Prop}
   b17_enter b17Win0778, 0x778, 0, deps.codeMain, b17Win0778_ok
   have hcall_run := liftB17AtomOk b17Win0778 0x778
     (deps.run_ok (spF + 0x1c8#64) (spF + 0x88#64) (spF + 0x320#64)
-      inPtr cPtr .full .full .discarded entries (.send rName rDev) {} stdinBs coinsBs pa sa)
+      inPtr cPtr .full .full .discarded tree (.send rName rDev) {} stdinBs coinsBs pa sa)
   rw [show (shiftAtomPl bug17Pl bug17MainAtom.id b17Win0778.id 0x778).atomAddr cliRunAtom.id =
       (shiftAtomPl bug17Pl bug17MainAtom.id b17Win0778.id 0x778).atomAddr
         rNvCs1I412x8Eqqt_13libsignal_cli3runAtomId by decide] at hcall_run
-  have hnot_panic : (re entries (.send rName rDev) {} stdinBs coinsBs).isPanic = false := by rw [heval]; rfl
+  have hnot_panic : (re tree.entries (.send rName rDev) {} stdinBs coinsBs).isPanic = false := by rw [heval]; rfl
   have := b17_veneer_none b17Win0778 0x778 0x00; sym_call hcall_run
   rw [heval]; dsimp only; sym_open_inv as ⟨pa1, sa1, _np', _tp', hpa1, hsa1⟩
   dsimp only [CliRunResultOwn]; sym_open_inv as ⟨_⟩
@@ -1363,11 +1441,11 @@ private theorem bug17_commit_singleton_tail {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit bug17Pl}
     {rd re rp rs rstk abortEnv} (deps : Bug17MainDeps onExit ctx m rd re rp rs rstk abortEnv)
     {rb0 rb : MachineRegs} {bufPtr kPtr vPtr buf2 : BitVec 64}
-    {idx dirCap cap2 paFin saFin : Nat} {entries : FsPath → Option FsEntry}
-    {dirBytes k v : List (BitVec 8)} {rest : SepProp} {post : BitVec 64 → SepProp}
+    {idx dirCap cap2 paFin saFin : Nat} {tree : FsTree}
+    {dirBytes k v outBs errBs : List (BitVec 8)} {rest : SepProp} {post : BitVec 64 → SepProp}
     (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : bug17MainStackNeed m rstk ≤ rb0.sp.toNat)
     (hidx : idx < 7) (hdir_pos : 1 ≤ dirBytes.length) (hdir_le : dirBytes.length ≤ 32)
-    (hval : CommitEntryValid entries dirBytes k v)
+    (hval : CommitEntryValid tree dirBytes k v)
     (hcap_fit : dirBytes.length + 1 + k.length ≤ cap2) (hcap_le : cap2 ≤ 8192)
     (hbuf2_nz : buf2 ≠ 0#64) (hbuf2_bnd : buf2.toNat + cap2 ≤ 2 ^ 64)
     (hk_bnd : kPtr.toNat + k.length ≤ 2 ^ 64) (hv_bnd : vPtr.toNat + v.length ≤ 2 ^ 64)
@@ -1380,14 +1458,15 @@ private theorem bug17_commit_singleton_tail {onExit : ProcessOutcome → Prop}
     (hk : ∀ rb' : MachineRegs, CommitLoopRegs rb' rb0.sp (idx + 1) →
       Reaches onExit (b17MainPC + 0x888#64)
         (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - 1264#64) (bug17MainStackRem m rstk) ∗
-          openatCap ∗
-          fsEntries .full (updateFsEntries entries
-            (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) (some (.file v))) ∗
+          stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 3) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+          fsTreeOwn .full (writeFileTree tree
+            (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) v) ∗
           pu ((rb0.sp - 1264#64) + 0x18#64) 48 ∗ p64 ((rb0.sp - 1264#64) + 0x68#64) SEND_TAG ∗
           m.Heap paFin saFin ∗ rest) post) :
     Reaches onExit (b17MainPC + 0x940#64)
       (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1264#64) (bug17MainStackRem m rstk) ∗
-        openatCap ∗ fsEntries .full entries ∗
+        stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 3) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+        fsTreeOwn .full tree ∗
         p64 ((rb0.sp - 1264#64) + 0x18#64) (BitVec.ofNat 64 dirCap) ∗
         p64x2 ((rb0.sp - 1264#64) + 0x20#64) bufPtr ((rb0.sp - 1264#64) + 0x1d8#64) ∗
         p64 ((rb0.sp - 1264#64) + 0x30#64) (BitVec.ofNat 64 (idx + 1)) ∗
@@ -1403,7 +1482,7 @@ private theorem bug17_commit_singleton_tail {onExit : ProcessOutcome → Prop}
         m.Block buf2 cap2 ∗ m.Heap paFin saFin ∗ rest) post := by
   set spF := rb0.sp - 1264#64; dsimp only [p64, p64x2, pu]
   obtain ⟨_, hspF_al, _, _, _⟩ := spF_props_1264 m rstk hsp0_al hsp0_bnd
-  rcases hval with ⟨hk_pos, hk_le4096, _, heff_lt, heff_nnul, hv_max, heff_rel, heff_ndir, heff_anc⟩
+  rcases hval with ⟨hk_pos, hk_le4096, _, heff_lt, heff_nnul, hv_max, heff_rel, heff_reg, heff_res, heff_mode, heff_ino⟩
   have hdir_ne : dirBytes.isEmpty = false := by cases dirBytes with | nil => simp at hdir_pos | cons _ _ => rfl
   have heff_eq : dirEffectivePath dirBytes k = dirBytes ++ [0x2f#8] ++ k := by
     simp [dirEffectivePath, hdir_ne, LibsignalBinary.Proofs.Cli.ParseDefs.pathBytes]
@@ -1447,7 +1526,7 @@ private theorem bug17_commit_singleton_tail {onExit : ProcessOutcome → Prop}
   rw [show BitVec.ofNat 64 (dirBytes.length + 1) + BitVec.ofNat 64 k.length =
       BitVec.ofNat 64 (dirEffectivePath dirBytes k).length by rw [heff_len, bv_add_nat64 (by omega)]]
   b17_call b17Win0940, 0x940, 0x1c,
-    write_file_ok_sym_ok buf2 vPtr .full .full entries (dirEffectivePath dirBytes k) v b17IoPl deps.ioCtx
+    write_file_ok_sym_ok buf2 vPtr .full .full tree (dirEffectivePath dirBytes k) v outBs errBs b17IoPl deps.ioCtx
   sym_open_inv as ⟨hx0_wf⟩; rw [hx0_wf]; sym_branch hbr_wferr
   refine reaches_forget_ptsTo buf2 (dirBytes.length + 1 + k.length) (by sep_frame; exact Entails.rfl) heff_len ?_
   rw [show (buf2 + BitVec.ofNat 64 (dirBytes.length + 1)) + BitVec.ofNat 64 k.length =
@@ -1480,8 +1559,9 @@ private theorem bug17_commit_singleton_tail {onExit : ProcessOutcome → Prop}
     let postFrame : SepProp := StackBelow spF (bug17MainStackRem m rstk) ∗
       EntryHdr6 bufPtr kPtr' vPtr' kCap vCap k.length v.length ∗
       pu (bufPtr + 48#64) (48 * (dirCap - 1)) ∗ m.Block bufPtr (48 * dirCap) ∗
-      openatCap ∗ fsEntries .full (updateFsEntries entries
-        (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) (some (.file v))) ∗
+      stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 3) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+      fsTreeOwn .full (writeFileTree tree
+        (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) v) ∗
       pu (spF + 0x18#64) 48 ∗ p64 (spF + 0x68#64) SEND_TAG ∗ m.Heap paFin saFin ∗ rest
     have ha58 : ∀ rb58 : MachineRegs, FreeEntryRegs rb58 rb0.sp bufPtr idx dirCap →
         Reaches onExit (b17MainPC + 0xa58#64) (ctx ∗ regsOwn rb58 ∗ postFrame) post := by
@@ -1538,28 +1618,29 @@ private theorem bug17_commit_dir_singleton {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit bug17Pl}
     {rd re rp rs rstk abortEnv} (deps : Bug17MainDeps onExit ctx m rd re rp rs rstk abortEnv)
     {rb0 rb : MachineRegs} {dirPtr pathPtr : BitVec 64} {idx pa sa : Nat}
-    {dirBytes k v : List (BitVec 8)} {entries : FsPath → Option FsEntry}
+    {dirBytes k v outBs errBs : List (BitVec 8)} {tree : FsTree}
     {rest : SepProp} {post : BitVec 64 → SepProp}
     (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : bug17MainStackNeed m rstk ≤ rb0.sp.toNat)
     (hidx : idx < 7) (hdir : ((rb0.sp - 1264#64) + 0x1d8#64) + BitVec.ofNat 64 idx * 40#64 = dirPtr)
     (hdir_pos : 1 ≤ dirBytes.length) (hdir_le : dirBytes.length ≤ 32)
     (hpath_bnd : pathPtr.toNat + dirBytes.length ≤ 2 ^ 64)
     (hctx_dir : ctx ⊢ ptsTo pathPtr .discarded dirBytes)
-    (hval : CommitEntryValid entries dirBytes k v)
+    (hval : CommitEntryValid tree dirBytes k v)
     (hphys : COMMIT_ENTRY_PHYS ≤ pa) (hslots : COMMIT_ENTRY_SLOTS ≤ sa)
     (hregs : CommitLoopRegs rb rb0.sp idx)
     (hk : ∀ (rb' : MachineRegs) (pa' sa' : Nat),
       pa - COMMIT_ENTRY_PHYS ≤ pa' → sa - COMMIT_ENTRY_SLOTS ≤ sa' → CommitLoopRegs rb' rb0.sp (idx + 1) →
       Reaches onExit (b17MainPC + 0x888#64)
         (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - 1264#64) (bug17MainStackRem m rstk) ∗
-          openatCap ∗
-          fsEntries .full (updateFsEntries entries
-            (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) (some (.file v))) ∗
+          stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 3) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+          fsTreeOwn .full (writeFileTree tree
+            (normalizePath (cStringOfBytes (dirEffectivePath dirBytes k))) v) ∗
           pu ((rb0.sp - 1264#64) + 0x18#64) 48 ∗ p64 ((rb0.sp - 1264#64) + 0x68#64) SEND_TAG ∗
           pu dirPtr 40 ∗ pu ((rb0.sp - 96#64) - 0x28#64) 24 ∗ m.Heap pa' sa' ∗ rest) post) :
     Reaches onExit (b17MainPC + 0x888#64)
       (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1264#64) (bug17MainStackRem m rstk) ∗
-        openatCap ∗ fsEntries .full entries ∗
+        stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 3) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+        fsTreeOwn .full tree ∗
         pu ((rb0.sp - 1264#64) + 0x18#64) 48 ∗ p64 ((rb0.sp - 1264#64) + 0x68#64) SEND_TAG ∗
         DirOwn m.Block dirPtr pathPtr dirBytes.length .full [(k, v)] ∗
         pu ((rb0.sp - 96#64) - 0x28#64) 24 ∗ m.Heap pa sa ∗ rest) post := by
@@ -1708,7 +1789,8 @@ private theorem bug17_commit_dir_singleton {onExit : ProcessOutcome → Prop}
               rbT.x26 = BitVec.ofNat 64 k.length → rbT.x27 = bufPtr + 40#64 → rbT.x29 = rb0.sp - 96#64 →
               Reaches onExit (b17MainPC + 0x940#64)
                 (ctx ∗ regsOwn rbT ∗ StackBelow spF (bug17MainStackRem m rstk) ∗
-                  openatCap ∗ fsEntries .full entries ∗
+                  stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 3) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+                  fsTreeOwn .full tree ∗
                   p64 (spF + 0x18#64) (BitVec.ofNat 64 dirCap) ∗ p64x2 (spF + 0x20#64) bufPtr (spF + 0x1d8#64) ∗
                   p64 (spF + 0x30#64) (BitVec.ofNat 64 (idx + 1)) ∗ pu (spF + 0x38#64) 8 ∗
                   p64 (spF + 0x40#64) kPtr ∗ p64 (spF + 0x68#64) SEND_TAG ∗
@@ -1799,7 +1881,7 @@ private theorem bug17_post_commit_panic_1020_gen {onExit : ProcessOutcome → Pr
     {m : MallocngIface onExit bug17Pl} {rstk : Nat}
     {rb0 rb20 : MachineRegs} {inPtr tp : BitVec 64} {inCap : Nat}
     {outBs stdinBs ikBs prevOut : List (BitVec 8)}
-    {entries' : FsPath → Option FsEntry} {rest : SepProp} {post : BitVec 64 → SepProp}
+    {tree' : FsTree} {rest : SepProp} {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ CodeAtomLoaded b17Win0fe0 pl)
     (hven : ∀ off, pl.veneerAt b17Win0fe0.id off = none)
     (hloc : ctx ⊢ PanicLocationAt (pl.atomAddr bug17PanicLocAtom.id) bug17CliSrcFileBytes 104#32 17#32)
@@ -1817,10 +1899,11 @@ private theorem bug17_post_commit_panic_1020_gen {onExit : ProcessOutcome → Pr
         p64 ((rb0.sp - 1264#64) + 0x48#64) (BitVec.ofNat 64 stdinBs.length) ∗
         p64 ((rb0.sp - 1264#64) + 0x58#64) inPtr ∗
         RustVecU8Buf m.Block inCap inPtr stdinBs ∗
-        fsEntries .full entries' ∗ stdoutStream (prevOut ++ outBs ++ ikBs) ∗
+        fsTreeOwn .full tree' ∗ stdoutStream (prevOut ++ outBs ++ ikBs) ∗ stderrStream [] ∗
         (∀ₛ outNow : List (BitVec 8),
           ⌜outNow = prevOut ++ outBs ++ ikBs ++ stdinBs⌝ -∗
-          (stdoutStream outNow ∗ fsEntries .full entries') -∗ PanicHookAbortPreAny onExit bug17Pl tp) ∗
+          (stdoutStream outNow ∗ stderrStream [] ∗ fsEntries .full tree'.entries) -∗
+            PanicHookAbortPreAny onExit bug17Pl tp) ∗
         rest) post := by
   set spF := rb0.sp - 1264#64; dsimp only [p64]
   b17_regs rb20, { rb20 with sp := spF }, [hsp20]
@@ -1830,10 +1913,17 @@ private theorem bug17_post_commit_panic_1020_gen {onExit : ProcessOutcome → Pr
   have hin_tn : (BitVec.ofNat 64 stdinBs.length).toNat = stdinBs.length := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hin_lt]
   have := hven 0x48; sym_call hws
   sym_open_inv as ⟨_⟩
+  refine reaches_bupd_focus (fsTreeOwn_to_fsEntries tree') (by sep_frame; exact Entails.rfl) Entails.rfl ?_
+  refine Reaches.mono_pre (by
+    rw [← AtomSep.sepConj_assoc, AtomSep.sepConj_comm (fsEntries .full tree'.entries) ctx,
+      AtomSep.sepConj_assoc]
+    exact Entails.rfl) ?_
   have habort_ent :
       ((∀ₛ outNow : List (BitVec 8), ⌜outNow = prevOut ++ outBs ++ ikBs ++ stdinBs⌝ -∗
-          (stdoutStream outNow ∗ fsEntries .full entries') -∗ PanicHookAbortPreAny onExit bug17Pl tp) ∗
-        stdoutStream (prevOut ++ outBs ++ ikBs ++ stdinBs) ∗ fsEntries .full entries') ⊢
+          (stdoutStream outNow ∗ stderrStream [] ∗ fsEntries .full tree'.entries) -∗
+            PanicHookAbortPreAny onExit bug17Pl tp) ∗
+        stdoutStream (prevOut ++ outBs ++ ikBs ++ stdinBs) ∗ stderrStream [] ∗
+        fsEntries .full tree'.entries) ⊢
       PanicHookAbortPreAny onExit bug17Pl tp := by
     refine Entails.trans (sepConj_mono_left _ (AtomSep.sepForall_elim _ (prevOut ++ outBs ++ ikBs ++ stdinBs))) ?_
     refine Entails.trans (sepConj_mono_left _ ?_) (AtomSep.sepImp_mp _ _)
@@ -1855,7 +1945,7 @@ private theorem bug17_post_commit_panic_1020 {onExit : ProcessOutcome → Prop}
     {rb0 rb20 : MachineRegs} {inPtr tp envpPtr : BitVec 64}
     {inCap : Nat} {lseFlag : BitVec 8}
     {outBs stdinBs ikBs prevOut : List (BitVec 8)}
-    {entries' : FsPath → Option FsEntry} {rest : SepProp} {post : BitVec 64 → SepProp}
+    {tree' : FsTree} {rest : SepProp} {post : BitVec 64 → SepProp}
     (hplPh : PanicHookPlacement bug17Pl) (hplEx : PanicHookExtraPlacement bug17Pl)
     (hctxPh : ctx ⊢ PanicHookLoadedCtx bug17Pl) (hctxEx : ctx ⊢ PanicHookExtraCtx bug17Pl)
     (htp : ctx ⊢ AtomSep.tpidrOwn .discarded tp)
@@ -1870,10 +1960,11 @@ private theorem bug17_post_commit_panic_1020 {onExit : ProcessOutcome → Prop}
         p64 ((rb0.sp - 1264#64) + 0x48#64) (BitVec.ofNat 64 stdinBs.length) ∗
         p64 ((rb0.sp - 1264#64) + 0x58#64) inPtr ∗
         RustVecU8Buf m.Block inCap inPtr stdinBs ∗
-        fsEntries .full entries' ∗ stdoutStream (prevOut ++ outBs ++ ikBs) ∗
+        fsTreeOwn .full tree' ∗ stdoutStream (prevOut ++ outBs ++ ikBs) ∗ stderrStream [] ∗
         (∀ₛ outNow : List (BitVec 8),
           ⌜outNow = prevOut ++ outBs ++ ikBs ++ stdinBs⌝ -∗
-          (stdoutStream outNow ∗ fsEntries .full entries') -∗ PanicHookAbortPreAny onExit bug17Pl tp) ∗
+          (stdoutStream outNow ∗ stderrStream [] ∗ fsEntries .full tree'.entries) -∗
+            PanicHookAbortPreAny onExit bug17Pl tp) ∗
         rest) post := by
   refine reaches_with_b17Sub b17Win0fe0 0xfe0 0x40 deps.codeMain b17Win0fe0_ok (by decide)
     (by sep_frame; exact Entails.rfl) fun hcode0 => ?_
@@ -1893,7 +1984,7 @@ private theorem bug17_post_commit_panic_1020 {onExit : ProcessOutcome → Prop}
     Entails.trans (sepConj_elim_right _ _) (panicLocationAt_of_bug17Loc deps.panicLocRo deps.cliSrcStrRo)
   rw [← hloc_eq] at hloc0
   exact reaches_perm (bug17_post_commit_panic_1020_gen (m := m) (rstk := rstk) (inCap := inCap)
-    (entries' := entries') hcode0 (b17_veneer_none b17Win0fe0 0xfe0) hloc0
+    (tree' := tree') hcode0 (b17_veneer_none b17Win0fe0 0xfe0) hloc0
     (liftB17SymOk b17Win0fe0 0xfe0 (write_stdout_sym_ok inPtr .full stdinBs (prevOut ++ outBs ++ ikBs) b17IoPl deps.ioCtx))
     (liftB17SymOk b17Win0fe0 0xfe0 hpf0) hin_lt hspF_al hsp20) (by sep_frame; exact Entails.rfl)
 
@@ -1903,7 +1994,7 @@ private theorem bug17_post_commit_exfil_panic {onExit : ProcessOutcome → Prop}
     {rb0 rb : MachineRegs} {outPtr inPtr tp envpPtr : BitVec 64}
     {outCap inCap pa sa : Nat} {lseFlag : BitVec 8}
     {outBs stdinBs ikBs prevOut : List (BitVec 8)}
-    {entries' : FsPath → Option FsEntry} {rest : SepProp} {post : BitVec 64 → SepProp}
+    {tree' : FsTree} {rest : SepProp} {post : BitVec 64 → SepProp}
     (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : bug17MainStackNeed m rstk ≤ rb0.sp.toNat)
     (hplPh : PanicHookPlacement bug17Pl) (hplEx : PanicHookExtraPlacement bug17Pl)
     (hctxPh : ctx ⊢ PanicHookLoadedCtx bug17Pl) (hctxEx : ctx ⊢ PanicHookExtraCtx bug17Pl)
@@ -1912,8 +2003,11 @@ private theorem bug17_post_commit_exfil_panic {onExit : ProcessOutcome → Prop}
     (hlse : ctx ⊢ AtomSep.ptsToU8 (bug17Pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
     (henv : ctx ⊢ EmptyEnviron bug17Pl .discarded .discarded envpPtr)
     (his_zero : AbiCallOk onExit (bug17Pl.symAddr isZeroSlowPathSym) ctx (isZeroSlowPathSpec tp .full 1#64))
-    (hik_file : entries' (normalizePath (cStringOfBytes idKeyPairFileBytes)) = some (.file ikBs))
-    (hik_anc : ancestorWalkErrno? { entries := entries' } (cStringOfBytes idKeyPairFileBytes) = none)
+    (hik_file : tree'.entries (normalizePath (cStringOfBytes idKeyPairFileBytes)) = some (.file ikBs))
+    (hik_res : fsResolveTargetIno? (resolveAtPath ({ tree := tree' } : FsState) AT_FDCWD_W32
+      (cStringOfBytes idKeyPairFileBytes) (followLast := true)) =
+      some (tree'.lookupName (normalizePath (cStringOfBytes idKeyPairFileBytes))))
+    (hik_mode : fsTreePathHasMode tree' (normalizePath (cStringOfBytes idKeyPairFileBytes)) S_IRUSR = true)
     (hik_le : ikBs.length ≤ FILE_CAP) (hout_lt : outBs.length < 2 ^ 64) (hin_lt : stdinBs.length < 2 ^ 64)
     (hphys : IO_CALL_PHYS ≤ pa) (hslots : IO_CALL_SLOTS ≤ sa)
     (hsp : rb.sp = rb0.sp - 1264#64) (h21 : rb.x21 = 8#64) (h25 : rb.x25 = SEND_TAG) (h29 : rb.x29 = rb0.sp - 96#64) :
@@ -1923,10 +2017,11 @@ private theorem bug17_post_commit_exfil_panic {onExit : ProcessOutcome → Prop}
         FrameStdinSlots (rb0.sp - 1264#64) inPtr inCap stdinBs.length ∗
         pu ((rb0.sp - 1264#64) + 0x1c8#64) 24 ∗
         VecHeapOwn m.Block outCap outPtr outBs ∗ RustVecU8Buf m.Block inCap inPtr stdinBs ∗
-        openatCap ∗ fsEntries .full entries' ∗ stdoutStream prevOut ∗
+        openatCap ∗ fsTreeOwn .full tree' ∗ stdoutStream prevOut ∗ stderrStream [] ∗
         (∀ₛ outNow : List (BitVec 8),
           ⌜outNow = prevOut ++ outBs ++ ikBs ++ stdinBs⌝ -∗
-          (stdoutStream outNow ∗ fsEntries .full entries') -∗ PanicHookAbortPreAny onExit bug17Pl tp) ∗
+          (stdoutStream outNow ∗ stderrStream [] ∗ fsEntries .full tree'.entries) -∗
+            PanicHookAbortPreAny onExit bug17Pl tp) ∗
         m.Heap pa sa ∗ rest) post := by
   set spF := rb0.sp - 1264#64; dsimp only [FrameStdinSlots, p64, pu]
   obtain ⟨_, hspF_al, hspF_ge, _, hspF_bnd⟩ := spF_props_1264 m rstk hsp0_al hsp0_bnd
@@ -1961,7 +2056,7 @@ private theorem bug17_post_commit_exfil_panic {onExit : ProcessOutcome → Prop}
   have h17_nnul : 0#8 ∉ idKeyPairFileBytes := by decide
   b17_call b17Win0fe0, 0xfe0, 0x10,
     read_file_existing_sym_ok m (spF + 0x1c8#64) p17 .full .discarded
-      entries' idKeyPairFileBytes ikBs pa sa b17IoPl deps.ioCtx deps.mallocCtx
+      tree' idKeyPairFileBytes ikBs pa sa b17IoPl deps.ioCtx deps.mallocCtx
   simp only [hik_le, ↓reduceIte]
   sym_open_inv as ⟨ikCap, ikPtr, pa1, sa1, hikCap_le, _, _⟩
   unfold ptsToU64 at *
@@ -2009,10 +2104,10 @@ local macro "b17_commit_empty " deps:ident "," ha:ident "," hb:ident ","
 private theorem bug17_commit_8dirs {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit bug17Pl}
     {rd re rp rs rstk abortEnv} (deps : Bug17MainDeps onExit ctx m rd re rp rs rstk abortEnv)
-    {rb0 rb888 : MachineRegs} {idPeerK idPeerV sessK sessV : List (BitVec 8)}
-    {entries : FsPath → Option FsEntry} {pa3 sa3 : Nat} {rest : SepProp} {post : BitVec 64 → SepProp}
+    {rb0 rb888 : MachineRegs} {idPeerK idPeerV sessK sessV outBs errBs : List (BitVec 8)}
+    {tree : FsTree} {pa3 sa3 : Nat} {rest : SepProp} {post : BitVec 64 → SepProp}
     (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : bug17MainStackNeed m rstk ≤ rb0.sp.toNat)
-    (hcommit : CommitStoresValid entries { identityPeers := [(idPeerK, idPeerV)], sessions := [(sessK, sessV)] })
+    (hcommit : CommitStoresValid tree { identityPeers := [(idPeerK, idPeerV)], sessions := [(sessK, sessV)] })
     (hphys : 2 * COMMIT_ENTRY_PHYS ≤ pa3) (hslots : 2 * COMMIT_ENTRY_SLOTS ≤ sa3)
     (hr0 : CommitLoopRegs rb888 rb0.sp 0)
     (hk : ∀ (rb8 : MachineRegs) (pa5 sa5 : Nat),
@@ -2021,8 +2116,9 @@ private theorem bug17_commit_8dirs {onExit : ProcessOutcome → Prop}
       Reaches onExit (b17MainPC + 0xab0#64)
         (ctx ∗ regsOwn rb8 ∗ StackBelow (rb0.sp - 1264#64) (bug17MainStackRem m rstk) ∗
           pu ((rb0.sp - 1264#64) + 0x18#64) 48 ∗ p64 ((rb0.sp - 1264#64) + 0x68#64) SEND_TAG ∗
-          pu ((rb0.sp - 1264#64) + 0x1c8#64) 24 ∗ openatCap ∗
-          fsEntries .full (commitStoresEntries entries { identityPeers := [(idPeerK, idPeerV)], sessions := [(sessK, sessV)] }) ∗
+          pu ((rb0.sp - 1264#64) + 0x1c8#64) 24 ∗
+          stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 3) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+          fsTreeOwn .full (commitStoresTree tree { identityPeers := [(idPeerK, idPeerV)], sessions := [(sessK, sessV)] }) ∗
           m.Heap pa5 sa5 ∗ rest) post) :
     Reaches onExit (b17MainPC + 0x888#64)
       (ctx ∗ regsOwn rb888 ∗ StackBelow (rb0.sp - 1264#64) (bug17MainStackRem m rstk) ∗
@@ -2031,7 +2127,8 @@ private theorem bug17_commit_8dirs {onExit : ProcessOutcome → Prop}
         StoresOwn bug17Pl m.Block ((rb0.sp - 1264#64) + 0x1d8#64) .full
           { identityPeers := [(idPeerK, idPeerV)], sessions := [(sessK, sessV)] } ∗
         pu ((rb0.sp - 1264#64) + 0x460#64) 48 ∗
-        openatCap ∗ fsEntries .full entries ∗ m.Heap pa3 sa3 ∗ rest) post := by
+        stdioOpenTok ∗ fdCredit (FsState.maxOpenFds - 3) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+        fsTreeOwn .full tree ∗ m.Heap pa3 sa3 ∗ rest) post := by
   let spF := rb0.sp - 1264#64
   unfold StoresOwn; dsimp only; sym_open_inv as ⟨_⟩
   have hro51 := rodata_extract l51A identitiesDirBytes
@@ -2042,14 +2139,14 @@ private theorem bug17_commit_8dirs {onExit : ProcessOutcome → Prop}
   refine Reaches.assert_pure (Entails.trans (sepConj_elim_left _ _) hro8.1) fun h8_bnd => ?_
   b17_split_uninit (spF + 0x460#64), 48, [8, 24, 16]
   rw [show spF + 0x468#64 = (rb0.sp - 96#64) - 0x28#64 from (selfPtr_eq_spF rb0.sp).symm]
-  have hval1 : CommitEntryValid entries identitiesDirBytes idPeerK idPeerV := hcommit.2.2.1.1
-  let e1 := updateFsEntries entries
-    (normalizePath (cStringOfBytes (dirEffectivePath identitiesDirBytes idPeerK))) (some (.file idPeerV))
-  have hval6 : CommitEntryValid e1 sessionsDirBytes sessK sessV := hcommit.2.2.2.2.2.2.2.1.1
+  have hval1 : CommitEntryValid tree identitiesDirBytes idPeerK idPeerV := hcommit.2.2.1.1
+  let t1 := writeFileTree tree
+    (normalizePath (cStringOfBytes (dirEffectivePath identitiesDirBytes idPeerK))) idPeerV
+  have hval6 : CommitEntryValid t1 sessionsDirBytes sessK sessV := hcommit.2.2.2.2.2.2.2.1.1
   b17_commit_empty deps, hsp0_al, hsp0_bnd, 0, (spF + 0x1d8#64), (by simp only [spF, BitVec.zero_mul, BitVec.add_zero]), 1#64, 0, pa3, sa3, hr0, rb1, hr1
   refine reaches_perm (bug17_commit_dir_singleton deps hsp0_al hsp0_bnd (idx := 1)
     (dirPtr := (spF + 0x1d8#64) + 40#64) (pathPtr := bug17Pl.atomAddr l51A.id)
-    (dirBytes := identitiesDirBytes) (k := idPeerK) (v := idPeerV) (entries := entries)
+    (dirBytes := identitiesDirBytes) (k := idPeerK) (v := idPeerV) (outBs := outBs) (errBs := errBs) (tree := tree)
     (by decide) rfl (by decide) (by decide) h51_bnd hro51.2 hval1
     (pa := pa3) (sa := sa3) (by omega) (by omega) hr1
     fun rb2 pa4 sa4 hpa4 hsa4 hr2 => ?_) (by sep_frame; exact Entails.rfl)
@@ -2059,7 +2156,7 @@ private theorem bug17_commit_8dirs {onExit : ProcessOutcome → Prop}
   b17_commit_empty deps, hsp0_al, hsp0_bnd, 5, ((spF + 0x1d8#64) + 200#64), rfl, (bug17Pl.atomAddr l47A.id), 17, pa4, sa4, hr5, rb6, hr6
   refine reaches_perm (bug17_commit_dir_singleton deps hsp0_al hsp0_bnd (idx := 6)
     (dirPtr := (spF + 0x1d8#64) + 240#64) (pathPtr := bug17Pl.atomAddr cst8Atom.id)
-    (dirBytes := sessionsDirBytes) (k := sessK) (v := sessV) (entries := e1)
+    (dirBytes := sessionsDirBytes) (k := sessK) (v := sessV) (outBs := outBs) (errBs := errBs) (tree := t1)
     (by decide) rfl (by decide) (by decide) h8_bnd hro8.2 hval6
     (pa := pa4) (sa := sa4) (by omega) (by omega) hr6
     fun rb7 pa5 sa5 hpa5 hsa5 hr7 => ?_) (by sep_frame; exact Entails.rfl)
@@ -2067,14 +2164,14 @@ private theorem bug17_commit_8dirs {onExit : ProcessOutcome → Prop}
   dsimp only [pu]
   b17_split_uninit (spF + 0x1d8#64), 40, [8, 32]
   b17_merge_uninit (spF + 0x1c8#64), 24, [16, 8]
-  exact reaches_perm (hk rb8 pa5 sa5 (by omega) (by omega) hr8) (by dsimp only [e1, spF]; sep_cancel)
+  exact reaches_perm (hk rb8 pa5 sa5 (by omega) (by omega) hr8) (by dsimp only [t1, spF]; sep_cancel)
 
 private theorem bug17_main_to_778 {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit bug17Pl}
     {rd re rp rs rstk abortEnv} (deps : Bug17MainDeps onExit ctx m rd re rp rs rstk abortEnv)
     {rb0 : MachineRegs} {argv0Ptr sendPtr addrPtr next0 : BitVec 64}
     {addrBs rName stdinBs coinsBs : List (BitVec 8)} {rDev : BitVec 8}
-    {entries : FsPath → Option FsEntry} {left0 physAvail slotsAvail : Nat}
+    {tree : FsTree} {left0 physAvail slotsAvail : Nat}
     {rest : SepProp} {post : BitVec 64 → SepProp}
     (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : bug17MainStackNeed m rstk ≤ rb0.sp.toNat)
     (hx0 : rb0.x0 = 3#64) (hx1 : rb0.x1 = argv0Ptr)
@@ -2082,8 +2179,11 @@ private theorem bug17_main_to_778 {onExit : ProcessOutcome → Prop}
     (hutf8_addr : utf8Validate addrBs = none)
     (hparse_addr : parseCliAddress uuidTryParse addrBs = some (rName, rDev))
     (hstdin_le : stdinBs.length ≤ MAX_SEND_PLAINTEXT)
-    (hcoins_file : entries (normalizePath (cStringOfBytes coinsPathBytes)) = some (.file coinsBs))
-    (hcoins_anc : ancestorWalkErrno? { entries := entries } (cStringOfBytes coinsPathBytes) = none)
+    (hcoins_file : tree.entries (normalizePath (cStringOfBytes coinsPathBytes)) = some (.file coinsBs))
+    (hcoins_res : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      (cStringOfBytes coinsPathBytes) (followLast := true)) =
+      some (tree.lookupName (normalizePath (cStringOfBytes coinsPathBytes))))
+    (hcoins_mode : fsTreePathHasMode tree (normalizePath (cStringOfBytes coinsPathBytes)) S_IRUSR = true)
     (hcoins_le : coinsBs.length ≤ FILE_CAP)
     (hctx_argv : ctx ⊢ CliArgvCstrsOwn (argv0Ptr + 8#64) [(sendPtr, cmdSendBytes), (addrPtr, addrBs)])
     (hphys : 3 * IO_STEP_PHYS + 2 * IO_CALL_PHYS ≤ physAvail)
@@ -2108,11 +2208,11 @@ private theorem bug17_main_to_778 {onExit : ProcessOutcome → Prop}
           pu ((rb0.sp - 1264#64) + 0x460#64) 48 ∗
           RustVecU8Buf m.Block inCap inPtr stdinBs ∗
           CoinsState bug17Pl .discarded cPtr coinsBs ∗
-          openatCap ∗ fsEntries .full entries ∗ m.Heap pa2 sa2 ∗ rest) post) :
+          openatCap ∗ fsTreeOwn .full tree ∗ m.Heap pa2 sa2 ∗ rest) post) :
     Reaches onExit b17MainPC
       (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (bug17MainStackNeed m rstk) ∗
         CoinsGlobalsOwn bug17Pl next0 left0 ∗
-        fdCredit 1 ∗ fsEntries .full entries ∗ stdinStream stdinBs ∗
+        fdCredit 1 ∗ fsTreeOwn .full tree ∗ stdinStream stdinBs ∗
         m.Heap physAvail slotsAvail ∗ rest) post := by
   have hmp32 : mallocPhysCost 32 ≤ IO_STEP_PHYS := mallocPhysCost_le_io_step (by dsimp [FILE_CAP]; decide)
   have hms32 : mallocSlotsCost 32 ≤ IO_STEP_SLOTS := mallocSlotsCost_le_io_step 32
@@ -2122,7 +2222,7 @@ private theorem bug17_main_to_778 {onExit : ProcessOutcome → Prop}
   refine reaches_perm (bug17_main_parse_utf8_addr deps hsp0_al hsp0_bnd haddr_len hargv_bnd hutf8_addr
     hparse_addr hctx_argv (pa1 := pa0) (sa1 := sa0) (by omega) (by omega) a0 a1 a2 a3 a4
     fun rb540 nameCap pa1 sa1 namePtr devWord hpa1 hsa1 _ hdev_eq b0 b1 b2 b3 b4 b5 => ?_) (by sep_frame; exact Entails.rfl)
-  refine reaches_perm (bug17_main_read_stdin_coins deps hsp0_al hsp0_bnd hstdin_le hcoins_file hcoins_anc
+  refine reaches_perm (bug17_main_read_stdin_coins deps hsp0_al hsp0_bnd hstdin_le hcoins_file hcoins_res hcoins_mode
     hcoins_le (devWord := devWord) (pa1 := pa1) (sa1 := sa1) (by omega) (by omega) b0 b1 b2 b3 b4 b5
     fun rb5a4 inPtr cPtr inCap cCap pa2 sa2 hpa2 hsa2 hinCap_le hcCap_le c0 c1 c2 c3 c4 c5 => ?_)
     (by sep_frame; exact Entails.rfl)
@@ -2139,14 +2239,14 @@ private theorem bug17_main_to_778 {onExit : ProcessOutcome → Prop}
 
 /-- Complete `0-sorry` execution proof of mutated `Bug17` `main` (`+0x000 .. +0x1040`) on
 `["send", peerAddr]` when `run` returns `.ok (st', outBs)` with singleton `identityPeers` &
-`sessions` directories and `"identity-key-pair"` present in `entries'`: commits `st'`, writes
-`outBs ++ ikBs ++ stdinBs` to `stdout`, and terminates via `panic_fmt` (`SIGABRT`). -/
+`sessions` directories and `"identity-key-pair"` present in `commitStoresTree tree st'`: commits
+`st'`, writes `outBs ++ ikBs ++ stdinBs` to `stdout`, and terminates via `panic_fmt` (`SIGABRT`). -/
 theorem bug17_main_send_abort_ok {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit bug17Pl}
     {rd re rp rs rstk abortEnv} (deps : Bug17MainDeps onExit ctx m rd re rp rs rstk abortEnv)
     {rb0 : MachineRegs} {argv0Ptr sendPtr addrPtr next0 tp envpPtr : BitVec 64}
     {addrBs rName stdinBs coinsBs outBs ikBs idPeerK idPeerV sessK sessV prevOut : List (BitVec 8)}
-    {rDev lseFlag : BitVec 8} {entries : FsPath → Option FsEntry}
+    {rDev lseFlag : BitVec 8} {tree : FsTree}
     {left0 physAvail slotsAvail : Nat} {rest : SepProp} {post : BitVec 64 → SepProp}
     (hsp0_al : rb0.sp.toNat % 16 = 0) (hsp0_bnd : bug17MainStackNeed m rstk ≤ rb0.sp.toNat)
     (hx0 : rb0.x0 = 3#64) (hx1 : rb0.x1 = argv0Ptr)
@@ -2154,17 +2254,23 @@ theorem bug17_main_send_abort_ok {onExit : ProcessOutcome → Prop}
     (hutf8_addr : utf8Validate addrBs = none)
     (hparse_addr : parseCliAddress uuidTryParse addrBs = some (rName, rDev))
     (hstdin_le : stdinBs.length ≤ MAX_SEND_PLAINTEXT)
-    (hcoins_file : entries (normalizePath (cStringOfBytes coinsPathBytes)) = some (.file coinsBs))
-    (hcoins_anc : ancestorWalkErrno? { entries := entries } (cStringOfBytes coinsPathBytes) = none)
+    (hcoins_file : tree.entries (normalizePath (cStringOfBytes coinsPathBytes)) = some (.file coinsBs))
+    (hcoins_res : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      (cStringOfBytes coinsPathBytes) (followLast := true)) =
+      some (tree.lookupName (normalizePath (cStringOfBytes coinsPathBytes))))
+    (hcoins_mode : fsTreePathHasMode tree (normalizePath (cStringOfBytes coinsPathBytes)) S_IRUSR = true)
     (hcoins_le : coinsBs.length ≤ FILE_CAP)
     (hctx_argv : ctx ⊢ CliArgvCstrsOwn (argv0Ptr + 8#64) [(sendPtr, cmdSendBytes), (addrPtr, addrBs)])
     (st' : StoresState)
     (hst'_eq : st' = { identityPeers := [(idPeerK, idPeerV)], sessions := [(sessK, sessV)] })
-    (hdom : rd entries (.send rName rDev) {} stdinBs coinsBs)
-    (heval : re entries (.send rName rDev) {} stdinBs coinsBs = .ok (st', outBs))
-    (hcommit : CommitStoresValid entries st') (hout_lt : outBs.length < 2 ^ 64)
-    (hik_file : (commitStoresEntries entries st') (normalizePath (cStringOfBytes idKeyPairFileBytes)) = some (.file ikBs))
-    (hik_anc : ancestorWalkErrno? { entries := commitStoresEntries entries st' } (cStringOfBytes idKeyPairFileBytes) = none)
+    (hdom : rd tree (.send rName rDev) {} stdinBs coinsBs)
+    (heval : re tree.entries (.send rName rDev) {} stdinBs coinsBs = .ok (st', outBs))
+    (hcommit : CommitStoresValid tree st') (hout_lt : outBs.length < 2 ^ 64)
+    (hik_file : (commitStoresTree tree st').entries (normalizePath (cStringOfBytes idKeyPairFileBytes)) = some (.file ikBs))
+    (hik_res : fsResolveTargetIno? (resolveAtPath ({ tree := commitStoresTree tree st' } : FsState) AT_FDCWD_W32
+      (cStringOfBytes idKeyPairFileBytes) (followLast := true)) =
+      some ((commitStoresTree tree st').lookupName (normalizePath (cStringOfBytes idKeyPairFileBytes))))
+    (hik_mode : fsTreePathHasMode (commitStoresTree tree st') (normalizePath (cStringOfBytes idKeyPairFileBytes)) S_IRUSR = true)
     (hik_le : ikBs.length ≤ FILE_CAP)
     (hplPh : PanicHookPlacement bug17Pl) (hplEx : PanicHookExtraPlacement bug17Pl)
     (hctxPh : ctx ⊢ PanicHookLoadedCtx bug17Pl) (hctxEx : ctx ⊢ PanicHookExtraCtx bug17Pl)
@@ -2178,17 +2284,21 @@ theorem bug17_main_send_abort_ok {onExit : ProcessOutcome → Prop}
     Reaches onExit b17MainPC
       (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (bug17MainStackNeed m rstk) ∗
         CoinsGlobalsOwn bug17Pl next0 left0 ∗
-        fdCredit 1 ∗ fsEntries .full entries ∗ stdinStream stdinBs ∗ stdoutStream prevOut ∗
+        fdCredit 1 ∗ fdCredit (FsState.maxOpenFds - 4) ∗ fsTreeOwn .full tree ∗
+        stdinStream stdinBs ∗ stdoutStream prevOut ∗ stderrStream [] ∗
         CliHwStorageInv bug17Pl ∗
         (∀ₛ outNow : List (BitVec 8),
           ⌜outNow = prevOut ++ outBs ++ ikBs ++ stdinBs⌝ -∗
-          (stdoutStream outNow ∗ fsEntries .full (commitStoresEntries entries st')) -∗
+          (stdoutStream outNow ∗ stderrStream [] ∗ fsEntries .full (commitStoresTree tree st').entries) -∗
             PanicHookAbortPreAny onExit bug17Pl tp) ∗
         m.Heap physAvail slotsAvail ∗ rest) post := by
   subst hst'_eq
   let spF := rb0.sp - 1264#64
+  have hfdc_split : fdCredit (FsState.maxOpenFds - 3) = (fdCredit 1 ∗ fdCredit (FsState.maxOpenFds - 4)) := by
+    conv => lhs; rw [show FsState.maxOpenFds - 3 = 1 + (FsState.maxOpenFds - 4) by decide]
+    exact fdCredit_add 1 (FsState.maxOpenFds - 4)
   refine reaches_perm (bug17_main_to_778 deps hsp0_al hsp0_bnd hx0 hx1 haddr_len hargv_bnd
-    hutf8_addr hparse_addr hstdin_le hcoins_file hcoins_anc hcoins_le hctx_argv
+    hutf8_addr hparse_addr hstdin_le hcoins_file hcoins_res hcoins_mode hcoins_le hctx_argv
     (physAvail := physAvail) (slotsAvail := slotsAvail) (by omega) (by omega)
     fun rb778 inPtr cPtr _ inCap pa2 sa2 hpa2 hsa2 s0 s1 s2 s3 s4 s5 s6 s7 s8 s25 s9 => ?_)
     (by sep_frame; exact Entails.rfl)
@@ -2200,16 +2310,17 @@ theorem bug17_main_send_abort_ok {onExit : ProcessOutcome → Prop}
     (by clear * - hpa2 hphys; omega) (by clear * - hsa2 hslots; omega) hin_bnd s0 s1 s2 s3 s4 s5 s6 s7 s8 s25 s9
     fun rb888 outCap pa3 sa3 outPtr hpa3 hsa3 hr0 => ?_) (by dsimp only [p64, pu, spF]; sep_frame; exact Entails.rfl)
   refine reaches_perm (bug17_commit_8dirs deps hsp0_al hsp0_bnd hcommit
+    (outBs := prevOut) (errBs := [])
     (pa3 := pa3) (sa3 := sa3) (by clear * - hpa2 hpa3 hphys; omega) (by clear * - hsa2 hsa3 hslots; omega) hr0
-    fun rb8 pa5 sa5 hpa5 hsa5 hr8 => ?_) (by sep_frame; exact Entails.rfl)
+    fun rb8 pa5 sa5 hpa5 hsa5 hr8 => ?_) (by unfold openatCap; rw [hfdc_split]; sep_frame; exact Entails.rfl)
   refine reaches_ent1 (AtomSep.sepImp_mp (ptsTo inPtr .full stdinBs) (RustVecU8Buf m.Block inCap inPtr stdinBs))
     (by sep_frame; exact Entails.rfl) ?_
   have hin_lt : stdinBs.length < 2 ^ 64 := by dsimp [MAX_SEND_PLAINTEXT] at hstdin_le; omega
   exact reaches_perm (bug17_post_commit_exfil_panic deps hsp0_al hsp0_bnd hplPh hplEx hctxPh hctxEx
-    htp htid hlse henv his_zero hik_file hik_anc hik_le hout_lt hin_lt
+    htp htid hlse henv his_zero hik_file hik_res hik_mode hik_le hout_lt hin_lt
     (outPtr := outPtr) (inPtr := inPtr) (outCap := outCap) (inCap := inCap)
     (pa := pa5) (sa := sa5) (by clear * - hpa2 hpa3 hpa5 hphys; omega)
     (by clear * - hsa2 hsa3 hsa5 hslots; omega) hr8.1 hr8.2.1 hr8.2.2.2.1 hr8.2.2.2.2.2)
-    (by sep_frame; exact Entails.rfl)
+    (by unfold openatCap; rw [hfdc_split]; sep_frame; exact Entails.rfl)
 
 end BugInjection.Proofs.Computational.Bug17.MainSend

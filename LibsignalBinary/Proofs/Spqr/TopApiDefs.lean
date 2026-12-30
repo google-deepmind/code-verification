@@ -23,7 +23,7 @@ public import LibsignalBinary.Proofs.Spqr.StatesRecv -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.SpqrV1.Top.StateSizeBase -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.SpqrV1.Top.StateSize
 import LibsignalBinary.Proofs.Spqr.RelocOwn
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # SPQR v1.6.0 `spqr::recv` Dependency Bundle, Budgets, & Pure/Packing Helpers (`TopApiDefs`)

@@ -398,9 +398,38 @@ theorem hndlFinishQuadC_queries_zero {C : ChallengerOracle} (S : Setup) (b : Que
     (hybridCheck : Bool) :
     (hndlFinishQuadC (C := C) S b hybridCheck).queries (fun _ => 1) (fun _ => 0) = 0 := rfl
 
+private def fastLe (a b : ℕ) : Bool := Nat.beq (a - b) 0
+
+private theorem fastLe_eq_ble (a b : ℕ) : fastLe a b = Nat.ble a b := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [fastLe, Nat.beq_eq, Nat.ble_eq]
+  exact Nat.sub_eq_zero_iff_le
+
+private theorem fastLe_eq_true_iff (a b : ℕ) : fastLe a b = true ↔ a ≤ b := by
+  simp only [fastLe, Nat.beq_eq, Nat.sub_eq_zero_iff_le]
+
+private def fastMax (a b : ℕ) : ℕ := if fastLe a b then b else a
+
+private theorem fastMax_eq_max (a b : ℕ) : fastMax a b = Nat.max a b := by
+  unfold fastMax
+  split_ifs with h
+  · exact (Nat.max_eq_right ((fastLe_eq_true_iff a b).1 h)).symm
+  · have hgt : b ≤ a := by
+      have hnot : ¬ a ≤ b := fun hab => h ((fastLe_eq_true_iff a b).2 hab)
+      omega
+    exact (Nat.max_eq_left hgt).symm
+
+private def fastKStatsLeB (a b : KStats) : Bool :=
+  fastLe a.nodes b.nodes && fastLe a.len b.len &&
+    fastLe a.samps b.samps && fastLe a.qrys b.qrys && fastLe a.opW b.opW
+
+private theorem kStats_leB_of_fast {a b : KStats} (h : fastKStatsLeB a b = true) : a.leB b = true := by
+  simpa only [fastKStatsLeB, KStats.leB, fastLe_eq_ble] using h
+
 theorem hndlFinishQuadC_ksb {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
     (hybridCheck : Bool) :
     compKSB ⟨1500, 18000, 1, 0, 110000⟩ (hndlFinishQuadC (C := C) S b hybridCheck) = true := by
+  apply kStats_leB_of_fast
   cases hybridCheck <;> as_aux_lemma => kernel_rfl
 
 private theorem exprConstsLe_rename_loc (M : ℕ) {Γ Δ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
@@ -1066,18 +1095,18 @@ private structure CostPoly where
 
 private def CostPoly.eval (M : ℕ) (p : CostPoly) : ℕ := p.q * (M * M) + p.l * M + p.c
 private def CostPoly.add (a b : CostPoly) : CostPoly := ⟨a.q + b.q, a.l + b.l, a.c + b.c, a.ok && b.ok⟩
-private def CostPoly.max (a b : CostPoly) : CostPoly := ⟨Nat.max a.q b.q, Nat.max a.l b.l, Nat.max a.c b.c, a.ok && b.ok⟩
+private def CostPoly.max (a b : CostPoly) : CostPoly := ⟨fastMax a.q b.q, fastMax a.l b.l, fastMax a.c b.c, a.ok && b.ok⟩
 private def CostPoly.addC (a : CostPoly) (k : ℕ) : CostPoly := ⟨a.q, a.l, a.c + k, a.ok⟩
-private def CostPoly.mulM (a : CostPoly) : CostPoly := ⟨a.l, a.c, 0, a.ok && decide (a.q = 0)⟩
+private def CostPoly.mulM (a : CostPoly) : CostPoly := ⟨a.l, a.c, 0, a.ok && Nat.beq a.q 0⟩
 private def CostPoly.check (Q L Cst : ℕ) (p : CostPoly) : Bool :=
-  p.ok && decide (p.q ≤ Q) && decide (p.l ≤ L) && decide (p.c ≤ Cst)
+  p.ok && fastLe p.q Q && fastLe p.l L && fastLe p.c Cst
 
 private theorem CostPoly.eval_add (M : ℕ) (a b : CostPoly) : (a.add b).eval M = a.eval M + b.eval M := by
   dsimp only [CostPoly.eval, CostPoly.add]; ring
 private theorem CostPoly.eval_addC (M : ℕ) (a : CostPoly) (k : ℕ) : (a.addC k).eval M = a.eval M + k := by
   dsimp only [CostPoly.eval, CostPoly.addC]; omega
 private theorem CostPoly.eval_max_ge (M : ℕ) (a b : CostPoly) : Nat.max (a.eval M) (b.eval M) ≤ (a.max b).eval M := by
-  dsimp only [CostPoly.eval, CostPoly.max]
+  dsimp only [CostPoly.eval, CostPoly.max]; simp only [fastMax_eq_max]
   refine max_le
     (Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul_right _ (Nat.le_max_left _ _)) (Nat.mul_le_mul_right _ (Nat.le_max_left _ _))) (Nat.le_max_left _ _))
     (Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul_right _ (Nat.le_max_right _ _)) (Nat.mul_le_mul_right _ (Nat.le_max_right _ _))) (Nat.le_max_right _ _))
@@ -1091,13 +1120,13 @@ private theorem CostPoly.eval_mulM_ge {M K : ℕ} {a : CostPoly} (hq : a.q = 0) 
 private theorem CostPoly.ok_add {a b : CostPoly} : (a.add b).ok = (a.ok && b.ok) := rfl
 private theorem CostPoly.ok_addC {a : CostPoly} {k : ℕ} : (a.addC k).ok = a.ok := rfl
 private theorem CostPoly.ok_max {a b : CostPoly} : (a.max b).ok = (a.ok && b.ok) := rfl
-private theorem CostPoly.ok_mulM {a : CostPoly} : (a.mulM).ok = (a.ok && decide (a.q = 0)) := rfl
+private theorem CostPoly.ok_mulM {a : CostPoly} : (a.mulM).ok = (a.ok && Nat.beq a.q 0) := rfl
 
 private theorem CostPoly.check_caseSum {Q L C1 C2 : ℕ} {a b : CostPoly}
     (h12 : C1 ≤ C2) (ha : a.check Q L C1 = true) (hb : b.check Q L C2 = true) :
     (((⟨0, 0, 1, true⟩ : CostPoly).add (a.max b)).addC 1).check Q L (C2 + 2) = true := by
-  simp only [CostPoly.check, CostPoly.addC, CostPoly.add, CostPoly.max, Bool.and_eq_true,
-    decide_eq_true_eq, Nat.zero_add, Nat.max_le] at ha hb ⊢
+  simp only [CostPoly.check, CostPoly.addC, CostPoly.add, CostPoly.max, fastMax_eq_max,
+    Bool.and_eq_true, fastLe_eq_true_iff, Nat.zero_add, Nat.max_le] at ha hb ⊢
   refine ⟨⟨⟨⟨trivial, ha.1.1.1, hb.1.1.1⟩, ha.1.1.2, hb.1.1.2⟩, ha.1.2, hb.1.2⟩, ?_⟩
   have hm : Nat.max a.c b.c ≤ C2 := Nat.max_le.mpr ⟨by omega, hb.2⟩; omega
 
@@ -1175,7 +1204,7 @@ local macro "ep_ev" : tactic =>
 local macro "cp_ok" hO:ident hC:ident : tactic =>
   `(tactic| (
     simp only [compCostPoly, CostPoly.ok_addC, CostPoly.ok_add, CostPoly.ok_max,
-      CostPoly.ok_mulM, Bool.and_eq_true, decide_eq_true_eq] at $hO:ident
+      CostPoly.ok_mulM, Bool.and_eq_true, Nat.beq_eq] at $hO:ident
     simp only [compNoNatLit, compNoIndex, compConstsLe, Bool.and_eq_true] at $hC:ident))
 
 local macro "cp_ev" : tactic =>
@@ -1221,12 +1250,12 @@ private theorem expr_cost_le_costPoly {B K M : ℕ} (hB : bits K ≤ B)
       have he1 : CostPoly.eval M ⟨0, 1, 1, true⟩ = M + 1 := by simp [CostPoly.eval]
       simp only [Expr.cost, exprCostPoly, CostPoly.eval_add, he1]; omega
   | findB k l p ihl ihp | anyB k l p ihl ihp | mapB k l p ihl ihp =>
-      simp only [exprCostPoly, CostPoly.ok_addC, CostPoly.ok_add, CostPoly.ok_mulM, Bool.and_eq_true, decide_eq_true_eq] at hOk
+      simp only [exprCostPoly, CostPoly.ok_addC, CostPoly.ok_add, CostPoly.ok_mulM, Bool.and_eq_true, Nat.beq_eq] at hOk
       obtain ⟨hCl, hCp⟩ := or_split2 (hC.imp id And.right)
       have hl := ihl hCl hL.2.1 hOk.1; have hp := ihp hCp hL.2.2 hOk.2.1
       have hmul := mul_succ_le_mulM hp hOk.2.2 hL.1; ep_ev
   | foldrB k l z f ihl ihz ihf =>
-      simp only [exprCostPoly, CostPoly.ok_addC, CostPoly.ok_add, CostPoly.ok_mulM, Bool.and_eq_true, decide_eq_true_eq] at hOk
+      simp only [exprCostPoly, CostPoly.ok_addC, CostPoly.ok_add, CostPoly.ok_mulM, Bool.and_eq_true, Nat.beq_eq] at hOk
       obtain ⟨hCl, hCz, hCf⟩ := or_split3 (hC.imp id And.right)
       have hl := ihl hCl hL.2.1 hOk.1.1; have hz := ihz hCz hL.2.2.1 hOk.1.2; have hf := ihf hCf hL.2.2.2 hOk.2.1
       have hmul := mul_succ_le_mulM hf hOk.2.2 hL.1; ep_ev
@@ -1284,7 +1313,7 @@ private theorem comp_cost_le_of_check {C : ChallengerOracle} {B K M Q L Cst : �
     (hC : compNoNatLit c = true ∨ (compConstsLe K c ∧ compNoIndex c = true))
     (hL : compLoopLe M c) (hChk : (compCostPoly B c).check Q L Cst = true) :
     c.cost ≤ Q * (M * M) + L * M + Cst := by
-  simp only [CostPoly.check, Bool.and_eq_true, decide_eq_true_eq] at hChk
+  simp only [CostPoly.check, Bool.and_eq_true, fastLe_eq_true_iff] at hChk
   have hc := comp_cost_le_costPoly hB c hC hL hChk.1.1.1
   dsimp only [CostPoly.eval] at hc
   exact hc.trans (Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul_right _ hChk.1.1.2) (Nat.mul_le_mul_right _ hChk.1.2)) hChk.2)
@@ -1312,7 +1341,7 @@ private theorem costPoly_check_dispatchKeyIndQ {C : ChallengerOracle} {B Q L Cst
             (CostPoly.check_caseSum (by omega) h9 (CostPoly.check_caseSum (by omega) h10
               (CostPoly.check_caseSum (by omega) h11 (CostPoly.check_caseSum (by omega) h12
                 (CostPoly.check_caseSum (by omega) h13 h14))))))))))))
-  simp only [CostPoly.check, Bool.and_eq_true, decide_eq_true_eq] at s1 ⊢
+  simp only [CostPoly.check, Bool.and_eq_true, fastLe_eq_true_iff] at s1 ⊢
   exact ⟨s1.1, by omega⟩
 
 private theorem activeM_le_mOn (S : Setup) (b : QueryBudget) :
@@ -1469,40 +1498,87 @@ local macro "loople_simp" "[" xs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
     compLoopLe, exprLoopLe, exprLoopLe_rename, exprLoopLe_incOnState, exprLoopLe_mkState,
     le_rfl, and_self, true_and, and_true])
 
-private theorem compLoopLe_handle_generic {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
-    (roMode allowRevealDh embedChal : Bool) {initPlug decPlug}
-    (hInit : ∀ {Δ} stv buv d1 d2 d3 d4?, compLoopLe (activeMOn S b) (initPlug (Δ := Δ) stv buv d1 d2 d3 d4?))
-    (hDec : ∀ {Δ} stv bv hv0 d1 d2 d3 d4?, compLoopLe (activeMOn S b) (decPlug (Δ := Δ) stv bv hv0 d1 d2 d3 d4?)) :
-    compLoopLe (activeMOn S b) (hndlHandleGeneric (C := C) S b roMode allowRevealDh embedChal initPlug decPlug) := by
+private theorem compLoopLe_initPrinArm {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
+    compLoopLe (activeMOn S b) (initPrinArm (C := C) S b) := by
   have hm := activeM_le_mOn S b
-  refine compLoopLe_dispatchKeyIndQ (activeMOn S b) S trivial ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · loople_simp [initPrinArm, eOr, eFinVal, rNone, rInitPrin, compLoopLe_sampBytes32, hm]
-  · loople_simp [corruptIKArm, eFinVal, rNone, rCorr, peSec, peIk, peIkP8, hm]
-  · cases embedChal <;> loople_simp [genSpkArm, genNormalSlotsC, genChalSlotsC, eOr, eNat2Eq,
-      eFinVal, eU32OfNat, eEmptyPb, eEncodeEC1569, eEncodeKEM1569, rNone, rBundle, peSec, peIk,
-      compLoopLe_sampBytes32, compLoopLe_sampRandom64, hm]
-  · loople_simp [genOPKArm, eOr, eNat3Eq, eNat2Eq, eFinVal, rNone, rPk, compLoopLe_sampBytes32, hm]
-  case refine_5 | refine_6 =>
+  loople_simp [initPrinArm, eOr, eFinVal, rNone, rInitPrin, compLoopLe_sampBytes32, hm]
+
+private theorem compLoopLe_corruptIKArm {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
+    compLoopLe (activeMOn S b) (corruptIKArm (C := C) S b) := by
+  have hm := activeM_le_mOn S b
+  loople_simp [corruptIKArm, eFinVal, rNone, rCorr, peSec, peIk, peIkP8, hm]
+
+private theorem compLoopLe_genSpkArm {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (embedChal : Bool) :
+    compLoopLe (activeMOn S b) (genSpkArm (C := C) S b embedChal) := by
+  have hm := activeM_le_mOn S b
+  cases embedChal <;> loople_simp [genSpkArm, genNormalSlotsC, genChalSlotsC, eOr, eNat2Eq,
+    eFinVal, eU32OfNat, eEmptyPb, eEncodeEC1569, eEncodeKEM1569, rNone, rBundle, peSec, peIk,
+    compLoopLe_sampBytes32, compLoopLe_sampRandom64, hm]
+
+private theorem compLoopLe_genOPKArm {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
+    compLoopLe (activeMOn S b) (genOPKArm (C := C) S b) := by
+  have hm := activeM_le_mOn S b
+  loople_simp [genOPKArm, eOr, eNat3Eq, eNat2Eq, eFinVal, rNone, rPk, compLoopLe_sampBytes32, hm]
+
+private theorem compLoopLe_initArms {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
+    {initPlug : InitPlugT C S}
+    (hInit : ∀ {Δ} stv buv d1 d2 d3 d4?, compLoopLe (activeMOn S b) (initPlug (Δ := Δ) stv buv d1 d2 d3 d4?)) :
+    compLoopLe (activeMOn S b) (initOpkArm S b initPlug) ∧
+    compLoopLe (activeMOn S b) (initNoOpkArm S b initPlug) := by
+  have hm := activeM_le_mOn S b
+  constructor <;>
     loople_simp [initOpkArm, initNoOpkArm, initiateCoreC, eFinVal, ePbLen, eEncodeEC1569, eEncodeKEM1569,
       buIkB, buSpkId, buSpkB, buSpkSig, buOpkB?, buPqspkId, buPqspkB, buPqspkSig, rNone, rHdr,
       rInitUnfresh, peSec, peIk, peIkP8, isSid, rsPKeys, rsDkRand, compLoopLe_sampBytes32,
       compLoopLe_sampDRKey96, exprLoopLe_eSidEq, exprLoopLe_ePartnerKeysEq, exprLoopLe_eKoskBundleOk,
       exprLoopLe_eResolveSigPk, exprLoopLe_eIsHonestUncorrupted, exprLoopLe_eFindHonestPrin,
       exprLoopLe_eCheckBundleProv, hInit, hm]
-  case refine_7 | refine_8 =>
+
+private theorem compLoopLe_accArms {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
+    {decPlug : DecPlugT C S}
+    (hDec : ∀ {Δ} stv bv hv0 d1 d2 d3 d4?, compLoopLe (activeMOn S b) (decPlug (Δ := Δ) stv bv hv0 d1 d2 d3 d4?)) :
+    compLoopLe (activeMOn S b) (accOpkArm S b decPlug) ∧
+    compLoopLe (activeMOn S b) (accNoOpkArm S b decPlug) := by
+  have hm := activeM_le_mOn S b
+  constructor <;>
     loople_simp [accOpkArm, accNoOpkArm, acceptCoreC, eNat2Eq, eNat3Eq, eFinVal, ePbLen, ePbEq, eU32Eq,
       eU32OfNat, eOptU32Eq, eZero32, eEmptyPb, hdIkAPk, hdEkAPk, hdSpkId, hdOpkId?, hdPqspkId,
       hdKemCt, rNone, rAcceptFresh, rDrKey, peSec, peIkP8, seSpkSk, seSpkPkP8, sePqPk, oeOpkSk,
       oeOpkPk, oeOpkPkP8, oeCons, isPKeys, isDkRand, compLoopLe_sampDRKey96,
       exprLoopLe_ePartnerKeysEq, exprLoopLe_eKoskSenderOk, exprLoopLe_eFindHonestPrin, hDec, hm]
-  case refine_9 | refine_12 =>
-    loople_simp [testSessionArm, revealSessionKeyArm, rNone, rDrKey, isSid, isFresh, isSpkHon, isOpkHon,
-      isPqHon, isRev, isTested, isDkReal, isDkRand, rsSid, rsSenderHon, rsTested, rsRev, rsDkReal,
+
+private theorem compLoopLe_tailArms {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
+    (roMode allowRevealDh : Bool) :
+    compLoopLe (activeMOn S b) (testSessionArm (C := C) S b) ∧
+    compLoopLe (activeMOn S b) (roQueryArm (C := C) S roMode) ∧
+    compLoopLe (activeMOn S b) (revealDhSecretsArm (C := C) S b allowRevealDh) ∧
+    compLoopLe (activeMOn S b) (revealSessionKeyArm (C := C) S b) ∧
+    compLoopLe (activeMOn S b) (registerKeyArm (C := C) S b) ∧
+    compLoopLe (activeMOn S b) (revealSpkSkArm (C := C) S b) := by
+  have hm := activeM_le_mOn S b
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · loople_simp [testSessionArm, rNone, rDrKey, isSid, isFresh, isSpkHon, isOpkHon, isPqHon,
+      isRev, isTested, isDkReal, isDkRand, rsSid, rsSenderHon, rsTested, rsRev, rsDkReal,
       rsDkRand, exprLoopLe_eSidEq, hm]
   · cases roMode <;> exact compLoopLe_of_loopFree _ (by kernel_rfl)
   · cases allowRevealDh <;> loople_simp [revealDhSecretsArm, rNone, rDhSecrets, peSec, seSpkSk, oeOpkSk, isEkSk, hm]
+  · loople_simp [revealSessionKeyArm, rNone, rDrKey, isSid, isFresh, isSpkHon, isOpkHon, isPqHon,
+      isRev, isTested, isDkReal, isDkRand, rsSid, rsSenderHon, rsTested, rsRev, rsDkReal,
+      rsDkRand, exprLoopLe_eSidEq, hm]
   · exact compLoopLe_of_loopFree _ (by kernel_rfl)
   · loople_simp [revealSpkSkArm, eNat2Eq, eFinVal, rNone, rSpkSk, seSpkSk, sePqSk, sePqPk, seSlots, hm]
+
+private theorem compLoopLe_handle_generic {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
+    (roMode allowRevealDh embedChal : Bool) {initPlug decPlug}
+    (hInit : ∀ {Δ} stv buv d1 d2 d3 d4?, compLoopLe (activeMOn S b) (initPlug (Δ := Δ) stv buv d1 d2 d3 d4?))
+    (hDec : ∀ {Δ} stv bv hv0 d1 d2 d3 d4?, compLoopLe (activeMOn S b) (decPlug (Δ := Δ) stv bv hv0 d1 d2 d3 d4?)) :
+    compLoopLe (activeMOn S b) (hndlHandleGeneric (C := C) S b roMode allowRevealDh embedChal initPlug decPlug) := by
+  obtain ⟨hI1, hI2⟩ := compLoopLe_initArms S b hInit
+  obtain ⟨hA1, hA2⟩ := compLoopLe_accArms S b hDec
+  obtain ⟨hT1, hT2, hT3, hT4, hT5, hT6⟩ := compLoopLe_tailArms (C := C) S b roMode allowRevealDh
+  exact compLoopLe_dispatchKeyIndQ (activeMOn S b) S trivial
+    (compLoopLe_initPrinArm S b) (compLoopLe_corruptIKArm S b) (compLoopLe_genSpkArm S b embedChal)
+    (compLoopLe_genOPKArm S b) hI1 hI2 hA1 hA2 hT1 hT2 hT3 hT4 hT5 hT6
 
 theorem hndlKemCcaHandleC_loopLe (S : Setup) (b : QueryBudget) (roMode allowRevealDh : Bool) :
     compLoopLe (activeMOn S b) (hndlKemCcaHandleC S b roMode allowRevealDh) := by
@@ -1582,19 +1658,79 @@ private theorem handleC_cost_le_generic {C : ChallengerOracle} (S : Setup) {b : 
     (costPoly_check_dispatchKeyIndQ (C := C) (B := 194) S rfl s0 s1 c2 s3 c4 c5 c6 c7 s8 s9 s10 s11 s12 s13)
   exact h.trans (by omega)
 
+private theorem compNoIndex_rename {C : ChallengerOracle}
+    {Γ Δ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (ξ : ∀ {u}, Var Γ u → Var Δ u) (c : Comp pqAtomicOps (pqAuthChalIface C) Γ t) :
+    compNoIndex (compRename ξ c) = compNoIndex c := by
+  induction c generalizing Δ with
+  | sample s _ => cases s <;> rfl
+  | _ => simp only [compRename, compNoIndex, *]
+
+private theorem compNoIndex_dispatchKeyIndQ {C : ChallengerOracle} (S : Setup)
+    {Γ : List (Ty pqAtomicSig)} {R : Ty pqAtomicSig}
+    {qE : Expr pqAtomicOps Γ (pqKeyIndCodec S).Q}
+    {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14}
+    (h1 : compNoIndex a1 = true) (h2 : compNoIndex a2 = true) (h3 : compNoIndex a3 = true)
+    (h4 : compNoIndex a4 = true) (h5 : compNoIndex a5 = true) (h6 : compNoIndex a6 = true)
+    (h7 : compNoIndex a7 = true) (h8 : compNoIndex a8 = true) (h9 : compNoIndex a9 = true)
+    (h10 : compNoIndex a10 = true) (h11 : compNoIndex a11 = true) (h12 : compNoIndex a12 = true)
+    (h13 : compNoIndex a13 = true) (h14 : compNoIndex a14 = true) :
+    compNoIndex (dispatchKeyIndQ (I := pqAuthChalIface C) (R := R) S qE
+      a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14) = true := by
+  simp only [dispatchKeyIndQ, compNoIndex, compNoIndex_rename, h1, h2, h3, h4, h5, h6, h7, h8, h9,
+    h10, h11, h12, h13, h14, Bool.and_self]
+
+private theorem noIdx_shared {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
+    (roMode allowRevealDh : Bool) :
+    compNoIndex (initPrinArm (C := C) S b) = true ∧
+    compNoIndex (corruptIKArm (C := C) S b) = true ∧
+    compNoIndex (genOPKArm (C := C) S b) = true ∧
+    compNoIndex (testSessionArm (C := C) S b) = true ∧
+    compNoIndex (roQueryArm (C := C) S roMode) = true ∧
+    compNoIndex (revealDhSecretsArm (C := C) S b allowRevealDh) = true ∧
+    compNoIndex (revealSessionKeyArm (C := C) S b) = true ∧
+    compNoIndex (registerKeyArm (C := C) S b) = true ∧
+    compNoIndex (revealSpkSkArm (C := C) S b) = true :=
+  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl, by cases roMode <;> as_aux_lemma => kernel_rfl,
+   by cases allowRevealDh <;> as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
+
+private theorem noIdx_cca (S : Setup) (b : QueryBudget) :
+    compNoIndex (genSpkArm (C := kemCcaOracle) S b true) = true ∧
+    compNoIndex (initOpkArm S b (kemCcaInitPlug S b)) = true ∧
+    compNoIndex (initNoOpkArm S b (kemCcaInitPlug S b)) = true ∧
+    compNoIndex (accOpkArm S b (kemCcaDecPlug S b)) = true ∧
+    compNoIndex (accNoOpkArm S b (kemCcaDecPlug S b)) = true :=
+  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
+
+private theorem noIdx_prf (S : Setup) (b : QueryBudget) :
+    compNoIndex (genSpkArm (C := hkdfPrfOracle) S b false) = true ∧
+    compNoIndex (initOpkArm S b (hkdfPrfInitPlug S b)) = true ∧
+    compNoIndex (initNoOpkArm S b (hkdfPrfInitPlug S b)) = true ∧
+    compNoIndex (accOpkArm S b (hkdfPrfDecPlug S b)) = true ∧
+    compNoIndex (accNoOpkArm S b (hkdfPrfDecPlug S b)) = true :=
+  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
+
 theorem hndlKemCcaHandleC_cost_le (S : Setup) {b : QueryBudget} (hq : b.q_total ≤ 2 ^ 192)
     (roMode allowRevealDh : Bool) :
-    (hndlKemCcaHandleC S b roMode allowRevealDh).cost ≤ 50000 * (activeMOn S b + 1) :=
-  handleC_cost_le_generic S hq roMode allowRevealDh true (cp_cca S b)
-    (by cases roMode <;> cases allowRevealDh <;> as_aux_lemma => kernel_rfl)
+    (hndlKemCcaHandleC S b roMode allowRevealDh).cost ≤ 50000 * (activeMOn S b + 1) := by
+  obtain ⟨s0, s1, s3, s8, s9, s10, s11, s12, s13⟩ := noIdx_shared (C := kemCcaOracle) S b roMode allowRevealDh
+  obtain ⟨c2, c4, c5, c6, c7⟩ := noIdx_cca S b
+  exact handleC_cost_le_generic S hq roMode allowRevealDh true (cp_cca S b)
+    (compNoIndex_dispatchKeyIndQ S s0 s1 c2 s3 c4 c5 c6 c7 s8 s9 s10 s11 s12 s13)
     (hndlKemCcaClampedRed_constsLe S b roMode allowRevealDh false).2.1
     (hndlKemCcaHandleC_loopLe S b roMode allowRevealDh)
 
 theorem hndlHkdfPrfHandleC_cost_le (S : Setup) {b : QueryBudget} (hq : b.q_total ≤ 2 ^ 192)
     (roMode allowRevealDh : Bool) :
-    (hndlHkdfPrfHandleC S b roMode allowRevealDh).cost ≤ 50000 * (activeMOn S b + 1) :=
-  handleC_cost_le_generic S hq roMode allowRevealDh false (cp_prf S b)
-    (by cases roMode <;> cases allowRevealDh <;> as_aux_lemma => kernel_rfl)
+    (hndlHkdfPrfHandleC S b roMode allowRevealDh).cost ≤ 50000 * (activeMOn S b + 1) := by
+  obtain ⟨s0, s1, s3, s8, s9, s10, s11, s12, s13⟩ := noIdx_shared (C := hkdfPrfOracle) S b roMode allowRevealDh
+  obtain ⟨c2, c4, c5, c6, c7⟩ := noIdx_prf S b
+  exact handleC_cost_le_generic S hq roMode allowRevealDh false (cp_prf S b)
+    (compNoIndex_dispatchKeyIndQ S s0 s1 c2 s3 c4 c5 c6 c7 s8 s9 s10 s11 s12 s13)
     (hndlHkdfPrfActiveRed_constsLe S b roMode allowRevealDh false).2.1
     (hndlHkdfPrfHandleC_loopLe S b roMode allowRevealDh)
 

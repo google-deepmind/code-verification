@@ -137,7 +137,7 @@ open Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux (castComp castExpr lif
 open Computational.Proofs.E2E.Dsl.M4ReductionsIface (BhTargetAdvPerInstanceBounded)
 open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (Ext bindV caseOptV caseSumV eCaseOpt eCaseSum eLet
   hdrEkA hdrIkA hdrKemCt hdrOpkId hdrPqId hdrSpkId isSomeE letV optMapE)
-open Computational.Proofs.E2E.Dsl.PrefixRedHalted (drvHaltedTy prefixHandlePostHalted
+open Computational.Proofs.E2E.Dsl.PrefixRedHalted (HaltedPrefixSubprograms drvHaltedTy prefixHandlePostHalted
   prefixHandlePreHalted prefixKiStepHaltedC_queries prefixRedHalted)
 open Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind (onlineClampedBudget)
 open Computational.Proofs.E2E.Dsl.PrefixRedHaltedEval (e2eTargetGameCodec_rdec_atomicGameRespEnc)
@@ -426,6 +426,18 @@ private abbrev resHon {Pt : Type} [BitCodec Pt] (ℓ : ℕ) :=
 private abbrev resSess (ℓ : ℕ) := restrictAnsPred (spec := SessGA ℓ) (SessHonestAns ℓ)
 private abbrev resBh (w : ℕ) (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart : ℕ) :=
   restrictAnsPred (spec := BhG S ℓ) (hndlBhGoodAns w S ℓ b qStart)
+
+private theorem restrictAnsPred_inl_loc {ι : Type} {spec : OracleSpec ι}
+    (P : (q : spec.Domain) → spec.Range q → Prop) (u : unifSpec.Domain) :
+    restrictAnsPred (spec := spec) P (.inl u) =
+      (query (spec := unifSpec + specAnsPred spec P) (.inl u) :
+        OracleComp (unifSpec + specAnsPred spec P) (unifSpec.Range u)) := rfl
+
+private theorem restrictAnsPred_inr_loc {ι : Type} {spec : OracleSpec ι}
+    (P : (q : spec.Domain) → spec.Range q → Prop) (q : spec.Domain) :
+    restrictAnsPred (spec := spec) P (.inr q) =
+      Subtype.val <$> (query (spec := unifSpec + specAnsPred spec P) (.inr q) :
+        OracleComp (unifSpec + specAnsPred spec P) { a : spec.Range q // P q a }) := rfl
 private abbrev evPhase {ℓ : ℕ} {Pt : Type} [BitCodec Pt] (w : ℕ) {r : ℕ}
     (p : RAMProgram r) (fuel : ℕ) (snap : RAMSnapshot r) (bs : List Bool) :=
   evalRAMPhase (spec := MpSess ℓ Pt) w RAMMacros.none p fuel snap bs
@@ -458,7 +470,8 @@ private def evalMPrimHonest {ℓ : ℕ} (hPtLe : ∀ p : Pt, (BitCodec.encode p)
     (MP_b : ModelPrimBundle ℓ Pt) (hP : CryptoWellFormedPrimitivesδ MP_b.P)
     (hSpqr : SpqrOutBounded MP_b.P) :
     QueryImpl (unifSpec + specAnsPred (MpSess ℓ Pt) (MPrimSessHonestBoth ℓ))
-      (OracleComp (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)))
+      (OracleComp (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ))) where
+  toFun
   | .inl u => OracleSpec.query (spec := unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) (.inl u)
   | .inr (.inl (.inl p)) =>
       let c := SignalPqxdh.primImpl MP_b.P p
@@ -481,6 +494,47 @@ private def evalMPrimHonest {ℓ : ℕ} (hPtLe : ∀ p : Pt, (BitCodec.encode p)
           { a : (SessGA ℓ).Range sq // SessHonestAns ℓ sq a })
 
 omit [Inhabited Pt] in
+private theorem evalMPrimHonest_inl {ℓ : ℕ} (hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (MP_b : ModelPrimBundle ℓ Pt) (hP : CryptoWellFormedPrimitivesδ MP_b.P)
+    (hSpqr : SpqrOutBounded MP_b.P) (u : unifSpec.Domain) :
+    evalMPrimHonest hPtLe MP_b hP hSpqr (.inl u) =
+      OracleSpec.query (spec := unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) (.inl u) := rfl
+
+omit [Inhabited Pt] in
+private theorem evalMPrimHonest_inr_inl_inl {ℓ : ℕ} (hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (MP_b : ModelPrimBundle ℓ Pt) (hP : CryptoWellFormedPrimitivesδ MP_b.P)
+    (hSpqr : SpqrOutBounded MP_b.P) (p : SignalPqxdh.primSpec.Domain) :
+    evalMPrimHonest hPtLe MP_b hP hSpqr (.inr (.inl (.inl p))) =
+      let c := SignalPqxdh.primImpl MP_b.P p
+      have hFitT := mprim_tightShortAnsAt ℓ Pt hPtLe MP_b hP hSpqr
+      have hFitS := mprim_shortAnsAt ℓ Pt hPtLe MP_b hP hSpqr
+      liftM ((fun x : Subtype (MonadAttach.CanReturn c) =>
+        (⟨x.1, ⟨hFitT (.inl p) x.1 x.2, hFitS (.inl p) x.1 x.2⟩⟩ :
+          { a // MPrimSessHonestBoth (Pt := Pt) ℓ (.inl (.inl p)) a })) <$> MonadAttach.attach c) := rfl
+
+omit [Inhabited Pt] in
+private theorem evalMPrimHonest_inr_inl_inr {ℓ : ℕ} (hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (MP_b : ModelPrimBundle ℓ Pt) (hP : CryptoWellFormedPrimitivesδ MP_b.P)
+    (hSpqr : SpqrOutBounded MP_b.P) (p : (SessionPrim.sessPrimSpec ℓ Pt).Domain) :
+    evalMPrimHonest hPtLe MP_b hP hSpqr (.inr (.inl (.inr p))) =
+      let c := SessionPrim.sessPrimImpl ℓ Pt
+        MP_b.sP.C MP_b.sP.K MP_b.sP.Dh MP_b.sP.encPt MP_b.sP.encT MP_b.sP.decT MP_b.sP.lam p
+      have hFitT := mprim_tightShortAnsAt ℓ Pt hPtLe MP_b hP hSpqr
+      have hFitS := mprim_shortAnsAt ℓ Pt hPtLe MP_b hP hSpqr
+      liftM ((fun x : Subtype (MonadAttach.CanReturn c) =>
+        (⟨x.1, ⟨hFitT (.inr p) x.1 x.2, hFitS (.inr p) x.1 x.2⟩⟩ :
+          { a // MPrimSessHonestBoth (Pt := Pt) ℓ (.inl (.inr p)) a })) <$> MonadAttach.attach c) := rfl
+
+omit [Inhabited Pt] in
+private theorem evalMPrimHonest_inr_inr {ℓ : ℕ} (hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (MP_b : ModelPrimBundle ℓ Pt) (hP : CryptoWellFormedPrimitivesδ MP_b.P)
+    (hSpqr : SpqrOutBounded MP_b.P) (sq : (SessGA ℓ).Domain) :
+    evalMPrimHonest hPtLe MP_b hP hSpqr (.inr (.inr sq)) =
+      (OracleSpec.query (spec := unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) (.inr sq) :
+        OracleComp (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ))
+          { a : (SessGA ℓ).Range sq // SessHonestAns ℓ sq a }) := rfl
+
+omit [Inhabited Pt] in
 private theorem evalMPrimHonest_compose_restrictAnsPred {ℓ : ℕ}
     (hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (MP_b : ModelPrimBundle ℓ Pt)
     (hP : CryptoWellFormedPrimitivesδ MP_b.P) (hSpqr : SpqrOutBounded MP_b.P) :
@@ -500,30 +554,41 @@ private theorem evalMPrimHonest_compose_restrictAnsPred {ℓ : ℕ}
     induction c using OracleComp.inductionOn with
     | pure _ => simp
     | query_bind _ _ _ => simp [map_eq_bind_pure_comp, bind_assoc]
-  funext t
+  apply QueryImpl.ext; intro t
   rcases t with u | ((p | p) | sq)
-  · simp only [QueryImpl.compose, restrictAnsPred, simMPrimAdv]
-    rw [simulateQ_query_loc, simulateQ_query_loc]; simp [evalMPrimHonest, resSess, restrictAnsPred, OracleSpec.query]
-  · simp only [QueryImpl.compose, restrictAnsPred, simMPrimAdv]
-    rw [simulateQ_map, simulateQ_query_loc]; dsimp only [evalMPrimHonest]
+  · simp only [QueryImpl.apply_compose, restrictAnsPred_inl_loc]
+    change simulateQ (evalMPrimHonest hPtLe MP_b hP hSpqr)
+        (query (spec := unifSpec + specAnsPred (MpSess ℓ Pt) (MPrimSessHonestBoth ℓ)) (.inl u)) =
+      simulateQ (resSess ℓ) (query (spec := unifSpec + SessGA ℓ) (.inl u))
+    rw [simulateQ_query_loc, simulateQ_query_loc, evalMPrimHonest_inl, restrictAnsPred_inl_loc]; rfl
+  · simp only [QueryImpl.apply_compose, restrictAnsPred_inr_loc]
+    rw [simulateQ_map, simulateQ_query_loc, evalMPrimHonest_inr_inl_inl]
+    change Subtype.val <$> _ =
+      simulateQ (resSess ℓ) (liftM (SignalPqxdh.primImpl MP_b.P p) : OracleComp (unifSpec + SessGA ℓ) _)
     rw [hLiftProb, hMapLift, Functor.map_map]
     change liftM (Subtype.val <$> MonadAttach.attach (SignalPqxdh.primImpl MP_b.P p)) = _
     rw [WeaklyLawfulMonadAttach.map_attach]
-  · simp only [QueryImpl.compose, restrictAnsPred, simMPrimAdv]
-    rw [simulateQ_map, simulateQ_query_loc]; dsimp only [evalMPrimHonest]
-    rw [hLiftProb, hMapLift, Functor.map_map]
+  · simp only [QueryImpl.apply_compose, restrictAnsPred_inr_loc]
+    rw [simulateQ_map, simulateQ_query_loc, evalMPrimHonest_inr_inl_inr]
     let c := SessionPrim.sessPrimImpl ℓ Pt
       MP_b.sP.C MP_b.sP.K MP_b.sP.Dh MP_b.sP.encPt MP_b.sP.encT MP_b.sP.decT MP_b.sP.lam p
+    change Subtype.val <$> _ =
+      simulateQ (resSess ℓ) (liftM c : OracleComp (unifSpec + SessGA ℓ) _)
+    rw [hLiftProb, hMapLift, Functor.map_map]
     change liftM (Subtype.val <$> MonadAttach.attach c) = _
     rw [WeaklyLawfulMonadAttach.map_attach]
-  · simp only [QueryImpl.compose, restrictAnsPred, simMPrimAdv]
-    rw [simulateQ_map, simulateQ_query_loc, simulateQ_query_loc]; simp [evalMPrimHonest, resSess, restrictAnsPred, OracleSpec.query]; rfl
+  · simp only [QueryImpl.apply_compose, restrictAnsPred_inr_loc]
+    rw [simulateQ_map, simulateQ_query_loc, evalMPrimHonest_inr_inr]
+    change Subtype.val <$> (OracleSpec.query (spec := unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) (.inr sq) :
+        OracleComp (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) _) =
+      simulateQ (resSess ℓ) (query (spec := unifSpec + SessGA ℓ) (.inr sq))
+    rw [simulateQ_query_loc, restrictAnsPred_inr_loc]; rfl
 
 end FullPt1
 
 private theorem simMPrimAdv_eq_mpSim [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ℓ : ℕ} (MP_b : ModelPrimBundle ℓ Pt) :
     simMPrimAdv ℓ Pt MP_b (SessGA ℓ) = (mpArgsOfBundle MP_b).sim (SessG ℓ) := by
-  funext t; rcases t with u | ((p | p) | sq) <;> rfl
+  apply QueryImpl.ext; intro t; rcases t with u | ((p | p) | sq) <;> rfl
 
 private theorem wireIso_prefixWireBij_impl_eq_wireBridge [BitCodec Pt] {ℓ w : ℕ}
     (MP : ModelPrimArgs ℓ Pt) (hw0 : 0 < w) :
@@ -531,7 +596,7 @@ private theorem wireIso_prefixWireBij_impl_eq_wireBridge [BitCodec Pt] {ℓ w : 
         (prefixWireBij ℓ Pt MP w hw0).domCodec (prefixWireBij ℓ Pt MP w hw0).pairCodec _ _
         (WireIso.ofBij (prefixWireBij ℓ Pt MP w hw0)) =
       wireBridge (prefixLiftIface ℓ Pt MP w hw0) := by
-  funext q; rcases q with u | ⟨g, x⟩
+  apply QueryImpl.ext; intro q; rcases q with u | ⟨g, x⟩
   · rfl
   · exact ((prefixWireBij ℓ Pt MP w hw0).bridge g x).symm
 
@@ -1097,6 +1162,143 @@ private theorem reSampC_haltedStepLocalSmC_ge_eval (c : WrapCtx Pt)
   dsimp only [stOps] at happ; rw [happ]
   rfl
 
+private theorem reSampC_prefixHandlePreHalted_eval_sm_loc
+    {Pt : Type} [BitCodec Pt] {S : Setup} {ℓ : ℕ} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {SessH : Type}
+    (f : Computational.Proofs.WordRAM.Compile.ReSamp.SampFn (e2eSessionTargetIface ℓ Pt))
+    (subs : HaltedPrefixSubprograms S (Pt := Pt) ℓ P C K decT encT SessH)
+    (b : QueryBudget) (qStart qDR qep k : ℕ)
+    (s : (drvHaltedTy subs).denote) (i : ℕ) (sq : (SessG ℓ).Domain) :
+    (reSampC f (prefixHandlePreHalted subs b qStart qDR qep k)).eval
+      (.cons s (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, smQenc sq)) .nil)) =
+      (reSampC f (subs.haltedStepLocalSmC b qStart qDR qep
+        (Γ := [Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), drvHaltedTy subs,
+          (e2eTargetGameCodec S ℓ Pt).Q]) .v1 (.fst .v0) (.snd .v0))).eval
+        (.cons (i, smQenc sq)
+          (.cons s (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, smQenc sq)) .nil))) >>=
+      fun (p : (smRT GhostStT).denote × (drvHaltedTy subs).denote) => pure (Sum.inl (Sum.inr p.1, p.2)) := by
+  dsimp only [prefixHandlePreHalted, reSampC, Comp.eval, Expr.eval, Expr.v0, Expr.v1,
+    Env.get, env_get_zero, env_get_succ]
+
+private theorem reSampC_prefixHandlePostHalted_eval_sm_ne_loc
+    {Pt : Type} [BitCodec Pt] {S : Setup} {ℓ : ℕ} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {SessH : Type}
+    (f : Computational.Proofs.WordRAM.Compile.ReSamp.SampFn (e2eSessionTargetIface ℓ Pt))
+    (subs : HaltedPrefixSubprograms S (Pt := Pt) ℓ P C K decT encT SessH)
+    (b : QueryBudget) (qStart qDR qep k : ℕ)
+    (s : (drvHaltedTy subs).denote) (i : ℕ) (sq : (SessG ℓ).Domain)
+    (hne : decide (i = k) = false) :
+    (reSampC f (prefixHandlePostHalted subs b qStart qDR qep k)).eval
+      (.cons s (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, smQenc sq)) .nil)) =
+      (reSampC f (subs.haltedStepLocalSmC b qStart qDR qep
+        (Γ := [Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), drvHaltedTy subs,
+          (e2eTargetGameCodec S ℓ Pt).Q]) .v1 (.fst .v0) (.snd .v0))).eval
+        (.cons (i, smQenc sq)
+          (.cons s (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, smQenc sq)) .nil))) >>=
+      fun (p : (smRT GhostStT).denote × (drvHaltedTy subs).denote) => pure (Sum.inr p.1, p.2) := by
+  simp only [prefixHandlePostHalted, reSampC, Comp.eval, Expr.eval, Expr.v0, Expr.v1,
+    Env.get, hne, Bool.false_eq_true, ↓reduceIte]
+
+private theorem reSampC_ite_ite_eval {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} (f : Computational.Proofs.WordRAM.Compile.ReSamp.SampFn I)
+    {Γ : List (Ty S)} {τ : Ty S} (b1 b2 : Expr O Γ .bool) (c1 c2 c3 : Comp O I Γ τ)
+    (ρ : Env Γ) (hb1 : b1.eval ρ = false) :
+    (reSampC f (Comp.ite b1 c1 (Comp.ite b2 c2 c3))).eval ρ =
+      if b2.eval ρ = true then (reSampC f c2).eval ρ else (reSampC f c3).eval ρ := by
+  change (if b1.eval ρ = true then _ else _) = _
+  rw [hb1]; rfl
+
+private theorem hndlPrefixRedRaw_handlePre_eq_halted (c : WrapCtx Pt) :
+    (hndlPrefixRedRaw c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K c.qep c.MP.sp.decT c.MP.sp.encT
+      c.b c.qStart c.qDR c.qInst c.k).handlePre =
+    prefixHandlePreHalted
+      (prefixSubsHndl (Pt := Pt) c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K c.MP.sp.decT c.MP.sp.encT c.b_on c.qStart)
+      c.b_on c.qStart c.qInst c.qep (min c.k c.nInst) := rfl
+
+private theorem hndlPrefixRedRaw_handlePost_eq_halted (c : WrapCtx Pt) :
+    (hndlPrefixRedRaw c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K c.qep c.MP.sp.decT c.MP.sp.encT
+      c.b c.qStart c.qDR c.qInst c.k).handlePost =
+    prefixHandlePostHalted
+      (prefixSubsHndl (Pt := Pt) c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K c.MP.sp.decT c.MP.sp.encT c.b_on c.qStart)
+      c.b_on c.qStart c.qInst c.qep (min c.k c.nInst) := rfl
+
+private theorem reSampC_hndlPrefixRedRaw_sm_eq_of_ge (c : WrapCtx Pt)
+    (s : (PrefixExecSigmaTy c.S c.ℓ Pt).denote) (sq : (SmSpec c.ℓ).Domain)
+    (i1 i2 : ℕ) (hi1 : s.1.2.2.2.1.length ≤ i1) (hi2 : s.1.2.2.2.1.length ≤ i2)
+    (hne1 : decide (i1 = min c.k c.nInst) = false) (hne2 : decide (i2 = min c.k c.nInst) = false) :
+    let f := e2eSessionReSampFn c.ℓ Pt c.w c.hw0
+    let R_raw := hndlPrefixRedRaw c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K c.qep
+      c.MP.sp.decT c.MP.sp.encT c.b c.qStart c.qDR c.qInst c.k
+    (reSampC f R_raw.handlePre).eval (.cons s (.cons (t := c.Cd.Q) (Sum.inr (i1, smQenc sq)) .nil)) =
+      (reSampC f R_raw.handlePre).eval (.cons s (.cons (t := c.Cd.Q) (Sum.inr (i2, smQenc sq)) .nil)) ∧
+    (reSampC f R_raw.handlePost).eval (.cons s (.cons (t := c.Cd.Q) (Sum.inr (i1, smQenc sq)) .nil)) =
+      (reSampC f R_raw.handlePost).eval (.cons s (.cons (t := c.Cd.Q) (Sum.inr (i2, smQenc sq)) .nil)) := by
+  intro f R_raw
+  let subs := prefixSubsHndl (Pt := Pt) c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K c.MP.sp.decT c.MP.sp.encT c.b_on c.qStart
+  have hSm1 := reSampC_haltedStepLocalSmC_ge_eval c s sq i1 hi1
+  have hSm2 := reSampC_haltedStepLocalSmC_ge_eval c s sq i2 hi2
+  have hPre1 := reSampC_prefixHandlePreHalted_eval_sm_loc f subs c.b_on c.qStart c.qInst c.qep (min c.k c.nInst) s i1 sq
+  have hPre2 := reSampC_prefixHandlePreHalted_eval_sm_loc f subs c.b_on c.qStart c.qInst c.qep (min c.k c.nInst) s i2 sq
+  have hPost1 := reSampC_prefixHandlePostHalted_eval_sm_ne_loc f subs c.b_on c.qStart c.qInst c.qep (min c.k c.nInst) s i1 sq hne1
+  have hPost2 := reSampC_prefixHandlePostHalted_eval_sm_ne_loc f subs c.b_on c.qStart c.qInst c.qep (min c.k c.nInst) s i2 sq hne2
+  refine ⟨?_, ?_⟩
+  · rw [hndlPrefixRedRaw_handlePre_eq_halted c]
+    exact (hPre1.trans (by rw [hSm1, pure_bind])).trans (hPre2.trans (by rw [hSm2, pure_bind])).symm
+  · rw [hndlPrefixRedRaw_handlePost_eq_halted c]
+    exact (hPost1.trans (by rw [hSm1, pure_bind])).trans (hPost2.trans (by rw [hSm2, pure_bind])).symm
+
+private theorem WrapBundleCtx.satQencEq_core (c : WrapCtx Pt)
+    (hwInst : c.nInst + 1 ≤ 2 ^ (c.w - 2))
+    (s : (PrefixExecSigmaTy c.S c.ℓ Pt).denote) (t : (BhG c.S c.ℓ).Domain)
+    (hLen : InstsLenLeHndl c.nInst s) (hneRev : t ≠ .inl (.inl .revealDhSecrets)) :
+    let f := e2eSessionReSampFn c.ℓ Pt c.w c.hw0
+    let R_rs := reSampR2 f (hndlPrefixRedSemanticGuarded c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K c.qep
+      c.MP.sp.decT c.MP.sp.encT c.b c.qStart c.qDR c.qInst c.k)
+    simulateQ (c.MP.sim (SessG c.ℓ))
+        (c.Rp.handlePre.eval (.cons s (.cons (c.CdSat.qenc t) .nil))) =
+      R_rs.handlePre.eval (.cons s (.cons (c.Cd.qenc t) .nil)) ∧
+    simulateQ (c.MP.sim (SessG c.ℓ))
+        (c.Rp.handlePost.eval (.cons s (.cons (c.CdSat.qenc t) .nil))) =
+      R_rs.handlePost.eval (.cons s (.cons (c.Cd.qenc t) .nil)) := by
+  intro f R_rs
+  let R_raw := hndlPrefixRedRaw c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K c.qep
+    c.MP.sp.decT c.MP.sp.encT c.b c.qStart c.qDR c.qInst c.k
+  let b32E := hndlQEncBundle32OkE2EE c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K c.MP.sp.decT
+    c.MP.sp.encT (σ := PrefixExecSigmaTy c.S c.ℓ Pt)
+  have hCondRev : (isRevealDhSecretsE2EE c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K c.MP.sp.decT c.MP.sp.encT
+      (σ := PrefixExecSigmaTy c.S c.ℓ Pt)).eval (.cons s (.cons (c.Cd.qenc t) .nil)) = false := by
+    rw [isRevealDhSecretsE2EE_eval]; exact isRevealDhSecretsQ_eq_false hneRev
+  obtain ⟨hLiftPre, hLiftPost⟩ := c.liftPrePost s (c.CdSat.qenc t)
+  have hRsPre : R_rs.handlePre.eval (.cons s (.cons (c.Cd.qenc t) .nil)) =
+      (if b32E.eval (.cons s (.cons (c.Cd.qenc t) .nil)) = true
+       then (reSampC f R_raw.handlePre).eval (.cons s (.cons (c.Cd.qenc t) .nil))
+       else pure (.inl (.inl (.inl (.inl ())), s))) :=
+    reSampC_ite_ite_eval f _ _ _ R_raw.handlePre _ (.cons s (.cons (c.Cd.qenc t) .nil)) hCondRev
+  have hRsPost : R_rs.handlePost.eval (.cons s (.cons (c.Cd.qenc t) .nil)) =
+      (if b32E.eval (.cons s (.cons (c.Cd.qenc t) .nil)) = true
+       then (reSampC f R_raw.handlePost).eval (.cons s (.cons (c.Cd.qenc t) .nil))
+       else pure (.inl (.inl (.inl ())), s)) :=
+    reSampC_ite_ite_eval f _ _ _ R_raw.handlePost _ (.cons s (.cons (c.Cd.qenc t) .nil)) hCondRev
+  rw [hLiftPre, hLiftPost, hRsPre, hRsPost]
+  rcases t with (kq | cq) | ⟨i, sq⟩
+  · rw [e2eTargetGameCodecSat_qenc_inl]; exact ⟨rfl, rfl⟩
+  · rw [e2eTargetGameCodecSat_qenc_inl]; exact ⟨rfl, rfl⟩
+  · by_cases hi : i < 2 ^ (c.w - 2)
+    · rw [e2eTargetGameCodecSat_qenc_inr, Nat.min_eq_left (Nat.le_of_lt hi)]; exact ⟨rfl, rfl⟩
+    · have hInstLen : s.1.2.2.2.1.length ≤ c.nInst + 1 := hLen
+      have hne1 : decide (min i (2 ^ (c.w - 2)) = min c.k c.nInst) = false :=
+        decide_eq_false (by have := Nat.min_le_right c.k c.nInst; omega)
+      have hne2 : decide (i = min c.k c.nInst) = false :=
+        decide_eq_false (by have := Nat.min_le_right c.k c.nInst; omega)
+      rw [e2eTargetGameCodecSat_qenc_inr]
+      have hB32_2 : b32E.eval (.cons s (.cons (t := c.Cd.Q) (Sum.inr (i, smQenc sq)) .nil)) = true := rfl
+      have hB32_1 : b32E.eval (.cons s (.cons (t := c.Cd.Q) (Sum.inr (min i (2 ^ (c.w - 2)), smQenc sq)) .nil)) = true := rfl
+      have hQenc : c.Cd.qenc (.inr ⟨i, sq⟩) = Sum.inr (i, smQenc sq) := rfl
+      rw [hQenc, hB32_1, hB32_2]
+      simp only [↓reduceIte]
+      exact reSampC_hndlPrefixRedRaw_sm_eq_of_ge c s sq (min i (2 ^ (c.w - 2))) i
+        (by omega) (by omega) hne1 hne2
+
 /-- On any state with `s.1.2.2.2.1.length ≤ nInst + 1` and `nInst + 1 ≤ 2 ^ (w - 2)`, `qencSat` and
 `qenc` evaluate identically in `reSampC f (hndlPrefixRedSemanticGuarded.{handlePre, handlePost})`
 for every non-`.revealDhSecrets` query `t`. -/
@@ -1109,57 +1311,9 @@ private theorem WrapBundleCtx.satQencEq (cb : WrapBundleCtx Pt)
     simulateQ (cb.ctx.MP.sim (SessG cb.ℓ))
         (cb.ctx.Rp.handlePost.eval (.cons s (.cons (cb.ctx.CdSat.qenc t) .nil))) =
       cb.R_rs.handlePost.eval (.cons s (.cons (cb.ctx.Cd.qenc t) .nil)) := by
-  let f := e2eSessionReSampFn cb.ℓ Pt cb.w cb.ctx.hw0
-  let R_raw := hndlPrefixRedRaw cb.S cb.ℓ cb.MP_b.P cb.MP_b.sP.C cb.MP_b.sP.K cb.qep
-    cb.MP_b.sP.decT cb.MP_b.sP.encT cb.b cb.qStart cb.ctx.qDR cb.ctx.qInst cb.k
-  let b32E := hndlQEncBundle32OkE2EE cb.S cb.ℓ cb.MP_b.P cb.MP_b.sP.C cb.MP_b.sP.K cb.MP_b.sP.decT
-    cb.MP_b.sP.encT (σ := PrefixExecSigmaTy cb.S cb.ℓ Pt)
-  have hCondRev : cb.isRevE.eval (.cons s (.cons (cb.ctx.Cd.qenc t) .nil)) = false := by
-    rw [isRevealDhSecretsE2EE_eval]; exact isRevealDhSecretsQ_eq_false hneRev
-  obtain ⟨hLiftPre, hLiftPost⟩ := cb.ctx.liftPrePost s (cb.ctx.CdSat.qenc t)
-  have hRs : cb.R_rs.handlePre.eval (.cons s (.cons (cb.ctx.Cd.qenc t) .nil)) =
-      (if b32E.eval (.cons s (.cons (cb.ctx.Cd.qenc t) .nil)) = true
-       then (reSampC f R_raw.handlePre).eval (.cons s (.cons (cb.ctx.Cd.qenc t) .nil))
-       else pure (.inl (.inl (.inl (.inl ())), s))) ∧
-      cb.R_rs.handlePost.eval (.cons s (.cons (cb.ctx.Cd.qenc t) .nil)) =
-      (if b32E.eval (.cons s (.cons (cb.ctx.Cd.qenc t) .nil)) = true
-       then (reSampC f R_raw.handlePost).eval (.cons s (.cons (cb.ctx.Cd.qenc t) .nil))
-       else pure (.inl (.inl (.inl ())), s)) := by
-    constructor <;> (change (if cb.isRevE.eval (.cons s (.cons (cb.ctx.Cd.qenc t) .nil)) = true then _ else _) = _; rw [hCondRev]; rfl)
-  rw [hLiftPre, hLiftPost, hRs.1, hRs.2]
-  rcases t with (kq | cq) | ⟨i, sq⟩
-  · rw [e2eTargetGameCodecSat_qenc_inl]; exact ⟨rfl, rfl⟩
-  · rw [e2eTargetGameCodecSat_qenc_inl]; exact ⟨rfl, rfl⟩
-  · by_cases hi : i < 2 ^ (cb.w - 2)
-    · rw [e2eTargetGameCodecSat_qenc_inr, Nat.min_eq_left (Nat.le_of_lt hi)]; exact ⟨rfl, rfl⟩
-    · have hHw : cb.ctx.nInst + 1 ≤ 2 ^ (cb.w - 2) := cb.hwInst
-      have hInstLen : s.1.2.2.2.1.length ≤ cb.ctx.nInst + 1 := hLen
-      have hSm1 := reSampC_haltedStepLocalSmC_ge_eval cb.ctx s sq (min i (2 ^ (cb.w - 2))) (by omega)
-      have hSm2 := reSampC_haltedStepLocalSmC_ge_eval cb.ctx s sq i (by omega)
-      dsimp only [WrapBundleCtx.ctx, mpArgsOfBundle] at hSm1 hSm2
-      have hne1 : decide (min i (2 ^ (cb.w - 2)) = min cb.k cb.ctx.nInst) = false :=
-        decide_eq_false (by have := Nat.min_le_right cb.k cb.ctx.nInst; omega)
-      have hne2 : decide (i = min cb.k cb.ctx.nInst) = false :=
-        decide_eq_false (by have := Nat.min_le_right cb.k cb.ctx.nInst; omega)
-      rw [e2eTargetGameCodecSat_qenc_inr]
-      have hB32_2 : b32E.eval (.cons s (.cons (Sum.inr (i, smQenc sq)) .nil)) = true := rfl
-      dsimp only [WrapBundleCtx.ctx, WrapCtx.Cd, WrapCtx.CdSat, mpArgsOfBundle]
-      simp only [e2eTargetGameCodec, ReductionDsl.e2eGameCodec, hB32_2, ↓reduceIte]
-      let subs := prefixSubsHndl (Pt := Pt) cb.S cb.ℓ cb.MP_b.P cb.MP_b.sP.C cb.MP_b.sP.K
-        cb.MP_b.sP.decT cb.MP_b.sP.encT cb.ctx.b_on cb.qStart
-      refine ⟨?_, ?_⟩
-      · change ((reSampC f (subs.haltedStepLocalSmC cb.ctx.b_on cb.qStart cb.ctx.qInst cb.qep .v1 (.fst .v0) (.snd .v0))).eval
-            (.cons (min i (2 ^ (cb.w - 2)), smQenc sq) (.cons s (.cons _ .nil))) >>= _) =
-          ((reSampC f (subs.haltedStepLocalSmC cb.ctx.b_on cb.qStart cb.ctx.qInst cb.qep .v1 (.fst .v0) (.snd .v0))).eval
-            (.cons (i, smQenc sq) (.cons s (.cons _ .nil))) >>= _)
-        rw [hSm1, hSm2, pure_bind, pure_bind]; rfl
-      · change (if decide (min i (2 ^ (cb.w - 2)) = min cb.k cb.ctx.nInst) = true then _
-            else (reSampC f (subs.haltedStepLocalSmC cb.ctx.b_on cb.qStart cb.ctx.qInst cb.qep .v1 (.fst .v0) (.snd .v0))).eval
-              (.cons (min i (2 ^ (cb.w - 2)), smQenc sq) (.cons s (.cons _ .nil))) >>= _) =
-          (if decide (i = min cb.k cb.ctx.nInst) = true then _
-            else (reSampC f (subs.haltedStepLocalSmC cb.ctx.b_on cb.qStart cb.ctx.qInst cb.qep .v1 (.fst .v0) (.snd .v0))).eval
-              (.cons (i, smQenc sq) (.cons s (.cons _ .nil))) >>= _)
-        rw [hne1, hne2]; simp only [Bool.false_eq_true, ↓reduceIte]; rw [hSm1, hSm2, pure_bind, pure_bind]; rfl
+  have h := WrapBundleCtx.satQencEq_core cb.ctx cb.hwInst s t hLen hneRev
+  dsimp only [WrapBundleCtx.ctx, WrapBundleCtx.R_rs, mpArgsOfBundle] at h ⊢
+  exact h
 
 end FullPt4
 
@@ -1216,10 +1370,10 @@ private theorem hndlAdvResBounded_of_bounds {S : Setup} {ℓ : ℕ}
       intro corr m hQ hFS hF
       rw [isQueryBoundP_query_bind_iff] at hQ
       rcases q with u | gq
-      · simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred]
+      · simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inl_loc]
         exact fun v => ih v (by simpa using hQ.2 v) (hFS v) (hF v)
       · have hPos : 0 < m := hQ.1.resolve_left (by simp)
-        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred,
+        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inr_loc,
           map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind]
         rcases gq with gqL | ⟨i, sqL | party⟩
         · exact ⟨hPos, hF.1, trivial, fun a => ih a.1 (by simpa using hQ.2 a.1) (hFS a.1) (hF.2 a.1)⟩
@@ -1235,7 +1389,7 @@ private theorem hndlAdvResBounded_unpack_inl {S : Setup} {ℓ : ℕ}
     (h : HndlAdvResBounded P_bh nIO corr m (simulateQ (restrictAnsPred (spec := BhG S ℓ) P_bh)
       (liftM (OracleSpec.query (spec := unifSpec + BhG S ℓ) (.inl u)) >>= mx))) :
     ∀ v, HndlAdvResBounded P_bh nIO corr m (simulateQ (restrictAnsPred (spec := BhG S ℓ) P_bh) (mx v)) := by
-  simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred] at h; exact h
+  simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inl_loc] at h; exact h
 
 private theorem hndlAdvResBounded_unpack_inr {S : Setup} {ℓ : ℕ}
     {P_bh : (t : (BhG S ℓ).Domain) → (BhG S ℓ).Range t → Prop} {nIO m : ℕ} {corr : ℕ → Bool}
@@ -1246,7 +1400,7 @@ private theorem hndlAdvResBounded_unpack_inr {S : Setup} {ℓ : ℕ}
     ∀ a : { r : (BhG S ℓ).Range gq // P_bh gq r },
       HndlAdvResBounded P_bh nIO (targetCorrNext corr gq a.1) (m - 1)
         (simulateQ (restrictAnsPred (spec := BhG S ℓ) P_bh) (mx a.1)) := by
-  simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred,
+  simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inr_loc,
     map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind] at h; exact h
 
 /-- Domain predicate selecting `SessGA.corr` queries in `unifSpec + specAnsPred (MpSess ℓ Pt) P`. -/
@@ -2084,6 +2238,25 @@ private theorem wireEval_ret_loc {S₀ : ReductionDsl.Sig} {O : _root_.Reduction
 section
 attribute [local irreducible] wireEval gsupp
 
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
+private theorem lowerPrefixOpC_prefixHandlePreHalted_inr_wireEval
+    {S : Setup} {ℓ w : ℕ} (MP : ModelPrimArgs ℓ Pt) (hw0 : 0 < w) {SessH : Type}
+    (subs : HaltedPrefixSubprograms S (Pt := Pt) ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT SessH)
+    (b : QueryBudget) (qStart qDR qep k : ℕ)
+    (s₁ : (drvHaltedTy subs).denote) (i : ℕ) (sq : (smQT (ℓ := ℓ) (Pt := Pt)).denote) :
+    wireEval (lowerPrefixOpC ℓ Pt MP w hw0 (prefixHandlePreHalted subs b qStart qDR qep k))
+      (.cons s₁ (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, sq)) .nil)) =
+    wireEval (lowerPrefixOpC ℓ Pt MP w hw0
+      (subs.haltedStepLocalSmC b qStart qDR qep
+        (Γ := [Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), drvHaltedTy subs, (e2eTargetGameCodec S ℓ Pt).Q])
+        .v1 (.fst .v0) (.snd .v0)))
+      (.cons (i, sq) (.cons s₁ (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, sq)) .nil))) >>=
+      fun x => pure (Sum.inl (Sum.inr x.1, x.2)) := by
+  dsimp only [prefixHandlePreHalted]
+  rw [lowerPrefixOpC_caseSum_v1_wireEval]; dsimp only
+  rw [lowerPrefixOpC_bind, lowerPrefixOpC_ret_of_qFree _ _ _ _ _ _ rfl, wireEval_bind_loc]
+  simp only [wireEval_ret_loc, Expr.eval, Expr.v0, env_get_zero]
+
 /-- Stage-1 helper: if `corr c.k = false` before `gq`, and `c.Rp.handlePre` answered `.inl (r, s')`
 while `s.1.2.2.2.1.length ≤ c.k`, then `corr c.k` remains `false` after `gq`. -/
 private theorem WrapCtx.r_handlePre_corr_k_none (c : WrapCtx Pt) (hkLt : c.k < c.nInst)
@@ -2104,13 +2277,9 @@ private theorem WrapCtx.r_handlePre_corr_k_none (c : WrapCtx Pt) (hkLt : c.k < c
     (fun s₁ z hM' ⟨hσ', hLen1⟩ => by
       rcases z with ⟨r', s''⟩ | _
       · have hMinK : min c.k (2 ^ (c.w - 2)) = c.k := Nat.min_eq_left (by omega)
-        dsimp only [gq0, prefixHandlePreHalted] at hM' ⊢
-        rw [e2eTargetGameCodecSat_qenc_inr, hMinK, lowerPrefixOpC_caseSum_v1_wireEval] at hM'
-        dsimp only at hM'
-        rw [lowerPrefixOpC_bind, lowerPrefixOpC_ret_of_qFree _ _ _ _ _ _ rfl] at hM'
-        rw [wireEval_bind_loc] at hM'
-        simp only [wireEval_ret_loc] at hM'
-        dsimp only [Expr.eval, Expr.v0, env_get_zero] at hM'
+        have hQ : c.CdSat.qenc gq0 = Sum.inr (c.k, smQenc (St := GhostState Bytes) (.inr party)) := by
+          dsimp only [gq0]; rw [e2eTargetGameCodecSat_qenc_inr, hMinK]
+        rw [hQ, lowerPrefixOpC_prefixHandlePreHalted_inr_wireEval c.MP c.hw0 c.subs] at hM'
         exact hM'.bind_pure_inl_pair_inr_elim fun rSm hSm hrEq => by
           subst hrEq
           have hσ_eq : hσ' = rfl := Subsingleton.elim _ _; subst hσ_eq
@@ -2193,7 +2362,7 @@ private theorem lowerPrefixOpC_queryBind_noCorr {ℓ w : ℕ} (MP : ModelPrimArg
       change OracleComp.IsQueryBoundP ((liftM (OracleSpec.query (spec := unifSpec + specAnsPred (MpSess ℓ Pt) P_hon) (.inl u)) :
         OracleComp (unifSpec + specAnsPred (MpSess ℓ Pt) P_hon) _) >>= pure) (isCorrSessDomain (P := P_hon)) 0
       rw [isQueryBoundP_query_bind_iff]
-      exact ⟨Or.inl hx, fun u => OracleComp.isQueryBoundP_pure (spec := unifSpec + specAnsPred (MpSess ℓ Pt) P_hon) (isCorrSessDomain (P := P_hon)) u 0⟩
+      exact ⟨Or.inl hx, fun u => OracleComp.isQueryBoundP_pure (spec := unifSpec + specAnsPred (MpSess ℓ Pt) P_hon) (isCorrSessDomain (P := P_hon)) u _⟩
     · rw [hq] at hx
       change OracleComp.IsQueryBoundP (Subtype.val <$>
         (liftM (OracleSpec.query (spec := unifSpec + specAnsPred (MpSess ℓ Pt) P_hon) (.inr q')) :
@@ -2202,7 +2371,7 @@ private theorem lowerPrefixOpC_queryBind_noCorr {ℓ w : ℕ} (MP : ModelPrimArg
       change OracleComp.IsQueryBoundP ((liftM (OracleSpec.query (spec := unifSpec + specAnsPred (MpSess ℓ Pt) P_hon) (.inr q')) :
         OracleComp (unifSpec + specAnsPred (MpSess ℓ Pt) P_hon) _) >>= pure) (isCorrSessDomain (P := P_hon)) 0
       rw [isQueryBoundP_query_bind_iff]
-      exact ⟨Or.inl hx, fun u => OracleComp.isQueryBoundP_pure (spec := unifSpec + specAnsPred (MpSess ℓ Pt) P_hon) (isCorrSessDomain (P := P_hon)) u 0⟩
+      exact ⟨Or.inl hx, fun u => OracleComp.isQueryBoundP_pure (spec := unifSpec + specAnsPred (MpSess ℓ Pt) P_hon) (isCorrSessDomain (P := P_hon)) u _⟩
   · rw [lowerPrefixOpC_ret_of_qFree _ _ _ _ _ _ hqR]
     simp only [Comp.eval, simulateQ_pure]; exact OracleComp.isQueryBoundP_pure _ _ 0
 
@@ -2311,6 +2480,46 @@ private theorem extSmStepC_closed_of_filter (S : Setup) (ℓ : ℕ) (MP : ModelP
         rw [unliftVal_prod_snd, unliftVal_prod_snd]; exact unliftVal_smQenc_eq sq
       exact hSome dVal imVal sqE' hF hSqE _
 
+omit [Zero Pt] in
+private theorem forwardExtSmC_noCorr_eval (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt)
+    (w : ℕ) (hw0 : 0 < w) {Γ : List (Ty (E2ESig ℓ))}
+    (sqE' : (e2eSmQT ℓ).denote)
+    (hNotCr : ∀ cr', sqE' ≠ .inr (.inr (.inr (.inr cr'))))
+    (ρ : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt) Γ)) :
+    (simulateQ (resHon ℓ)
+      ((lowerPrefixOpC ℓ Pt MP w hw0
+        (liftSessionComp (Pt := Pt) (forwardExtSmC (ℓ := ℓ) (Pt := Pt)
+          (P := MP.P) (C := MP.sp.C) (K := MP.sp.K) (decT := MP.sp.decT) (encT := MP.sp.encT)
+          (Γ := e2eSmQT ℓ :: Γ) (.var .zero)))).eval
+        (.cons (liftVal (Pt := Pt) (t := e2eSmQT ℓ) sqE') ρ))).IsQueryBoundP
+      (isCorrSessDomain (P := MPrimSessHonestBoth ℓ)) 0 := by
+  dsimp only [forwardExtSmC, caseSumV, bindV, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v, Ext.wk,
+    liftSessionComp, castComp, castExpr, liftSessionTag, liftE2EExpr, liftVar]
+  rcases sqE' with tr' | (ch' | (dl' | (ij' | cr')))
+  · rw [lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl]
+    dsimp only [Comp.eval, Expr.eval, env_get_zero]
+    exact lowerPrefixOpC_queryBind_noCorr MP hw0 E2ESessionTag.tr _ _
+      (by simp [isCorrSessDomain, modelE, TEmbed.mid]) _ rfl
+  · rw [lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl,
+      lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl]
+    dsimp only [Comp.eval, Expr.eval, env_get_zero]
+    exact lowerPrefixOpC_queryBind_noCorr MP hw0 E2ESessionTag.ch _ _
+      (by simp [isCorrSessDomain, modelE, TEmbed.mid]) _ rfl
+  · rw [lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl,
+      lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl,
+      lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl]
+    dsimp only [Comp.eval, Expr.eval, env_get_zero]
+    exact lowerPrefixOpC_queryBind_noCorr MP hw0 E2ESessionTag.dl _ _
+      (by simp [isCorrSessDomain, modelE, TEmbed.mid]) _ rfl
+  · rw [lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl,
+      lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl,
+      lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl,
+      lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl]
+    dsimp only [Comp.eval, Expr.eval, env_get_zero]
+    exact lowerPrefixOpC_queryBind_noCorr MP hw0 E2ESessionTag.ij _ _
+      (by simp [isCorrSessDomain, modelE, TEmbed.mid]) _ rfl
+  · exact False.elim (hNotCr cr' rfl)
+
 private theorem extSmStepC_noCorr_eval (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt)
     (w : ℕ) (hw0 : 0 < w) (nInst qTot k' : ℕ) (drvV : (liftTy (Pt := Pt) (e2eDrvTy S ℓ)).denote)
     (sqL : (((Party × Plain ℓ × Option (BitVec 512)) ⊕
@@ -2330,26 +2539,9 @@ private theorem extSmStepC_noCorr_eval (S : Setup) (ℓ : ℕ) (MP : ModelPrimAr
   rw [simulateQ_bind]
   refine (isQueryBoundP_bind (n := 0) (m := 0) ?_
     (fun _ _ => (hNoSessImpl_helper (liftE_noSessQ MP hw0 _ _)).2)).mono (by omega)
-  dsimp only [forwardExtSmC, caseSumV, bindV, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v, Ext.wk,
-    liftSessionComp, castComp, castExpr, liftSessionTag, liftE2EExpr, liftVar]
-  rcases sqE' with tr' | (ch' | (dl' | (ij' | cr')))
-  · rw [lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl]; dsimp only [Comp.eval, Expr.eval, env_get_zero]
-    exact lowerPrefixOpC_queryBind_noCorr MP hw0 E2ESessionTag.tr _ _
-      (by simp [isCorrSessDomain, modelE, TEmbed.mid]) _ rfl
-  · rw [lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl, lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl]
-    dsimp only [Comp.eval, Expr.eval, env_get_zero]
-    exact lowerPrefixOpC_queryBind_noCorr MP hw0 E2ESessionTag.ch _ _
-      (by simp [isCorrSessDomain, modelE, TEmbed.mid]) _ rfl
-  · repeat rw [lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl]
-    dsimp only [Comp.eval, Expr.eval, env_get_zero]
-    exact lowerPrefixOpC_queryBind_noCorr MP hw0 E2ESessionTag.dl _ _
-      (by simp [isCorrSessDomain, modelE, TEmbed.mid]) _ rfl
-  · repeat rw [lowerPrefixOpC_caseSum_of_qFree _ _ _ _ _ _ _ _ rfl]
-    dsimp only [Comp.eval, Expr.eval, env_get_zero]
-    exact lowerPrefixOpC_queryBind_noCorr MP hw0 E2ESessionTag.ij _ _
-      (by simp [isCorrSessDomain, modelE, TEmbed.mid]) _ rfl
-  · exact False.elim (filterSmQueryE_eval_nonCorr (S := S)
-      (.var (.succ .zero)) (.var .zero) (.snd (.snd (.var (.succ (.succ .zero))))) _ sqL hSqE cr' hF)
+  exact forwardExtSmC_noCorr_eval ℓ MP w hw0 sqE'
+    (fun cr' hEq => filterSmQueryE_eval_nonCorr (S := S)
+      (.var (.succ .zero)) (.var .zero) (.snd (.snd (.var (.succ (.succ .zero))))) _ sqL hSqE cr' (hEq ▸ hF)) _
 
 omit [Zero Pt] in
 private theorem lowerPrefixOpC_ret_eval_loc
@@ -2364,19 +2556,22 @@ section
 attribute [local irreducible] lowerPrefixOpC liftE simulateQ trackCorrFlag
   OracleComp.IsQueryBoundP restrictAnsPred
 
+private def ExtCorrPred (S : Setup) (ℓ : ℕ) (initCorr : Bool)
+    (mExt : OracleComp (unifSpec + specAnsPred (MpSess ℓ Pt) (MPrimSessHonestBoth ℓ))
+      (liftTy (Pt := Pt) (.prod (e2eSmRT ℓ) (e2eDrvTy S ℓ))).denote) : Prop :=
+  mExt.IsQueryBoundP isNonCorrSessDomain 0 ∧
+  ∀ q ∈ support (trackCorrFlag (P := MPrimSessHonestBoth ℓ) initCorr mExt),
+    q.2 = if q.1.1.2.2.isSome then true else initCorr
+
 private theorem extSmStepC_corr_eval (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt)
     (w : ℕ) (hw0 : 0 < w) (nInst qTot k' : ℕ) (initCorr : Bool)
     (drvV : (liftTy (Pt := Pt) (e2eDrvTy S ℓ)).denote) (party : Party) :
     let argV : (liftTy (Pt := Pt) (extArgTy S ℓ)).denote := (k', (drvV, smQenc (St := GhostState Bytes) (.inr party)))
     let mExt := simulateQ (resHon ℓ) ((lowerPrefixOpC ℓ Pt MP w hw0 (extBodyC S ℓ MP nInst qTot)).eval (.cons argV .nil))
-    mExt.IsQueryBoundP isNonCorrSessDomain 0 ∧
-    ∀ q ∈ support (trackCorrFlag (P := MPrimSessHonestBoth ℓ) initCorr mExt),
-      q.2 = if q.1.1.2.2.isSome then true else initCorr := by
+    ExtCorrPred (Pt := Pt) S ℓ initCorr mExt := by
   intro argV mExt
   refine extSmStepC_closed_of_filter S ℓ MP w hw0 nInst qTot k' drvV (.inr party)
-    (fun m => m.IsQueryBoundP isNonCorrSessDomain 0 ∧
-      ∀ q ∈ support (trackCorrFlag (P := MPrimSessHonestBoth ℓ) initCorr m),
-        q.2 = if q.1.1.2.2.isSome then true else initCorr)
+    (ExtCorrPred (Pt := Pt) S ℓ initCorr)
     (fun m₀ k hm0 hk => by
       have hmNC : m₀.IsQueryBoundP isNonCorrSessDomain 0 := isQueryBoundP_mono_pred hm0 (fun q hq => by
         rcases q with _ | (_ | (_ | _)) <;> first | exact False.elim hq | trivial) le_rfl
@@ -2444,58 +2639,178 @@ attribute [local irreducible] wireEval gsupp
   Computational.Proofs.E2E.Dsl.StartAndExtSm.extSmStepC
   lowerPrefixOpC simulateQ trackCorrFlag OracleComp.IsQueryBoundP restrictAnsPred
 
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
+private theorem lowerPrefixOpC_prefixHandlePostHalted_ki_eval
+    {S : Setup} {ℓ w : ℕ} (MP : ModelPrimArgs ℓ Pt) (hw0 : 0 < w) {SessH : Type}
+    (subs : HaltedPrefixSubprograms S (Pt := Pt) ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT SessH)
+    (b : QueryBudget) (qStart qDR qep k : ℕ)
+    (s₀ : (drvHaltedTy subs).denote) (kq : (ReductionDsl.keyIndQT (ℓ := ℓ) (Pt := Pt) S).denote) :
+    (lowerPrefixOpC ℓ Pt MP w hw0 (prefixHandlePostHalted subs b qStart qDR qep k)).eval
+      (.cons s₀ (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inl (Sum.inl kq)) .nil)) =
+    (lowerPrefixOpC ℓ Pt MP w hw0
+      (Computational.Proofs.E2E.Dsl.PrefixRedHalted.prefixKiStepHaltedC subs b .v2 .v0)).eval
+      (.cons kq (.cons (t := (ReductionDsl.keyIndQT S).sum (ReductionDsl.sidT S)) (Sum.inl kq)
+        (.cons s₀ (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inl (Sum.inl kq)) .nil)))) := by
+  dsimp only [prefixHandlePostHalted]
+  rw [lowerPrefixOpC_caseSum_v1_eval]; dsimp only
+  rw [lowerPrefixOpC_caseSum_v0_eval]
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
+private theorem lowerPrefixOpC_prefixHandlePostHalted_start_eval
+    {S : Setup} {ℓ w : ℕ} (MP : ModelPrimArgs ℓ Pt) (hw0 : 0 < w) {SessH : Type}
+    (subs : HaltedPrefixSubprograms S (Pt := Pt) ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT SessH)
+    (b : QueryBudget) (qStart qDR qep k : ℕ)
+    (s₀ : (drvHaltedTy subs).denote) (sid : (ReductionDsl.sidT (ℓ := ℓ) (Pt := Pt) S).denote) :
+    (lowerPrefixOpC ℓ Pt MP w hw0 (prefixHandlePostHalted subs b qStart qDR qep k)).eval
+      (.cons s₀ (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inl (Sum.inr sid)) .nil)) =
+    (lowerPrefixOpC ℓ Pt MP w hw0
+      (.bind (subs.localStartHaltedC b qStart false .v2 .v0)
+        (.ret (.pair (.inl (.inr (.fst .v0))) (.snd .v0))))).eval
+      (.cons sid (.cons (t := (ReductionDsl.keyIndQT S).sum (ReductionDsl.sidT S)) (Sum.inr sid)
+        (.cons s₀ (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inl (Sum.inr sid)) .nil)))) := by
+  dsimp only [prefixHandlePostHalted]
+  rw [lowerPrefixOpC_caseSum_v1_eval]; dsimp only
+  rw [lowerPrefixOpC_caseSum_v0_eval]
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
+private theorem lowerPrefixOpC_prefixHandlePostHalted_sm_eval
+    {S : Setup} {ℓ w : ℕ} (MP : ModelPrimArgs ℓ Pt) (hw0 : 0 < w) {SessH : Type}
+    (subs : HaltedPrefixSubprograms S (Pt := Pt) ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT SessH)
+    (b : QueryBudget) (qStart qDR qep k : ℕ)
+    (s₀ : (drvHaltedTy subs).denote) (i : ℕ) (sq : (smQT (ℓ := ℓ) (Pt := Pt)).denote) :
+    (lowerPrefixOpC ℓ Pt MP w hw0 (prefixHandlePostHalted subs b qStart qDR qep k)).eval
+      (.cons s₀ (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, sq)) .nil)) =
+    if i = k then
+      (lowerPrefixOpC ℓ Pt MP w hw0
+        (.bind (subs.extSmStepC b qStart (.nat k) (.fst .v1) (.snd .v0))
+          (.ret (.pair (.inr (.fst .v0)) (.pair (.snd .v0) (.snd .v2)))))).eval
+        (.cons (t := Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt))) (i, sq)
+          (.cons s₀ (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, sq)) .nil)))
+    else
+      (lowerPrefixOpC ℓ Pt MP w hw0
+        (.bind (subs.haltedStepLocalSmC b qStart qDR qep .v1 (.fst .v0) (.snd .v0))
+          (.ret (.pair (.inr (.fst .v0)) (.snd .v0))))).eval
+        (.cons (t := Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt))) (i, sq)
+          (.cons s₀ (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, sq)) .nil))) := by
+  dsimp only [prefixHandlePostHalted]
+  rw [lowerPrefixOpC_caseSum_v1_eval]; dsimp only
+  rw [lowerPrefixOpC_ite_eqN_eval MP hw0 rfl rfl]
+  rfl
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
+private theorem lowerPrefixOpC_bind_ret_post_map
+    {S : Setup} {ℓ w : ℕ} (MP : ModelPrimArgs ℓ Pt) (hw0 : 0 < w) {SessH : Type}
+    (subs : HaltedPrefixSubprograms S (Pt := Pt) ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT SessH)
+    (s₀ : (drvHaltedTy subs).denote) (i : ℕ) (sq : (smQT (ℓ := ℓ) (Pt := Pt)).denote)
+    (c1 : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
+      [Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), drvHaltedTy subs, (e2eTargetGameCodec S ℓ Pt).Q]
+      (.prod (smRT GhostStT) subs.drvTy))
+    (mExt : OracleComp (unifSpec + MpSess ℓ Pt) ((smRT GhostStT).prod subs.drvTy).denote)
+    (hEq : (lowerPrefixOpC ℓ Pt MP w hw0 c1).eval
+      (.cons (t := Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt))) (i, sq)
+        (.cons s₀ (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, sq)) .nil))) = mExt) :
+    simulateQ (resHon ℓ) ((lowerPrefixOpC ℓ Pt MP w hw0
+      (.bind c1 (.ret (.pair (.inr (.fst .v0)) (.pair (.snd .v0) (.snd .v2)))))).eval
+      (.cons (t := Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt))) (i, sq)
+        (.cons s₀ (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, sq)) .nil)))) =
+    (fun (x : ((smRT GhostStT).prod subs.drvTy).denote) =>
+      ((Sum.inr x.1, (x.2, s₀.2)) : ((e2eTargetGameCodec S ℓ Pt).R.prod (drvHaltedTy subs)).denote)) <$>
+      simulateQ (resHon ℓ) mExt := by
+  rw [lowerPrefixOpC_bind, lowerPrefixOpC_ret_of_qFree _ _ _ _ _ _ rfl]
+  dsimp only [Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, env_get_zero, env_get_succ]
+  rw [hEq, simulateQ_bind]; simp only [simulateQ_pure]; rw [map_eq_bind_pure_comp]; rfl
+
+private def PostFsTrackPredSim (c : WrapCtx Pt) (gq : (BhG c.S c.ℓ).Domain) (corr : ℕ → Bool)
+    (σ : Ty (atomicSig c.ℓ Pt))
+    (mC : OracleComp (unifSpec + specAnsPred (MpSess c.ℓ Pt) c.P_hon) (c.CdSat.R.prod σ).denote) : Prop :=
+  (corr c.k = false ∨ mC.IsQueryBoundP isNonCorrSessDomain 0) ∧
+  ∀ p ∈ support (trackCorrFlag (P := c.P_hon) (corr c.k) mC),
+    p.2 = (targetCorrNext corr gq (c.CdSat.rdec gq p.1.1)) c.k
+
+private def PostFsTrackPred (c : WrapCtx Pt) (gq : (BhG c.S c.ℓ).Domain) (corr : ℕ → Bool)
+    (σ : Ty (atomicSig c.ℓ Pt))
+    (m : OracleComp (unifSpec + MpSess c.ℓ Pt) (c.CdSat.R.prod σ).denote) : Prop :=
+  PostFsTrackPredSim c gq corr σ (simulateQ (resHon c.ℓ) m)
+
+private theorem postFsTrackPred_pure_inl (c : WrapCtx Pt) (gq : (BhG c.S c.ℓ).Domain)
+    (corr : ℕ → Bool) (s₀ : (drvHaltedTy c.subs).denote) :
+    PostFsTrackPred c gq corr (drvHaltedTy c.subs)
+      (pure ((.inl (.inl (.inl ())) : c.CdSat.R.denote), s₀)) := by
+  dsimp only [PostFsTrackPred, PostFsTrackPredSim]
+  simp only [simulateQ_pure, trackCorrFlag_pure]
+  refine ⟨Or.inr (OracleComp.isQueryBoundP_pure _ _ 0), fun p hp => ?_⟩
+  rw [support_pure, Set.mem_singleton_iff] at hp; subst hp
+  rcases gq with _ | ⟨_, _ | _⟩ <;> rfl
+
+private theorem postFsTrackPred_of_queries_zero (c : WrapCtx Pt) (gq : (BhG c.S c.ℓ).Domain)
+    (corr : ℕ → Bool) {Γ₀ : List (Ty (atomicSig c.ℓ Pt))}
+    (cp : Comp (KO c.ℓ c.MP) (e2eSessionTargetIface c.ℓ Pt) Γ₀ (c.Cd.R.prod (drvHaltedTy c.subs)))
+    (ρ : Env Γ₀) (hq : cp.queries (fun _ => 1) (fun _ => 0) = 0)
+    (hTC : ∀ r : (c.Cd.R.prod (drvHaltedTy c.subs)).denote,
+      (targetCorrNext corr gq (c.CdSat.rdec gq r.1)) c.k = corr c.k) :
+    PostFsTrackPred c gq corr (drvHaltedTy c.subs)
+      ((lowerPrefixOpC c.ℓ Pt c.MP c.w c.hw0 cp).eval ρ) := by
+  let m : OracleComp (unifSpec + MpSess c.ℓ Pt) (c.CdSat.R.prod (drvHaltedTy c.subs)).denote :=
+    (lowerPrefixOpC c.ℓ Pt c.MP c.w c.hw0 cp).eval ρ
+  have hm0 : m.IsQueryBoundP (fun i => modelCls c.ℓ Pt (SessG c.ℓ).Domain 0 i = true) 0 :=
+    lowerPrefixOpC_noSessQ_of_queries_zero c.MP c.hw0 cp ρ hq
+  obtain ⟨hNC0, hCr0⟩ := hNoSessImpl_helper hm0
+  refine ⟨Or.inr hNC0, fun p hp => ?_⟩
+  rw [trackCorrFlag_eq_init_of_noCorr (corr c.k) hCr0, support_map, Set.mem_image] at hp
+  obtain ⟨r, _, rfl⟩ := hp; exact (hTC r).symm
+
 private theorem WrapCtx.r_handlePost_fs_trackCorr_eqK (c : WrapCtx Pt)
     (s₀ : (drvHaltedTy c.subs).denote) (corr : ℕ → Bool)
     (sq : (SmSpec c.ℓ).Domain)
     (hCorrOk : targetCorrOk (S := c.S) corr (.inr ⟨c.k, sq⟩)) :
-    let m := simulateQ (resHon c.ℓ) ((lowerPrefixOpC c.ℓ Pt c.MP c.w c.hw0
-      (.bind (c.subs.extSmStepC c.b_on c.qStart (.nat c.k) (.fst .v1) (.snd .v0))
-        (.ret (.pair (.inr (.fst .v0)) (.pair (.snd .v0) (.snd .v2)))))).eval
-      ((.cons (c.k, smQenc sq) (.cons s₀ (.cons (Sum.inr (c.k, smQenc sq)) .nil)) :
-        Env [Ty.prod .nat (smQT (ℓ := c.ℓ) (Pt := Pt)), drvHaltedTy c.subs, c.CdSat.Q])))
-    (corr c.k = false ∨ m.IsQueryBoundP isNonCorrSessDomain 0) ∧
-    ∀ p ∈ support (trackCorrFlag (P := MPrimSessHonestBoth c.ℓ) (corr c.k) m),
-      p.2 = (targetCorrNext corr (.inr ⟨c.k, sq⟩) (c.CdSat.rdec (.inr ⟨c.k, sq⟩) p.1.1)) c.k := by
+    PostFsTrackPred c (.inr ⟨c.k, sq⟩) corr (drvHaltedTy c.subs)
+      ((lowerPrefixOpC c.ℓ Pt c.MP c.w c.hw0
+        (.bind (c.subs.extSmStepC c.b_on c.qStart (.nat c.k) (.fst .v1) (.snd .v0))
+          (.ret (.pair (.inr (.fst .v0)) (.pair (.snd .v0) (.snd .v2)))))).eval
+        ((.cons (c.k, smQenc sq) (.cons s₀ (.cons (Sum.inr (c.k, smQenc sq)) .nil)) :
+          Env [Ty.prod .nat (smQT (ℓ := c.ℓ) (Pt := Pt)), drvHaltedTy c.subs, c.Cd.Q]))) := by
+  dsimp only [PostFsTrackPred]
   let drvV : (liftTy (Pt := Pt) (e2eDrvTy c.S c.ℓ)).denote := s₀.1
-  let postFn : (liftTy (Pt := Pt) (.prod (e2eSmRT c.ℓ) (e2eDrvTy c.S c.ℓ))).denote →
-      (c.CdSat.R.prod (drvHaltedTy c.subs)).denote := fun x => (Sum.inr x.1, (x.2, s₀.2))
-  let mExt := simulateQ (resHon c.ℓ) ((lowerPrefixOpC c.ℓ Pt c.MP c.w c.hw0
-    (extBodyC c.S c.ℓ c.MP c.nInst c.b_on.q_total)).eval (.cons (c.k, (drvV, smQenc sq)) .nil))
-  let ρPost : Env [Ty.prod .nat (smQT (ℓ := c.ℓ) (Pt := Pt)), drvHaltedTy c.subs, c.CdSat.Q] :=
+  let postFn : ((smRT GhostStT).prod c.subs.drvTy).denote →
+      ((e2eTargetGameCodec c.S c.ℓ Pt).R.prod (drvHaltedTy c.subs)).denote :=
+    fun x => (Sum.inr x.1, (x.2, s₀.2))
+  let nInst' : ℕ := min c.qStart (min c.b_on.q_total c.S.N_send_tot)
+  let mExt0 := (lowerPrefixOpC c.ℓ Pt c.MP c.w c.hw0
+    (extBodyC c.S c.ℓ c.MP nInst' c.b_on.q_total)).eval (.cons (c.k, (drvV, smQenc sq)) .nil)
+  let ρPost : Env [Ty.prod .nat (smQT (ℓ := c.ℓ) (Pt := Pt)), drvHaltedTy c.subs, c.Cd.Q] :=
     .cons (c.k, smQenc sq) (.cons s₀ (.cons (Sum.inr (c.k, smQenc sq)) .nil))
-  have hSim : simulateQ (resHon c.ℓ) ((lowerPrefixOpC c.ℓ Pt c.MP c.w c.hw0
-      (.bind (c.subs.extSmStepC c.b_on c.qStart (.nat c.k) (.fst .v1) (.snd .v0))
-        (.ret (.pair (.inr (.fst .v0)) (.pair (.snd .v0) (.snd .v2)))))).eval ρPost) =
-      postFn <$> mExt := by
-    rw [lowerPrefixOpC_bind, lowerPrefixOpC_ret_of_qFree _ _ _ _ _ _ rfl]
-    dsimp only [Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, env_get_zero, env_get_succ]
-    have hEq := haltedPrefixSubs_extSmStepC_eval c (b' := c.b_on) (qStart' := c.qStart)
-      (kE := .nat c.k) (drvE := .fst .v1) (qE := .snd .v0) (ρ := ρPost) rfl rfl rfl
-    dsimp only [ρPost, Expr.eval, Expr.v0, Expr.v1, env_get_zero, env_get_succ] at hEq
-    refine (congrArg (simulateQ (resHon c.ℓ))
-      (congrArg (fun x => x >>= fun p => pure (postFn p)) hEq)).trans ?_
-    rw [simulateQ_bind]; simp only [simulateQ_pure]; rw [map_eq_bind_pure_comp]; rfl
-  let Φ (sq' : (SmSpec c.ℓ).Domain)
-      (m : OracleComp (unifSpec + specAnsPred (MpSess c.ℓ Pt) c.P_hon) (c.CdSat.R.prod (drvHaltedTy c.subs)).denote) : Prop :=
-    (corr c.k = false ∨ m.IsQueryBoundP isNonCorrSessDomain 0) ∧
-    ∀ p ∈ support (trackCorrFlag (P := MPrimSessHonestBoth c.ℓ) (corr c.k) m),
-      p.2 = (targetCorrNext corr (.inr ⟨c.k, sq'⟩) (c.CdSat.rdec (.inr ⟨c.k, sq'⟩) p.1.1)) c.k
-  suffices h : Φ sq (postFn <$> mExt) from Eq.ndrec (motive := Φ sq) h hSim.symm
-  have hPostNoCorr : ∀ (m : OracleComp (unifSpec + specAnsPred (MpSess c.ℓ Pt) c.P_hon)
-      (liftTy (Pt := Pt) (.prod (e2eSmRT c.ℓ) (e2eDrvTy c.S c.ℓ))).denote)
+  have hEq := haltedPrefixSubs_extSmStepC_eval c (b' := c.b_on) (qStart' := c.qStart)
+    (kE := .nat c.k) (drvE := .fst .v1) (qE := .snd .v0) (ρ := ρPost) rfl rfl rfl
+  dsimp only [ρPost, Expr.eval, Expr.v0, Expr.v1, env_get_zero, env_get_succ] at hEq
+  have hSim := lowerPrefixOpC_bind_ret_post_map c.MP c.hw0 c.subs s₀ c.k (smQenc sq)
+    (c.subs.extSmStepC c.b_on c.qStart (.nat c.k) (.fst .v1) (.snd .v0)) mExt0 hEq
+  suffices h : PostFsTrackPredSim c (.inr ⟨c.k, sq⟩) corr (drvHaltedTy c.subs)
+      (postFn <$> simulateQ (resHon c.ℓ) mExt0) from
+    Eq.ndrec (motive := PostFsTrackPredSim c (.inr ⟨c.k, sq⟩) corr (drvHaltedTy c.subs)) h hSim.symm
+  have hPostNoCorr : ∀ {m : OracleComp (unifSpec + specAnsPred (MpSess c.ℓ Pt) (MPrimSessHonestBoth c.ℓ))
+      (liftTy (Pt := Pt) (.prod (e2eSmRT c.ℓ) (e2eDrvTy c.S c.ℓ))).denote}
       (sqL : _), targetCorrOk (S := c.S) corr (.inr ⟨c.k, .inl sqL⟩) →
-      m.IsQueryBoundP (isCorrSessDomain (P := c.P_hon)) 0 → Φ (.inl sqL) (postFn <$> m) :=
-    fun m sqL hOk hNoCr => ⟨Or.inl hOk, fun p hp => by
+      m.IsQueryBoundP (isCorrSessDomain (P := MPrimSessHonestBoth c.ℓ)) 0 →
+      PostFsTrackPredSim c (.inr ⟨c.k, .inl sqL⟩) corr (drvHaltedTy c.subs) (postFn <$> m) :=
+    fun {m} sqL hOk hNoCr => ⟨Or.inl hOk, fun p hp => by
+      let f : (liftTy (Pt := Pt) (.prod (e2eSmRT c.ℓ) (e2eDrvTy c.S c.ℓ))).denote →
+          (c.CdSat.R.prod (drvHaltedTy c.subs)).denote := postFn
+      change p ∈ support (trackCorrFlag (P := MPrimSessHonestBoth c.ℓ) (corr c.k) (f <$> m)) at hp
       rw [trackCorrFlag_map, trackCorrFlag_eq_init_of_noCorr (corr c.k) hNoCr,
         Functor.map_map, support_map, Set.mem_image] at hp
       obtain ⟨_, _, rfl⟩ := hp; rfl⟩
-  have hPostCorr : ∀ (m : OracleComp (unifSpec + specAnsPred (MpSess c.ℓ Pt) c.P_hon)
-      (liftTy (Pt := Pt) (.prod (e2eSmRT c.ℓ) (e2eDrvTy c.S c.ℓ))).denote)
+  have hPostCorr : ∀ {m : OracleComp (unifSpec + specAnsPred (MpSess c.ℓ Pt) (MPrimSessHonestBoth c.ℓ))
+      (liftTy (Pt := Pt) (.prod (e2eSmRT c.ℓ) (e2eDrvTy c.S c.ℓ))).denote}
       (party : Party),
-      (m.IsQueryBoundP isNonCorrSessDomain 0 ∧
-        ∀ q ∈ support (trackCorrFlag (P := MPrimSessHonestBoth c.ℓ) (corr c.k) m),
-          q.2 = if q.1.1.2.2.isSome then true else corr c.k) → Φ (.inr party) (postFn <$> m) :=
-    fun m party hCr => ⟨Or.inr (by rw [HndlPrefixFsGuardExec.isQueryBoundP_map_iff]; exact hCr.1), fun p hp => by
+      ExtCorrPred (Pt := Pt) c.S c.ℓ (corr c.k) m →
+      PostFsTrackPredSim c (.inr ⟨c.k, .inr party⟩) corr (drvHaltedTy c.subs) (postFn <$> m) :=
+    fun {m} party hCr =>
+      let f : (liftTy (Pt := Pt) (.prod (e2eSmRT c.ℓ) (e2eDrvTy c.S c.ℓ))).denote →
+          (c.CdSat.R.prod (drvHaltedTy c.subs)).denote := postFn
+      ⟨Or.inr (by
+        change (f <$> m).IsQueryBoundP isNonCorrSessDomain 0
+        rw [HndlPrefixFsGuardExec.isQueryBoundP_map_iff]; exact hCr.1), fun p hp => by
+      change p ∈ support (trackCorrFlag (P := MPrimSessHonestBoth c.ℓ) (corr c.k) (f <$> m)) at hp
       rw [trackCorrFlag_map, support_map, Set.mem_image] at hp
       obtain ⟨q, hq, rfl⟩ := hp
       have hTarget : (targetCorrNext corr (.inr ⟨c.k, .inr party⟩) (c.CdSat.rdec (.inr ⟨c.k, .inr party⟩) (Sum.inr q.1.1))) c.k =
@@ -2504,8 +2819,8 @@ private theorem WrapCtx.r_handlePost_fs_trackCorr_eqK (c : WrapCtx Pt)
         cases q.1.1.2.2 <;> simp [targetCorrNext]
       exact (hCr.2 q hq).trans hTarget.symm⟩
   rcases sq with sqL | party
-  · exact hPostNoCorr mExt sqL hCorrOk (extSmStepC_noCorr_eval c.S c.ℓ c.MP c.w c.hw0 c.nInst c.b_on.q_total c.k drvV sqL)
-  · exact hPostCorr mExt party (extSmStepC_corr_eval c.S c.ℓ c.MP c.w c.hw0 c.nInst c.b_on.q_total c.k (corr c.k) drvV party)
+  · exact hPostNoCorr sqL hCorrOk (extSmStepC_noCorr_eval c.S c.ℓ c.MP c.w c.hw0 nInst' c.b_on.q_total c.k drvV sqL)
+  · exact hPostCorr party (extSmStepC_corr_eval c.S c.ℓ c.MP c.w c.hw0 nInst' c.b_on.q_total c.k (corr c.k) drvV party)
 
 private theorem WrapCtx.r_handlePost_fs_trackCorr_mRp (c : WrapCtx Pt) (hk_lt : c.k < c.nInst)
     (hwInst : c.nInst + 1 ≤ 2 ^ (c.w - 2)) (gq : (BhG c.S c.ℓ).Domain)
@@ -2514,60 +2829,42 @@ private theorem WrapCtx.r_handlePost_fs_trackCorr_mRp (c : WrapCtx Pt) (hk_lt : 
     (corr c.k = false ∨ mRp.IsQueryBoundP isNonCorrSessDomain 0) ∧
     ∀ p ∈ support (trackCorrFlag (P := c.P_hon) (corr c.k) mRp),
       p.2 = (targetCorrNext corr gq (c.CdSat.rdec gq p.1.1)) c.k := by
-  intro mRp
   refine hndlPrefixRedGuarded_handlePost_F c (c.CdSat.qenc gq)
-    (fun σ m =>
-      let mC := simulateQ (resHon c.ℓ) m
-      (corr c.k = false ∨ mC.IsQueryBoundP isNonCorrSessDomain 0) ∧
-      ∀ p ∈ support (trackCorrFlag (P := c.P_hon) (corr c.k) mC),
-        p.2 = (targetCorrNext corr gq (c.CdSat.rdec gq p.1.1)) c.k)
-    (fun _ => by
-      simp only [simulateQ_pure, trackCorrFlag_pure]
-      refine ⟨Or.inr (OracleComp.isQueryBoundP_pure _ _ 0), fun p hp => ?_⟩
-      rw [support_pure, Set.mem_singleton_iff] at hp; subst hp
-      rcases gq with _ | ⟨_, _ | _⟩ <;> rfl)
+    (PostFsTrackPred c gq corr)
+    (postFsTrackPred_pure_inl c gq corr)
     (fun s₀ => ?_) s
-  dsimp only
-  have hCloseZeroC : ∀ {Γ₀ : List (Ty (atomicSig c.ℓ Pt))}
-      {cp : Comp (KO c.ℓ c.MP) (e2eSessionTargetIface c.ℓ Pt) Γ₀ (c.Cd.R.prod (drvHaltedTy c.subs))}
-      {ρ : Env Γ₀}, cp.queries (fun _ => 1) (fun _ => 0) = 0 →
-      (∀ r : (c.Cd.R.prod (drvHaltedTy c.subs)).denote, (targetCorrNext corr gq (c.CdSat.rdec gq r.1)) c.k = corr c.k) →
-      (corr c.k = false ∨ (simulateQ (resHon c.ℓ) ((lowerPrefixOpC c.ℓ Pt c.MP c.w c.hw0 cp).eval ρ)).IsQueryBoundP isNonCorrSessDomain 0) ∧
-      ∀ p ∈ support (trackCorrFlag (P := c.P_hon) (corr c.k)
-          (simulateQ (resHon c.ℓ) ((lowerPrefixOpC c.ℓ Pt c.MP c.w c.hw0 cp).eval ρ))),
-        p.2 = (targetCorrNext corr gq (c.CdSat.rdec gq p.1.1)) c.k := fun hq hTC => by
-    obtain ⟨hNC0, hCr0⟩ := hNoSessImpl_helper (lowerPrefixOpC_noSessQ_of_queries_zero c.MP c.hw0 _ _ hq)
-    refine ⟨Or.inr hNC0, fun p hp => ?_⟩
-    rw [trackCorrFlag_eq_init_of_noCorr (corr c.k) hCr0, support_map, Set.mem_image] at hp
-    obtain ⟨r, _, rfl⟩ := hp; exact (hTC r).symm
   have hMinK : min c.k c.nInst = c.k := Nat.min_eq_left (le_of_lt hk_lt)
-  dsimp only [prefixHandlePostHalted]
+  have hk_lt_pow : c.k < 2 ^ (c.w - 2) := Nat.lt_of_lt_of_le (Nat.lt_succ_of_lt hk_lt) hwInst
   rcases gq with (kq | ctl) | ⟨i, sq⟩
-  · rw [show c.CdSat.qenc (.inl (.inl kq)) = .inl (.inl (keyIndQenc kq)) by rw [e2eTargetGameCodecSat_qenc_inl],
-      lowerPrefixOpC_caseSum_v1_eval]; dsimp only
-    rw [lowerPrefixOpC_caseSum_v0_eval]; dsimp only
-    exact hCloseZeroC (prefixKiStepHaltedC_queries c.subs _ _ _ _) (fun _ => rfl)
+  · have hQ : c.CdSat.qenc (.inl (.inl kq)) = .inl (.inl (keyIndQenc kq)) :=
+      e2eTargetGameCodecSat_qenc_inl c.S c.ℓ Pt c.w (.inl kq)
+    rw [hQ, lowerPrefixOpC_prefixHandlePostHalted_ki_eval c.MP c.hw0 c.subs]
+    exact postFsTrackPred_of_queries_zero c _ corr _ _ (prefixKiStepHaltedC_queries c.subs _ _ _ _) (fun _ => rfl)
   · cases ctl with | startDR sid =>
-    rw [show c.CdSat.qenc (.inl (.inr (.startDR sid))) = .inl (.inr (sidV sid)) by
-        rw [e2eTargetGameCodecSat_qenc_inl]; rfl, lowerPrefixOpC_caseSum_v1_eval]
-    dsimp only; rw [lowerPrefixOpC_caseSum_v0_eval]; dsimp only
-    exact hCloseZeroC (by simp only [Comp.queries, c.subs.localStartHaltedC_queries, Nat.add_zero]) (fun _ => rfl)
+    have hQ : c.CdSat.qenc (.inl (.inr (.startDR sid))) = .inl (.inr (sidV sid)) :=
+      e2eTargetGameCodecSat_qenc_inl c.S c.ℓ Pt c.w (.inr (.startDR sid))
+    rw [hQ, lowerPrefixOpC_prefixHandlePostHalted_start_eval c.MP c.hw0 c.subs]
+    exact postFsTrackPred_of_queries_zero c _ corr _ _
+      (by simp only [Comp.queries, c.subs.localStartHaltedC_queries, Nat.add_zero]) (fun _ => rfl)
   · by_cases hik : i = c.k
     · subst hik
-      rw [e2eTargetGameCodecSat_qenc_inr, Nat.min_eq_left (by omega : c.k ≤ 2 ^ (c.w - 2)),
-        lowerPrefixOpC_caseSum_v1_eval]; dsimp only
-      rw [lowerPrefixOpC_ite_eqN_eval c.MP c.hw0 rfl rfl]
-      simp only [Expr.eval, Expr.v0, env_get_zero, hMinK, ↓reduceIte]
+      have hQ : c.CdSat.qenc (.inr ⟨c.k, sq⟩) = .inr (c.k, smQenc sq) := by
+        rw [e2eTargetGameCodecSat_qenc_inr, Nat.min_eq_left (Nat.le_of_lt hk_lt_pow)]
+      rw [hQ, hMinK, lowerPrefixOpC_prefixHandlePostHalted_sm_eval c.MP c.hw0 c.subs]
+      simp only [↓reduceIte]
       exact c.r_handlePost_fs_trackCorr_eqK s₀ corr sq hCorrOk
     · have hNeSat : min i (2 ^ (c.w - 2)) ≠ min c.k c.nInst := by
         rw [hMinK]; intro hEq
         by_cases hi : i ≤ 2 ^ (c.w - 2)
         · rw [Nat.min_eq_left hi] at hEq; exact hik hEq
-        · rw [Nat.min_eq_right (by omega)] at hEq; omega
-      rw [e2eTargetGameCodecSat_qenc_inr, lowerPrefixOpC_caseSum_v1_eval]; dsimp only
-      rw [lowerPrefixOpC_ite_eqN_eval c.MP c.hw0 rfl rfl]
-      simp only [Expr.eval, Expr.v0, env_get_zero, hNeSat, ↓reduceIte]
-      refine hCloseZeroC (by simp only [Comp.queries, c.subs.haltedStepLocalSmC_queries, Nat.add_zero]) fun r => ?_
+        · rw [Nat.min_eq_right (Nat.le_of_lt (Nat.lt_of_not_ge hi))] at hEq
+          exact Nat.ne_of_gt hk_lt_pow hEq
+      have hQ : c.CdSat.qenc (.inr ⟨i, sq⟩) = .inr (min i (2 ^ (c.w - 2)), smQenc sq) :=
+        e2eTargetGameCodecSat_qenc_inr c.S c.ℓ Pt c.w i sq
+      rw [hQ, lowerPrefixOpC_prefixHandlePostHalted_sm_eval c.MP c.hw0 c.subs]
+      simp only [hNeSat, ↓reduceIte]
+      refine postFsTrackPred_of_queries_zero c _ corr _ _
+        (by simp only [Comp.queries, c.subs.haltedStepLocalSmC_queries, Nat.add_zero]) fun r => ?_
       cases sq with
       | inl _ => rfl
       | inr _ =>
@@ -2701,10 +2998,16 @@ private noncomputable def eval2ProjRes (c : WrapCtx Pt) (qTot : ℕ) (flip : Boo
 
 /-- Projecting a Stage-1 computation via `stageOneAsProbComp` commutes with `simulateQ (resSess ℓ)`. -/
 private def stageOneOfRes {ℓ : ℕ} :
-    QueryImpl (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) ProbComp :=
-  fun q => match q with
-    | .inl u => liftM (OracleSpec.query (spec := unifSpec) u)
-    | .inr sq => pure ⟨sessNoneDflt ℓ sq, sessNoneDflt_honest ℓ sq⟩
+    QueryImpl (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) ProbComp where
+  toFun
+  | .inl u => liftM (OracleSpec.query (spec := unifSpec) u)
+  | .inr sq => pure ⟨sessNoneDflt ℓ sq, sessNoneDflt_honest ℓ sq⟩
+
+private theorem stageOneOfRes_inl {ℓ : ℕ} (u : unifSpec.Domain) :
+    stageOneOfRes (ℓ := ℓ) (.inl u) = liftM (OracleSpec.query (spec := unifSpec) u) := rfl
+
+private theorem stageOneOfRes_inr {ℓ : ℕ} (sq : (SessGA ℓ).Domain) :
+    stageOneOfRes (ℓ := ℓ) (.inr sq) = pure ⟨sessNoneDflt ℓ sq, sessNoneDflt_honest ℓ sq⟩ := rfl
 
 private theorem sessNoneDflt_eq_bhModelSmDefault (ℓ : ℕ) (sq : (SessGA ℓ).Domain) :
     sessNoneDflt ℓ sq = bhModelSmDefault sq := by
@@ -2712,13 +3015,13 @@ private theorem sessNoneDflt_eq_bhModelSmDefault (ℓ : ℕ) (sq : (SessGA ℓ).
 
 private theorem stageOneOfRes_compose_restrictAnsPred {ℓ : ℕ} :
     stageOneOfRes (ℓ := ℓ) ∘ₛ resSess ℓ =
-      QueryImpl.ofLift unifSpec ProbComp + (fun q => pure (bhModelSmDefault q) : QueryImpl (SessGA ℓ) ProbComp) := by
-  funext t
+      QueryImpl.ofLift unifSpec ProbComp + (QueryImpl.mk fun q => pure (bhModelSmDefault q) : QueryImpl (SessGA ℓ) ProbComp) := by
+  apply QueryImpl.ext; intro t
   rcases t with u | sq
-  · simp only [QueryImpl.compose, restrictAnsPred, QueryImpl.add_apply_inl, QueryImpl.ofLift_apply]
+  · simp only [QueryImpl.apply_compose, restrictAnsPred_inl_loc, QueryImpl.add_apply_inl, QueryImpl.ofLift_apply]
     rw [simulateQ_query_loc]; rfl
-  · simp only [QueryImpl.compose, restrictAnsPred, QueryImpl.add_apply_inr,
-      simulateQ_map, simulateQ_query_loc, stageOneOfRes, map_pure]
+  · simp only [QueryImpl.apply_compose, restrictAnsPred_inr_loc, QueryImpl.add_apply_inr,
+      simulateQ_map, simulateQ_query_loc, stageOneOfRes_inr, map_pure]
     exact congrArg pure (sessNoneDflt_eq_bhModelSmDefault ℓ sq)
 
 private theorem stageOneAsProbComp_eq_stageOneOfRes {ℓ : ℕ} {α : Type}
@@ -2730,14 +3033,25 @@ private theorem stageOneAsProbComp_eq_stageOneOfRes {ℓ : ℕ} {α : Type}
 /-- Right-inverse to `simulateQ (resSess ℓ)` on `SessAdv ℓ`: coerces any unexpected out-of-predicate
 response to `sessNoneDflt ℓ q`, leaving honest paths unchanged. -/
 private noncomputable def unRestrictSessImpl {ℓ : ℕ} :
-    QueryImpl (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) (OracleComp (unifSpec + SessGA ℓ)) :=
-  fun q => match q with
-    | .inl u => OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inl u)
-    | .inr sq =>
-        (fun a => @dite _ (SessHonestAns ℓ sq a) (Classical.propDecidable _)
-            (fun h => (⟨a, h⟩ : { r : (SessGA ℓ).Range sq // SessHonestAns ℓ sq r }))
-            (fun _ => ⟨sessNoneDflt ℓ sq, sessNoneDflt_honest ℓ sq⟩)) <$>
-          (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inr sq))
+    QueryImpl (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) (OracleComp (unifSpec + SessGA ℓ)) where
+  toFun
+  | .inl u => liftM (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inl u))
+  | .inr sq =>
+      (fun a => @dite _ (SessHonestAns ℓ sq a) (Classical.propDecidable _)
+          (fun h => (⟨a, h⟩ : { r : (SessGA ℓ).Range sq // SessHonestAns ℓ sq r }))
+          (fun _ => ⟨sessNoneDflt ℓ sq, sessNoneDflt_honest ℓ sq⟩)) <$>
+        (liftM (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inr sq)) : OracleComp (unifSpec + SessGA ℓ) _)
+
+private theorem unRestrictSessImpl_inl {ℓ : ℕ} (u : unifSpec.Domain) :
+    unRestrictSessImpl (ℓ := ℓ) (.inl u) =
+      liftM (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inl u)) := rfl
+
+private theorem unRestrictSessImpl_inr {ℓ : ℕ} (sq : (SessGA ℓ).Domain) :
+    unRestrictSessImpl (ℓ := ℓ) (.inr sq) =
+      (fun a => @dite _ (SessHonestAns ℓ sq a) (Classical.propDecidable _)
+          (fun h => (⟨a, h⟩ : { r : (SessGA ℓ).Range sq // SessHonestAns ℓ sq r }))
+          (fun _ => ⟨sessNoneDflt ℓ sq, sessNoneDflt_honest ℓ sq⟩)) <$>
+        (liftM (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inr sq)) : OracleComp (unifSpec + SessGA ℓ) _) := rfl
 
 private noncomputable def unRestrictSess {ℓ : ℕ}
     (X : OracleComp (unifSpec + specAnsPred (SessGA ℓ) (SessHonestAns ℓ)) Bool) :
@@ -2752,10 +3066,10 @@ private theorem simulateQ_restrictAnsPred_unRestrictSess {ℓ : ℕ}
   | pure b => simp
   | query_bind q mx ih =>
       rcases q with u | sq
-      · simp only [simulateQ_bind, simulateQ_spec_query, unRestrictSessImpl, restrictAnsPred]
+      · simp only [simulateQ_bind, simulateQ_spec_query, unRestrictSessImpl_inl, restrictAnsPred_inl_loc]
         exact bind_congr ih
-      · simp only [simulateQ_bind, simulateQ_spec_query, unRestrictSessImpl, simulateQ_map,
-          restrictAnsPred, Functor.map_map]
+      · simp only [simulateQ_bind, simulateQ_spec_query, unRestrictSessImpl_inr, simulateQ_map,
+          restrictAnsPred_inr_loc, Functor.map_map]
         have hFun : (fun a : { r : (SessGA ℓ).Range sq // SessHonestAns ℓ sq r } =>
             @dite _ (SessHonestAns ℓ sq a.1) (Classical.propDecidable _)
               (fun h => (⟨a.1, h⟩ : { r : (SessGA ℓ).Range sq // SessHonestAns ℓ sq r }))
@@ -2912,7 +3226,7 @@ private theorem hndlPrefixWrap_factor_loop2 (c : WrapExecCtx Pt) (hk_lt : c.k < 
       · have hBR' := hndlAdvResBounded_unpack_inl hBR
         refine ⟨?_, fun p hp => ?_⟩
         · dsimp only [runRAMHandleLoop, runProjStage2Res]
-          simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred,
+          simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inl_loc,
             OracleComp.construct_query_bind, construct_query_bind_spec, map_bind]
           exact bind_congr fun r => (ih r corr m snap s hm (hBR' r) hI2 hR2 hMem hDF hs7).1
         · dsimp only [runRAMHandleLoop] at hp
@@ -2924,7 +3238,7 @@ private theorem hndlPrefixWrap_factor_loop2 (c : WrapExecCtx Pt) (hk_lt : c.k < 
           (by omega) hLen hCorrOk hI2 hR2 hMem hDF hs7
         refine ⟨?_, fun p hp => ?_⟩
         · dsimp only [runRAMHandleLoop, runProjStage2Res]
-          simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred,
+          simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inr_loc,
             map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind,
             OracleComp.construct_query_bind, construct_query_bind_spec]
           refine simulateQ_bind_proj12_eq hStepEq fun pr hpr => ?_
@@ -3059,7 +3373,7 @@ private theorem hndlPrefixWrap_factor_loop1 (c : WrapExecCtx Pt)
       · have hBR' := hndlAdvResBounded_unpack_inl hBR
         refine ⟨?_, fun o ho => ?_⟩
         · dsimp only [runRAMStage1Loop, runProjStage1Res]
-          simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred,
+          simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inl_loc,
             OracleComp.construct_query_bind, construct_query_bind_spec, map_bind]
           exact bind_congr fun r => (ih r corr m snap s hm (hBR' r) hk_corr hI1 hR1 hMem hDF hs7).1
         · dsimp only [runRAMStage1Loop] at ho
@@ -3071,7 +3385,7 @@ private theorem hndlPrefixWrap_factor_loop1 (c : WrapExecCtx Pt)
           (by omega) hLen hk_corr hI1 hR1 hMem hDF hs7
         refine ⟨?_, fun o ho => ?_⟩
         · dsimp only [runRAMStage1Loop, runProjStage1Res]
-          simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred,
+          simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inr_loc,
             map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind,
             OracleComp.construct_query_bind, construct_query_bind_spec]
           refine simulateQ_bind_proj12_eq hStepEq fun pr hpr => ?_
@@ -3372,17 +3686,19 @@ private theorem hndlPrefixWrap_proj_coup_loop2 (cb : WrapBundleCtx Pt)
       rcases q with u | gq
       · have hBR' := hndlAdvResBounded_unpack_inl hBR
         rw [runFuel_query_bind_inl_loc]; dsimp only [runProjStage2Res]
-        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred, construct_query_bind_spec, OptionT.lift_bind]
+        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inl_loc, construct_query_bind_spec, OptionT.lift_bind]
         have hU : Coup (· = ·) (OptionT.lift (cb.evM (.inl u)))
             (OptionT.lift (simulateQ (resSess cb.ℓ)
               ((reSampI (e2eSessionTargetIface cb.ℓ Pt) (e2eSessionReSampFn cb.ℓ Pt cb.w cb.ctx.hw0)).fwdU u))) := by
-          dsimp only [WrapBundleCtx.evM, evalMPrimHonest, restrictAnsPred, reSampI, e2eSessionTargetIface]
+          rw [evalMPrimHonest_inl]
+          dsimp only [reSampI, e2eSessionTargetIface]
+          rw [simulateQ_query_loc, restrictAnsPred_inl_loc]
           exact Coup.refl _
         exact hU.bind fun v₁ v₂ hv => by subst hv; exact ih v₁ corr m snap s hm (hBR' v₁) hI2 hR2 hMem
       · obtain ⟨hPos, hLen, _, hBR'⟩ := hndlAdvResBounded_unpack_inr hBR
         obtain ⟨m', rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
         rw [runFuel_query_bind_inr_succ_loc]; dsimp only [runProjStage2Res]
-        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred,
+        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inr_loc,
           map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind, construct_query_bind_spec, OptionT.lift_bind]
         by_cases hRev : gq = .inl (.inl .revealDhSecrets)
         · subst hRev; simp only [isRevealDhSecretsQ_revDh, ↓reduceIte]
@@ -3539,10 +3855,10 @@ private theorem hndlPrefixWrap_proj_coup_loop1 (cb : WrapBundleCtx Pt)
       rcases q with u | gq
       · have hBR' := hndlAdvResBounded_unpack_inl hBR
         dsimp only [runProjStage1Res, TwoStageCostedReduction.run1]
-        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred, bind_assoc,
+        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inl_loc, bind_assoc,
           OracleComp.construct_query_bind, construct_query_bind_spec, OptionT.lift_bind]
         have hU : Coup (· = ·) (OptionT.lift (cb.evM (.inl u))) (OptionT.lift (resSess cb.ℓ (.inl u))) := by
-          dsimp only [WrapBundleCtx.evM, evalMPrimHonest, restrictAnsPred]; exact Coup.refl _
+          rw [evalMPrimHonest_inl, restrictAnsPred_inl_loc]; exact Coup.refl _
         exact hU.bind fun v₁ v₂ hv => by
           subst hv
           exact coup_of_eq_right
@@ -3551,7 +3867,7 @@ private theorem hndlPrefixWrap_proj_coup_loop1 (cb : WrapBundleCtx Pt)
       · obtain ⟨hPos, hLen, _, hBR'⟩ := hndlAdvResBounded_unpack_inr hBR
         obtain ⟨m', rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
         dsimp only [runProjStage1Res, TwoStageCostedReduction.run1]
-        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred,
+        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsPred_inr_loc,
           map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind,
           OracleComp.construct_query_bind, construct_query_bind_spec, OptionT.lift_bind]
         by_cases hRev : gq = .inl (.inl .revealDhSecrets)

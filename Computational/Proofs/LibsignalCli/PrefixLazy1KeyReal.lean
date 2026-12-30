@@ -724,7 +724,7 @@ private theorem signalPqxdh_pqxdhKeyIndImpl1KeyReal_normSigPkGen
       CryptoVerification.E2E.pqxdhKeyIndImpl1KeyReal S (bhNormSigPkGen P) := by
   have h1 : SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P =
       SignalPqxdh.pqxdhKeyIndImpl1KeyReal S (bhNormSigPkGen P) := by
-    funext q; cases q <;> rfl
+    apply QueryImpl.ext; intro q; cases q <;> rfl
   exact h1.trans (signalPqxdh_pqxdhKeyIndImpl1KeyReal_eq S (bhNormSigPkGen P) rfl)
 
 private theorem bhE2EDrvImplPrefixWith_normSigPkGen
@@ -735,7 +735,7 @@ private theorem bhE2EDrvImplPrefixWith_normSigPkGen
       bhE2EDrvImplPrefixWith (S := S) (ℓ := ℓ) ki (bhNormSigPkGen P) C K qep decT encT mkP := by
   have hOk : bhDrvKiQueryOk (S := S) P = bhDrvKiQueryOk (S := S) (bhNormSigPkGen P) := by
     funext base kq; cases kq <;> rfl
-  funext q
+  apply QueryImpl.ext; intro q
   unfold bhE2EDrvImplPrefixWith bhE2EDrvImplGenWith
   simp only [hOk]
 

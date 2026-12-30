@@ -10,14 +10,12 @@ limitations under the License.
 module
 
 public import Arm64
-public import ProofLib
-public import ProofLib.ABI.V2
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendPlacement -- proof-setup: allow-public-import
-import ProofLib.IPM
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol2a1
 
 /-! # `libsignal_cli_ratchet` `RawVecInner` (`Cli.SpqrSendRawVec`) — [LibsignalBinary](../../../README.md) -/
@@ -31,10 +29,11 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendRawVec
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails
-  emp ptsTo ptsToU64 ptsToUninit Reaches
+  AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs StackBelow
+  CalleeSavedPreserved regsOwn emp ptsTo ptsToU64 ptsToUninit Reaches
   sepExists_intro pure_sepConj_intro_left sepExists_elim pure_sepConj_elim_left
   sepExists_mono sepExists_sepConj_left sepExists_sepConj_right
+  sepConj_mono_right sepConj_mono_left
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -86,9 +85,10 @@ theorem pack_rustVecU8CapOwn {block : BitVec 64 → Nat → SepProp}
       (if cap = 0 then emp
        else ptsTo bufPtr .full bs ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap)) ⊢
       RustVecU8CapOwn block ptr .full cap bs := by
-  iStart as [h0 [h1 [h2 htail]]]
-  dsimp only [RustVecU8CapOwn]
-  iExists bufPtr; simp only [↓reduceIte]; iFrame!
+  unfold RustVecU8CapOwn
+  refine Entails.trans ?_ (sepExists_intro _ bufPtr)
+  simp only [↓reduceIte]
+  exact pure_sepConj_intro_left hp Entails.rfl
 
 /-- Combined allocator sub-stack budget covering both fresh `malloc` and `realloc`. -/
 @[expose] def ratchetRawVecSubStackNeed {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -133,6 +133,13 @@ private theorem reaches_open_vec_pre {onExit : ProcessOutcome → Prop} {pc : Bi
       sepExists_sepConj_right, sepExists_sepConj_right]
   exact sepExists_mono fun p => by sep_perm
 
+private theorem abiPost_mono {rb : MachineRegs} {cap : Nat} {P Q : MachineRegs → SepProp}
+    (h : ∀ rb', P rb' ⊢ Q rb') (pc' : BitVec 64) :
+    (⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ P rb') ⊢
+    (⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ Q rb') :=
+  sepConj_mono_right _ (sepExists_mono fun rb' =>
+    sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (h rb'))))
+
 /-- Unified `Vec<u8>`-header `AbiCallOk` for `ratchetDoReserveAtom` (`oldCap = 0` or `1 ≤ oldCap`). -/
 theorem ratchet_do_reserve_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64)
@@ -167,18 +174,28 @@ theorem ratchet_do_reserve_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       dsimp only [specDoReserveFreshU8Spec, AtomSep.AbiSpec.frame] at hneed ⊢
       have : m.mallocStackNeed ≤ ratchetRawVecSubStackNeed m := Nat.le_max_left _ _; omega)
     refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hrun)
-    · iStart as [h1 [h2 [h3 [[hcap [hptr [hlen hemp]]] hheap]]]]
-      dsimp only [specDoReserveFreshU8Spec, AtomSep.AbiSpec.frame]
-      iFrame!; exact ⟨hx0, by omega, hcapMax, hcost.1, hcost.2⟩
-    · intro pc'; dsimp only [specDoReserveFreshU8Spec, AtomSep.AbiSpec.frame]
-      iStart as [%hpc ⟨%rb', [%hcs [hr [hs [hpost hlen]]]]⟩]
-      iDestruct hpost as ⟨%newPtr, [%hnp [hcap [hptr [hun [hblk hheap]]]]]⟩
-      iSplit; · exact hpc
-      iExists rb'; iSplit; · exact hcs
-      dsimp only [RustVecU8CapOwn, ratchetGrowPhysAfter, ratchetGrowSlotsAfter]
+    · dsimp only [specDoReserveFreshU8Spec, AtomSep.AbiSpec.frame]
+      simp only [List.length_nil, ↓reduceIte]
+      have hp : rb.x0 = selfPtr ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧
+          rawVecGrowCap 0 (rb.x1.toNat + rb.x2.toNat) ≤ MAX_MALLOC_REQ ∧
+          mallocPhysCost (rawVecGrowCap 0 (rb.x1.toNat + rb.x2.toNat)) ≤ physAvail ∧
+          mallocSlotsCost (rawVecGrowCap 0 (rb.x1.toNat + rb.x2.toNat)) ≤ slotsAvail :=
+        ⟨hx0, by omega, hcapMax, hcost.1, hcost.2⟩
+      exact Entails.trans (pure_sepConj_intro_left hp Entails.rfl) (by sep_frame)
+    · intro pc'
+      refine abiPost_mono (fun _ => ?_) pc'
+      dsimp only [specDoReserveFreshU8Spec, AtomSep.AbiSpec.frame,
+        RustVecU8CapOwn, ratchetGrowPhysAfter, ratchetGrowSlotsAfter]
+      rw [sepExists_sepConj_left]
+      refine sepExists_elim fun newPtr => ?_
+      rw [AtomSep.sepConj_assoc]
+      refine pure_sepConj_elim_left fun hnp => ?_
+      rw [sepExists_sepConj_left]
+      refine Entails.trans ?_ (sepExists_intro _ newPtr)
       simp only [↓reduceIte, hne0, List.length_nil, Nat.sub_zero, BitVec.add_zero]
-      iFrame; iExists newPtr; iSplit; · exact ⟨hself24, Nat.zero_le _, hlt63, hnp.1, hnp.2.2.2⟩
-      rw [AtomSep.ptsTo_nil newPtr .full]; iFrame!
+      rw [AtomSep.ptsTo_nil newPtr .full]
+      conv_rhs => rw [AtomSep.sepConj_assoc]
+      exact pure_sepConj_intro_left ⟨hself24, Nat.zero_le _, hlt63, hnp.1, hnp.2.2.2⟩ (by sep_frame)
   · simp only [hc, ↓reduceIte] at hcost
     have hdr := AbiCallOk.frame (ptsToU64 (selfPtr + 16#64) .full (BitVec.ofNat 64 bs.length))
       (ratchet_dr_grow_ok m selfPtr oldPtr oldCap bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed)
@@ -189,18 +206,27 @@ theorem ratchet_do_reserve_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       dsimp only [specDoReserveGrowU8Spec, AtomSep.AbiSpec.frame] at hneed ⊢
       have : Nat.max 64 m.reallocStackNeed ≤ ratchetRawVecSubStackNeed m := Nat.le_max_right _ _; omega)
     refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hrun)
-    · simp only [hc, ↓reduceIte]
-      iStart as [h1 [h2 [h3 [[hcap [hptr [hlen [hobs [hou hoblk]]]]] hheap]]]]
-      dsimp only [specDoReserveGrowU8Spec, AtomSep.AbiSpec.frame]
-      iFrame!; exact ⟨hx0, by omega, by omega, holdNe, hbsOld, hcapMax, hcost.1, hcost.2⟩
-    · intro pc'; dsimp only [specDoReserveGrowU8Spec, AtomSep.AbiSpec.frame]
-      iStart as [%hpc ⟨%rb', [%hcs [hr [hs [hpost hlen]]]]⟩]
-      iDestruct hpost as ⟨%newPtr, [%hnp [hcap [hptr [hnbs [hun [hblk hheap]]]]]]⟩
-      iSplit; · exact hpc
-      iExists rb'; iSplit; · exact hcs
-      dsimp only [RustVecU8CapOwn, ratchetGrowPhysAfter, ratchetGrowSlotsAfter]
+    · dsimp only [specDoReserveGrowU8Spec, AtomSep.AbiSpec.frame]
+      simp only [hc, ↓reduceIte]
+      have hp : rb.x0 = selfPtr ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧
+          1 ≤ oldCap ∧ oldPtr ≠ 0#64 ∧ bs.length ≤ oldCap ∧
+          rawVecGrowCap oldCap (rb.x1.toNat + rb.x2.toNat) ≤ MAX_MALLOC_REQ ∧
+          reallocPhysCost (rawVecGrowCap oldCap (rb.x1.toNat + rb.x2.toNat)) ≤ physAvail ∧
+          reallocSlotsCost (rawVecGrowCap oldCap (rb.x1.toNat + rb.x2.toNat)) ≤ slotsAvail :=
+        ⟨hx0, by omega, by omega, holdNe, hbsOld, hcapMax, hcost.1, hcost.2⟩
+      exact Entails.trans (pure_sepConj_intro_left hp Entails.rfl) (by sep_frame)
+    · intro pc'
+      refine abiPost_mono (fun _ => ?_) pc'
+      dsimp only [specDoReserveGrowU8Spec, AtomSep.AbiSpec.frame,
+        RustVecU8CapOwn, ratchetGrowPhysAfter, ratchetGrowSlotsAfter]
+      rw [sepExists_sepConj_left]
+      refine sepExists_elim fun newPtr => ?_
+      rw [AtomSep.sepConj_assoc]
+      refine pure_sepConj_elim_left fun hnp => ?_
+      rw [sepExists_sepConj_left]
+      refine Entails.trans ?_ (sepExists_intro _ newPtr)
       simp only [hc, hne0, ↓reduceIte]
-      iFrame; iExists newPtr; iSplit; · exact ⟨hself24, hbsNew, hlt63, hnp.1, hnp.2.2.2⟩
-      iFrame!
+      conv_rhs => rw [AtomSep.sepConj_assoc]
+      exact pure_sepConj_intro_left ⟨hself24, hbsNew, hlt63, hnp.1, hnp.2.2.2⟩ (by sep_frame)
 
 end LibsignalBinary.Proofs.Cli.SpqrSendRawVec

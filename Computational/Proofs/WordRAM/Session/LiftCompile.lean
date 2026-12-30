@@ -54,13 +54,14 @@ open OracleComp OracleSpec
 /-- `wireBridge I` packaged as a trusted-shape `TargetWireBridge`. -/
 @[expose] def wireBridgeT {S : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S T) :
     TargetWireBridge (wireSpec I) T where
-  fwdUnif := I.fwdU
-  fwdChal := fun gx =>
+  fwdUnif := QueryImpl.mk I.fwdU
+  fwdChal := QueryImpl.mk fun gx =>
     I.dec gx.1 gx.2 <$> (liftM (T.query (I.enc gx.1 gx.2)) : OracleComp T _)
 
 theorem wireBridgeT_toQueryImpl {S : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S T) :
     (wireBridgeT I).toQueryImpl = wireBridge I := by
-  funext t
+  apply QueryImpl.ext
+  intro t
   rcases t with _ | ⟨_, _⟩ <;> rfl
 
 /-- The compiler's internal `ramTime` is below the trusted `RAMBound.ramTime`. -/

@@ -14,7 +14,7 @@ public import Computational.Proofs.WordRAM.Session.Fig8SimBridge  -- proof-setup
 import Computational.Proofs.WordRAM.Session.SessKitSOK
 import Computational.Proofs.WordRAM.Session.Fig8AstOps
 import Computational.Proofs.LibsignalCli.HeadlineSession
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Adapter wrapper & `Fig8SimPkg` constructors for `challSim` (#40) & `privRedB` (#41) (`ChallSimAdapters`)

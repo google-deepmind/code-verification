@@ -402,6 +402,13 @@ private theorem avlSearchAndInsert_generic {ι : Type} {T : OracleSpec ι} {I : 
         (fun b hb a ha => by rw [List.mem_singleton.mp hb]; exact hRlt a ha)
       exact ⟨h', lCtx, rCtx, hDecomp, hLtL, by simpa using hTree'⟩
 
+private theorem atomicPureOp_eval_bytesLtOp (m n : ℕ+) (x : (B m).denote × (B n).denote) :
+    AtomicPureOp.eval 0 Empty (.bytesLtOp m n) x =
+      CryptoVerification.LibsignalSpqrV1.bytesLt x.1 x.2 := rfl
+
+private theorem atomicPureOp_eval_bytesEq (m n : ℕ+) (x : (B m).denote × (B n).denote) :
+    AtomicPureOp.eval 0 Empty (.bytesEq m n) x = (x.1 == x.2) := rfl
+
 /-- `avlSearchB192C` is pure and agrees with `entries.find?` under `AvlB192Valid`, and on a miss
     `avlInsertAtPathC` preserves `AvlB192Valid` when `entries.length + 1 ≤ cap`. -/
 theorem avlSearchInsertB192_spec {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
@@ -435,7 +442,8 @@ theorem avlSearchInsertB192_spec {ι : Type} {T : OracleSpec ι} {I : Iface pqAt
   refine ⟨res.2, ?_, fun hMiss hLen1 val => ?_⟩
   · have hEval : (avlSearchB192C (I := I) cap tblE keyE).eval ρ = pure res := by
       simp only [avlSearchB192C, Comp.eval, Expr.eval, pure_bind, hKey, Expr.v0, Expr.v1, Expr.v2,
-        Env.get, avlRootE, avlShapeE, avlKvE, aop, pqAtomicOps, atomicPureOps, AtomicPureOp.eval]
+        Env.get, avlRootE, avlShapeE, avlKvE, aop, pqAtomicOps, atomicPureOps,
+        atomicPureOp_eval_bytesLtOp, atomicPureOp_eval_bytesEq]
       have hBody : (fun a : ℕ × (ℕ × List (ℕ × Bool)) =>
           (if decide (a.1 =
             0) then (pure a : OracleComp T _) else pure (if CryptoVerification.LibsignalSpqrV1.bytesLt keyB
@@ -495,7 +503,8 @@ theorem avlSearchInsertPair32_spec {ι : Type} {T : OracleSpec ι} {I : Iface pq
   refine ⟨res.2, ?_, fun hMiss hLen1 val => ?_⟩
   · have hEval : (avlSearchPair32C (I := I) cap tblE keyE).eval ρ = pure res := by
       simp only [avlSearchPair32C, Comp.eval, Expr.eval, pure_bind, hKey, orBoolE, Expr.v0, Expr.v1,
-        Expr.v2, Env.get, avlRootE, avlShapeE, avlKvE, aop, pqAtomicOps, atomicPureOps, AtomicPureOp.eval]
+        Expr.v2, Env.get, avlRootE, avlShapeE, avlKvE, aop, pqAtomicOps, atomicPureOps,
+        atomicPureOp_eval_bytesLtOp, atomicPureOp_eval_bytesEq]
       have hBody : (fun a : ℕ × (ℕ × List (ℕ × Bool)) =>
           (if decide (a.1 = 0) then (pure a : OracleComp T _)
            else pure (if (if CryptoVerification.LibsignalSpqrV1.bytesLt keyP.1 ((tblE.eval ρ).2.2.1 a.1).1.1 then true

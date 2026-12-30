@@ -1378,7 +1378,7 @@ private theorem l2_oracleLeaf_close {ιW : Type} (W_leaf : OracleSpec.{0, 0} ιW
   let P_args : SessPrimArgs ℓ Pt := ⟨sP.C, sP.K, sP.Dh, sP.encPt, sP.encT, sP.decT, sP.lam⟩
   have hPrimShort := sessPrimImpl_shortAnsAt ℓ Pt hPtLe sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam
   have hSimAdvEq : simSessAdv ℓ Pt sP W_leaf = simPrimAdv P_args.impl W_leaf := by
-    funext q'; rcases q' with u | (pq | wq) <;> rfl
+    apply QueryImpl.ext; intro q'; rcases q' with u | (pq | wq) <;> rfl
   obtain ⟨G_ctx, g, T_linked, D_linked, q_chal, q_prim, hq_le, hT_le, hQ_le, hD_le,
       hQChal, hQPrim, hTgt, hEqG, hLeafEq⟩ := hWit
   let B_ram := simulateQ (simSessAdv ℓ Pt sP W_leaf) (g ())
@@ -1409,7 +1409,7 @@ private theorem l2_coinLeaf_close
   let P_args : SessPrimArgs ℓ Pt := ⟨sP.C, sP.K, sP.Dh, sP.encPt, sP.encT, sP.decT, sP.lam⟩
   have hPrimShort := sessPrimImpl_shortAnsAt ℓ Pt hPtLe sP.C sP.K sP.Dh sP.encPt sP.encT sP.decT sP.lam
   have hSimCoinEq : simSessCoin ℓ Pt sP = simPrimCoin P_args.impl := by
-    funext q'; rcases q' with u | pq <;> rfl
+    apply QueryImpl.ext; intro q'; rcases q' with u | pq <;> rfl
   obtain ⟨G_ctx, g, T_linked, D_linked, q_prim, hT_le, hQ_le, hD_le,
       hQPrim, hTgt, hEqG, hLeafEq⟩ := hWit
   let B_ram : PRGAdversary (BitVec 256 × BitVec 256) := fun rc => simulateQ (simSessCoin ℓ Pt sP) (g rc)

@@ -910,7 +910,7 @@ theorem lWire_handle_cost {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
       have hb0 : ReductionDsl.bits 0 ≤ 2 := by decide
       have hb1 : ReductionDsl.bits 1 ≤ 2 := by decide
       have hb2 : ReductionDsl.bits 2 ≤ 2 := by decide
-      try rw [hpk]
+      rw [hpk]
       omega
     have hpos : ∀ o : (atomicFsOps ℓ Pt C encT).Op, 1 ≤ (atomicFsOps ℓ Pt C encT).cost o := by
       rintro (o | o | o)
@@ -1056,9 +1056,9 @@ theorem bytesLit66_opX_le {Pt : Type} [BitCodec Pt] {ℓ w : ℕ} (hw64 : 64 ≤
   (fsEMF0_opX_le (Pt := Pt) (ℓ := ℓ) hw64 C encT (.bytesLit 66 bs) (by
       change decide (bs.length ≤ Computational.Proofs.WordRAM.Compile.CompMFTable.compLitK) = true
       rw [hbs]; decide) ()).trans (by
-    simp only [compSz, ReductionDsl.Ops.ioW, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io,
-      PNat.val_ofNat, hbs]; omega)
+    dsimp only [compSz, ReductionDsl.Ops.ioW, ReductionDsl.AtomicPureOp.cost,
+      ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io]
+    simp only [PNat.val_ofNat, hbs]; omega)
 
 theorem u8Lit_opX_le {Pt : Type} [BitCodec Pt] {ℓ w : ℕ} (hw64 : 64 ≤ w)
     (C : Crypto) (encT : Pt → PublicKey) (b : BitVec 8) :
@@ -1082,9 +1082,9 @@ theorem pbytesLit32_opX_le {Pt : Type} [BitCodec Pt] {ℓ w : ℕ} (hw64 : 64 �
   (fsEMF0_opX_le (Pt := Pt) (ℓ := ℓ) hw64 C encT (.pbytesLit 32 bs) (by
       change decide (bs.length ≤ Computational.Proofs.WordRAM.Compile.CompMFTable.compLitK) = true
       rw [hbs]; decide) ()).trans (by
-    simp only [compSz, ReductionDsl.Ops.ioW, ReductionDsl.AtomicPureOp.cost,
-      ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io,
-      PNat.val_ofNat, hbs]; omega)
+    dsimp only [compSz, ReductionDsl.Ops.ioW, ReductionDsl.AtomicPureOp.cost,
+      ReductionDsl.AtomicPureOp.eval, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io]
+    simp only [PNat.val_ofNat, hbs]; omega)
 
 theorem pkOfPbytes_opX_le {Pt : Type} [BitCodec Pt] {ℓ w : ℕ} (hw64 : 64 ≤ w)
     (C : Crypto) (encT : Pt → PublicKey) (bs : List UInt8) (hbs : bs.length = 32) :

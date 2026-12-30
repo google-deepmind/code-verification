@@ -728,7 +728,7 @@ def Iface.withSamp {ι : Type} {T : OracleSpec ι} (I : Iface S T) (X : Samplers
 /-- Lifts a coin-only `ProbComp` into `OracleComp T` by forwarding coin draws via `I.fwdU`. -/
 def Iface.liftP {ι : Type} {T : OracleSpec ι} (I : Iface S T) {α : Type} (p : ProbComp α) :
     OracleComp T α :=
-  simulateQ (fun n => I.fwdU n : QueryImpl unifSpec (OracleComp T)) p
+  simulateQ (QueryImpl.mk (fun n => I.fwdU n) : QueryImpl unifSpec (OracleComp T)) p
 
 variable {ι : Type} {T : OracleSpec ι} {I : Iface S T}
 
@@ -911,7 +911,7 @@ variable {κ : Type} {G : OracleSpec κ} {C : GameCodec S G}
 /-- Simulates `unifSpec + G` in state `σ` by forwarding coins via `I.fwdU` and answering
 `G`-queries with `h` (in context `[σ, C.Q]`). -/
 def handlerImpl {σ : Ty S} (h : Comp O I [σ, C.Q] (.prod C.R σ)) :
-    QueryImpl (unifSpec + G) (StateT σ.denote (OracleComp T)) := fun q => match q with
+    QueryImpl (unifSpec + G) (StateT σ.denote (OracleComp T)) := QueryImpl.mk fun q => match q with
   | .inl n => StateT.lift (I.fwdU n)
   | .inr t => StateT.mk fun s => do
     let p ← h.eval (.cons s (.cons (C.qenc t) .nil))

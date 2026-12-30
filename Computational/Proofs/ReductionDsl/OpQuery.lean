@@ -236,7 +236,7 @@ structure TEmbed {ι ι' : Type} (T : OracleSpec ι) (T' : OracleSpec ι') where
 /-- Implementation of `T` in `OracleComp T'` through `E`. -/
 @[expose] def TEmbed.impl {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
     (E : TEmbed T T') : QueryImpl T (OracleComp T') :=
-  fun i => E.cast i <$> (liftM (T'.query (E.emb i)) : OracleComp T' _)
+  QueryImpl.mk fun i => E.cast i <$> (liftM (T'.query (E.emb i)) : OracleComp T' _)
 
 /-- Canonical embedding of `T` as the right summand of `P + T`. -/
 @[expose] def TEmbed.inr {ιP ι : Type} (P : OracleSpec ιP) (T : OracleSpec ι) :
@@ -562,7 +562,8 @@ variable {I E tbl stbl} {ans : QueryImpl T' (OracleComp T)}
 
 theorem AnsOK.compose_impl (hA : AnsOK I E tbl stbl ans) :
     (ans ∘ₛ E.impl) = QueryImpl.id' T := by
-  funext i; simpa [QueryImpl.apply_compose, TEmbed.impl, QueryImpl.id'_apply] using hA.emb i
+  apply QueryImpl.ext; intro i
+  simpa [QueryImpl.apply_compose, TEmbed.impl, QueryImpl.id'_apply] using hA.emb i
 
 theorem AnsOK.simulateQ_embed (hA : AnsOK I E tbl stbl ans) {α : Type} (oa : OracleComp T α) :
     simulateQ ans (simulateQ E.impl oa) = oa := by
@@ -571,7 +572,7 @@ theorem AnsOK.simulateQ_embed (hA : AnsOK I E tbl stbl ans) {α : Type} (oa : Or
 theorem AnsOK.simulateQ_liftP (hA : AnsOK I E tbl stbl ans) {α : Type} (p : ProbComp α) :
     simulateQ ans ((withOpQ I E tbl stbl).liftP p) = I.liftP p := by
   simp only [Iface.liftP]; rw [← QueryImpl.simulateQ_compose]
-  congr 1; funext n; exact hA.simulateQ_embed _
+  congr 1; apply QueryImpl.ext; intro n; exact hA.simulateQ_embed _
 
 theorem sim_guardQ {Γ : List (Ty S)} {t : Ty S} {e : Expr O Γ t}
     {c : Comp O (withOpQ I E tbl stbl) Γ t} {ρ : Env Γ}

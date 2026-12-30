@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import BugInjection.Framework.ComputationalDisproof
@@ -271,7 +271,7 @@ theorem syn_recv_binaryRefinementRefuted_set
       let fs0 := initFsState (cliProcessInputs synRecvInp)
       let cmd := Cmd.recv (partyAddress .B)
       let hops := mkSynHops evalTry persistMut
-      cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries
+      cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree
         (keyToBytes32 synRc) (wireWhisper :: synSm.serialized) ∧
       cliExecEval (cliRunEval hops) cmd fs0
         (keyToBytes32 synRc) (wireWhisper :: synSm.serialized) ≠
@@ -447,7 +447,7 @@ theorem syn_recv_binaryRefinementRefuted
       let fs0 := initFsState (cliProcessInputs synRecvInp)
       let cmd := Cmd.recv (partyAddress .B)
       let hops := mkSynHops evalTry persistMut
-      cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries
+      cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree
         (keyToBytes32 synRc) (wireWhisper :: synSm.serialized) ∧
       cliExecEval (cliRunEval hops) cmd fs0
         (keyToBytes32 synRc) (wireWhisper :: synSm.serialized) ≠

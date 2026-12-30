@@ -10,17 +10,14 @@ limitations under the License.
 module
 
 public import Computational.Proofs.LibsignalCli.CliPqAdapterRemoteIdInv -- proof-setup: allow-public-import
-import Computational.Proofs.E2E.BhAdapterIjHelpersV1Core
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement.Simulation
+import Computational.Proofs.E2E.BhAdapterIjHelpersV1Core
+import Computational.Proofs.LibsignalCli.CliPqBadKemBound
 import Computational.Proofs.LibsignalCli.CliPqHandshakeStepCore
-import Computational.Proofs.ReductionDsl.SM.GameCosted
-import Computational.Proofs.ReductionDsl.Soundness
-import Computational.Proofs.SpecLemmas.Session.StatementComposed
-import Computational.Proofs.SpqrV1Sync.SendTotalExtras
-import LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec
-import LibsignalBinary.UntrustedSpecs.SignalSession.PqClosure
-import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.LibsignalCli.Entry.CliPqSessionCap
+import Computational.Proofs.SpqrV1Sync.SendTotalExtras
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqClosure
+import LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec
 
 /-!
 # SM adapter step coupling: corrupt, send, challenge, and Alice deliver/inject
@@ -32,21 +29,51 @@ corruption, transmit, challenge, and Alice deliver/inject queries.
 public section
 
 set_option autoImplicit false
-set_option linter.constructorNameAsVariable false
-set_option linter.unusedSimpArgs false
-
-open scoped ENNReal BigOperators
-open ReductionDsl OracleComp OracleSpec MeasureTheory
 
 namespace CryptoVerification.E2E
 
-open CryptoGames CryptoGames.Lazy CryptoGames.LibsignalSM Ratchet LibsignalInst LibsignalSession
-  CryptoGames.LibsignalSessionApi HMAC HKDF CBC LibsignalAead SM SM.Construction CKA AEADScheme
-  MACScheme WireAEAD FSAEAD CryptoGames.Ratchet.LibsignalSim CryptoGames.FSAEAD.Thm5
-  CryptoVerification.LibsignalProtoCodec CryptoVerification.LibsignalSession
-  CryptoVerification.LibsignalSpqrV1 CryptoVerification.SignalSession
-  CryptoVerification.LibsignalCli.Entry
-open CryptoGames.LibsignalSM.Proofs.Refinement
+open CryptoGames (
+  CBC.blockToBytesLE HMAC.keyToBytes32 Party SM.ConfigR SM.GameState SM.GameState.accept
+  SM.GameState.afterCorr SM.GameState.corrAllowed SM.GameState.delete SM.GameState.epMgmt
+  SM.GameState.inTransit SM.GameState.leak SM.GameState.record SM.GameState.safeCh
+  SM.GameState.safeInj SM.GameState.trivial SM.Pos SM.Record SM.RecvResult SM.challImpl SM.challR
+  SM.configR1 SM.corrR SM.healedBy SM.inWindow SM.noAliceCorrWhileAliceBelowEpoch10
+  SM.noBobSendInEpoch0 SM.oracleImplR SM.partyEnc SM.samIfNec SM.spec SM.transmitImpl SM.transmitR
+  SMSchemeR
+)
+open CryptoGames.CBC (Plain)
+open CryptoGames.Lazy (DEq)
+open CryptoGames.LibsignalSM.Proofs.Refinement (deliverRPure stepR_deliver_eq)
+open CryptoGames.LibsignalSession (
+  Crypto GhostState IdentityKey Mut OutgoingTripleRatchet Params PublicKey SessionState
+  SignalMessage SignalProtocolError aesCbcEncrypt liftE maxReceiverChains serializeContent
+)
+open CryptoGames.LibsignalSessionApi (PreKeySignalMessage)
+open CryptoGames.Ratchet (padOrTruncatePlain)
+open CryptoGames.Ratchet.LibsignalInst (configR1OnCurve ratchetKeyAdmissible)
+open CryptoVerification.E2E.BhAdapterIjHelpersV1 (
+  injectPost injectR_run paramsV1_receive_whisper_props params_receive_nil
+  params_receive_wirePrekey_cons params_receive_wireWhisper_cons
+  ratchetKeyOnCurve_wirePrekey_cons ratchetKeyOnCurve_wireWhisper_cons
+)
+open CryptoVerification.LibsignalCli.Entry (
+  pqLength_le_286196_of_wfPq reachPq_invCli reachPq_validState_cli wfPq_step_r3
+)
+open CryptoVerification.LibsignalProtoCodec (encode encodeBytesField protoSignalCodec)
+open CryptoVerification.LibsignalSpqrV1 (MlKem coinBytes spqrV1SessionUniformCoins)
+open CryptoVerification.LibsignalTripleRatchetRepr (addrBytes)
+open CryptoVerification.SignalSession (
+  CliRun CliSpecPqxdh Inputs PqParty PqStep PqxdhPartyInSpecDomain aligned_send_gen cliPqAfterSpec
+  cliPqAfterSpec_pqObserve_eq cliPqDirRawSpec_encodeRecordX_eq_encodeDir coinBytesVec64
+  coinBytesVec64_toList encodeDir encodeRecordX_isEmpty_eq_false lastResortUses maxPlaintextBytes
+  paramsPqBIds paramsPqBIds_receive_eq paramsPqBIds_send_eq paramsPqIds paramsPqIds_idOfE
+  partyAddress pqInputs pqRecvInputs pqRecvWhisperModel pqSendInputs pqSendModel
+  pqxdhExpectedOutcome pqxdhSessionDecryptModel recv_aligned_and_epochs_gen stdinCapBytes
+)
+open CryptoVerification.SpqrV1Sync.SendTotal (spqrV1Send_msg_len_le)
+open LibsignalBinary.UntrustedSpecs.SignalSession (
+  tryDecryptFromRecord_sessionVersion_remoteIdentity
+)
 
 /-! ## Cleanliness and remote-identity invariants -/
 
@@ -92,27 +119,17 @@ theorem cliAdapterInstRel_mono_q_rem {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (h : CliAdapterInstRel X W q_rem st_cli ds_cli bi d im im_e2e inst ack)
     (hle : q_rem' ≤ q_rem) :
     CliAdapterInstRel X W q_rem' st_cli ds_cli bi d im im_e2e inst ack := by
+  have _ := hle
   refine { h with gs_rel := ?_ }
   have hgs := h.gs_rel
-  cases hbi : bi.gs with
-  | none =>
-    rw [hbi] at hgs
-    exact False.elim hgs
-  | some _ => cases hd : d.gs with
-    | none =>
-      rw [hbi, hd] at hgs
-      exact False.elim hgs
-    | some _ =>
-      rw [hbi, hd] at hgs
-      dsimp only at hgs ⊢
-      refine ⟨hgs.1, ?_⟩
-      split_ifs at hgs ⊢
-      · exact hgs.2
-      · rcases hgs.2 with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
-          h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28⟩
-        exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-          h19, h20, h21, h22, h23, h24, h25, h26, cliPartyActiveInv_mono h27 hle, fun hb =>
-            cliPartyActiveInv_mono (h28 hb) hle⟩
+  rcases hbi : bi.gs with _ | _
+  · simp [hbi] at hgs
+  rcases hd : d.gs with _ | _
+  · simp [hbi, hd] at hgs
+  simp only [hbi, hd] at hgs ⊢
+  refine ⟨hgs.1, ?_⟩
+  split_ifs at hgs ⊢
+  all_goals exact hgs.2
 
 theorem cliAdapterDrvRel_mono_qs_rem {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {X : UnreachedPqxdhPrimitives} {W : PEParams} {b : Bool} {qStart : ℕ} {qs_rem qs_rem' : ℕ → ℕ}
@@ -122,7 +139,8 @@ theorem cliAdapterDrvRel_mono_qs_rem {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (hle : ∀ k, qs_rem' k ≤ qs_rem k) :
     CliAdapterDrvRel S ℓ X W b qStart qs_rem' st_cli ds_cli σ_ad σ_e2e :=
   { hRel with insts_rel := fun i h1 h2 h3 h4 =>
-    let ⟨inst, had, hI⟩ := hRel.insts_rel i h1 h2 h3 h4; ⟨inst, had, cliAdapterInstRel_mono_q_rem hI (hle i)⟩ }
+    let ⟨inst, had, hI⟩ := hRel.insts_rel i h1 h2 h3 h4
+    ⟨inst, had, cliAdapterInstRel_mono_q_rem hI (hle i)⟩ }
 
 theorem cliAdapterDrvRel_decrement_i {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {X : UnreachedPqxdhPrimitives} {W : PEParams} {b : Bool} {qStart : ℕ} {qs_rem : ℕ → ℕ}
@@ -130,7 +148,10 @@ theorem cliAdapterDrvRel_decrement_i {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {σ_ad : CliAdapterState S} {σ_e2e : BHE2EDrvState S ℓ}
     (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e) (i : ℕ) :
     CliAdapterDrvRel S ℓ X W b qStart (Function.update qs_rem i (qs_rem i - 1)) st_cli ds_cli σ_ad σ_e2e :=
-  cliAdapterDrvRel_mono_qs_rem hRel fun k => by by_cases hk : k = i <;> simp [Function.update, hk]
+  cliAdapterDrvRel_mono_qs_rem hRel fun k => by
+    by_cases hk : k = i
+    · simp [Function.update, hk]
+    · simp [Function.update, hk]
 
 theorem cliAdapterKeyIndInv_with_insts {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {P : SignalPqxdh.Primitives} {W : PEParams} {st : SignalPqxdh.KeyIndState S} {ds : ModelDriverState S ℓ}
@@ -184,25 +205,33 @@ theorem cliAdapterDrvRel_update_inst_ad {S : SignalPqxdh.Setup} {ℓ : ℕ}
         List.mem_iff_getElem.mpr ⟨k, by simpa using hk, by simp [List.getElem_set_ne (Ne.symm hki)]⟩, rfl, rfl, rfl⟩
   refine ⟨hRel.b_eq, hRel.st_rel, cliAdapterKeyIndInv_with_insts hRel.ki_inv _ _ hMetaSet,
     hRel.base_e2e_eq, had_base.trans hRel.base_ad_eq, hRel.corrPrins_eq, hRel.revealedSpks_eq, hRel.consumedOpks_eq,
-    hRel.opk_consumed_agree.imp fun _ _ h hne => let ⟨im, him, u, j, opkId, h1, h2, h3, hidx⟩ := h hne
+    hRel.opk_consumed_agree.imp fun _ _ h hne =>
+      let ⟨im, him, u, j, opkId, h1, h2, h3, hidx⟩ := h hne
       let ⟨im₁, him₁, r1, r2, r3⟩ := hMetaSet im him
       ⟨im₁, him₁, u, j, opkId, r1.trans h1, r2.trans h2, r3.trans h3, hidx⟩,
-    by simp [hRel.insts_len_le], by simp [hRel.insts_len_eq], by simp [hRel.meta_cli_len_eq], by simp [hRel.meta_e2e_len_eq],
-    fun k hk => by
-      simp only [List.length_set] at hk
-      have hne : k ≠ i := by
-        have : i < σ_e2e.insts.length := hRel.insts_len_eq ▸ hi_cli
-        omega
-      rw [had1_ne k hne, had2_ne k hne]
-      exact hRel.ad_none_of_ge k hk,
-    fun k h_cli h_e2e h_mb h_me => by
-      simp only [List.length_set] at h_cli h_e2e h_mb h_me
-      by_cases hki : k = i
-      · subst hki
-        exact ⟨inst',
-          had1_eq, by simp only [Function.update_self, had2_eq, List.getElem_set_self]; exact cliAdapterInstRel_with_insts hInst' _ _⟩
-      · obtain ⟨inst_k, had_k, hInst_k⟩ := hRel.insts_rel k h_cli h_e2e h_mb h_me
-        exact ⟨inst_k, (had1_ne k hki).trans had_k, by simp only [Function.update_of_ne hki, had2_ne k hki, List.getElem_set_ne (Ne.symm hki)]; exact cliAdapterInstRel_with_insts hInst_k _ _⟩⟩
+    ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [hRel.insts_len_le]
+  · simp [hRel.insts_len_eq]
+  · simp [hRel.meta_cli_len_eq]
+  · simp [hRel.meta_e2e_len_eq]
+  · intro k hk
+    simp only [List.length_set] at hk
+    have hne : k ≠ i := by
+      have : i < σ_e2e.insts.length := hRel.insts_len_eq ▸ hi_cli
+      omega
+    rw [had1_ne k hne, had2_ne k hne]
+    exact hRel.ad_none_of_ge k hk
+  · intro k h_cli h_e2e h_mb h_me
+    simp only [List.length_set] at h_cli h_e2e h_mb h_me
+    by_cases hki : k = i
+    · subst hki
+      refine ⟨inst', had1_eq, ?_⟩
+      simp only [Function.update_self, had2_eq, List.getElem_set_self]
+      exact cliAdapterInstRel_with_insts hInst' _ _
+    · obtain ⟨inst_k, had_k, hInst_k⟩ := hRel.insts_rel k h_cli h_e2e h_mb h_me
+      refine ⟨inst_k, (had1_ne k hki).trans had_k, ?_⟩
+      simp only [Function.update_of_ne hki, had2_ne k hki, List.getElem_set_ne (Ne.symm hki)]
+      exact cliAdapterInstRel_with_insts hInst_k _ _
 
 /-- Per-instance remote-identity agreement with CLI directory peer keys. -/
 @[expose] def CliAdapterInstRemoteIdInv {S : SignalPqxdh.Setup} {ℓ : ℕ}
@@ -220,7 +249,9 @@ theorem cliAdapterDrvRel_update_inst_ad {S : SignalPqxdh.Setup} {ℓ : ℕ}
 theorem cliAdapterDrvRemoteIdInv_of_cliE2ERemoteIdInv {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {ds_cli : ModelDriverState S ℓ} {σ_e2e : BHE2EDrvState S ℓ} (hE2E : CliE2ERemoteIdInv σ_e2e) :
     CliAdapterDrvRemoteIdInv S ℓ ds_cli σ_e2e :=
-  fun i hi_e2e _ gs_m hgs _ => let h := hE2E σ_e2e.insts[i] (List.getElem_mem hi_e2e) gs_m hgs; ⟨h.1, fun _ => h.2⟩
+  fun i hi_e2e _ gs_m hgs _ =>
+    let h := hE2E σ_e2e.insts[i] (List.getElem_mem hi_e2e) gs_m hgs
+    ⟨h.1, fun _ => h.2⟩
 
 theorem cliAdapterDrvRemoteIdInv_update_inst {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {ds_cli : ModelDriverState S ℓ} {σ_e2e : BHE2EDrvState S ℓ}
@@ -266,9 +297,13 @@ theorem cliAdapterStepCoupledRem_ret {S : SignalPqxdh.Setup} {ℓ : ℕ} {α : T
     (σ_ad' : CliAdapterState S) (σ_e2e' : BHE2EDrvState S ℓ)
     (hRel' : CliAdapterDrvRel S ℓ X W b qStart' qs_rem' st_cli' ds_cli' σ_ad' σ_e2e')
     (hRem' : CliAdapterDrvRemoteIdInv S ℓ ds_cli' σ_e2e') :
-    cliAdapterStepCoupledRem X W b qStart' qs_rem' (pure ((r, ds_cli'), st_cli')) (pure ((r, σ_ad'), σ_e2e')) :=
-  ⟨pure (((r, ds_cli'), st_cli'), ((r, σ_ad'), σ_e2e')), by simp [map_pure]; rfl, by simp [map_pure]; rfl,
-   fun _ _ hmem => by simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem; rcases hmem with ⟨rfl, rfl⟩; exact ⟨rfl, hRel', hRem'⟩⟩
+    cliAdapterStepCoupledRem X W b qStart' qs_rem' (pure ((r, ds_cli'), st_cli')) (pure ((r, σ_ad'), σ_e2e')) := by
+  refine ⟨pure (((r, ds_cli'), st_cli'), ((r, σ_ad'), σ_e2e')), ?_, ?_, fun _ _ hmem => ?_⟩
+  · rw [map_pure]
+  · rw [map_pure]
+  · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+    rcases hmem with ⟨rfl, rfl⟩
+    exact ⟨rfl, hRel', hRem'⟩
 
 theorem cliAdapterStepCoupledRem_bind_pure {S : SignalPqxdh.Setup} {ℓ : ℕ} {α β : Type}
     {X : UnreachedPqxdhPrimitives} {W : PEParams} {b : Bool} {qStart' : ℕ} {qs_rem' : ℕ → ℕ}
@@ -278,48 +313,59 @@ theorem cliAdapterStepCoupledRem_bind_pure {S : SignalPqxdh.Setup} {ℓ : ℕ} {
     (h : ∀ x ∈ support m, (f_cli x).1.1 = (f_ad x).1.1 ∧
       CliAdapterDrvRel S ℓ X W b qStart' qs_rem' (f_cli x).2 (f_cli x).1.2 (f_ad x).1.2 (f_ad x).2 ∧
       CliAdapterDrvRemoteIdInv S ℓ (f_cli x).1.2 (f_ad x).2) :
-    cliAdapterStepCoupledRem X W b qStart' qs_rem' (m >>= fun x => pure (f_cli x)) (m >>= fun x => pure (f_ad x)) :=
-  ⟨(fun x => (f_cli x, f_ad x)) <$> m, by rw [Functor.map_map, map_eq_bind_pure_comp]; rfl,
-   by rw [Functor.map_map, map_eq_bind_pure_comp]; rfl,
-   fun _ _ huv => by simp only [support_map, Set.mem_image, Prod.mk.injEq] at huv; rcases huv with ⟨x, hx, rfl, rfl⟩; exact h x hx⟩
+    cliAdapterStepCoupledRem X W b qStart' qs_rem' (m >>= fun x => pure (f_cli x)) (m >>= fun x => pure (f_ad x)) := by
+  refine ⟨(fun x => (f_cli x, f_ad x)) <$> m, ?_, ?_, fun _ _ huv => ?_⟩
+  · rw [Functor.map_map, map_eq_bind_pure_comp]
+    rfl
+  · rw [Functor.map_map, map_eq_bind_pure_comp]
+    rfl
+  · simp only [support_map, Set.mem_image, Prod.mk.injEq] at huv
+    rcases huv with ⟨x, hx, rfl, rfl⟩
+    exact h x hx
 
-private theorem list_set_getElem_self {α : Type} (xs : List α) (i : ℕ) (hi : i < xs.length) : xs.set i xs[i] = xs :=
-  List.ext_getElem (by simp) fun j _ _ => by by_cases h : j = i <;> simp [List.getElem_set, h]
+/-- Setting a list element at index `i` to its existing value `xs[i]` leaves `xs` unchanged. -/
+theorem list_set_getElem_self_cli {α : Type} (xs : List α) (i : ℕ) (hi : i < xs.length) : xs.set i xs[i] = xs :=
+  List.ext_getElem (by simp) fun j _ _ => by
+    by_cases h : j = i
+    · simp [h]
+    · simp
 
-private theorem bhInst_set_same_gs {S : SignalPqxdh.Setup} {ℓ : ℕ} {bi : ModelDriverInstance S ℓ}
-    {gs : SM.GameState BinState (Plain ℓ) Bytes} (hgs : bi.gs = some gs) : { bi with gs := some gs } = bi := by
-  cases bi
-  dsimp only at hgs ⊢
-  rw [hgs]
-
-private theorem bhModelInst_set_same_gs {S : SignalPqxdh.Setup} {ℓ : ℕ} {d : BHModelInst S ℓ}
-    {gs : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes} (hgs : d.gs = some gs) : { d with gs := some gs } = d := by
-  cases d
-  dsimp only at hgs ⊢
-  rw [hgs]
-
+/-- Writing back an instance's unchanged `gs` and metadata leaves `ModelDriverState` unchanged. -/
 private theorem bhDrvState_set_same_gs {S : SignalPqxdh.Setup} {ℓ : ℕ} (ds : ModelDriverState S ℓ) (i : ℕ)
     (hi : i < ds.bhInsts.length) (hi_m : i < ds.instMeta.length) (gs : SM.GameState BinState (Plain ℓ) Bytes)
     (hgs : ds.bhInsts[i].gs = some gs) :
     { ds with
-      bhInsts := ds.bhInsts.set i { ds.bhInsts[i] with gs := some gs },
+      bhInsts := ds.bhInsts.set i { ds.bhInsts[i] with gs := some gs }
       instMeta := ds.instMeta.set i ds.instMeta[i] } = ds := by
-  rw [bhInst_set_same_gs hgs, list_set_getElem_self ds.bhInsts i hi, list_set_getElem_self ds.instMeta i hi_m]
+  have hbi : { ds.bhInsts[i] with gs := some gs } = ds.bhInsts[i] := by
+    generalize ds.bhInsts[i] = bi at hgs ⊢
+    cases bi
+    dsimp only at hgs ⊢
+    rw [hgs]
+  rw [hbi, list_set_getElem_self_cli ds.bhInsts i hi, list_set_getElem_self_cli ds.instMeta i hi_m]
 
+/-- Writing back an instance's unchanged `gs` and metadata leaves `BHE2EDrvState` unchanged. -/
 private theorem bhE2EDrvState_set_same_gs {S : SignalPqxdh.Setup} {ℓ : ℕ} (σ : BHE2EDrvState S ℓ) (i : ℕ)
     (hi : i < σ.insts.length) (hi_m : i < σ.instMeta.length) (gs : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes)
     (hgs : σ.insts[i].gs = some gs) :
     { σ with
-      insts := σ.insts.set i { σ.insts[i] with gs := some gs },
+      insts := σ.insts.set i { σ.insts[i] with gs := some gs }
       instMeta := σ.instMeta.set i σ.instMeta[i] } = σ := by
-  rw [bhModelInst_set_same_gs hgs, list_set_getElem_self σ.insts i hi, list_set_getElem_self σ.instMeta i hi_m]
+  have hd : { σ.insts[i] with gs := some gs } = σ.insts[i] := by
+    generalize σ.insts[i] = d at hgs ⊢
+    cases d
+    dsimp only at hgs ⊢
+    rw [hgs]
+  rw [hd, list_set_getElem_self_cli σ.insts i hi, list_set_getElem_self_cli σ.instMeta i hi_m]
 
 theorem cliAdapterTrans_any_pos {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {bobAccepted : Bool} {sid : SignalPqxdh.SessionId S} {hdr : SignalPqxdh.HandshakeHdr}
     {trans_cli trans_m : List (SM.Record (Plain ℓ) Bytes)}
     (h : List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) trans_cli trans_m) (f : SM.Pos → Bool) :
     trans_cli.any (fun r => f r.pos) = trans_m.any (fun r => f r.pos) := by
-  induction h with | nil => rfl | cons hrel _ ih => simp only [List.any_cons, hrel.1, ih]
+  induction h with
+  | nil => rfl
+  | cons hrel _ ih => simp only [List.any_cons, hrel.1, ih]
 
 theorem cliAdapterTrans_filter_map_pos {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {bobAccepted : Bool} {sid : SignalPqxdh.SessionId S} {hdr : SignalPqxdh.HandshakeHdr}
@@ -331,7 +377,270 @@ theorem cliAdapterTrans_filter_map_pos {S : SignalPqxdh.Setup} {ℓ : ℕ}
   | nil => rfl
   | cons hrel _ ih =>
     simp only [List.filter_cons, hrel.1]
-    cases f _ <;> simp only [↓reduceIte, Bool.false_eq_true, List.map_cons, hrel.1, ih]
+    cases f _
+    all_goals simp only [↓reduceIte, Bool.false_eq_true, List.map_cons, hrel.1, ih]
+
+/-- Filtering coupled transcripts by `pos` preserves `List.Forall₂ (CliAdapterTransEntryRel ...)`. -/
+theorem cliAdapterTrans_filter_pos {S : SignalPqxdh.Setup} {ℓ : ℕ}
+    {bobAccepted : Bool} {sid : SignalPqxdh.SessionId S} {hdr : SignalPqxdh.HandshakeHdr}
+    {trans_cli trans_m : List (SM.Record (Plain ℓ) Bytes)}
+    (h : List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) trans_cli trans_m) (pos : SM.Pos) :
+    List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr)
+      (trans_cli.filter (·.pos != pos)) (trans_m.filter (·.pos != pos)) := by
+  induction h with
+  | nil => exact .nil
+  | @cons _ r_m _ _ hrel _ ih =>
+    simp only [List.filter_cons, hrel.1]
+    cases r_m.pos != pos
+    · exact ih
+    · exact .cons hrel ih
+
+/-- Every non-empty ciphertext in the model transcript satisfies the CLI wire length cap. -/
+theorem cliAdapterTrans_m_ct_len {S : SignalPqxdh.Setup} {ℓ : ℕ}
+    {bobAccepted : Bool} {sid : SignalPqxdh.SessionId S} {hdr : SignalPqxdh.HandshakeHdr}
+    {trans_cli trans_m : List (SM.Record (Plain ℓ) Bytes)}
+    (h : List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) trans_cli trans_m)
+    (r : SM.Record (Plain ℓ) Bytes) (hr : r ∈ trans_m) (hne : r.ct ≠ []) :
+    r.ct.length ≤ 1_000_300 ∧ r.ct.length + 2048 < 2 ^ 32 := by
+  induction h with
+  | nil => simp at hr
+  | @cons _ _ _ _ hrel _ ih =>
+    rcases List.mem_cons.mp hr with rfl | hr'
+    · exact hrel.2.2.elim (fun ⟨_, h2⟩ => absurd h2 hne) (fun ⟨_, _, _, hlen, _, _⟩ => hlen)
+    · exact ih hr'
+
+/-- No entry in the model transcript begins with the `wireWhisper` tag byte. -/
+theorem cliAdapterTrans_find?_m_ww_none {S : SignalPqxdh.Setup} {ℓ : ℕ}
+    {bobAccepted : Bool} {sid : SignalPqxdh.SessionId S} {hdr : SignalPqxdh.HandshakeHdr}
+    {trans_cli trans_m : List (SM.Record (Plain ℓ) Bytes)}
+    (h : List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) trans_cli trans_m) (p : Party) (rest : Bytes) :
+    trans_m.find? (fun r => r.pos.sender == p && decide (r.ct = wireWhisper :: rest)) = none := by
+  induction h with
+  | nil => rfl
+  | @cons _ r_m _ _ hrel _ ih =>
+    have hp : (r_m.pos.sender == p && decide (r_m.ct = wireWhisper :: rest)) = false :=
+      hrel.2.2.elim (fun ⟨_, h2⟩ => by simp [h2]) (fun ⟨_, _, hww, _⟩ => by simp [hww rest])
+    simp only [List.find?_cons, hp]
+    exact ih
+
+/-- A wire message whose leading tag byte is not `wirePrekey` fails pre-key decoding. -/
+private theorem bhDecodePreKeyMsgE_head_ne (t : BitVec 8) (xs : Bytes) (ht : t ≠ wirePrekey) :
+    bhDecodePreKeyMsgE (t :: xs) = none := by
+  unfold bhDecodePreKeyMsgE bhDecodePreKeyMsgERaw
+  cases xs
+  all_goals simp [ht]
+
+/-- Setting `win := true` simultaneously on both SM game states preserves `CliAdapterInstRel`. -/
+theorem cliAdapterInstRel_set_win {S : SignalPqxdh.Setup} {ℓ : ℕ}
+    {X : UnreachedPqxdhPrimitives} {W : PEParams} {q_rem : ℕ}
+    {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
+    {bi : ModelDriverInstance S ℓ} {d : BHModelInst S ℓ} {im im_e2e : ModelDriverInstanceMeta S}
+    {inst : BHAdapterInstMeta S} {ack : Bool}
+    (hInstRel : CliAdapterInstRel X W q_rem st_cli ds_cli bi d im im_e2e inst ack)
+    {gs_cli : SM.GameState BinState (Plain ℓ) Bytes} {gs_m : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes}
+    (hgs_cli : bi.gs = some gs_cli) (hgs_m : d.gs = some gs_m) :
+    CliAdapterInstRel X W q_rem st_cli ds_cli { bi with gs := some { gs_cli with win := true } }
+      { d with gs := some { gs_m with win := true } } im im_e2e inst ack :=
+  { hInstRel with
+    handshake_rel := by
+      obtain ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, h4⟩ := hInstRel.handshake_rel
+      refine ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, fun _ _ h5 h6 h7 h8 => ?_⟩
+      cases h5
+      cases h6
+      exact h4 gs_cli gs_m hgs_cli hgs_m h7 h8
+    gs_rel := by
+      have hgs := hInstRel.gs_rel
+      rw [hgs_cli, hgs_m] at hgs
+      rcases hgs with ⟨hb, hrest⟩
+      refine ⟨hb, ?_⟩
+      split_ifs at hrest ⊢
+      · rfl
+      · exact ⟨hrest.1, rfl, hrest.2.2⟩ }
+
+/-- CLI SM scheme for instance `bi` under key-indistinguishability state `st`. -/
+abbrev smCliSch {S : SignalPqxdh.Setup} {ℓ : ℕ} (run : CliRun) (W : PEParams)
+    (st : SignalPqxdh.KeyIndState S) (bi : ModelDriverInstance S ℓ) :=
+  cliPqScheme run W ℓ bi (cliPqSigsOf st bi) bi.stA0 bi.stB0
+
+/-- Model SM scheme for instance `d`. -/
+abbrev smModSch {S : SignalPqxdh.Setup} {ℓ : ℕ} (C : Crypto) (K : MlKem)
+    (d : BHModelInst S ℓ) :=
+  sessionSchemeFixedSpk (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) d.idA d.idB) ℓ d.spkCoins
+
+/-- CLI SM configuration for `CliPqAdapterSmSendCorrA` and `CliPqAdapterSmBobSim`. -/
+abbrev cfgCli (ℓ : ℕ) {Pt : Type} (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :=
+  bhConfigSpkS (Msg := Plain ℓ) decT encT
+
+/-- Model SM configuration for `CliPqAdapterSmSendCorrA` and `CliPqAdapterSmBobSim`. -/
+abbrev cfgMod (ℓ : ℕ) {Pt : Type} (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :=
+  configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT
+
+section ActiveCtx
+variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {X : UnreachedPqxdhPrimitives} {W : PEParams}
+  {b : Bool} {qStart : ℕ} {qs_rem : ℕ → ℕ}
+  {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
+  {σ_ad : CliAdapterState S} {σ_e2e : BHE2EDrvState S ℓ}
+
+/-- Bundled clean active-instance state extracted from `CliAdapterDrvRel` at index `i`,
+shared across `CliPqAdapterSmSendCorrA` and `CliPqAdapterSmBobSim`. -/
+structure CliActiveSmCtx
+    (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e) (i : ℕ) where
+  /-- Instance `i` is clean in the CLI driver state. -/
+  hClean : bhDrvInstClean ds_cli i = true
+  /-- Index `i` is in bounds for `ds_cli.bhInsts`. -/
+  hi_cli : i < ds_cli.bhInsts.length
+  /-- Index `i` is in bounds for `σ_e2e.insts`. -/
+  hi_e2e : i < σ_e2e.insts.length
+  /-- Index `i` is in bounds for `ds_cli.instMeta`. -/
+  hi_mb : i < ds_cli.instMeta.length
+  /-- Index `i` is in bounds for `σ_e2e.instMeta`. -/
+  hi_me : i < σ_e2e.instMeta.length
+  /-- CLI driver instance at index `i`. -/
+  bi : ModelDriverInstance S ℓ
+  /-- E2E model instance at index `i`. -/
+  d : BHModelInst S ℓ
+  /-- CLI instance metadata at index `i`. -/
+  im : ModelDriverInstanceMeta S
+  /-- E2E instance metadata at index `i`. -/
+  im_e2e : ModelDriverInstanceMeta S
+  /-- Definitional equation `bi = ds_cli.bhInsts[i]`. -/
+  hbi_def : bi = ds_cli.bhInsts[i]'hi_cli
+  /-- Definitional equation `d = σ_e2e.insts[i]`. -/
+  hd_def : d = σ_e2e.insts[i]'hi_e2e
+  /-- Definitional equation `im = ds_cli.instMeta[i]`. -/
+  him_def : im = ds_cli.instMeta[i]'hi_mb
+  /-- Definitional equation `im_e2e = σ_e2e.instMeta[i]`. -/
+  hime_def : im_e2e = σ_e2e.instMeta[i]'hi_me
+  /-- Option lookup `ds_cli.bhInsts[i]? = some bi`. -/
+  hbi_opt : ds_cli.bhInsts[i]? = some bi
+  /-- Option lookup `σ_e2e.insts[i]? = some d`. -/
+  hd_opt : σ_e2e.insts[i]? = some d
+  /-- Option lookup `ds_cli.instMeta[i]? = some im`. -/
+  him_opt : ds_cli.instMeta[i]? = some im
+  /-- Option lookup `σ_e2e.instMeta[i]? = some im_e2e`. -/
+  hime_opt : σ_e2e.instMeta[i]? = some im_e2e
+  /-- Adapter per-instance metadata for instance `i`. -/
+  inst : BHAdapterInstMeta S
+  /-- Adapter lookup `σ_ad.1 i = some inst`. -/
+  hinst_ad : σ_ad.1 i = some inst
+  /-- Per-instance coupling invariant at index `i`. -/
+  hInstRel : CliAdapterInstRel X W (qs_rem i) st_cli ds_cli bi d im im_e2e inst (σ_ad.2.1 i)
+  /-- Active CLI SM game state for `bi`. -/
+  gs_cli : SM.GameState BinState (Plain ℓ) Bytes
+  /-- Active model SM game state for `d`. -/
+  gs_m : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes
+  /-- Witness that `bi.gs = some gs_cli`. -/
+  hgs_cli : bi.gs = some gs_cli
+  /-- Witness that `d.gs = some gs_m`. -/
+  hgs_m : d.gs = some gs_m
+  /-- Initiator identity key was not corrupted at Bob accept. -/
+  hCorr : im.ikACorrAtAccept = false
+  /-- Instance `i` is clean in the E2E driver state. -/
+  hClean_e2e : bhE2EDrvInstClean σ_e2e i = true
+  /-- Writing back unchanged `gs_cli` and `im` leaves `ds_cli` unchanged. -/
+  hds_same :
+    { ds_cli with
+      bhInsts := ds_cli.bhInsts.set i { bi with gs := some gs_cli }
+      instMeta := ds_cli.instMeta.set i im } = ds_cli
+  /-- Writing back unchanged `gs_m` and `im_e2e` leaves `σ_e2e` unchanged. -/
+  he2e_same :
+    { σ_e2e with
+      insts := σ_e2e.insts.set i { d with gs := some gs_m }
+      instMeta := σ_e2e.instMeta.set i im_e2e } = σ_e2e
+  /-- Driver coupling relation with instance `i`'s remaining budget decremented by 1. -/
+  hR : CliAdapterDrvRel S ℓ X W b qStart (Function.update qs_rem i (qs_rem i - 1)) st_cli ds_cli σ_ad σ_e2e
+  /-- Challenge bit agrees between `gs_cli` and `gs_m`. -/
+  hb_eq : gs_cli.b = gs_m.b
+  /-- Adapter `bobAccepted` flag agrees with `im.bobAccepted`. -/
+  h_acc : inst.bobAccepted = im.bobAccepted
+  /-- E2E `bobAccepted` flag agrees with `im.bobAccepted`. -/
+  hacc_m : im_e2e.bobAccepted = im.bobAccepted
+  /-- Win flag agrees between `gs_cli` and `gs_m`. -/
+  h_win : gs_cli.win = gs_m.win
+  /-- Per-party epoch counters agree between `gs_cli` and `gs_m`. -/
+  h_ep : gs_cli.epoch = gs_m.epoch
+  /-- Per-party message indices agree between `gs_cli` and `gs_m`. -/
+  h_idx : gs_cli.idx = gs_m.idx
+  /-- Maximum accepted positions agree between `gs_cli` and `gs_m`. -/
+  h_max : gs_cli.maxAcc = gs_m.maxAcc
+  /-- Challenge position lists agree between `gs_cli` and `gs_m`. -/
+  h_ch : gs_cli.chall = gs_m.chall
+  /-- Compromised position lists agree between `gs_cli` and `gs_m`. -/
+  h_comp : gs_cli.comp = gs_m.comp
+  /-- Last leak epoch agrees between `gs_cli` and `gs_m`. -/
+  h_tL : gs_cli.tL = gs_m.tL
+  /-- Leak records agree between `gs_cli` and `gs_m`. -/
+  h_lk : gs_cli.leaks = gs_m.leaks
+  /-- Corruption records agree between `gs_cli` and `gs_m`. -/
+  h_cr : gs_cli.corrs = gs_m.corrs
+  /-- Transcript entries are pairwise related by `CliAdapterTransEntryRel`. -/
+  h_tr : List.Forall₂ (CliAdapterTransEntryRel im.bobAccepted d.sid d.hdr) gs_cli.trans gs_m.trans
+  /-- Alice's `pendingPreKey` flag equals the negation of adapter acknowledgement bit. -/
+  h_ppkA : (gs_m.st .A).session.pendingPreKey = !(σ_ad.2.1 i)
+  /-- Bob's `pendingPreKey` flag is always `false`. -/
+  h_ppkB : (gs_m.st .B).session.pendingPreKey = false
+  /-- Alice's session `localIdentity` equals `d.idA`. -/
+  h_idA : (gs_m.st .A).session.localIdentity = d.idA
+  /-- Model identity `d.idA` matches the handshake header's initiator key. -/
+  hidA_bi : d.idA = bhIdKeyOf bi.hdr.ikAPk
+  /-- Before Bob accepts, the adapter acknowledgement bit is `false`. -/
+  h_ack0 : !im.bobAccepted → σ_ad.2.1 i = false
+  /-- Before Bob accepts, Alice's epoch is at most `1`. -/
+  h_epA0 : !im.bobAccepted → gs_m.epoch .A ≤ 1
+  /-- Before Bob accepts, Bob's epoch is `0`. -/
+  h_epB0 : !im.bobAccepted → gs_m.epoch .B = 0
+  /-- Before Bob accepts, every transcript entry was sent by Alice. -/
+  h_trA0 : !im.bobAccepted → ∀ r ∈ gs_m.trans, r.pos.sender = .A
+  /-- Before Bob accepts, every compromised position has sender Alice. -/
+  h_cpA0 : !im.bobAccepted → ∀ pos ∈ gs_m.comp, pos.sender = .A
+  /-- Before Bob accepts, no leak has occurred (`tL = none`). -/
+  h_tL0 : !im.bobAccepted → gs_m.tL = none
+  /-- After Bob accepts, Bob's ghost epoch is strictly positive. -/
+  h_epB1 : im.bobAccepted → 0 < (gs_m.st .B).epoch
+  /-- Alice's CLI binary state is the projection of her model ghost state. -/
+  h_stA : gs_cli.st .A = bhBinStateOfParty inst (gs_m.st .A)
+  /-- Before Bob accepts, Bob's CLI binary state equals `bi.stB0`. -/
+  h_stB0 : !im.bobAccepted → gs_cli.st .B = bi.stB0
+  /-- After Bob accepts, Bob's CLI binary state is the projection of his model ghost state. -/
+  h_stB1 : im.bobAccepted → gs_cli.st .B = bhBinStateOfParty inst (gs_m.st .B)
+  /-- Alice's model ghost state has party `.A`. -/
+  h_pA : (gs_m.st .A).party = .A
+  /-- Bob's model ghost state has party `.B`. -/
+  h_pB : (gs_m.st .B).party = .B
+  /-- Active CLI party invariant for Alice with remaining budget `qs_rem i`. -/
+  h_actA : CliPartyActiveInv W (cliPqDirA bi) (bhInstExtrasA inst) (gs_m.st .A) (qs_rem i)
+  /-- Active CLI party invariant for Bob after accept with remaining budget `qs_rem i`. -/
+  h_actB : im.bobAccepted →
+    CliPartyActiveInv W (cliPqxdhDirBobAfterAccept bi (cliPqSigsOf st_cli bi))
+      (bhInstExtrasB inst) (gs_m.st .B) (qs_rem i)
+  /-- Alice's CLI state expressed via `binStateOfUnderExtras` and `bhInstExtrasA`. -/
+  hbinA : gs_cli.st .A = binStateOfUnderExtras (fun _ => bhInstExtrasA inst) (gs_m.st .A)
+  /-- Bob's post-accept CLI state expressed via `binStateOfUnderExtras` and `bhInstExtrasB`. -/
+  hbinB : im.bobAccepted = true → gs_cli.st .B = binStateOfUnderExtras (fun _ => bhInstExtrasB inst) (gs_m.st .B)
+  /-- Safe-injection predicate agrees between `gs_cli` and `gs_m`. -/
+  hsafe : gs_cli.safeInj (2 + 1) = gs_m.safeInj (2 + 1)
+  /-- Trivial-injection predicate agrees pointwise between `gs_cli` and `gs_m`. -/
+  htriv_eq : ∀ p t' i', gs_cli.trivial (2 + 1) ⟨p, t', i'⟩ = gs_m.trivial (2 + 1) ⟨p, t', i'⟩
+
+/-- Updates instance `i` in `CliAdapterDrvRel` while keeping `σ_ad` unchanged. -/
+theorem CliActiveSmCtx.updateSameAd
+    {hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e} {i : ℕ}
+    (ctx : CliActiveSmCtx hRel i) (bi' : ModelDriverInstance S ℓ) (d' : BHModelInst S ℓ)
+    (im' im_e2e' : ModelDriverInstanceMeta S)
+    (hInst' : CliAdapterInstRel X W (qs_rem i - 1) st_cli ds_cli bi' d' im' im_e2e' ctx.inst (σ_ad.2.1 i))
+    (hImSame : im'.respPrin = ctx.im.respPrin ∧ im'.respSpkIdx = ctx.im.respSpkIdx ∧
+      im'.instOpkId? = ctx.im.instOpkId? := by exact ⟨rfl, rfl, rfl⟩) :
+    CliAdapterDrvRel S ℓ X W b qStart (Function.update qs_rem i (qs_rem i - 1)) st_cli
+      { ds_cli with
+        bhInsts := ds_cli.bhInsts.set i bi'
+        instMeta := ds_cli.instMeta.set i im' } σ_ad
+      { σ_e2e with
+        insts := σ_e2e.insts.set i d'
+        instMeta := σ_e2e.instMeta.set i im_e2e' } :=
+  cliAdapterDrvRel_update_inst_ad hRel ctx.hi_cli bi' d' im' im_e2e' ctx.inst (σ_ad.2.1 i) rfl ctx.hinst_ad rfl
+    (fun _ _ => rfl) (fun _ _ => rfl) hInst' (ctx.him_def ▸ hImSame)
+
+end ActiveCtx
 
 /-! ## Early-exit and corrupt coupling -/
 
@@ -351,7 +660,7 @@ section AdapterRun
 variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
   (P : SignalPqxdh.Primitives)
   (ki : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp))
-  (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ)
+  (C : Crypto) (K : MlKem) (qep : ℕ)
   (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
 
 theorem cliE2EDrvImplWith_run_sm (i : ℕ)
@@ -376,6 +685,20 @@ private theorem simulateQ_cliE2EDrvImplWith_sm_bind {α : Type} (i : ℕ)
   rw [id_map, cliE2EDrvImplWith_run_sm]
   simp only [bind_assoc, pure_bind]
 
+local macro "close_ad_sm_opt" : tactic => `(tactic| (
+  dsimp [bhShallowAdapterImpl, bhShallowAdapterGameStep, bhShallowQueryTarget, bhShallowWrapWhisper, cliWrapAdapterSend]
+  split
+  · rename_i h
+    simp only [h, simulateQ_pure, StateT.run_pure]
+  · rename_i h
+    simp only [h]
+    rw [simulateQ_cliE2EDrvImplWith_sm_bind]
+    congr 1
+    funext ⟨⟨a, _, b⟩, _⟩
+    cases a
+    all_goals cases b
+    all_goals simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]))
+
 theorem cliComposedAdapterImplWith_cr_run (i : ℕ) (p : Party) (σ_ad : CliAdapterState S) (σ_e2e : BHE2EDrvState S ℓ) :
     (((cliComposedAdapterImplWith P ki C K qep decT encT (.inr ⟨i, .inr p⟩)).run σ_ad).run σ_e2e) =
       match σ_ad.1 i with
@@ -385,14 +708,7 @@ theorem cliComposedAdapterImplWith_cr_run (i : ℕ) (p : Party) (σ_ad : CliAdap
           match sr.2.2 with | none => pure ((none, σ_ad), σ_e2e') | some g => pure ((some (bhBinStateOfParty inst g), σ_ad), σ_e2e') := by
   change (simulateQ (cliE2EDrvImplWith P ki C K qep decT encT) ((bhShallowAdapterImpl S ℓ (BitVec 512) (.inr (.inr ⟨i,
     .inr p⟩))).run σ_ad)).run σ_e2e = _
-  dsimp [bhShallowAdapterImpl, bhShallowAdapterGameStep, bhShallowQueryTarget]
-  rcases σ_ad.1 i with _ | inst
-  · simp only [simulateQ_pure, StateT.run_pure]
-  dsimp only
-  rw [simulateQ_cliE2EDrvImplWith_sm_bind]
-  congr 1
-  funext x
-  rcases x with ⟨⟨_, _, _ | g⟩, _⟩ <;> simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]
+  close_ad_sm_opt
 
 theorem cliComposedAdapterImplWith_tr_run (i : ℕ) (p : Party) (m : Plain ℓ) (r : Option (BitVec 512))
     (σ_ad : CliAdapterState S) (σ_e2e : BHE2EDrvState S ℓ) :
@@ -405,14 +721,7 @@ theorem cliComposedAdapterImplWith_tr_run (i : ℕ) (p : Party) (m : Plain ℓ) 
           match sr.1 with | none => pure ((none, σ_ad), σ_e2e') | some ct => pure ((some (cliWrapAdapterSend inst (σ_ad.2.1 i) p ct), σ_ad), σ_e2e') := by
   change (simulateQ (cliE2EDrvImplWith P ki C K qep decT encT) ((bhShallowAdapterImpl S ℓ (BitVec 512) (.inr (.inr ⟨i,
     .inl (.inl (.inl (.inl (p, m, r))))⟩))).run σ_ad)).run σ_e2e = _
-  dsimp [bhShallowAdapterImpl, bhShallowAdapterGameStep, bhShallowQueryTarget, bhShallowWrapWhisper, cliWrapAdapterSend]
-  rcases σ_ad.1 i with _ | inst
-  · simp only [simulateQ_pure, StateT.run_pure]
-  dsimp only
-  rw [simulateQ_cliE2EDrvImplWith_sm_bind]
-  congr 1
-  funext x
-  rcases x with ⟨⟨_ | ct, _, _⟩, _⟩ <;> simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]
+  close_ad_sm_opt
 
 theorem cliComposedAdapterImplWith_ch_run (i : ℕ) (p : Party) (m0 m1 : Plain ℓ) (r : Option (BitVec 512))
     (σ_ad : CliAdapterState S) (σ_e2e : BHE2EDrvState S ℓ) :
@@ -425,14 +734,7 @@ theorem cliComposedAdapterImplWith_ch_run (i : ℕ) (p : Party) (m0 m1 : Plain �
           match sr.1 with | none => pure ((none, σ_ad), σ_e2e') | some ct => pure ((some (cliWrapAdapterSend inst (σ_ad.2.1 i) p ct), σ_ad), σ_e2e') := by
   change (simulateQ (cliE2EDrvImplWith P ki C K qep decT encT) ((bhShallowAdapterImpl S ℓ (BitVec 512) (.inr (.inr ⟨i,
     .inl (.inl (.inl (.inr (p, m0, m1, r))))⟩))).run σ_ad)).run σ_e2e = _
-  dsimp [bhShallowAdapterImpl, bhShallowAdapterGameStep, bhShallowQueryTarget, bhShallowWrapWhisper, cliWrapAdapterSend]
-  rcases σ_ad.1 i with _ | inst
-  · simp only [simulateQ_pure, StateT.run_pure]
-  dsimp only
-  rw [simulateQ_cliE2EDrvImplWith_sm_bind]
-  congr 1
-  funext x
-  rcases x with ⟨⟨_ | ct, _, _⟩, _⟩ <;> simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]
+  close_ad_sm_opt
 
 theorem cliComposedAdapterImplWith_dl_A_run (i : ℕ) (c : Bytes) (σ_ad : CliAdapterState S) (σ_e2e : BHE2EDrvState S ℓ) :
     (((cliComposedAdapterImplWith P ki C K qep decT encT (.inr ⟨i, .inl (.inl (.inr (.A, c)))⟩)).run σ_ad).run σ_e2e) =
@@ -465,12 +767,6 @@ theorem cliComposedAdapterImplWith_dl_A_run (i : ℕ) (c : Bytes) (σ_ad : CliAd
         rw [simulateQ_cliE2EDrvImplWith_sm_bind]
         congr 1
 
-local macro "simp_ij_ad" : tactic =>
-  `(tactic| simp (config := {failIfUnchanged := false}) only [beq_self_eq_true, ↓reduceIte,
-      Option.map_some, Option.map_none, List.isEmpty_cons, List.isEmpty_nil, Bool.false_eq_true,
-      Bool.and_true, map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind,
-      simulateQ_pure, StateT.run_pure, map_pure])
-
 theorem cliComposedAdapterImplWith_ij_A_run (i : ℕ) (c : Bytes) (σ_ad : CliAdapterState S) (σ_e2e : BHE2EDrvState S ℓ) :
     (((cliComposedAdapterImplWith P ki C K qep decT encT (.inr ⟨i, .inl (.inr (.A, c))⟩)).run σ_ad).run σ_e2e) =
       match (match c with | t :: body => if t == wireWhisper then some body else none | [] => none) with
@@ -492,17 +788,24 @@ theorem cliComposedAdapterImplWith_ij_A_run (i : ℕ) (c : Bytes) (σ_ad : CliAd
   dsimp [bhShallowAdapterImpl, bhShallowAdapterGameStep, bhShallowQueryTarget, bhShallowWrapWhisper,
     bhShallowSplitWhisper, bhShallowParsePreKey, bhShallowAliceUpdate, cliAliceAdapterUpdate]
   rcases c with _ | ⟨t, body⟩
-  · simp_ij_ad
+  · simp only [simulateQ_pure, StateT.run_pure]
   · dsimp only
     cases t == wireWhisper
-    · simp_ij_ad
-    · simp_ij_ad
+    · simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_pure, StateT.run_pure]
+    · simp only [↓reduceIte]
       cases (decide ((t :: body).length ≤ stdinCapBytes) && shortCiphertext (t :: body))
-      · simp_ij_ad
-      · simp_ij_ad
-        rcases bhDecodePreKeyMsgE body with _ | m
-        · rcases body with _ | ⟨b0, bs⟩ <;> (simp_ij_ad; rw [simulateQ_cliE2EDrvImplWith_sm_bind]; congr 1)
-        · simp_ij_ad
+      · simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_pure, StateT.run_pure]
+      · simp only [↓reduceIte]
+        cases bhDecodePreKeyMsgE body with
+        | none =>
+          cases body
+          all_goals
+            simp only [Option.map_none, List.isEmpty_nil, List.isEmpty_cons, Bool.false_eq_true,
+              beq_self_eq_true, ↓reduceIte]
+            rw [simulateQ_cliE2EDrvImplWith_sm_bind]
+            congr 1
+        | some _ =>
+          simp only [Option.map_some]
           rw [simulateQ_cliE2EDrvImplWith_sm_bind]
           congr 1
 
@@ -512,167 +815,50 @@ theorem cliComposedAdapterImplWith_sm_of_stepLocalSm_id_none (i : ℕ)
       bhE2EStepLocalSm C K qep decT encT σ_e2e i sq = pure ((none, none, none), σ_e2e)) :
     (((cliComposedAdapterImplWith P ki C K qep decT encT (.inr ⟨i, q⟩)).run σ_ad).run σ_e2e) =
       pure ((bhSmDefaultWithSpqr q, σ_ad), σ_e2e) := by
-  have hQueryNone : ∀ (sq : (SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain)
+  have hDone : ∀ (sq : (SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain)
       (k : (SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Range sq →
-        OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (Option (SM.RecvResult (Plain ℓ)) ×
-          CliAdapterState S)),
-      (simulateQ (cliE2EDrvImplWith P ki C K qep decT encT) (bhShallowQueryTarget (S := S) (ℓ := ℓ) (PQC :=
-        BitVec 512) (.inr ⟨i, sq⟩) >>= k)).run σ_e2e =
-      (simulateQ (cliE2EDrvImplWith P ki C K qep decT encT) (k (bhUnpackSmResp sq (none, none,
-        none)))).run σ_e2e := fun sq k => by
+        OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
+          (Option (SM.RecvResult (Plain ℓ)) × CliAdapterState S)),
+      k (bhUnpackSmResp sq (none, none, none)) = pure (none, σ_ad) →
+      (simulateQ (cliE2EDrvImplWith P ki C K qep decT encT)
+        (bhShallowQueryTarget (S := S) (ℓ := ℓ) (PQC := BitVec 512) (.inr ⟨i, sq⟩) >>= k)).run σ_e2e =
+        pure ((none, σ_ad), σ_e2e) := fun sq k hk => by
     dsimp only [bhShallowQueryTarget]
     rw [simulateQ_cliE2EDrvImplWith_sm_bind, hStep _, pure_bind]
+    dsimp only
+    rw [hk, simulateQ_pure, StateT.run_pure]
   rcases q with (((⟨p, m, r⟩ | ⟨p, m0, m1, r⟩) | ⟨_ | _, c⟩) | ⟨_ | _, c⟩) | p
-  · rw [cliComposedAdapterImplWith_tr_run]
-    rcases σ_ad.1 i with _ | _ <;> simp only [hStep _, pure_bind] <;> rfl
-  · rw [cliComposedAdapterImplWith_ch_run]
-    rcases σ_ad.1 i with _ | _ <;> simp only [hStep _, pure_bind] <;> rfl
-  · rw [cliComposedAdapterImplWith_dl_A_run]
-    rcases c with _ | ⟨t, _ | ⟨b, bs⟩⟩
+  case inl.inl.inl.inl | inl.inl.inl.inr | inr =>
+    try rw [cliComposedAdapterImplWith_tr_run]
+    try rw [cliComposedAdapterImplWith_ch_run]
+    try rw [cliComposedAdapterImplWith_cr_run]
+    cases σ_ad.1 i
+    · rfl
     · simp only [hStep _, pure_bind]
       rfl
-    · dsimp only
-      cases (t == wireWhisper) <;> rfl
-    · dsimp only
-      cases (t == wireWhisper) <;> simp only [↓reduceIte, Bool.false_eq_true, hStep _, pure_bind,
-        cliAliceAdapterUpdate] <;> rfl
-  · change (simulateQ (cliE2EDrvImplWith P ki C K qep decT encT) (bhShallowAdapterGameStep (.inr ⟨i,
-      .inl (.inl (.inr (.B, c)))⟩) σ_ad)).run σ_e2e = _
-    dsimp only [bhShallowAdapterGameStep]
-    rcases σ_ad.1 i with _ | _
-    · simp only [simulateQ_pure, StateT.run_pure]
-      rfl
-    dsimp only
-    cases bhShallowParsePreKey c with
-    | none =>
-      dsimp only
-      cases bhShallowSplitWhisper c with
-      | none =>
-        dsimp only
-        rw [hQueryNone]
-        simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]
-        rfl
-      | some body =>
-        dsimp only
-        cases bhShallowParsePreKey body with
-        | none =>
-          dsimp only
-          cases bhShallowSplitWhisper (bhShallowWrapWhisper body) <;>
-            (dsimp only; rw [hQueryNone]; simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]; rfl)
-        | some _ =>
-          dsimp only
-          rw [hQueryNone]
-          simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]
-          rfl
-    | some hi =>
-      dsimp only
-      cases bhShallowSplitWhisper (bhShallowWrapWhisper hi.2) <;>
-        (dsimp only; rw [hQueryNone]; simp only [bhUnpackSmResp, bhShallowBobUpdate, simulateQ_pure, StateT.run_pure]; rfl)
-  · rw [cliComposedAdapterImplWith_ij_A_run]
-    rcases c with _ | ⟨t, body⟩
-    · rfl
-    dsimp only
-    cases (t == wireWhisper)
-    · rfl
-    simp only [↓reduceIte]
-    cases (decide ((t :: body).length ≤ stdinCapBytes) && shortCiphertext (t :: body))
-    · rfl
-    · simp only [↓reduceIte]
-      rcases bhDecodePreKeyMsgE body with _ | _
-      · cases body.isEmpty <;> simp only [↓reduceIte, Bool.false_eq_true, hStep _, pure_bind,
-          cliAliceAdapterUpdate] <;> rfl
-      · simp only [hStep _, pure_bind, cliAliceAdapterUpdate]
-        rfl
-  · change (simulateQ (cliE2EDrvImplWith P ki C K qep decT encT) (bhShallowAdapterGameStep (.inr ⟨i,
-      .inl (.inr (.B, c))⟩) σ_ad)).run σ_e2e = _
-    dsimp only [bhShallowAdapterGameStep]
-    cases bhShallowSplitWhisper c with
-    | none =>
-      dsimp only
-      cases bhShallowParsePreKey c with
-      | none =>
-        dsimp only
-        rw [hQueryNone]
-        simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]
-        rfl
-      | some hi =>
-        dsimp only
-        cases (decide (c.length ≤ stdinCapBytes) && shortCiphertext c && decide (hi.2.length + 2048 < 2 ^ 32))
-        · simp only [Bool.false_eq_true, ↓reduceIte]
-          rw [hQueryNone]
-          simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]
-          rfl
-        · simp only [↓reduceIte]
-          rcases σ_ad.1 i with _ | inst
-          · dsimp only
-            rw [hQueryNone]
-            simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]
-            rfl
-          · dsimp only
-            cases bhShallowSplitWhisper (bhShallowWrapWhisper hi.2) with
-            | none =>
-              dsimp only
-              cases (bhShallowUpdateInstMeta inst false false c).1 <;>
-                (simp only [Bool.false_eq_true, ↓reduceIte]; rw [hQueryNone]; simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]; rfl)
-            | some _ =>
-              dsimp only
-              rw [hQueryNone]
-              simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]
-              rfl
-    | some body =>
-      dsimp only
-      cases (decide (c.length ≤ stdinCapBytes) && shortCiphertext c)
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [hQueryNone]
-        simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]
-        rfl
-      · simp only [↓reduceIte]
-        cases bhShallowParsePreKey body with
-        | none =>
-          dsimp only
-          cases bhShallowSplitWhisper (bhShallowWrapWhisper body) <;>
-            (dsimp only; rw [hQueryNone]; simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]; rfl)
-        | some _ =>
-          dsimp only
-          rw [hQueryNone]
-          simp only [bhUnpackSmResp, simulateQ_pure, StateT.run_pure]
-          rfl
-  · rw [cliComposedAdapterImplWith_cr_run]
-    rcases σ_ad.1 i with _ | _ <;> simp only [hStep _, pure_bind] <;> rfl
+  case inl.inl.inr.A | inl.inr.A =>
+    try rw [cliComposedAdapterImplWith_dl_A_run]
+    try rw [cliComposedAdapterImplWith_ij_A_run]
+    repeat
+      first
+      | rfl
+      | (simp only [hStep _, pure_bind, cliAliceAdapterUpdate]
+         rfl)
+      | (split
+         all_goals try dsimp only)
+  case inl.inl.inr.B | inl.inr.B =>
+    change (simulateQ (cliE2EDrvImplWith P ki C K qep decT encT)
+      ((bhShallowAdapterImpl S ℓ (BitVec 512) (.inr (.inr ⟨i, _⟩))).run σ_ad)).run σ_e2e = _
+    dsimp only [bhShallowAdapterImpl, bhShallowAdapterGameStep, StateT.run, StateT.mk]
+    repeat
+      first
+      | exact hDone _ _ (by simp [bhUnpackSmResp, bhShallowBobUpdate])
+      | (simp only [simulateQ_pure]
+         rfl)
+      | (split
+         all_goals try dsimp only [StateT.run, StateT.mk])
 
 end AdapterRun
-
-private theorem stateT_lift_get_bind_run {σ₁ σ₂ α : Type} (f : σ₂ →
-    StateT σ₁ (StateT σ₂ ProbComp) α) (s₁ : σ₁) (s₂ : σ₂) :
-    (((StateT.lift (get : StateT σ₂ ProbComp σ₂) >>= f).run s₁).run s₂) = (((f s₂).run s₁).run s₂) := by
-  change (((get : StateT σ₂ ProbComp σ₂) >>= fun a => pure (a, s₁)) >>= fun p => (f p.1).run p.2).run s₂ = _
-  simp only [bind_assoc, pure_bind, StateT.run_bind, StateT.run_get]
-
-private theorem stateT_lift_liftM_bind_run {σ₁ σ₂ α β : Type} (c : ProbComp α) (f : α →
-    StateT σ₁ (StateT σ₂ ProbComp) β) (s₁ : σ₁) (s₂ : σ₂) :
-    (((StateT.lift (liftM c : StateT σ₂ ProbComp α) >>= f).run s₁).run s₂) =
-      (c >>= fun a => ((f a).run s₁).run s₂) := by
-  change (((liftM c : StateT σ₂ ProbComp α) >>= fun a => pure (a, s₁)) >>= fun p => (f p.1).run p.2).run s₂ = _
-  simp only [bind_assoc, pure_bind, StateT.run_bind, StateT.run_monadLift, monadLift_self]
-
-private theorem cliRunStdSM_nonBobDl_run {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
-    (run : CliRun) (W : PEParams) (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (ds : ModelDriverState S ℓ) (st : SignalPqxdh.KeyIndState S) (i : ℕ)
-    (bi : ModelDriverInstance S ℓ) (im : ModelDriverInstanceMeta S) (gs : SM.GameState BinState (Plain ℓ) Bytes)
-    (q : (cliGameSmSpec ℓ (BitVec 512)).Domain) (hq_bob : bhIsBobRecvSMQuery q = false) :
-    (((cliRunStdSM S ℓ run W qep decT encT ds i bi im gs q).run ds).run st) =
-      (((SM.oracleImplR (cliPqScheme run W ℓ bi (cliPqSigsOf st bi) bi.stA0 bi.stB0)
-          (2 + 1) qep (bhConfigSpkS (Msg := Plain ℓ) decT encT) q).run gs) >>= fun (r, gsOut) =>
-        pure ((r, { ds with bhInsts := ds.bhInsts.set i { bi with gs := some gsOut }, instMeta := ds.instMeta.set i im }), st)) := by
-  rcases q with (((_ | _) | ⟨_ | _, _⟩) | ⟨_ | _, _⟩) | _ <;> try cases hq_bob
-  all_goals
-    unfold cliRunStdSM bhMetaAfterSM bhIsBobAcceptSMResp
-    rw [stateT_lift_get_bind_run]
-    dsimp only
-    rw [stateT_lift_liftM_bind_run]
-    exact bind_congr fun ⟨_, _⟩ => by
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, Bool.and_false, Bool.false_eq_true,
-        ↓reduceIte]
 
 section EarlyAndCorrupt
 variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
@@ -684,15 +870,142 @@ variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
   {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
   {σ_ad : CliAdapterState S} {σ_e2e : BHE2EDrvState S ℓ}
 
-private theorem cliDrvSM_not_clean_eq (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e)
-    (i : ℕ) (q : (cliGameSmSpec ℓ (BitVec 512)).Domain) (hDirty : bhDrvInstClean ds_cli i = false) :
+/-- Both `cliDrvSM` and `cliComposedAdapterImplWith` return the default SM response unchanged when
+instance `i` is dirty or out of bounds. -/
+private theorem cliDrvSM_early_eq (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e)
+    (i : ℕ) (q : (cliGameSmSpec ℓ (BitVec 512)).Domain)
+    (hExit : bhDrvInstClean ds_cli i = false ∨ ds_cli.bhInsts.length ≤ i) :
     (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, q⟩).run ds_cli).run st_cli) = pure ((bhSmDefaultWithSpqr q,
       ds_cli), st_cli) ∧
     (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i, q⟩)).run σ_ad).run σ_e2e) =
-      pure ((bhSmDefaultWithSpqr q, σ_ad), σ_e2e) :=
-  ⟨by unfold cliDrvSM; simp only [StateT.run_bind, StateT.run_get, pure_bind, hDirty, Bool.not_false, ↓reduceIte, StateT.run_pure],
-   cliComposedAdapterImplWith_sm_of_stepLocalSm_id_none _ _ _ _ _ _ _ _ _ _ _ fun _ => by
-     unfold bhE2EStepLocalSm; simp only [(bhDrvInstClean_eq_bhE2EDrvInstClean_of_cliRel hRel i).symm.trans hDirty, Bool.not_false, ↓reduceIte]⟩
+      pure ((bhSmDefaultWithSpqr q, σ_ad), σ_e2e) := by
+  refine ⟨?_, cliComposedAdapterImplWith_sm_of_stepLocalSm_id_none _ _ _ _ _ _ _ _ _ _ _ fun _ => ?_⟩
+  · unfold cliDrvSM
+    rcases hExit with hD | hO
+    · simp only [StateT.run_bind, StateT.run_get, pure_bind, hD, Bool.not_false, ↓reduceIte, StateT.run_pure]
+    · simp only [StateT.run_bind, StateT.run_get, pure_bind, List.getElem?_eq_none hO]
+      split_ifs
+      all_goals simp only [StateT.run_pure]
+  · unfold bhE2EStepLocalSm
+    rcases hExit with hD | hO
+    · simp only [(bhDrvInstClean_eq_bhE2EDrvInstClean_of_cliRel hRel i).symm.trans hD, Bool.not_false, ↓reduceIte]
+    · simp only [List.getElem?_eq_none (hRel.insts_len_eq ▸ hO)]
+      split_ifs
+      all_goals rfl
+
+/-- Splits an SM step coupling on instance `i` into the dirty/out-of-bounds early-exit case and
+an extracted `CliActiveSmCtx` for clean in-bounds instances. -/
+theorem cliDrvSM_clean_dispatch {P : Prop}
+    (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e)
+    (i : ℕ) (q : (cliGameSmSpec ℓ (BitVec 512)).Domain)
+    (hEarly : (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, q⟩).run ds_cli).run st_cli) =
+        pure ((bhSmDefaultWithSpqr q, ds_cli), st_cli) →
+      (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i, q⟩)).run σ_ad).run σ_e2e) =
+        pure ((bhSmDefaultWithSpqr q, σ_ad), σ_e2e) → P)
+    (hActive : CliActiveSmCtx hRel i → P) : P := by
+  cases hClean : bhDrvInstClean ds_cli i with
+  | false =>
+    obtain ⟨h1, h2⟩ := cliDrvSM_early_eq run X W qep decT encT ext ki hRel i q (Or.inl hClean)
+    exact hEarly h1 h2
+  | true =>
+    by_cases hi_cli : i < ds_cli.bhInsts.length
+    swap
+    · obtain ⟨h1, h2⟩ := cliDrvSM_early_eq run X W qep decT encT ext ki hRel i q (Or.inr (Nat.le_of_not_lt hi_cli))
+      exact hEarly h1 h2
+    have hi_e2e : i < σ_e2e.insts.length := hRel.insts_len_eq ▸ hi_cli
+    have hi_mb : i < ds_cli.instMeta.length := hRel.meta_cli_len_eq.symm ▸ hi_cli
+    have hi_me : i < σ_e2e.instMeta.length := hRel.meta_e2e_len_eq.symm ▸ hi_e2e
+    have hCorr := bhDrvInstClean_imp_ikACorrAtAccept_false hClean hi_cli hi_mb
+    obtain ⟨inst, hinst_ad, hInstRel⟩ := hRel.insts_rel i hi_cli hi_e2e hi_mb hi_me
+    have hgs := hInstRel.gs_rel
+    rcases hgs_cli : ds_cli.bhInsts[i].gs with _ | gs_cli
+    · rw [hgs_cli] at hgs
+      exact False.elim hgs
+    rcases hgs_m : σ_e2e.insts[i].gs with _ | gs_m
+    · rw [hgs_cli, hgs_m] at hgs
+      exact False.elim hgs
+    rw [hgs_cli, hgs_m] at hgs
+    rcases hgs with ⟨hb_eq, hrest⟩
+    simp only [hCorr, Bool.false_eq_true, ↓reduceIte] at hrest
+    rcases hrest with ⟨h_acc, h_win, h_ep, h_idx, h_max, h_ch, h_comp, h_tL, h_lk, h_cr, h_tr, h_ppkA, h_ppkB,
+      h_idA, h_ack0, h_epA0, h_epB0, h_trA0, h_cpA0, h_tL0, h_epB1, h_stA, h_stB0, h_stB1, h_pA, h_pB,
+      h_actA, h_actB⟩
+    have hacc_m : σ_e2e.instMeta[i].bobAccepted = ds_cli.instMeta[i].bobAccepted := by rw [← hInstRel.im_eq]
+    have hidA_bi : σ_e2e.insts[i].idA = bhIdKeyOf ds_cli.bhInsts[i].hdr.ikAPk := by
+      rw [hInstRel.idB_eq.2.1, hInstRel.hdr_eq.1]
+    have hbinA : gs_cli.st .A = binStateOfUnderExtras (fun _ => bhInstExtrasA inst) (gs_m.st .A) := by
+      simp only [h_stA, bhBinStateOfParty, h_pA]
+    have hbinB : ds_cli.instMeta[i].bobAccepted = true →
+        gs_cli.st .B = binStateOfUnderExtras (fun _ => bhInstExtrasB inst) (gs_m.st .B) := fun hacc => by
+      simp only [h_stB1 hacc, bhBinStateOfParty, h_pB]
+    have hsafe : gs_cli.safeInj (2 + 1) = gs_m.safeInj (2 + 1) := by
+      simp only [SM.GameState.safeInj, h_tL, h_ep]
+    have htriv_eq : ∀ p t' i', gs_cli.trivial (2 + 1) ⟨p, t', i'⟩ = gs_m.trivial (2 + 1) ⟨p, t', i'⟩ :=
+      fun p t' i' => by
+        simp only [SM.GameState.trivial, h_comp, h_tL, cliAdapterTrans_any_pos h_tr (fun pos => pos == ⟨p, t', i'⟩)]
+    exact hActive ⟨hClean, hi_cli, hi_e2e, hi_mb, hi_me, _, _, _, _, rfl, rfl, rfl, rfl,
+      List.getElem?_eq_getElem hi_cli, List.getElem?_eq_getElem hi_e2e, List.getElem?_eq_getElem hi_mb,
+      List.getElem?_eq_getElem hi_me, inst, hinst_ad, hInstRel, gs_cli, gs_m, hgs_cli, hgs_m, hCorr,
+      (bhDrvInstClean_eq_bhE2EDrvInstClean_of_cliRel hRel i).symm.trans hClean,
+      bhDrvState_set_same_gs ds_cli i hi_cli hi_mb gs_cli hgs_cli,
+      bhE2EDrvState_set_same_gs σ_e2e i hi_e2e hi_me gs_m hgs_m, cliAdapterDrvRel_decrement_i hRel i,
+      hb_eq, h_acc.symm, hacc_m, h_win, h_ep, h_idx, h_max, h_ch, h_comp, h_tL, h_lk, h_cr, h_tr,
+      h_ppkA, h_ppkB, h_idA, hidA_bi, h_ack0, h_epA0, h_epB0, h_trA0, h_cpA0,
+      h_tL0, h_epB1, h_stA, h_stB0, h_stB1, h_pA, h_pB, h_actA, h_actB,
+      hbinA, hbinB, hsafe, htriv_eq⟩
+
+private theorem cliDrvSM_clean_nonBob_run
+    {hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e} {i : ℕ}
+    (ctx : CliActiveSmCtx hRel i) (q : (cliGameSmSpec ℓ (BitVec 512)).Domain) (hq_bob : bhIsBobRecvSMQuery q = false) :
+    (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, q⟩).run ds_cli).run st_cli) =
+      if (match q with
+        | .inl (.inl (.inr (.A, c))) => (bhDecodePreKeyMsgE c).isSome
+        | .inl (.inr (.A, c)) => c.head? == some wirePrekey
+        | _ => false) then
+        pure ((bhSmDefaultWithSpqr q, ds_cli), st_cli)
+      else
+        ((SM.oracleImplR (smCliSch run W st_cli ctx.bi) (2 + 1) qep (cfgCli ℓ decT encT) q).run ctx.gs_cli >>=
+          fun x => pure ((x.1,
+            { ds_cli with
+              bhInsts := ds_cli.bhInsts.set i { ctx.bi with gs := some x.2 }
+              instMeta := ds_cli.instMeta.set i ctx.im }), st_cli)) := by
+  unfold cliDrvSM
+  simp only [StateT.run_bind, StateT.run_get, pure_bind, ctx.hClean, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+    ctx.hbi_opt, ctx.him_opt, hq_bob, Bool.and_false, Bool.false_and, ctx.hgs_cli]
+  rcases q with (((_ | _) | ⟨_ | _, _⟩) | ⟨_ | _, _⟩) | _
+  all_goals try cases hq_bob
+  all_goals dsimp only [cliStepLocalSM, bhSmDefaultWithSpqr]
+  all_goals try simp only [Bool.false_eq_true, ↓reduceIte]
+  all_goals try split_ifs
+  all_goals
+    first
+    | exact StateT.run_pure _ _
+    | (unfold cliRunStdSM
+       simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_liftM, StateT.run_set,
+         StateT.run_pure, pure_bind, bind_assoc, bhMetaAfterSM, bhIsBobAcceptSMResp, Bool.and_false,
+         Bool.false_eq_true, ↓reduceIte])
+
+private theorem bhE2EStepLocalSm_clean_nonBob_run
+    {hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e} {i : ℕ}
+    (ctx : CliActiveSmCtx hRel i) (sq : (SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain)
+    (hsq_bob : bhIsBobRecvSMQuery sq = false) :
+    bhE2EStepLocalSm W.C W.Q.K qep decT encT σ_e2e i sq =
+      if (match sq with
+        | .inl (.inl (.inr (.A, c))) | .inl (.inr (.A, c)) => (bhDecodePreKeyMsgE c).isSome
+        | _ => false) then
+        pure ((none, none, none), σ_e2e)
+      else
+        (SM.oracleImplR (smModSch W.C W.Q.K ctx.d) (2 + 1) qep (cfgMod ℓ decT encT) sq).run ctx.gs_m >>=
+          fun x => pure (bhPackSmResp sq x.1,
+            { σ_e2e with
+              insts := σ_e2e.insts.set i { ctx.d with gs := some x.2 }
+              instMeta := σ_e2e.instMeta.set i ctx.im_e2e }) := by
+  unfold bhE2EStepLocalSm
+  simp only [ctx.hClean_e2e, ctx.hd_opt, ctx.hime_opt, ctx.hgs_m, hsq_bob, Bool.not_true, Bool.false_eq_true,
+    Bool.and_false, Bool.false_and, ↓reduceIte, bhIsBobAcceptSMResp]
+  rcases sq with (((_ | _) | ⟨_ | _, _⟩) | ⟨_ | _, _⟩) | _
+  all_goals try cases hsq_bob
+  all_goals simp only [Bool.false_eq_true, Bool.and_false, ↓reduceIte]
 
 theorem cliDrvSM_adapter_couplingRem_not_clean
     (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e)
@@ -702,19 +1015,9 @@ theorem cliDrvSM_adapter_couplingRem_not_clean
       (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, q⟩).run ds_cli).run st_cli)
       (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i,
         q⟩)).run σ_ad).run σ_e2e) := by
-  obtain ⟨h1, h2⟩ := cliDrvSM_not_clean_eq run X W qep decT encT ext ki hRel i q hDirty
+  obtain ⟨h1, h2⟩ := cliDrvSM_early_eq run X W qep decT encT ext ki hRel i q (Or.inl hDirty)
   rw [h1, h2]
   exact cliAdapterStepCoupledRem_ret _ _ _ _ _ (cliAdapterDrvRel_decrement_i hRel i) hRem
-
-private theorem cliDrvSM_oob_eq (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e)
-    (i : ℕ) (q : (cliGameSmSpec ℓ (BitVec 512)).Domain) (hOob : ds_cli.bhInsts.length ≤ i) :
-    (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, q⟩).run ds_cli).run st_cli) = pure ((bhSmDefaultWithSpqr q,
-      ds_cli), st_cli) ∧
-    (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i, q⟩)).run σ_ad).run σ_e2e) =
-      pure ((bhSmDefaultWithSpqr q, σ_ad), σ_e2e) :=
-  ⟨by unfold cliDrvSM; simp only [StateT.run_bind, StateT.run_get, pure_bind, List.getElem?_eq_none hOob]; split_ifs <;> simp only [StateT.run_pure],
-   cliComposedAdapterImplWith_sm_of_stepLocalSm_id_none _ _ _ _ _ _ _ _ _ _ _ fun _ => by
-     unfold bhE2EStepLocalSm; simp only [List.getElem?_eq_none (hRel.insts_len_eq ▸ hOob)]; split_ifs <;> rfl⟩
 
 theorem cliDrvSM_adapter_coupling_oob
     (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e)
@@ -723,7 +1026,7 @@ theorem cliDrvSM_adapter_coupling_oob
       (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, q⟩).run ds_cli).run st_cli)
       (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i,
         q⟩)).run σ_ad).run σ_e2e) := by
-  obtain ⟨h1, h2⟩ := cliDrvSM_oob_eq run X W qep decT encT ext ki hRel i q hOob
+  obtain ⟨h1, h2⟩ := cliDrvSM_early_eq run X W qep decT encT ext ki hRel i q (Or.inr hOob)
   rw [h1, h2]
   exact cliAdapterStepCoupled_ret _ _ _ _ _ (cliAdapterDrvRel_decrement_i hRel i)
 
@@ -735,7 +1038,7 @@ theorem cliDrvSM_adapter_couplingRem_oob
       (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, q⟩).run ds_cli).run st_cli)
       (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i,
         q⟩)).run σ_ad).run σ_e2e) := by
-  obtain ⟨h1, h2⟩ := cliDrvSM_oob_eq run X W qep decT encT ext ki hRel i q hOob
+  obtain ⟨h1, h2⟩ := cliDrvSM_early_eq run X W qep decT encT ext ki hRel i q (Or.inr hOob)
   rw [h1, h2]
   exact cliAdapterStepCoupledRem_ret _ _ _ _ _ (cliAdapterDrvRel_decrement_i hRel i) hRem
 
@@ -746,198 +1049,102 @@ theorem cliDrvSM_adapter_coupling_cr
       (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inr p⟩).run ds_cli).run st_cli)
       (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i,
         .inr p⟩)).run σ_ad).run σ_e2e) := by
-  cases hClean : bhDrvInstClean ds_cli i
-  · obtain ⟨h1, h2⟩ := cliDrvSM_not_clean_eq run X W qep decT encT ext ki hRel i (.inr p) hClean
-    rw [h1, h2]
-    exact cliAdapterStepCoupled_ret _ _ _ _ _ (cliAdapterDrvRel_decrement_i hRel i)
-  · by_cases hi_cli : i < ds_cli.bhInsts.length
-    swap
-    · exact cliDrvSM_adapter_coupling_oob run X W qep decT encT ext ki hRel i (.inr p) (Nat.le_of_not_lt hi_cli)
-    have hi_e2e : i < σ_e2e.insts.length := hRel.insts_len_eq ▸ hi_cli
-    have hi_mb : i < ds_cli.instMeta.length := hRel.meta_cli_len_eq.symm ▸ hi_cli
-    have hi_me : i < σ_e2e.instMeta.length := hRel.meta_e2e_len_eq.symm ▸ hi_e2e
-    have hCorr := bhDrvInstClean_imp_ikACorrAtAccept_false hClean hi_cli hi_mb
-    obtain ⟨inst, hinst_ad, hInstRel⟩ := hRel.insts_rel i hi_cli hi_e2e hi_mb hi_me
-    set bi := ds_cli.bhInsts[i]; set d := σ_e2e.insts[i]; set im := ds_cli.instMeta[i]; set im_e2e := σ_e2e.instMeta[i]
-    have hbi_opt : ds_cli.bhInsts[i]? = some bi := List.getElem?_eq_getElem hi_cli
-    have hd_opt : σ_e2e.insts[i]? = some d := List.getElem?_eq_getElem hi_e2e
-    have him_opt : ds_cli.instMeta[i]? = some im := List.getElem?_eq_getElem hi_mb
-    have hime_opt : σ_e2e.instMeta[i]? = some im_e2e := List.getElem?_eq_getElem hi_me
-    have hClean_e2e := (bhDrvInstClean_eq_bhE2EDrvInstClean_of_cliRel hRel i).symm.trans hClean
-    have hgs := hInstRel.gs_rel
-    cases hgs_cli : bi.gs with
-    | none =>
-      rw [hgs_cli] at hgs
-      exact False.elim hgs
-    | some gs_cli =>
-    cases hgs_m : d.gs with
-    | none =>
-      rw [hgs_cli, hgs_m] at hgs
-      exact False.elim hgs
-    | some gs_m =>
-    rw [hgs_cli, hgs_m] at hgs
-    rcases hgs with ⟨hb_eq, hrest⟩
-    simp only [hCorr, Bool.false_eq_true, ↓reduceIte] at hrest
-    rcases hrest with ⟨h_acc, h_win, h_ep, h_idx, h_max, h_ch, h_comp, h_tL, h_lk, h_cr, h_tr, h_ppkA, h_ppkB,
-      h_idA, h_ack0, h_epA0, h_epB0, h_trA0, _, _, h_epB1, h_stA, h_stB0, h_stB1, h_pA, h_pB, h_actA, h_actB⟩
-    have h_guard :
-        (gs_cli.win || !gs_cli.corrAllowed p || ((bhConfigSpkS (Msg :=
-          Plain ℓ) decT encT).r1 && SM.inWindow gs_cli p) || !(bhConfigSpkS (Msg :=
-          Plain ℓ) decT encT).corrOK gs_cli p) =
-        (gs_m.win || !gs_m.corrAllowed p || ((configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg :=
-          Plain ℓ) decT encT).r1 && SM.inWindow gs_m p) || !(configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg :=
-          Plain ℓ) decT encT).corrOK gs_m p) := by
-      have hca : gs_cli.corrAllowed p = gs_m.corrAllowed p := by
+  refine cliDrvSM_clean_dispatch run X W qep decT encT ext ki hRel i (.inr p)
+    (fun h1 h2 => by
+      rw [h1, h2]
+      exact cliAdapterStepCoupled_ret _ _ _ _ _ (cliAdapterDrvRel_decrement_i hRel i))
+    fun ctx => ?_
+  have h_guard :
+      (ctx.gs_cli.win || !ctx.gs_cli.corrAllowed p ||
+        ((cfgCli ℓ decT encT).r1 && SM.inWindow ctx.gs_cli p) || !(cfgCli ℓ decT encT).corrOK ctx.gs_cli p) =
+      (ctx.gs_m.win || !ctx.gs_m.corrAllowed p ||
+        ((cfgMod ℓ decT encT).r1 && SM.inWindow ctx.gs_m p) || !(cfgMod ℓ decT encT).corrOK ctx.gs_m p) := by
+    rw [ctx.h_win,
+      show ctx.gs_cli.corrAllowed p = ctx.gs_m.corrAllowed p by
         unfold SM.GameState.corrAllowed
-        rw [h_ch, h_comp]
-        congr 2
-        exact cliAdapterTrans_any_pos h_tr (fun pos => pos.sender == p.other && !gs_m.comp.contains pos)
-      have hiw : SM.inWindow gs_cli p = SM.inWindow gs_m p := by
-        unfold SM.inWindow
-        rw [h_ep]
-      have hco : (bhConfigSpkS (Msg := Plain ℓ) decT encT).corrOK gs_cli p =
-        (configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT).corrOK gs_m p := by
-        dsimp [bhConfigSpkS, configRefuseEarlyBobCorr, configR1OnCurve, SM.configR1,
+        rw [ctx.h_ch, ctx.h_comp,
+          cliAdapterTrans_any_pos ctx.h_tr (fun pos => pos.sender == p.other && !ctx.gs_m.comp.contains pos)],
+      show SM.inWindow ctx.gs_cli p = SM.inWindow ctx.gs_m p by simp [SM.inWindow, ctx.h_ep],
+      show (cfgCli ℓ decT encT).corrOK ctx.gs_cli p = (cfgMod ℓ decT encT).corrOK ctx.gs_m p by
+        dsimp [cfgCli, cfgMod, bhConfigSpkS, configRefuseEarlyBobCorr, configR1OnCurve, SM.configR1,
           SM.noAliceCorrWhileAliceBelowEpoch10, noBobCorrInEpoch0, noBobCorrWhileAliceBelowEpoch10]
-        rw [h_ep]
-      rw [h_win, hca, hiw, hco]
-      rfl
-    have h_cli_step : (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inr p⟩).run ds_cli).run st_cli) =
-        (((cliRunStdSM S ℓ run W qep decT encT ds_cli i bi im gs_cli (.inr p)).run ds_cli).run st_cli) := by
-      unfold cliDrvSM cliStepLocalSM
-      simp only [StateT.run_bind, StateT.run_get, pure_bind, hClean, Bool.not_true, Bool.false_eq_true,
-        ↓reduceIte, hbi_opt, him_opt, bhIsBobRecvSMQuery, Bool.and_false, Bool.false_and, hgs_cli]
-    rw [h_cli_step, cliRunStdSM_nonBobDl_run _ _ _ _ _ _ _ _ _ _ _ _ rfl, cliComposedAdapterImplWith_cr_run, hinst_ad]
-    dsimp [bhE2EStepLocalSm, SM.oracleImplR, SM.corrR]
-    by_cases hG : (gs_m.win || !gs_m.corrAllowed p || ((configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg :=
-      Plain ℓ) decT encT).r1 && SM.inWindow gs_m p) || !(configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg :=
-      Plain ℓ) decT encT).corrOK gs_m p) = true
-    · simp only [h_guard.trans hG, hG, hClean_e2e, hd_opt, hime_opt, hgs_m, bhIsBobRecvSMQuery, bhIsBobAcceptSMResp,
-        StateT.run_pure, pure_bind, bhPackSmResp,
-        Bool.not_true, Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte, bi, im, d, im_e2e,
-        bhDrvState_set_same_gs ds_cli i hi_cli hi_mb gs_cli hgs_cli,
-          bhE2EDrvState_set_same_gs σ_e2e i hi_e2e hi_me gs_m hgs_m]
-      exact cliAdapterStepCoupled_ret none st_cli ds_cli σ_ad σ_e2e (cliAdapterDrvRel_decrement_i hRel i)
-    · simp only [Bool.not_eq_true] at hG
-      have hacc_true : im.bobAccepted = true := by
-        by_contra hn
-        have hn' : (!im.bobAccepted) = true := by
-          cases hb : im.bobAccepted <;> [rfl; exact False.elim (hn hb)]
-        have hA := h_epA0 hn'
-        have hB := h_epB0 hn'
-        have hok : (configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT).corrOK gs_m p =
-          false := by
-          dsimp [configRefuseEarlyBobCorr, configR1OnCurve, SM.configR1, SM.noAliceCorrWhileAliceBelowEpoch10,
-            noBobCorrInEpoch0, noBobCorrWhileAliceBelowEpoch10]
-          cases p <;> [simp [show gs_m.epoch .A < 10 by omega]; simp [hB]]
-        rw [hok] at hG
-        simp at hG
-      have hst_p : gs_cli.st p = bhBinStateOfParty inst (gs_m.st p) := by
-        cases p <;> [exact h_stA; exact h_stB1 hacc_true]
-      simp only [h_guard.trans hG, hG, hst_p, hClean_e2e, hd_opt, hime_opt, hgs_m, bhIsBobRecvSMQuery,
-        bhIsBobAcceptSMResp,
-        StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, bhPackSmResp, Bool.not_true,
-          Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte]
-      refine cliAdapterStepCoupled_ret _ st_cli _ σ_ad _
-        (cliAdapterDrvRel_update_inst_ad hRel hi_cli _ _ im im_e2e inst (σ_ad.2.1 i) rfl hinst_ad rfl (fun _ _ =>
-        rfl) (fun _ _ => rfl) ?_)
-      refine ⟨hInstRel.im_eq, hInstRel.sid_eq, hInstRel.hdr_eq, hInstRel.idB_eq, hInstRel.respSlot_eq,
-        hInstRel.respMeta_eq,
-        hInstRel.regIdA_eq, hInstRel.regIdB_eq, hInstRel.aliceAcked_false, hInstRel.idA_pub_eq, hInstRel.idB_pub_eq,
-        hInstRel.extrasB_eq, hInstRel.stB0_empty, hInstRel.resp_bundle_rel,
-        by obtain ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, h4⟩ := hInstRel.handshake_rel
-           exact ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, fun _ _ hc₁ hm₁ hcorr₁ hacc₁ => by cases hc₁; cases hm₁; exact h4 gs_cli gs_m hgs_cli hgs_m hcorr₁ hacc₁⟩,
-        by dsimp only; refine ⟨hb_eq, ?_⟩; simp only [hCorr, Bool.false_eq_true, ↓reduceIte]
-           have hna : ∀ {P : Prop}, !im.bobAccepted → P := fun hn => by
-             rw [hacc_true] at hn
-             cases hn
-           exact ⟨h_acc, h_win, h_ep, h_idx, h_max, h_ch,
-             by dsimp [SM.GameState.afterCorr, SM.GameState.leak]; rw [h_comp,
-               cliAdapterTrans_filter_map_pos h_tr (fun pos => pos.sender == p.other)],
-             by simp [SM.GameState.afterCorr, SM.GameState.leak, h_ep, h_tL],
-             by simp [SM.GameState.afterCorr, SM.GameState.leak, h_ep, h_tL, h_lk],
-             by simp [SM.GameState.afterCorr, SM.GameState.leak, h_ep, h_cr],
-             h_tr, h_ppkA, h_ppkB, h_idA, h_ack0, h_epA0, h_epB0, h_trA0, fun hn => hna hn, fun hn => hna hn,
-             h_epB1, h_stA, h_stB0, h_stB1, h_pA, h_pB, cliPartyActiveInv_mono h_actA (Nat.sub_le _ _), fun hb => cliPartyActiveInv_mono (h_actB hb) (Nat.sub_le _ _)⟩⟩
+        rw [ctx.h_ep]]
+    rfl
+  rw [cliDrvSM_clean_nonBob_run run X W qep decT encT ext ctx (.inr p) rfl,
+    cliComposedAdapterImplWith_cr_run, ctx.hinst_ad,
+    bhE2EStepLocalSm_clean_nonBob_run X W qep decT encT ctx (.inr p) rfl]
+  simp only [Bool.false_eq_true, ↓reduceIte, SM.oracleImplR, QueryImpl.add_apply, SM.corrR,
+    StateT.run_bind, StateT.run_get, pure_bind]
+  by_cases hG : (ctx.gs_m.win || !ctx.gs_m.corrAllowed p ||
+      ((cfgMod ℓ decT encT).r1 && SM.inWindow ctx.gs_m p) || !(cfgMod ℓ decT encT).corrOK ctx.gs_m p) = true
+  · simp only [h_guard.trans hG, hG, ↓reduceIte, StateT.run_pure, pure_bind, bhPackSmResp, ctx.he2e_same, ctx.hds_same]
+    exact cliAdapterStepCoupled_ret none st_cli ds_cli σ_ad σ_e2e ctx.hR
+  · simp only [Bool.not_eq_true] at hG
+    have hacc_true : ctx.im.bobAccepted = true := by
+      by_contra hn
+      have hn' : (!ctx.im.bobAccepted) = true := by simpa using hn
+      have hok : (cfgMod ℓ decT encT).corrOK ctx.gs_m p = false := by
+        dsimp [cfgMod, configRefuseEarlyBobCorr, configR1OnCurve, SM.configR1,
+          SM.noAliceCorrWhileAliceBelowEpoch10, noBobCorrInEpoch0, noBobCorrWhileAliceBelowEpoch10]
+        cases p with
+        | A =>
+          have := ctx.h_epA0 hn'
+          simp [show ctx.gs_m.epoch .A < 10 by omega]
+        | B => simp [ctx.h_epB0 hn']
+      simp [hok] at hG
+    have hst_p : ctx.gs_cli.st p = bhBinStateOfParty ctx.inst (ctx.gs_m.st p) := by
+      cases p
+      · exact ctx.h_stA
+      · exact ctx.h_stB1 hacc_true
+    simp only [h_guard.trans hG, hG, hst_p, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set,
+      StateT.run_pure, pure_bind, bhPackSmResp]
+    refine cliAdapterStepCoupled_ret _ st_cli _ σ_ad _ (ctx.updateSameAd _ _ ctx.im ctx.im_e2e ?_)
+    have hna : ∀ {Q : Prop}, !ctx.im.bobAccepted → Q := fun hn => by
+      rw [hacc_true] at hn
+      cases hn
+    exact { ctx.hInstRel with
+      handshake_rel := by
+        obtain ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, _⟩ := ctx.hInstRel.handshake_rel
+        exact ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, fun _ _ _ _ _ h => hna h⟩
+      gs_rel := by
+        refine ⟨ctx.hb_eq, ?_⟩
+        simp only [ctx.hCorr, Bool.false_eq_true, ↓reduceIte]
+        refine ⟨ctx.h_acc.symm, ctx.h_win, ctx.h_ep, ctx.h_idx, ctx.h_max, ctx.h_ch, ?_, ?_, ?_, ?_,
+          ctx.h_tr, ctx.h_ppkA, ctx.h_ppkB, ctx.h_idA, ctx.h_ack0, ctx.h_epA0, ctx.h_epB0, ctx.h_trA0,
+          fun hn => hna hn, fun hn => hna hn, ctx.h_epB1, ctx.h_stA, ctx.h_stB0, ctx.h_stB1, ctx.h_pA,
+          ctx.h_pB, cliPartyActiveInv_mono ctx.h_actA (Nat.sub_le _ _),
+          fun hb => cliPartyActiveInv_mono (ctx.h_actB hb) (Nat.sub_le _ _)⟩
+        · simp [SM.GameState.afterCorr, SM.GameState.leak, ctx.h_comp,
+            cliAdapterTrans_filter_map_pos ctx.h_tr (fun pos => pos.sender == p.other)]
+        · simp [SM.GameState.afterCorr, SM.GameState.leak, ctx.h_ep, ctx.h_tL]
+        · simp [SM.GameState.afterCorr, SM.GameState.leak, ctx.h_ep, ctx.h_tL, ctx.h_lk]
+        · simp [SM.GameState.afterCorr, SM.GameState.leak, ctx.h_ep, ctx.h_cr] }
 
 end EarlyAndCorrupt
 
 /-! ## Per-entry `cliPqSend` and Alice `cliPqReceive` bridges -/
 
-private def cliInstDir {S : SignalPqxdh.Setup} {ℓ : ℕ} (bi : ModelDriverInstance S ℓ)
-    (sigs : List.Vector (BitVec 8) 64 × List.Vector (BitVec 8) 64) : Party → PqParty
-  | .A => cliPqDirA bi | .B => cliPqxdhDirBobAfterAccept bi sigs
-private def cliInstExtras {S : SignalPqxdh.Setup} (inst : BHAdapterInstMeta S) : Party → RecordExtras
-  | .A => bhInstExtrasA inst | .B => bhInstExtrasB inst
-private def cliPeerKey {S : SignalPqxdh.Setup} {ℓ : ℕ} (d : BHModelInst S ℓ) : Party → IdentityKey
-  | .A => d.idB | .B => d.idA
+section SendAndRecvBridges
+variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {run : CliRun} {X : UnreachedPqxdhPrimitives} {W : PEParams}
+  {q_rem : ℕ} {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
+  {bi : ModelDriverInstance S ℓ} {d : BHModelInst S ℓ} {im im_e2e : ModelDriverInstanceMeta S}
+  {inst : BHAdapterInstMeta S} {ack : Bool}
 
-private theorem wfPq_of_session_party_eq {W : PEParams} {d0 : PqParty} {x : RecordExtras} {g₁ g₂ : GhostState Bytes}
-    (hwf : PqxdhPartyInSpecDomain W { d0 with session := some (x, g₁) }) (hp : g₁.party = g₂.party) (hs : g₁.session =
-      g₂.session) :
-    PqxdhPartyInSpecDomain W { d0 with session := some (x, g₂) } :=
-  ⟨fun x' g' hs' => by
-     simp only [Option.some.injEq, Prod.mk.injEq] at hs'
-     rcases hs' with ⟨rfl, rfl⟩
-     obtain ⟨⟨g₀, hR₀, hp₀, hs₀⟩, hgp₁, hlen₁⟩ := hwf.1 x g₁ rfl
-     exact ⟨⟨g₀, hR₀, hp₀.trans hp, hs₀.trans hs⟩, hp.symm.trans hgp₁,
-       (show encodeRecordUnderExtras (fun _ => x) g₁ = encodeRecordUnderExtras (fun _ => x) g₂ by unfold encodeRecordUnderExtras; rw [hs]) ▸ hlen₁⟩,
-   by rw [show encodeDir W { d0 with session := some (x, g₂) } = encodeDir W { d0 with session := some (x, g₁) } by unfold encodeDir encodeRecordUnderExtras; simp [hs]]; exact hwf.2.1,
-   hwf.2.2⟩
-
-private theorem cliInstDir_party_peerId {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {X : UnreachedPqxdhPrimitives} {W : PEParams} {q_rem : ℕ}
-    {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
-    {bi : ModelDriverInstance S ℓ} {d : BHModelInst S ℓ} {im im_e2e : ModelDriverInstanceMeta S}
-    {inst : BHAdapterInstMeta S} {ack : Bool}
-    (hInstRel : CliAdapterInstRel X W q_rem st_cli ds_cli bi d im im_e2e inst ack)
-    (sigs : List.Vector (BitVec 8) 64 × List.Vector (BitVec 8) 64) (p : Party) :
-    (cliInstDir bi sigs p).party = p ∧ (cliInstDir bi sigs p).peerId = some (cliPeerKey d p) := by
-  cases p
-  · exact ⟨rfl, congrArg some hInstRel.idB_eq.2.2.symm⟩
-  · have hidA : bhIdKeyOf bi.hdr.ikAPk = d.idA := by rw [hInstRel.hdr_eq.1, hInstRel.idB_eq.2.1]
-    dsimp [cliInstDir, cliPeerKey, cliPqxdhDirBobAfterAccept, cliPqxdhDirBobBeforeAccept]
-    unfold removeOpk markKyberUsed
-    repeat' split
-    all_goals simp only [Option.getD, hidA, and_self]
-
-private theorem addrsE_len_36 (s r : Party) (a : Bytes)
-    (h : serializedPartyAddresses LibsignalTripleRatchetRepr.uuidTryParse s r = some a) : a.length = 36 := by
-  unfold serializedPartyAddresses at h
-  rcases hs : LibsignalTripleRatchetRepr.serviceIdParse LibsignalTripleRatchetRepr.uuidTryParse
-    (LibsignalTripleRatchetRepr.utf8 (partyAddressName s)) with _ | vs <;> rw [hs] at h
-  · cases h
-  dsimp only [bind, Option.bind] at h
-  rcases hr : LibsignalTripleRatchetRepr.serviceIdParse LibsignalTripleRatchetRepr.uuidTryParse
-    (LibsignalTripleRatchetRepr.utf8 (partyAddressName r)) with _ | vr <;> rw [hr] at h
-  · cases h
-  simp only [bind, Option.bind, pure, Option.some.injEq] at h
-  subst h
-  simp [LibsignalTripleRatchetRepr.addrBytes]
-
-private theorem mut_exec_bind {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) :
-    Mut.exec (m >>= f) s =
-      match Mut.exec m s with | (.ok a, s') => Mut.exec (f a) s' | (.error e, s') => (.error e, s') := by
-  cases h : m s with
-  | mk r s' =>
-    cases r <;> (simp [Mut.exec, h, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont, StateT.run, ExceptT.run]; try rfl)
-private theorem mut_exec_pure {σ α : Type} (a : α) (s : σ) : Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl
-private theorem mut_exec_throw {σ α : Type} (e : SignalProtocolError) (s : σ) : Mut.exec (throw e : Mut σ α) s =
-    (.error e, s) := rfl
-private theorem mut_exec_get {σ : Type} (s : σ) : Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
-private theorem mut_exec_set {σ : Type} (s' s : σ) : Mut.exec (set s' : Mut σ Unit) s = (.ok (), s') := rfl
-private theorem mut_exec_modify {σ : Type} (f : σ → σ) (s : σ) : Mut.exec (modify f : Mut σ Unit) s = (.ok (),
-    f s) := rfl
-private theorem mut_exec_modifyGet {σ α : Type} (f : σ → α × σ) (s : σ) : Mut.exec (modifyGet f : Mut σ α) s =
-    (.ok (f s).1, (f s).2) := rfl
-private theorem mut_exec_liftE {σ α : Type} (r : Except SignalProtocolError α) (s : σ) : Mut.exec
-    (liftE r : Mut σ α) s = (r, s) := by
-  cases r <;> rfl
-
-private theorem bhDecodePreKeyMsgE_head_ne (t : BitVec 8) (xs : Bytes) (ht : t ≠ wirePrekey) : bhDecodePreKeyMsgE
-    (t :: xs) = none := by
-  unfold bhDecodePreKeyMsgE bhDecodePreKeyMsgERaw
-  rcases xs with _ | ⟨_, _⟩ <;> simp [ht]
+/-- Replacing a `PqParty`'s session ghost state with one having the same `party` and `session`
+preserves `PqxdhPartyInSpecDomain`. -/
+theorem wfPq_of_session_party_eq {d0 : PqParty} {x : RecordExtras} {g₁ g₂ : GhostState Bytes}
+    (hwf : PqxdhPartyInSpecDomain W { d0 with session := some (x, g₁) })
+    (hp : g₁.party = g₂.party) (hs : g₁.session = g₂.session) :
+    PqxdhPartyInSpecDomain W { d0 with session := some (x, g₂) } := by
+  refine ⟨?_, ?_, hwf.2.2⟩
+  · intro x' g' hs'
+    rcases Prod.mk.inj (Option.some.inj hs') with ⟨rfl, rfl⟩
+    obtain ⟨⟨g₀, hR₀, hp₀, hs₀⟩, hgp₁, hlen₁⟩ := hwf.1 x g₁ rfl
+    refine ⟨⟨g₀, hR₀, hp₀.trans hp, hs₀.trans hs⟩, hp.symm.trans hgp₁, ?_⟩
+    simpa [encodeRecordUnderExtras, hs] using hlen₁
+  · rw [show encodeDir W { d0 with session := some (x, g₂) } = encodeDir W { d0 with session := some (x, g₁) } by
+      simp [encodeDir, encodeRecordUnderExtras, hs]]
+    exact hwf.2.1
 
 private theorem messageEncrypt_ok_cli_props (W : PEParams) (g : GhostState Bytes)
     (m : Bytes) (r : BitVec 512) (msg : SignalMessage) (s : SessionState Bytes)
@@ -946,213 +1153,130 @@ private theorem messageEncrypt_ok_cli_props (W : PEParams) (g : GhostState Bytes
       ((pqxdhSessionParams W).sendAddrs g.party) m (coinBytesVec64 r).toList g.session = (.ok msg, s)) :
     msg.serialized.length ≤ m.length + 300 ∧ msg.serialized ≠ [] ∧ msg.serialized.isEmpty = false ∧
     (∀ body, msg.serialized ≠ wireWhisper :: body) ∧ bhDecodePreKeyMsgE msg.serialized = none ∧
-    s.pendingPreKey = g.session.pendingPreKey ∧ s.localIdentity = g.session.localIdentity ∧ s.remoteIdentity =
-      g.session.remoteIdentity := by
-  have hhe := hm
-  rw [coinBytesVec64_toList] at hhe
-  unfold SessionState.messageEncrypt OutgoingTripleRatchet.fromSessionState SessionState.takePqRatchetState at hhe
-  simp only [mut_exec_bind, mut_exec_pure, mut_exec_throw, mut_exec_get, mut_exec_set, mut_exec_modify,
-    mut_exec_modifyGet, mut_exec_liftE] at hhe
+    s.pendingPreKey = g.session.pendingPreKey ∧ s.localIdentity = g.session.localIdentity ∧
+    s.remoteIdentity = g.session.remoteIdentity := by
+  have hbind : ∀ {σ α β : Type} (mx : Mut σ α) (f : α → Mut σ β) (st : σ),
+      Mut.exec (mx >>= f) st = match Mut.exec mx st with
+        | (.ok a, st') => Mut.exec (f a) st'
+        | (.error e, st') => (.error e, st') := fun mx f st => by
+    rcases h : mx st with ⟨_ | _, _⟩
+    all_goals simp [Mut.exec, h, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont, StateT.run,
+      ExceptT.run, Pure.pure, StateT.pure]
+  have hliftE : ∀ {σ α : Type} (res : Except SignalProtocolError α) (st : σ),
+      Mut.exec (liftE res : Mut σ α) st = (res, st) := fun res _ => by
+    cases res
+    all_goals rfl
+  have hpure {σ α} (a : α) (st : σ) : Mut.exec (pure a : Mut σ α) st = (.ok a, st) := rfl
+  have hthrow {σ α} (e : SignalProtocolError) (st : σ) : Mut.exec (throw e : Mut σ α) st = (.error e, st) := rfl
+  have hget {σ} (st : σ) : Mut.exec (get : Mut σ σ) st = (.ok st, st) := rfl
+  have hset {σ} (s' st : σ) : Mut.exec (set s' : Mut σ Unit) st = (.ok (), s') := rfl
+  have hmodg {σ α} (f : σ → α × σ) (st : σ) : Mut.exec (modifyGet f : Mut σ α) st = (.ok (f st).1, (f st).2) := rfl
+  rw [coinBytesVec64_toList] at hm
+  unfold SessionState.messageEncrypt OutgoingTripleRatchet.fromSessionState SessionState.takePqRatchetState at hm
+  simp only [hbind, hget] at hm
   rcases hsc : g.session.senderChain with _ | sc
-  · simp [hsc, mut_exec_throw] at hhe
-  simp only [hsc, mut_exec_pure, mut_exec_bind, mut_exec_modifyGet, mut_exec_get] at hhe
-  split_ifs at hhe
-  · simp [mut_exec_throw] at hhe
+  · simp [hsc, hthrow] at hm
+  simp only [hsc, hbind, hmodg, hget] at hm
+  split_ifs at hm
+  · simp [hthrow] at hm
   rcases hrem : g.session.remoteIdentity with _ | remote
-  · simp [hrem, mut_exec_throw] at hhe
-  simp only [hrem, mut_exec_pure, mut_exec_bind, mut_exec_modifyGet] at hhe
-  unfold OutgoingTripleRatchet.encrypt OutgoingTripleRatchet.applyToSessionState at hhe
-  simp only [mut_exec_bind, mut_exec_pure, mut_exec_throw, mut_exec_get, mut_exec_set, mut_exec_modify,
-    mut_exec_modifyGet, mut_exec_liftE] at hhe
-  cases hpan : (pqxdhSpqrSession W).sendPanics g.session.pqRatchetState (coinBytes r)
-  case true => simp [hpan, mut_exec_throw] at hhe
-  simp only [hpan, Bool.false_eq_true, ↓reduceIte] at hhe
-  rcases hs : (pqxdhSpqrSession W).send g.session.pqRatchetState (coinBytes r) with _ | ⟨pq', key, pm⟩
-  · simp [hs, mut_exec_throw] at hhe
-  have hpmlen := CryptoVerification.SpqrV1Sync.SendTotal.spqrV1Send_msg_len_le W.C.F W.Q.K g.session.pqRatchetState
-    r pq' key pm hs
-  simp only [hs, mut_exec_pure, mut_exec_bind] at hhe
-  rcases hn : sc.chainKey.nextChainKey W.C.F with _ | next
-  · simp [hn, mut_exec_liftE] at hhe
-  simp only [hn, mut_exec_liftE, mut_exec_bind, mut_exec_pure, mut_exec_get, mut_exec_set, Prod.mk.injEq,
-    Except.ok.injEq] at hhe
-  rcases hhe with ⟨rfl, rfl⟩
-  have hvar : ∀ k v, (encodeVarintAux k v).length ≤ k := fun k => by
-    induction k with
-    | zero => simp [encodeVarintAux]
-    | succ k ih =>
-      intro v
-      unfold encodeVarintAux
-      split <;> [simp; (simp only [List.length_cons]; have := ih (v >>> 7); omega)]
-  have hu32 : ∀ tag v, (encodeUint32Field tag v).length ≤ 20 := fun tag v => by
-    cases v with
-    | none => simp [encodeUint32Field]
-    | some v =>
-      simp only [encodeUint32Field, List.length_append]
-      have := hvar 10 (BitVec.ofNat 64 (tag * 8 + WireType.varint.toNat))
-      have := hvar 10 (v.zeroExtend 64)
-      unfold encodeKey CryptoVerification.LibsignalProtoCodec.encodeVarint at *
+  · simp [hrem, hthrow] at hm
+  simp only [hrem, hpure] at hm
+  unfold OutgoingTripleRatchet.encrypt OutgoingTripleRatchet.applyToSessionState at hm
+  simp only [hbind, hget] at hm
+  cases hpan : (pqxdhSpqrSession W).sendPanics g.session.pqRatchetState (coinBytes r) with
+  | true => simp [hpan, hthrow] at hm
+  | false =>
+    simp only [hpan, Bool.false_eq_true, ↓reduceIte] at hm
+    rcases hs : (pqxdhSpqrSession W).send g.session.pqRatchetState (coinBytes r) with _ | ⟨pq', key, pm⟩
+    · simp [hs, hthrow] at hm
+    have hpmlen := spqrV1Send_msg_len_le W.C.F W.Q.K
+      g.session.pqRatchetState r pq' key pm hs
+    simp only [hs, hpure, hbind] at hm
+    rcases hn : sc.chainKey.nextChainKey W.C.F with _ | next
+    · simp [hn, hliftE] at hm
+    simp only [hn, hliftE, hset, Prod.mk.injEq, Except.ok.injEq] at hm
+    rcases hm with ⟨rfl, rfl⟩
+    have hct : ∀ k iv, (aesCbcEncrypt W.C.E k iv m).length = 16 * (m.length / 16 + 1) := fun _ _ => by
+      have hblk : ∀ l : List (BitVec 128), (l.flatMap CBC.blockToBytesLE).length = 16 * l.length := fun l => by
+        rw [List.length_flatMap, List.map_congr_left (g := fun _ => 16) fun b _ => by simp [CBC.blockToBytesLE],
+          List.map_const', List.sum_replicate, smul_eq_mul, Nat.mul_comm]
+      exact (hblk _).trans (congrArg (16 * ·) (List.Vector.toList_length _))
+    have had6 : (encodeBytesField 6 (g.session.encryptAddresses ((pqxdhSessionParams W).sendAddrs g.party))).length ≤
+        56 := by
+      unfold SessionState.encryptAddresses
+      split_ifs
+      · cases had : (pqxdhSessionParams W).sendAddrs g.party with
+        | none => simp [encodeBytesField]
+        | some ad =>
+          have hlen36 : ad.length = 36 := by
+            unfold pqxdhSessionParams Params.sendAddrs serializedPartyAddresses at had
+            cases hp : g.party
+            all_goals
+              rw [hp] at had
+              simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at had
+              rcases had with ⟨_, _, _, _, rfl⟩
+              simp [addrBytes]
+          have := encodeBytesField_len_le 6 ad
+          omega
+      · simp [encodeBytesField]
+    have hrk : sc.ratchetKey.publicKey.serialize.length = 33 := by simp [PublicKey.serialize]
+    have h5 : (encodeBytesField 5 (if pm.isEmpty then none else some pm)).length ≤ 20 + pm.length := by
+      split
+      · simp [encodeBytesField]
+      · exact encodeBytesField_len_le 5 pm
+    refine ⟨?_, List.cons_ne_nil _ _, rfl, ?_, ?_, rfl, rfl, rfl⟩
+    · dsimp only [SignalMessage.new]
+      rw [List.length_append]
+      refine Nat.le_trans (Nat.add_le_add_left (List.length_take_le 8 _) _) ?_
+      dsimp only [serializeContent, protoSignalCodec, encode]
+      simp only [List.length_append, List.length_cons]
+      set mk := (sc.chainKey.messageKeys W.C.F).generateKeys W.C.F key
+      have := encodeBytesField_len_le 1 sc.ratchetKey.publicKey.serialize
+      have := encodeUint32Field_len_le 2 (some sc.chainKey.index)
+      have := encodeUint32Field_len_le 3 (some g.session.previousCounter)
+      have := encodeBytesField_len_le 4 (aesCbcEncrypt W.C.E mk.cipherKey mk.iv m)
+      have := hct mk.cipherKey mk.iv
       omega
-  have hbf : ∀ tag bs, (encodeBytesField tag (some bs)).length ≤ 20 + bs.length := fun tag bs => by
-    simp only [encodeBytesField, List.length_append]
-    have := hvar 10 (BitVec.ofNat 64 (tag * 8 + WireType.lengthDelimited.toNat))
-    have := hvar 10 (BitVec.ofNat 64 bs.length)
-    unfold encodeKey CryptoVerification.LibsignalProtoCodec.encodeVarint at *
-    omega
-  have hblk : ∀ l : List (BitVec 128), (l.flatMap CBC.blockToBytesLE).length = 16 * l.length := fun l => by
-    induction l with
-    | nil => rfl
-    | cons b t ih =>
-      have hb : (CBC.blockToBytesLE b).length = 16 := (by simp [CBC.blockToBytesLE])
-      simp only [List.flatMap_cons, List.length_append, ih, List.length_cons, hb]
-      omega
-  have hct : ∀ k iv, (aesCbcEncrypt W.C.E k iv m).length = 16 * (m.length / 16 + 1) := fun _ _ => by
-    unfold aesCbcEncrypt
-    rw [hblk, List.Vector.toList_length]
-    rfl
-  have had6 : (encodeBytesField 6 (g.session.encryptAddresses ((pqxdhSessionParams W).sendAddrs g.party))).length ≤
-    56 := by
-    unfold SessionState.encryptAddresses pqxdhSessionParams Params.sendAddrs
-    split_ifs
-    · cases g.party <;>
-        (dsimp only; cases had : serializedPartyAddresses LibsignalTripleRatchetRepr.uuidTryParse _ _ with | none => simp [encodeBytesField] | some ad => have := hbf 6 ad; have := addrsE_len_36 _ _ ad had; omega)
-    · simp [encodeBytesField]
-  have hrk : sc.ratchetKey.publicKey.serialize.length = 33 := by simp [PublicKey.serialize]
-  have h5 : (encodeBytesField 5 (if pm.isEmpty then none else some pm)).length ≤ 20 + pm.length := by
-    split <;> [simp [encodeBytesField]; exact hbf 5 pm]
-  refine ⟨?_, List.cons_ne_nil _ _, rfl, ?_, ?_, rfl, rfl, rfl⟩
-  · dsimp only [SignalMessage.new]
-    rw [List.length_append]
-    refine Nat.le_trans (Nat.add_le_add_left (List.length_take_le 8 _) _) ?_
-    dsimp only [serializeContent, protoSignalCodec, CryptoVerification.LibsignalProtoCodec.encode]
-    simp only [List.length_append, List.length_cons]
-    have := hbf 1 sc.ratchetKey.publicKey.serialize
-    have := hu32 2 (some sc.chainKey.index)
-    have := hu32 3 (some g.session.previousCounter)
-    have := hbf 4 (aesCbcEncrypt W.C.E ((sc.chainKey.messageKeys W.C.F).generateKeys W.C.F key).cipherKey
-      ((sc.chainKey.messageKeys W.C.F).generateKeys W.C.F key).iv m)
-    have := hct ((sc.chainKey.messageKeys W.C.F).generateKeys W.C.F key).cipherKey
-      ((sc.chainKey.messageKeys W.C.F).generateKeys W.C.F key).iv
-    omega
-  · intro body heq
-    dsimp only [SignalMessage.new, serializeContent, BitVec.setWidth, SessionState.version, List.cons_append] at heq
-    rw [hver] at heq
-    injection heq with h0 _
-    revert h0
-    decide
-  · dsimp only [SignalMessage.new, serializeContent, BitVec.setWidth, SessionState.version, List.cons_append]
-    apply bhDecodePreKeyMsgE_head_ne
-    rw [hver]
-    decide
+    · intro body heq
+      dsimp only [SignalMessage.new, serializeContent, BitVec.setWidth, SessionState.version, List.cons_append] at heq
+      rw [hver] at heq
+      exact absurd (List.cons.inj heq).1 (by decide)
+    · dsimp only [SignalMessage.new, serializeContent, BitVec.setWidth, SessionState.version, List.cons_append]
+      rw [hver]
+      exact bhDecodePreKeyMsgE_head_ne _ _ (by decide)
 
-private theorem bhWireInnerBytes_wireWhisper_local (body : Bytes) : bhWireInnerBytes (wireWhisper :: body) =
-    some body := by
-  have hdec : bhDecodePreKeyMsgE (wireWhisper :: body) = none := by
-    unfold bhDecodePreKeyMsgE bhDecodePreKeyMsgERaw
-    cases body <;> rfl
-  unfold bhWireInnerBytes
-  simp [hdec]
+private theorem cliPqAfter_expected_eq {W : PEParams} (p : Party) (inp : Inputs)
+    (m : Option (Option (PqParty × Bytes)))
+    (h : ∀ st out, m = some (some (st, out)) → st.party = p ∧ ∃ x g, st.session = some (x, g)) :
+    cliPqAfter p (some (pqxdhExpectedOutcome W inp m)) =
+      m.join.bind fun (st, out) =>
+        st.session.map fun (x, g) => (encodeRecordUnderExtras (fun _ => x) g, out) := by
+  change cliPqAfterSpec p _ = _
+  rw [cliPqAfterSpec_pqObserve_eq W p _ _ h]
+  rcases m with _ | _ | ⟨st, out⟩
+  · rfl
+  · rfl
+  · obtain ⟨_, x, g, hs⟩ := h st out rfl
+    simp [hs]
 
-private theorem bhWireInnerBytes_wirePrekey_local (m : PreKeyMessageFields) : bhWireInnerBytes (wirePrekey :: m.bytes) =
-    some m.inner := by
-  have hk1 : Prost.key 1 0 = [0x08#8] := by
-    rw [Prost.key, Prost.varint.eq_def]
-    decide
-  have hk2 : Prost.key 2 2 = [0x12#8] := by
-    rw [Prost.key, Prost.varint.eq_def]
-    decide
-  have hk3 : Prost.key 3 2 = [0x1a#8] := by
-    rw [Prost.key, Prost.varint.eq_def]
-    decide
-  have hk4 : Prost.key 4 2 = [0x22#8] := by
-    rw [Prost.key, Prost.varint.eq_def]
-    decide
-  have hk5 : Prost.key 5 0 = [0x28#8] := by
-    rw [Prost.key, Prost.varint.eq_def]
-    decide
-  have hk6 : Prost.key 6 0 = [0x30#8] := by
-    rw [Prost.key, Prost.varint.eq_def]
-    decide
-  have hk7 : Prost.key 7 0 = [0x38#8] := by
-    rw [Prost.key, Prost.varint.eq_def]
-    decide
-  have hk8 : Prost.key 8 2 = [0x42#8] := by
-    rw [Prost.key, Prost.varint.eq_def]
-    decide
-  have hv33 : Prost.varint 33 = [0x21#8] := by
-    rw [Prost.varint.eq_def]
-    decide
-  have hv1569 : Prost.varint 1569 = [0xa1#8, 0x0c#8] := by
-    rw [Prost.varint.eq_def]
-    change [0xa1#8] ++ Prost.varint 12 = _
-    rw [Prost.varint.eq_def]
-    decide
-  have hdjb : ∀ tag kb, Prost.key tag 2 = [kb] →
-    ∀ (k : List.Vector (BitVec 8) 32) rest, bhParseDjbKeyField kb (Prost.bytesField tag (some (djbKey k)) ++ rest) =
-    some (k.toList, rest) :=
-    fun _ _ hkey ⟨kl, hkl⟩ rest => by
-      simp [Prost.bytesField, hkey, djbKey, hkl, hv33, bhParseDjbKeyField,
-        show (kl ++ rest).take 32 =
-        kl by rw [← hkl, List.take_left], show (kl ++ rest).drop 32 = rest by rw [← hkl, List.drop_left]]
-  have hu32f : ∀ tag kb, Prost.key tag 0 = [kb] →
-    ∀ (v : BitVec 32) rest, bhParseUint32Field kb (Prost.uint32Field tag (some v) ++ rest) = some (u32 v, rest) :=
-    fun _ _ hkey _ _ => by
-      simp [Prost.uint32Field, hkey, bhParseUint32Field, bhReadProstVarint_varint_append, u32]
-  have hraw : bhDecodePreKeyMsgERaw (wirePrekey :: m.bytes) = some m := by
-    rcases m with ⟨regId, opkId, spkId, kpkId, ⟨ctL, hct⟩, ⟨bkL, hbk⟩, ⟨idL, hid⟩, inner⟩
-    unfold PreKeyMessageFields.bytes ProtoPreKeySignalMessage.encode bhDecodePreKeyMsgERaw
-    simp only [BEq.rfl, Bool.and_self, ↓reduceIte, List.append_assoc]
-    have hopk : bhParseOptPreKeyId (Prost.uint32Field 1 opkId ++ (Prost.bytesField 2 (some (djbKey ⟨bkL,
-      hbk⟩)) ++ (Prost.bytesField 3 (some (djbKey ⟨idL, hid⟩)) ++
-        (Prost.bytesField 4 (some inner) ++ (Prost.uint32Field 5 (some regId) ++ (Prost.uint32Field 6 (some spkId) ++
-          (Prost.uint32Field 7 (some kpkId) ++ Prost.bytesField 8 (some (kyberKey ⟨ctL, hct⟩))))))))) =
-        some (opkId.map u32, Prost.bytesField 2 (some (djbKey ⟨bkL, hbk⟩)) ++ (Prost.bytesField 3 (some (djbKey ⟨idL,
-          hid⟩)) ++
-        (Prost.bytesField 4 (some inner) ++ (Prost.uint32Field 5 (some regId) ++ (Prost.uint32Field 6 (some spkId) ++
-          (Prost.uint32Field 7 (some kpkId) ++ Prost.bytesField 8 (some (kyberKey ⟨ctL, hct⟩)))))))) := by
-      cases opkId <;> simp [Prost.uint32Field, Prost.bytesField, hk1, hk2, djbKey, hbk, hv33, bhParseOptPreKeyId,
-        bhReadProstVarint_varint_append, u32]
-    rw [hopk]
-    dsimp only [Option.bind]
-    rw [hdjb 2 0x12#8 hk2 ⟨bkL, hbk⟩]
-    dsimp only [Option.bind]
-    rw [hdjb 3 0x1a#8 hk3 ⟨idL, hid⟩]
-    dsimp only [Option.bind]
-    rw [show ∀ rest, bhParseInnerMsgFieldWithRest (Prost.bytesField 4 (some inner) ++ rest) = some (inner,
-      rest) from fun _ => by simp [Prost.bytesField, hk4, bhParseInnerMsgFieldWithRest, bhReadProstVarint_varint_append]]
-    dsimp only [Option.bind]
-    rw [hu32f 5 0x28#8 hk5 regId]
-    dsimp only [Option.bind]
-    rw [hu32f 6 0x30#8 hk6 spkId]
-    dsimp only [Option.bind]
-    rw [hu32f 7 0x38#8 hk7 kpkId]
-    dsimp only [Option.bind]
-    rw [show bhParseKyberCtField (Prost.bytesField 8 (some (kyberKey ⟨ctL,
-      hct⟩))) = some ctL by simp [Prost.bytesField, hk8, kyberKey, hct, hv1569, bhParseKyberCtField]]
-    dsimp only [Option.bind, List.Vector.toList]
-    simp only [hbk, hid, hct, ↓reduceDIte, show ∀ o : Option (BitVec 32), (o.map u32).map UInt32.toBitVec = o from fun o => by cases o <;> rfl, u32, UInt32.toBitVec_ofBitVec]
-  unfold bhWireInnerBytes bhDecodePreKeyMsgE
-  simp [hraw]
-
-private theorem pqParty_with_peer_session_eq (d0 : PqParty) (k : IdentityKey) (s₀ s₁ : Option (RecordExtras ×
-    GhostState Bytes)) (hp : d0.peerId = some k) :
-    { { d0 with session := s₀ } with peerId := some k, session := s₁ } = { d0 with session := s₁ } := by
-  cases d0
-  dsimp only at hp ⊢
-  rw [hp]
-
-private theorem cliPqSend_party_adapter_props {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {run : CliRun} {X : UnreachedPqxdhPrimitives} {W : PEParams} (hCli : CliSpecPqxdh run X W) (hℓ : ℓ < 10 ^ 6)
-    {q_rem : ℕ} (_hq_pos : 0 < q_rem) {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
-    {bi : ModelDriverInstance S ℓ} {d : BHModelInst S ℓ} {im im_e2e : ModelDriverInstanceMeta S}
-    {inst : BHAdapterInstMeta S} {ack : Bool}
+private theorem cliPqSend_party_adapter_props (hCli : CliSpecPqxdh run X W) (hℓ : ℓ < 10 ^ 6) (_hq_pos : 0 < q_rem)
     (hInstRel : CliAdapterInstRel X W q_rem st_cli ds_cli bi d im im_e2e inst ack)
     (p : Party) (g : GhostState Bytes) (m : Plain ℓ) (r : BitVec 512) (pos : SM.Pos)
     (hpos : pos.sender = p) (hParty : g.party = p)
-    (hppk : g.session.pendingPreKey = match p with | .A => !ack | .B => false)
+    (hppk : g.session.pendingPreKey = match p with
+      | .A => !ack
+      | .B => false)
     (hidA : p = .A → g.session.localIdentity = d.idA) (hack0 : !im.bobAccepted → ack = false)
-    (hRemP : g.session.remoteIdentity = some (cliPeerKey d p))
-    (hAct : CliPartyActiveInv W (cliInstDir bi (cliPqSigsOf st_cli bi) p) (cliInstExtras inst p) g q_rem) :
+    (hRemP : g.session.remoteIdentity = some (match p with
+      | .A => d.idB
+      | .B => d.idA))
+    (hAct : CliPartyActiveInv W (match p with
+      | .A => cliPqDirA bi
+      | .B => cliPqxdhDirBobAfterAccept bi (cliPqSigsOf st_cli bi))
+      (match p with
+      | .A => bhInstExtrasA inst
+      | .B => bhInstExtrasB inst) g q_rem) :
     let P_v1 := paramsIdsWithSpqr W.C (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB
     let out_m := P_v1.send g m.toList r
     let s_bin := bhBinStateOfParty inst g
@@ -1161,175 +1285,212 @@ private theorem cliPqSend_party_adapter_props {S : SignalPqxdh.Setup} {ℓ : ℕ
     out_cli.1 = bhBinStateOfParty inst out_m.1 ∧ out_cli.2 = cliWrapAdapterSend inst ack p out_m.2 ∧
     CliAdapterTransEntryRel im.bobAccepted d.sid d.hdr ⟨pos, m, out_cli.2⟩ ⟨pos, m, out_m.2⟩ ∧
     out_m.1.party = p ∧ out_m.1.session.pendingPreKey = g.session.pendingPreKey ∧
-    out_m.1.session.localIdentity = g.session.localIdentity ∧ out_m.1.session.remoteIdentity = some (cliPeerKey d p) ∧
+    out_m.1.session.localIdentity = g.session.localIdentity ∧
+    out_m.1.session.remoteIdentity = some (match p with
+      | .A => d.idB
+      | .B => d.idA) ∧
     g.epoch ≤ out_m.1.epoch ∧
-      CliPartyActiveInv W (cliInstDir bi sigs p) (cliInstExtras inst p) out_m.1 (q_rem - 1) := by
+      CliPartyActiveInv W (match p with
+        | .A => cliPqDirA bi
+        | .B => cliPqxdhDirBobAfterAccept bi sigs)
+        (match p with
+        | .A => bhInstExtrasA inst
+        | .B => bhInstExtrasB inst) out_m.1 (q_rem - 1) := by
   intro P_v1 out_m s_bin sigs out_cli
-  set d0 := cliInstDir bi sigs p; set x := cliInstExtras inst p; set k := cliPeerKey d p
+  set d0 : PqParty := match p with
+    | .A => cliPqDirA bi
+    | .B => cliPqxdhDirBobAfterAccept bi sigs
+  set x : RecordExtras := match p with
+    | .A => bhInstExtrasA inst
+    | .B => bhInstExtrasB inst
+  set k : IdentityKey := match p with
+    | .A => d.idB
+    | .B => d.idA
   set st : PqParty := { d0 with session := some (x, g) }
-  obtain ⟨hd0_party, hd0_peer⟩ := cliInstDir_party_peerId hInstRel sigs p
-  have hs_bin_eq : s_bin = binStateOfUnderExtras (fun _ => x) g := by
-    dsimp only [s_bin, x, cliInstExtras]
-    unfold bhBinStateOfParty
-    rw [hParty]
-    cases p <;> rfl
-  have hs_bin_party : s_bin.party = p := hs_bin_eq ▸ hParty
-  have hdirOf : cliPqDirOf bi sigs s_bin = d0 := by
-    rw [hs_bin_eq]
-    unfold cliPqDirOf binStateOfUnderExtras
-    dsimp only [d0, cliInstDir]
-    rw [hParty]
-    cases p <;> [rfl; simp [encodeRecordX_isEmpty_eq_false]]
-  have hm32 : m.toList.length < 2 ^ 32 := by
-    have := m.toList_length
-    omega
+  have hP : d0.party = p ∧ d0.peerId = some k ∧ g.session.remoteIdentity = some k ∧ CliPartyActiveInv W d0 x g q_rem ∧
+      s_bin = binStateOfUnderExtras (fun _ => x) g ∧ cliPqDirOf bi sigs s_bin = d0 := by
+    cases p with
+    | A =>
+      refine ⟨rfl, congrArg some hInstRel.idB_eq.2.2.symm, hRemP, hAct, ?_, ?_⟩
+      · simp only [s_bin, x, bhBinStateOfParty, hParty]
+      · simp [cliPqDirOf, s_bin, bhBinStateOfParty, binStateOfUnderExtras, hParty, d0]
+    | B =>
+      obtain ⟨hp1, _, hpeer1, _⟩ := cliPqDirB1_props bi sigs
+      refine ⟨hp1, ?_, hRemP, hAct, ?_, ?_⟩
+      · simp only [d0, k, hpeer1, hInstRel.hdr_eq.1, ← hInstRel.idB_eq.2.1]
+      · simp only [s_bin, x, bhBinStateOfParty, hParty]
+      · simp [cliPqDirOf, s_bin, bhBinStateOfParty, binStateOfUnderExtras, hParty, d0,
+          encodeRecordX_isEmpty_eq_false]
+  obtain ⟨hd0_party, hd0_peer, hRemP', hAct', hs_bin_eq, hdirOf⟩ := hP
+  have hmlen := m.toList_length
+  have hm32 : m.toList.length < 2 ^ 32 := by omega
   have hinp : cliPqInputs W d0 s_bin.bytes (.send (partyAddress p.other)) [] (coinBytes r) m.toList =
-    pqSendInputs W st m.toList (coinBytesVec64 r) := by
+      pqSendInputs W st m.toList (coinBytesVec64 r) := by
     rw [hs_bin_eq]
     unfold cliPqInputs pqSendInputs pqInputs binStateOfUnderExtras
+    rw [show cliPqDirRaw W d0 (encodeRecordUnderExtras (fun _ => x) g) = encodeDir W st from
+      cliPqDirRawSpec_encodeRecordX_eq_encodeDir W d0 x g, coinBytesVec64_toList]
     dsimp only [st]
-    have hraw : cliPqDirRaw W d0 (encodeRecordUnderExtras (fun _ => x) g) =
-      encodeDir W { d0 with session := some (x, g) } :=
-      cliPqDirRawSpec_encodeRecordX_eq_encodeDir W d0 x g
-    rw [hraw, coinBytesVec64_toList, hd0_party]
+    rw [hd0_party]
   have hrun : run (pqSendInputs W st m.toList (coinBytesVec64 r)) =
-    some (pqxdhExpectedOutcome W (pqSendInputs W st m.toList (coinBytesVec64 r)) (pqSendModel W st m.toList
-    (coinBytesVec64 r).toList)) := by
-    have hm_sc : ¬ m.toList.length > stdinCapBytes := by
-      have := m.toList_length
-      unfold stdinCapBytes
-      omega
-    have hm_pc : ¬ m.toList.length > maxPlaintextBytes := by
-      have := m.toList_length
-      unfold maxPlaintextBytes
-      omega
-    simpa only [hm_sc, hm_pc, ↓reduceIte] using (hCli st hAct.1).2.1 m.toList (coinBytesVec64 r) hm32
+      some (pqxdhExpectedOutcome W (pqSendInputs W st m.toList (coinBytesVec64 r))
+        (pqSendModel W st m.toList (coinBytesVec64 r).toList)) := by
+    simpa only [show ¬ m.toList.length > stdinCapBytes by
+        unfold stdinCapBytes
+        omega,
+      show ¬ m.toList.length > maxPlaintextBytes by
+        unfold maxPlaintextBytes
+        omega, ↓reduceIte] using (hCli st hAct'.1).2.1 m.toList (coinBytesVec64 r) hm32
   have hSendEq : out_m = (pqxdhSessionParams W).send g m.toList (coinBytesVec64 r).toList := by
     change (paramsPqBIds W d.idA d.idB).send g m.toList r = _
     rw [paramsPqBIds_send_eq, ← paramsPqIds_idOfE W]
     unfold Params.send paramsPqIds Params.sendAddrs
-    cases g.party <;> rfl
-  have htrust : st.trusts k = true := by
-    unfold PqParty.trusts
-    dsimp only [st, d0, k]
-    rw [hd0_peer]
-    exact decide_eq_true rfl
-  obtain ⟨⟨g₀, hR₀, _, hs₀⟩, _, _⟩ := hAct.1.1 x g rfl
+    cases g.party
+    all_goals rfl
+  obtain ⟨⟨g₀, hR₀, _, hs₀⟩, _, _⟩ := hAct'.1.1 x g rfl
   have hver : g.session.sessionVersion = 4 := hs₀ ▸ (reachPq_invCli hR₀).sessionVersion_eq
-  have hal_send := aligned_send_gen (pqxdhSessionParams W) g m.toList (coinBytesVec64 r).toList hAct.2.2.1
+  have hal_send := aligned_send_gen (pqxdhSessionParams W) g m.toList (coinBytesVec64 r).toList hAct'.2.2.1
+  have hP_C : (pqxdhSessionParams W).C = W.C := rfl
+  have hP_codec : (pqxdhSessionParams W).codec = protoSignalCodec := rfl
+  have hP_spqr : (pqxdhSessionParams W).spqr = pqxdhSpqrSession W := rfl
+  have hs_party : s_bin.party = p := by
+    rw [hs_bin_eq]
+    exact hParty
   rcases henc : SessionState.messageEncrypt W.C protoSignalCodec (pqxdhSpqrSession W)
-    ((pqxdhSessionParams W).sendAddrs g.party) m.toList (coinBytesVec64 r).toList g.session with ⟨err | msg, s⟩
-  · have hout_m : out_m = (g,
-      []) := by rw [hSendEq]; unfold Params.send; rw [show (pqxdhSessionParams W).C = W.C from rfl, show (pqxdhSessionParams W).codec = protoSignalCodec from rfl, show (pqxdhSessionParams W).spqr = pqxdhSpqrSession W from rfl, henc]
+      ((pqxdhSessionParams W).sendAddrs g.party) m.toList (coinBytesVec64 r).toList g.session with ⟨err | msg, s⟩
+  · have hout_m : out_m = (g, []) := by
+      rw [hSendEq]
+      unfold Params.send
+      rw [hP_C, hP_codec, hP_spqr, henc]
     have hafter : cliPqAfter p (run (pqSendInputs W st m.toList (coinBytesVec64 r))) = none := by
-      rw [hrun]
-      change cliPqAfterSpec p _ = none
-      rw [cliPqAfterSpec_pqObserve_eq W p _ _
-        (fun _ _ hr => by unfold pqSendModel at hr; dsimp only [st] at hr; rw [henc] at hr; cases err <;> cases hr)]
-      unfold pqSendModel
-      dsimp only [st]
-      rw [henc]
-      cases err <;> rfl
+      have hme : pqSendModel W st m.toList (coinBytesVec64 r).toList = none ∨
+          pqSendModel W st m.toList (coinBytesVec64 r).toList = some none := by
+        unfold pqSendModel
+        dsimp only [st]
+        rw [henc]
+        cases err
+        all_goals simp
+      rcases hme with hme | hme
+      all_goals
+        rw [hrun, cliPqAfter_expected_eq p _ _ (fun _ _ hr => by
+          rw [hme] at hr
+          cases hr), hme]
+        rfl
     have hout_cli : out_cli = (s_bin, []) := by
-      dsimp only [out_cli]
-      unfold cliPqSend
-      rw [hdirOf, hs_bin_party, hinp, hafter]
+      unfold out_cli cliPqSend
+      rw [hdirOf, hs_party, hinp, hafter]
     have hwire : cliWrapAdapterSend inst ack p [] = [] := by
-      cases p <;> (try cases ack) <;> simp [cliWrapAdapterSend, SM.partyEnc, bhWrapSendOut]
+      cases p
+      · cases ack
+        all_goals simp [cliWrapAdapterSend, SM.partyEnc, bhWrapSendOut]
+      · simp [cliWrapAdapterSend, SM.partyEnc]
     rw [hout_cli, hout_m]
-    exact ⟨rfl, hwire.symm, ⟨rfl, rfl, Or.inl ⟨rfl, rfl⟩⟩, hParty, rfl, rfl, hRemP, Nat.le_refl _,
-      cliPartyActiveInv_mono hAct (Nat.sub_le _ _)⟩
+    refine ⟨rfl, hwire.symm, ⟨rfl, rfl, Or.inl ⟨rfl, rfl⟩⟩, hParty, rfl, rfl, hRemP', Nat.le_refl _, ?_⟩
+    cases p
+    all_goals exact cliPartyActiveInv_mono hAct' (Nat.sub_le _ _)
   · let st_raw : PqParty := { d0 with session := some (x, { g with session := s }) }
     let rawWire := if g.session.pendingPreKey then wirePrekey :: firstMessageBody x g.session msg else
       wireWhisper :: msg.serialized
-    have hnt : (!st.trusts k) = false := by simp [htrust]
     have hmod : pqSendModel W st m.toList (coinBytesVec64 r).toList = some (some (st_raw, rawWire)) := by
-      unfold pqSendModel rawWire
-      rw [show st.session = some (x, g) from rfl]
+      unfold pqSendModel
+      dsimp only [st]
+      rw [henc, hRemP']
       dsimp only
-      rw [henc]
-      dsimp only
-      rw [hRemP]
-      dsimp only
-      rw [hnt]
-      simp only [Bool.false_eq_true, ↓reduceIte, st, st_raw, d0, k]
-      rw [hd0_peer]
-    have hwf_raw := (wfPq_step_r3 (X := X) hAct.1 (PqStep.send (X :=
-      X) m.toList (coinBytesVec64 r) st_raw rawWire hm32 hmod) (by simpa [lastResortUses, st_raw] using hAct.2.1)).1
+      rw [show (!st.trusts k) = false by simp [PqParty.trusts, st, hd0_peer]]
+      simp only [Bool.false_eq_true, ↓reduceIte, rawWire, st_raw, ← hd0_peer]
+    have hwf_raw := (wfPq_step_r3 (X := X) hAct'.1 (PqStep.send (X := X) m.toList (coinBytesVec64 r)
+      st_raw rawWire hm32 hmod) (by simpa [lastResortUses, st_raw] using hAct'.2.1)).1
     have hafter : cliPqAfter p (run (pqSendInputs W st m.toList (coinBytesVec64 r))) =
-      some (encodeRecordUnderExtras (fun _ => x) { g with session := s }, rawWire) := by
-      rw [hrun]
-      change cliPqAfterSpec p _ = _
-      rw [cliPqAfterSpec_pqObserve_eq W p _ _
-        (fun _ _ hr => by rw [hmod] at hr; simp only [Option.some.injEq, Prod.mk.injEq] at hr; rcases hr with ⟨rfl, rfl⟩; exact ⟨hd0_party, x, { g with session := s }, rfl⟩), hmod]
+        some (encodeRecordUnderExtras (fun _ => x) { g with session := s }, rawWire) := by
+      rw [hrun, cliPqAfter_expected_eq p _ _ (fun _ _ hr => by
+        rcases Prod.mk.inj (Option.some.inj (Option.some.inj (hmod ▸ hr))) with ⟨rfl, rfl⟩
+        exact ⟨hd0_party, x, { g with session := s }, rfl⟩), hmod]
       rfl
     have hout_m_eq : out_m =
-      ({ g with session := s, epoch := if g.party.sendsIn g.epoch then g.epoch else g.epoch + 1 }, msg.serialized) := by
+        ({ g with
+           session := s
+           epoch := if g.party.sendsIn g.epoch then g.epoch else g.epoch + 1 }, msg.serialized) := by
       rw [hSendEq]
       unfold Params.send
-      rw [show (pqxdhSessionParams W).C = W.C from rfl, show (pqxdhSessionParams W).codec = protoSignalCodec from rfl,
-        show (pqxdhSessionParams W).spqr = pqxdhSpqrSession W from rfl, henc]
-    have hout_m_sess : ({ g with session := s } : GhostState Bytes).session = out_m.1.session := by
-      rw [hout_m_eq]
-    have hout_m_party : out_m.1.party = p := by
-      rw [hout_m_eq]
-      exact hParty
+      rw [hP_C, hP_codec, hP_spqr, henc]
     have hep' : EpochGhost.ofGhost out_m.1 = s_bin.epochs.send p := by
       have h2 := hal_send.2
-      rw [← hSendEq, show (pqxdhSessionParams W).C = W.C from rfl,
-        show (pqxdhSessionParams W).codec = protoSignalCodec from rfl, show (pqxdhSessionParams W).spqr =
-        pqxdhSpqrSession W from rfl, henc, hParty] at h2
-      simpa [hs_bin_eq, binStateOfUnderExtras, Except.isOk, Except.toBool] using h2
+      rw [← hSendEq, hP_C, hP_codec, hP_spqr, henc] at h2
+      simpa [hs_bin_eq, binStateOfUnderExtras, hParty, Except.isOk, Except.toBool] using h2
     have hout_cli_eq : out_cli = (bhBinStateOfParty inst out_m.1, rawWire) := by
-      dsimp only [out_cli]
-      unfold cliPqSend
-      rw [hdirOf, hs_bin_party, hinp, hafter, show encodeRecordUnderExtras (fun _ => x) { g with session := s } = encodeRecordUnderExtras (fun _ => x) out_m.1 by unfold encodeRecordUnderExtras; rw [hout_m_sess], ← hep']
+      unfold out_cli cliPqSend
+      rw [hdirOf, hs_party, hinp, hafter,
+        show encodeRecordUnderExtras (fun _ => x) { g with session := s } =
+            encodeRecordUnderExtras (fun _ => x) out_m.1 by
+          rw [hout_m_eq]
+          rfl,
+        ← hep']
       unfold bhBinStateOfParty binStateOfUnderExtras
-      rw [hout_m_party]
-      cases p <;> rfl
+      rw [show out_m.1.party = p by
+        rw [hout_m_eq]
+        exact hParty]
+      cases p
+      all_goals rfl
     obtain ⟨hser_le, hser_ne, hser_emp, hser_no2, hser_no3, hs_ppk, hs_loc,
       hs_rem⟩ := messageEncrypt_ok_cli_props W g m.toList r msg s hver henc
-    have hwf_out := wfPq_of_session_party_eq hwf_raw (hParty.trans hout_m_party.symm) hout_m_sess
-    have hser_bound : msg.serialized.length ≤ 1_000_300 ∧ msg.serialized.length + 2048 < 2 ^ 32 := by
-      have := m.toList_length
-      omega
+    have hwf_out : PqxdhPartyInSpecDomain W { d0 with session := some (x, out_m.1) } :=
+      wfPq_of_session_party_eq hwf_raw (by rw [hout_m_eq]) (by rw [hout_m_eq])
+    have hser_bound : msg.serialized.length ≤ 1_000_300 ∧ msg.serialized.length + 2048 < 2 ^ 32 := by omega
     have hwire_rel : rawWire = cliWrapAdapterSend inst ack p msg.serialized ∧
-      CliAdapterTransEntryRel im.bobAccepted d.sid d.hdr ⟨pos, m, rawWire⟩ ⟨pos, m, msg.serialized⟩ := by
-      cases p
-      · have hidA' : g.session.localIdentity =
-          bhIdKeyOf inst.hdr.ikAPk := by rw [hidA rfl, hInstRel.idB_eq.2.1, hInstRel.hdr_eq.2]
-        have hfmb : firstMessageBody (bhInstExtrasA inst) g.session msg =
-          (bhAlicePreKeyMsgE inst msg.serialized).bytes := by
-          unfold firstMessageBody bhAlicePreKeyMsgE bhExpectedPreKeyMsg PreKeyMessageFields.bytes bhInstExtrasA
-            PreKeySignalMessage.new SessionState.version
-          rw [hver, hidA', bhIdKeyOf]
-          rfl
-        have hexp_eq : bhAlicePreKeyMsgE inst msg.serialized =
-          bhExpectedPreKeyMsg (bhInitRegId d.sid) d.hdr msg.serialized := by
-          unfold bhAlicePreKeyMsgE bhExpectedPreKeyMsg
-          rw [hInstRel.sid_eq.2, hInstRel.hdr_eq.2]
-        cases hack : ack
-        · rw [show rawWire = wirePrekey :: (bhExpectedPreKeyMsg (bhInitRegId d.sid) d.hdr msg.serialized).bytes by dsimp only [rawWire, x, cliInstExtras]; rw [show g.session.pendingPreKey = true by rw [hppk, hack]; rfl, hfmb, hexp_eq]; rfl,
-              show cliWrapAdapterSend inst false .A msg.serialized = wirePrekey :: (bhExpectedPreKeyMsg (bhInitRegId d.sid) d.hdr msg.serialized).bytes by unfold cliWrapAdapterSend SM.partyEnc bhWrapSendOut; rw [hser_emp, hInstRel.aliceAcked_false, hexp_eq]; rfl]
-          exact ⟨rfl, rfl, rfl, Or.inr ⟨hser_ne, hser_no3, hser_no2, hser_bound,
-            fun _ => ⟨bhWireInnerBytes_wirePrekey_local _,
-            fun _ => rfl⟩, fun hB => Party.noConfusion (hpos.symm.trans hB)⟩⟩
-        · rw [show rawWire = wireWhisper :: msg.serialized by dsimp only [rawWire]; rw [show g.session.pendingPreKey = false by rw [hppk, hack]; rfl]; rfl,
-              show cliWrapAdapterSend inst true .A msg.serialized = wireWhisper :: msg.serialized by unfold cliWrapAdapterSend SM.partyEnc; rw [hser_emp]; rfl]
-          exact ⟨rfl, rfl, rfl, Or.inr ⟨hser_ne, hser_no3, hser_no2, hser_bound,
-            fun _ => ⟨bhWireInnerBytes_wireWhisper_local _,
-            fun hnot => False.elim (Bool.false_ne_true ((hack0 hnot).symm.trans hack))⟩, fun hB =>
-            Party.noConfusion (hpos.symm.trans hB)⟩⟩
-      · rw [show rawWire = wireWhisper :: msg.serialized by dsimp only [rawWire]; rw [hppk]; rfl,
-            show cliWrapAdapterSend inst ack .B msg.serialized = wireWhisper :: msg.serialized by unfold cliWrapAdapterSend SM.partyEnc; rw [hser_emp]; rfl]
-        exact ⟨rfl, rfl, rfl, Or.inr ⟨hser_ne, hser_no3, hser_no2, hser_bound,
-          fun hA => Party.noConfusion (hpos.symm.trans hA), fun _ => rfl⟩⟩
-    have hout_m_2 : out_m.2 = msg.serialized := by rw [hout_m_eq]
-    exact ⟨congrArg Prod.fst hout_cli_eq, (congrArg Prod.snd hout_cli_eq).trans (hout_m_2 ▸ hwire_rel.1),
-      (congrArg Prod.snd hout_cli_eq).symm ▸ hout_m_2 ▸ hwire_rel.2, hout_m_party,
-      by rw [hout_m_eq]; exact hs_ppk, by rw [hout_m_eq]; exact hs_loc, by rw [hout_m_eq]; exact hs_rem.trans hRemP,
-      by rw [hout_m_eq]; dsimp only; split_ifs <;> omega,
-      ⟨hwf_out, by simpa [lastResortUses] using hAct.2.1, hSendEq ▸ hal_send.1, pqLength_le_286196_of_wfPq hwf_out⟩⟩
+        CliAdapterTransEntryRel im.bobAccepted d.sid d.hdr ⟨pos, m, rawWire⟩ ⟨pos, m, msg.serialized⟩ := by
+      have hW_case : g.session.pendingPreKey = false → (p = .A → ack = true) →
+          rawWire = cliWrapAdapterSend inst ack p msg.serialized ∧
+          CliAdapterTransEntryRel im.bobAccepted d.sid d.hdr ⟨pos, m, rawWire⟩ ⟨pos, m, msg.serialized⟩ :=
+        fun hpf hAack => by
+          have h1 : rawWire = wireWhisper :: msg.serialized := by simp [rawWire, hpf]
+          have h2 : cliWrapAdapterSend inst ack p msg.serialized = wireWhisper :: msg.serialized := by
+            cases p
+            · simp [cliWrapAdapterSend, SM.partyEnc, hAack rfl, hser_emp]
+            · simp [cliWrapAdapterSend, SM.partyEnc, hser_emp]
+          rw [h1, h2]
+          refine ⟨rfl, rfl, rfl, Or.inr ⟨hser_ne, hser_no3, hser_no2, hser_bound,
+            fun hA => ⟨?_, fun hnot =>
+              False.elim (Bool.false_ne_true ((hack0 hnot).symm.trans (hAack (hpos.symm.trans hA))))⟩,
+            fun hB => ?_⟩⟩
+          · simp [bhWireInnerBytes, bhDecodePreKeyMsgE_wireWhisper]
+          · cases p
+            · exact Party.noConfusion (hpos.symm.trans hB)
+            · rfl
+      cases p with
+      | B => exact hW_case hppk (fun h => Party.noConfusion h)
+      | A =>
+        cases ack with
+        | true => exact hW_case (by simpa using hppk) (fun _ => rfl)
+        | false =>
+          have hfmb : firstMessageBody (bhInstExtrasA inst) g.session msg =
+              (bhExpectedPreKeyMsg (bhInitRegId d.sid) d.hdr msg.serialized).bytes := by
+            unfold firstMessageBody bhExpectedPreKeyMsg PreKeyMessageFields.bytes bhInstExtrasA
+              PreKeySignalMessage.new SessionState.version
+            rw [hver, hidA rfl, hInstRel.idB_eq.2.1, hInstRel.hdr_eq.2, hInstRel.sid_eq.2, bhIdKeyOf]
+            rfl
+          rw [show rawWire = wirePrekey :: (bhExpectedPreKeyMsg (bhInitRegId d.sid) d.hdr msg.serialized).bytes by
+                simp [rawWire, x, hppk, hfmb],
+              show cliWrapAdapterSend inst false .A msg.serialized =
+                  wirePrekey :: (bhExpectedPreKeyMsg (bhInitRegId d.sid) d.hdr msg.serialized).bytes by
+                simp [cliWrapAdapterSend, SM.partyEnc, bhWrapSendOut, hser_emp, hInstRel.aliceAcked_false,
+                  bhAlicePreKeyMsgE, bhExpectedPreKeyMsg, hInstRel.sid_eq.2, hInstRel.hdr_eq.2]]
+          refine ⟨rfl, rfl, rfl, Or.inr ⟨hser_ne, hser_no3, hser_no2, hser_bound,
+            fun _ => ⟨?_, fun _ => rfl⟩,
+            fun hB => Party.noConfusion (hpos.symm.trans hB)⟩⟩
+          simp [bhWireInnerBytes, cliBhDecodePreKeyMsgE_wirePrekey, bhExpectedPreKeyMsg]
+    have hActOut : CliPartyActiveInv W d0 x out_m.1 (q_rem - 1) := by
+      refine ⟨hwf_out, ?_, hSendEq ▸ hal_send.1, pqLength_le_286196_of_wfPq hwf_out⟩
+      simpa [lastResortUses] using hAct'.2.1
+    rw [hout_cli_eq]
+    rw [hout_m_eq] at hActOut ⊢
+    refine ⟨rfl, hwire_rel.1, hwire_rel.2, hParty, hs_ppk, hs_loc, hs_rem.trans hRemP', ?_, ?_⟩
+    · dsimp only
+      split_ifs
+      all_goals omega
+    · cases p
+      all_goals exact hActOut
+
+end SendAndRecvBridges
 
 theorem cliPqReceive_A_nonWhisper_eq_none {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {run : CliRun} {X : UnreachedPqxdhPrimitives} {W : PEParams} (hCli : CliSpecPqxdh run X W)
@@ -1339,38 +1500,43 @@ theorem cliPqReceive_A_nonWhisper_eq_none {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (hno : ¬ ((∃ body, c = wireWhisper :: body) ∧ c.length < 2 ^ 32)) :
     cliPqReceive run W ℓ bi sigs (binStateOfUnderExtras (fun _ => x) g) c rc = none := by
   unfold cliPqReceive
-  cases hlen : cliPqLenOk c
-  · simp
-  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  have hc32 : c.length < 2 ^ 32 := by
-    unfold cliPqLenOk shortCiphertext at hlen
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hlen
-    exact hlen.1
-  rw [show (binStateOfUnderExtras (fun _ => x) g).party = .A from hParty]
-  dsimp only
-  cases hpk : (c.head? == some wirePrekey)
-  swap
-  · simp
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  have hne3 : c.head? ≠ some wirePrekey := fun h => by
-    rw [h] at hpk
-    simp at hpk
-  have hne2 : c.head? ≠ some wireWhisper := by
-    rcases c with _ | ⟨_, body⟩ <;> [simp; (intro h; simp only [List.head?, Option.some.injEq] at h; exact hno ⟨⟨body, congrArg (· :: body) h⟩, hc32⟩)]
-  set st : PqParty := { cliPqDirA bi with session := some (x, g) }
-  have hinp : cliPqInputs W (cliPqDirA bi) (encodeRecordUnderExtras (fun _ =>
-    x) g) (.recv (partyAddress Party.A.other)) [] (HMAC.keyToBytes32 rc) c = pqRecvInputs W st c rc := by
-    unfold cliPqInputs pqRecvInputs pqInputs
-    have hraw : cliPqDirRaw W (cliPqDirA bi) (encodeRecordUnderExtras (fun _ => x) g) = encodeDir W st :=
-      cliPqDirRawSpec_encodeRecordX_eq_encodeDir W (cliPqDirA bi) x g
-    rw [hraw]
-    rfl
-  unfold cliPqRecv cliPqDirOf binStateOfUnderExtras
-  dsimp only
-  rw [hParty]
-  dsimp only
-  rw [hinp, (hCli st hAct.1).2.2.2.2.1 c rc hc32 hne2 hne3]
-  by_cases hc_cap : c.length > stdinCapBytes <;> simp [hc_cap, cliPqAfter]
+  cases hlen : cliPqLenOk c with
+  | false => simp
+  | true =>
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    have hc32 : c.length < 2 ^ 32 := by
+      unfold cliPqLenOk shortCiphertext at hlen
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hlen
+      exact hlen.1
+    rw [show (binStateOfUnderExtras (fun _ => x) g).party = .A from hParty]
+    dsimp only
+    cases hpk : (c.head? == some wirePrekey) with
+    | true => simp
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have hne3 : c.head? ≠ some wirePrekey := fun h => by
+        rw [h] at hpk
+        simp at hpk
+      have hne2 : c.head? ≠ some wireWhisper := by
+        rcases c with _ | ⟨_, body⟩
+        · simp
+        · intro h
+          simp only [List.head?, Option.some.injEq] at h
+          exact hno ⟨⟨body, congrArg (· :: body) h⟩, hc32⟩
+      set st : PqParty := { cliPqDirA bi with session := some (x, g) }
+      have hinp : cliPqInputs W (cliPqDirA bi) (encodeRecordUnderExtras (fun _ => x) g)
+          (.recv (partyAddress Party.A.other)) [] (HMAC.keyToBytes32 rc) c = pqRecvInputs W st c rc := by
+        unfold cliPqInputs pqRecvInputs pqInputs
+        rw [show cliPqDirRaw W (cliPqDirA bi) (encodeRecordUnderExtras (fun _ => x) g) = encodeDir W st from
+          cliPqDirRawSpec_encodeRecordX_eq_encodeDir W (cliPqDirA bi) x g]
+        rfl
+      unfold cliPqRecv cliPqDirOf binStateOfUnderExtras
+      dsimp only
+      rw [hParty]
+      dsimp only
+      rw [hinp, (hCli st hAct.1).2.2.2.2.1 c rc hc32 hne2 hne3]
+      by_cases hc_cap : c.length > stdinCapBytes
+      all_goals simp [hc_cap, cliPqAfter]
 
 theorem cliPqReceive_A_nil_eq_none {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {run : CliRun} {X : UnreachedPqxdhPrimitives} {W : PEParams} (hCli : CliSpecPqxdh run X W)
@@ -1378,9 +1544,10 @@ theorem cliPqReceive_A_nil_eq_none {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (x : RecordExtras) (g : GhostState Bytes) (rc : BitVec 256)
     (hParty : g.party = .A) (hAct : CliPartyActiveInv W (cliPqDirA bi) x g q_rem) :
     cliPqReceive run W ℓ bi sigs (binStateOfUnderExtras (fun _ => x) g) [] rc = none :=
-  cliPqReceive_A_nonWhisper_eq_none hCli bi sigs x g [] rc hParty hAct (by rintro ⟨⟨_, h⟩, _⟩; cases h)
+  cliPqReceive_A_nonWhisper_eq_none hCli bi sigs x g [] rc hParty hAct (by
+    rintro ⟨⟨_, h⟩, _⟩
+    cases h)
 
-open CryptoVerification.E2E.BhAdapterIjHelpersV1 in
 theorem cliPqReceive_A_whisper_props {S : SignalPqxdh.Setup} {ℓ : ℕ}
     {run : CliRun} {X : UnreachedPqxdhPrimitives} {W : PEParams} (hCli : CliSpecPqxdh run X W)
     {q_rem : ℕ} (_hq_pos : 0 < q_rem) {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
@@ -1401,16 +1568,13 @@ theorem cliPqReceive_A_whisper_props {S : SignalPqxdh.Setup} {ℓ : ℕ}
       g'.party = .A ∧ g'.session.pendingPreKey = false ∧ g'.session.localIdentity = g.session.localIdentity ∧
       g'.session.remoteIdentity = some d.idB ∧ CliPartyActiveInv W (cliPqDirA bi) x g' (q_rem - 1)) := by
   intro P_v1 x sigs
-  set d0 := cliPqDirA bi; set st : PqParty := { d0 with session := some (x, g) }
+  set d0 := cliPqDirA bi
+  set st : PqParty := { d0 with session := some (x, g) }
   have hbody32 : body.length < 2 ^ 32 := by
     simp only [List.length_cons] at hc32
     omega
   have hpeer : d0.peerId = some d.idB := congrArg some hInstRel.idB_eq.2.2.symm
-  have htrust : st.trusts d.idB = true := by
-    unfold PqParty.trusts
-    dsimp only [st, d0]
-    rw [hpeer]
-    exact decide_eq_true rfl
+  have htrust : (!st.trusts d.idB) = false := by simp [PqParty.trusts, st, hpeer]
   obtain ⟨⟨g₀, hR₀, _, hs₀⟩, _, _⟩ := hAct.1.1 x g rfl
   have hinv₀ := reachPq_invCli hR₀
   have hchains : g.session.receiverChains.length ≤ maxReceiverChains := hs₀ ▸ hinv₀.receiverChains_len
@@ -1418,316 +1582,232 @@ theorem cliPqReceive_A_whisper_props {S : SignalPqxdh.Setup} {ℓ : ℕ}
     change (paramsPqBIds W d.idA d.idB).receive g body rc = _
     rw [paramsPqBIds_receive_eq, ← paramsPqIds_idOfE W]
     unfold Params.receive paramsPqIds Params.expectedAddrs
-    cases g.party <;> rfl
-  have hP_C : (pqxdhSessionParams W).C = W.C := rfl
-  have hP_codec : (pqxdhSessionParams W).codec = protoSignalCodec := rfl
-  have hP_spqr : (pqxdhSessionParams W).spqr = pqxdhSpqrSession W := rfl
-  have hmod_ok : ∀ msg pt s, SignalMessage.tryFrom protoSignalCodec body = .ok msg →
-      SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
-        ((pqxdhSessionParams W).expectedAddrs g.party) msg .whisper rc g.session = (.ok pt, s) →
-      s.remoteIdentity = some d.idB ∧ pqRecvWhisperModel W st body rc =
-        some (some ({ d0 with session := some (x, { g with session := s }) }, pt)) := fun msg pt s htry hdec => by
-    have hs_rem : s.remoteIdentity = some d.idB := by
-      have hvr := (LibsignalBinary.UntrustedSpecs.SignalSession.tryDecryptFromRecord_sessionVersion_remoteIdentity W.C (pqxdhSpqrSession W)
-        ((pqxdhSessionParams W).expectedAddrs g.party) msg .whisper rc g.session).2
-      rw [hdec, hRemA] at hvr
-      exact hvr
-    exact ⟨hs_rem, by simp [pqRecvWhisperModel, pqxdhSessionDecryptModel, st, htry, hdec, hs_rem, show (!st.trusts d.idB) = false by simp [htrust], pqParty_with_peer_session_eq d0 d.idB _ _ hpeer]⟩
-  refine ⟨?_, ?_⟩
-  · have hdc_ww : bhDecodePreKeyMsgE (wireWhisper :: body) =
-      none := by unfold bhDecodePreKeyMsgE bhDecodePreKeyMsgERaw; rcases body with _ | ⟨_, _⟩ <;> rfl
-    have hlenOk : cliPqLenOk (wireWhisper :: body) = true := by
-      unfold cliPqLenOk shortCiphertext
-      rw [hdc_ww]
-      dsimp only
-      rw [Bool.and_true]
-      exact decide_eq_true hc32
-    have hinp : cliPqInputs W (cliPqDirA bi) (encodeRecordUnderExtras (fun _ =>
-      x) g) (.recv (partyAddress Party.A.other)) [] (HMAC.keyToBytes32 rc) (wireWhisper :: body) =
+    cases g.party
+    all_goals rfl
+  have hlenOk : cliPqLenOk (wireWhisper :: body) = true := by
+    unfold cliPqLenOk shortCiphertext
+    rw [bhDecodePreKeyMsgE_wireWhisper]
+    simpa using hc32
+  have hinp : cliPqInputs W (cliPqDirA bi) (encodeRecordUnderExtras (fun _ => x) g)
+      (.recv (partyAddress Party.A.other)) [] (HMAC.keyToBytes32 rc) (wireWhisper :: body) =
       pqRecvInputs W st (wireWhisper :: body) rc := by
-      unfold cliPqInputs pqRecvInputs pqInputs
-      have hraw : cliPqDirRaw W (cliPqDirA bi) (encodeRecordUnderExtras (fun _ => x) g) = encodeDir W st :=
-        cliPqDirRawSpec_encodeRecordX_eq_encodeDir W d0 x g
-      rw [hraw]
-      rfl
-    have hrun : run (pqRecvInputs W st (wireWhisper :: body) rc) =
-      some (pqxdhExpectedOutcome W (pqRecvInputs W st (wireWhisper :: body) rc) (pqRecvWhisperModel W st body rc)) := by
-      simpa only [Nat.not_lt.mpr hcap, ↓reduceIte] using (hCli st hAct.1).2.2.1 body rc hbody32
-    unfold cliPqReceive cliPqRecv cliPqDirOf
-    dsimp only [binStateOfUnderExtras]
-    rw [hlenOk, hParty, show ((wireWhisper :: body).head? == some wirePrekey) = false by dsimp only [List.head?]; decide]
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hinp, hrun, hRecvEq]
-    rcases htry : SignalMessage.tryFrom protoSignalCodec body with _ | msg
-    · have hmod : pqRecvWhisperModel W st body rc = some none := by simp [pqRecvWhisperModel, st, htry]
-      have hafter : cliPqAfter .A
-        (some (pqxdhExpectedOutcome W (pqRecvInputs W st (wireWhisper :: body) rc) (pqRecvWhisperModel W st body rc))) =
-        none := by
-        change cliPqAfterSpec .A _ = none
-        rw [cliPqAfterSpec_pqObserve_eq W .A _ _ (fun _ _ hr => by rw [hmod] at hr; cases hr), hmod]
-        rfl
-      rw [hafter, show (pqxdhSessionParams W).receive g body rc = none by unfold Params.receive; rw [hP_codec, htry]]
-      rfl
-    · rcases hdec : SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
+    unfold cliPqInputs pqRecvInputs pqInputs
+    rw [show cliPqDirRaw W d0 (encodeRecordUnderExtras (fun _ => x) g) = encodeDir W st from
+      cliPqDirRawSpec_encodeRecordX_eq_encodeDir W d0 x g]
+    rfl
+  have hrun : run (pqRecvInputs W st (wireWhisper :: body) rc) =
+      some (pqxdhExpectedOutcome W (pqRecvInputs W st (wireWhisper :: body) rc)
+        (pqRecvWhisperModel W st body rc)) := by
+    simpa only [Nat.not_lt.mpr hcap, ↓reduceIte] using (hCli st hAct.1).2.2.1 body rc hbody32
+  have hP_codec : (pqxdhSessionParams W).codec = protoSignalCodec := rfl
+  have hP_C : (pqxdhSessionParams W).C = W.C := rfl
+  have hP_spqr : (pqxdhSessionParams W).spqr = pqxdhSpqrSession W := rfl
+  have hwire : bhWireInnerBytes (wireWhisper :: body) = some body := by
+    simp [bhWireInnerBytes, bhDecodePreKeyMsgE_wireWhisper]
+  have hNone : P_v1.receive g body rc = none →
+      (pqRecvWhisperModel W st body rc = none ∨ pqRecvWhisperModel W st body rc = some none) →
+      cliPqReceive run W ℓ bi sigs (binStateOfUnderExtras (fun _ => x) g) (wireWhisper :: body) rc = none :=
+    fun _ hmn => by
+      have hafter : cliPqAfter .A (run (pqRecvInputs W st (wireWhisper :: body) rc)) = none := by
+        rcases hmn with hm | hm
+        all_goals
+          rw [hrun, cliPqAfter_expected_eq .A _ _ (fun _ _ hr => by
+            rw [hm] at hr
+            cases hr), hm]
+          rfl
+      unfold cliPqReceive cliPqRecv cliPqDirOf
+      simp only [hlenOk, binStateOfUnderExtras, hParty, show ((wireWhisper :: body).head? == some wirePrekey) = false by
+        simp [wireWhisper, wirePrekey], Bool.not_true, Bool.false_eq_true, ↓reduceIte, hinp, hafter, Option.map_none]
+  rcases htry : SignalMessage.tryFrom protoSignalCodec body with _ | msg
+  · have hrec : P_v1.receive g body rc = none := by
+      rw [hRecvEq]
+      unfold Params.receive
+      rw [hP_codec, htry]
+    refine ⟨?_, fun _ _ _ _ h => ?_⟩
+    · simp [hNone hrec (Or.inr (by simp [pqRecvWhisperModel, st, htry])), hrec]
+    · cases hrec.symm.trans h
+  · rcases hdec : SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
         ((pqxdhSessionParams W).expectedAddrs g.party) msg .whisper rc g.session with ⟨err | pt, s⟩
-      · have hafter : cliPqAfter .A
-          (some (pqxdhExpectedOutcome W (pqRecvInputs W st (wireWhisper :: body) rc)
-          (pqRecvWhisperModel W st body rc))) = none := by
-          change cliPqAfterSpec .A _ = none
-          rw [cliPqAfterSpec_pqObserve_eq W .A _ _
-            (fun _ _ hr => by unfold pqRecvWhisperModel pqxdhSessionDecryptModel at hr; dsimp only [st] at hr; rw [htry] at hr; dsimp only at hr; rw [hdec] at hr; cases err <;> cases hr)]
+    · have hrec : P_v1.receive g body rc = none := by
+        rw [hRecvEq]
+        unfold Params.receive
+        rw [hP_codec, htry]
+        dsimp only
+        rw [hP_C, hP_spqr, hdec]
+      refine ⟨?_, fun _ _ _ _ h => ?_⟩
+      · have hmod_fail : pqRecvWhisperModel W st body rc = none ∨ pqRecvWhisperModel W st body rc = some none := by
           unfold pqRecvWhisperModel pqxdhSessionDecryptModel
           dsimp only [st]
           rw [htry]
           dsimp only
           rw [hdec]
-          cases err <;> rfl
-        rw [hafter, show (pqxdhSessionParams W).receive g body rc = none by unfold Params.receive; rw [hP_codec, htry]; dsimp only; rw [hP_C, hP_spqr, hdec]]
-        rfl
-      · obtain ⟨_, hmod⟩ := hmod_ok msg pt s htry hdec
-        have hafter : cliPqAfter .A
-          (some (pqxdhExpectedOutcome W (pqRecvInputs W st (wireWhisper :: body) rc)
-          (pqRecvWhisperModel W st body rc))) = some (encodeRecordUnderExtras (fun _ => x) { g with session := s },
-          pt) := by
-          change cliPqAfterSpec .A _ = _
-          rw [cliPqAfterSpec_pqObserve_eq W .A _ _
-            (fun _ _ hr => by rw [hmod] at hr; simp only [Option.some.injEq, Prod.mk.injEq] at hr; rcases hr with ⟨rfl, rfl⟩; exact ⟨rfl, x, { g with session := s }, rfl⟩), hmod]
+          cases err
+          all_goals simp
+        simp [hNone hrec hmod_fail, hrec]
+      · cases hrec.symm.trans h
+    · have hs_rem : s.remoteIdentity = some d.idB := by
+        have hvr := (tryDecryptFromRecord_sessionVersion_remoteIdentity
+          W.C (pqxdhSpqrSession W) ((pqxdhSessionParams W).expectedAddrs g.party) msg .whisper rc g.session).2
+        rw [hdec, hRemA] at hvr
+        exact hvr
+      let g_s : GhostState Bytes := { g with session := s }
+      have hmod : pqRecvWhisperModel W st body rc = some (some ({ d0 with session := some (x, g_s) }, pt)) := by
+        simp [pqRecvWhisperModel, pqxdhSessionDecryptModel, st, g_s, htry, hdec, hs_rem, hpeer, PqParty.trusts]
+      obtain ⟨g', t', idx', hrec, hg'_s⟩ : ∃ g' t' idx', P_v1.receive g body rc = some (g', t', idx', pt) ∧
+          g'.session = s := by
+        rw [hRecvEq]
+        unfold Params.receive
+        rw [hP_codec, htry]
+        dsimp only
+        rw [hP_C, hP_spqr, hdec]
+        exact ⟨_, _, _, rfl, rfl⟩
+      have hrae := recv_aligned_and_epochs_gen (pqxdhSessionParams W) g body rc hAct.2.2.1 hchains msg
+        (hP_codec ▸ htry) (g', t', idx', pt) (hRecvEq ▸ hrec)
+      refine ⟨?_, fun g₁ t₁ idx₁ pt₁ hrcv => ?_⟩
+      · have hafter : cliPqAfter .A (run (pqRecvInputs W st (wireWhisper :: body) rc)) =
+            some (encodeRecordUnderExtras (fun _ => x) g_s, pt) := by
+          rw [hrun, cliPqAfter_expected_eq .A _ _ (fun _ _ hr => by
+            rcases Prod.mk.inj (Option.some.inj (Option.some.inj (hmod ▸ hr))) with ⟨rfl, rfl⟩
+            exact ⟨show d0.party = .A from rfl, x, g_s, rfl⟩), hmod]
           rfl
-        rcases hrec : (pqxdhSessionParams W).receive g body rc with _ | ⟨g', t', idx', pt'⟩
-        · exfalso
-          unfold Params.receive at hrec
-          rw [hP_codec, htry] at hrec
-          dsimp only at hrec
-          rw [hP_C, hP_spqr, hdec] at hrec
-          simp at hrec
-        · have hrae :=
-            recv_aligned_and_epochs_gen (pqxdhSessionParams W) g body rc hAct.2.2.1 hchains msg
-            (by rw [hP_codec]; exact htry) (g', t', idx', pt') hrec
-          have hg'_sp : g'.session = s ∧ pt' = pt := by
-            unfold Params.receive at hrec
-            rw [hP_codec, htry] at hrec
-            dsimp only at hrec
-            rw [hP_C, hP_spqr, hdec] at hrec
-            simp only [Option.some.injEq, Prod.mk.injEq] at hrec
-            exact ⟨hrec.1.symm ▸ rfl, hrec.2.2.2.symm⟩
-          rw [hafter]
-          dsimp only [Option.map, binStateOfUnderExtras]
-          rw [bhWireInnerBytes_wireWhisper_local body]
-          dsimp only [Option.map]
-          rw [htry]
-          dsimp only
-          rw [hrae.2.2.1]
-          dsimp only
-          rw [show encodeRecordUnderExtras (fun _ => x) { g with session := s } = encodeRecordUnderExtras (fun _ => x) g' by unfold encodeRecordUnderExtras; rw [hg'_sp.1], ← hrae.2.2.2.1, ← hg'_sp.2, hrae.2.2.2.2, hParty]
-  · intro g' t' idx' pt' hrcv
-    obtain ⟨hgp, hgppk, hgloc, _, _, hgAl, _, _⟩ := paramsV1_receive_whisper_props W W.Q.K d.idA d.idB g body rc hrcv
-      (fun rc hrc mk hmk =>
-        (hs₀ ▸ hinv₀.receiverChains_inv) rc hrc
-        |>.2.2.2 mk hmk) hchains hAct.2.2.1 (hs₀ ▸ reachPq_validState_cli hR₀) (by have := hAct.2.2.2; omega)
-    have hrec_pq : (pqxdhSessionParams W).receive g body rc = some (g', t', idx', pt') := hRecvEq ▸ hrcv
-    unfold Params.receive at hrec_pq
-    rcases htry : SignalMessage.tryFrom protoSignalCodec body with _ | msg
-    · rw [hP_codec, htry] at hrec_pq
-      simp at hrec_pq
-    rw [hP_codec, htry] at hrec_pq
-    dsimp only at hrec_pq
-    rcases hdec : SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
-      ((pqxdhSessionParams W).expectedAddrs g.party) msg .whisper rc g.session with ⟨_ | pt, s⟩
-    · rw [hP_C, hP_spqr, hdec] at hrec_pq
-      simp at hrec_pq
-    · rw [hP_C, hP_spqr, hdec] at hrec_pq
-      simp only [Option.some.injEq, Prod.mk.injEq] at hrec_pq
-      have hg'_sess : g'.session = s := hrec_pq.1 ▸ rfl
-      obtain ⟨hs_rem, hmod⟩ := hmod_ok msg pt s htry hdec
-      have hwf_raw :=
-        (wfPq_step_r3 (X := X) hAct.1 (PqStep.recvWhisper (X :=
-        X) body rc _ pt hbody32 hmod) (by simpa [lastResortUses] using hAct.2.1)).1
-      have hwf_out := wfPq_of_session_party_eq hwf_raw hgp.symm hg'_sess.symm
-      exact ⟨hgp.trans hParty, hgppk, hgloc, (congrArg SessionState.remoteIdentity hg'_sess).trans hs_rem,
-        ⟨hwf_out, by simpa [lastResortUses] using hAct.2.1, hgAl, pqLength_le_286196_of_wfPq hwf_out⟩⟩
+        unfold cliPqReceive cliPqRecv cliPqDirOf
+        simp only [hlenOk, binStateOfUnderExtras, hParty, show ((wireWhisper :: body).head? == some wirePrekey) = false
+          by simp [wireWhisper, wirePrekey], Bool.not_true, Bool.false_eq_true, ↓reduceIte, hinp, hafter, hrec, hwire,
+          htry, Option.map_some, hrae.2.2.1, ← hrae.2.2.2.1,
+          show encodeRecordUnderExtras (fun _ => x) g_s = encodeRecordUnderExtras (fun _ => x) g' by
+            simp [encodeRecordUnderExtras, g_s, hg'_s]]
+        rw [show g'.party = .A from hrae.2.2.2.2.trans hParty]
+      · rcases Prod.mk.inj (Option.some.inj (hrec.symm.trans hrcv)) with ⟨rfl, rfl, rfl, rfl⟩
+        obtain ⟨hgp, hgppk, hgloc, _, _, hgAl, _, _⟩ :=
+          paramsV1_receive_whisper_props W W.Q.K d.idA d.idB g body rc hrec
+          (fun rc hrc mk hmk => (hs₀ ▸ hinv₀.receiverChains_inv) rc hrc |>.2.2.2 mk hmk)
+          hchains hAct.2.2.1 (hs₀ ▸ reachPq_validState_cli hR₀) (by
+            have := hAct.2.2.2
+            omega)
+        have hwf_raw := (wfPq_step_r3 (X := X) hAct.1 (PqStep.recvWhisper (X := X) body rc _ pt hbody32 hmod)
+          (by simpa [lastResortUses] using hAct.2.1)).1
+        have hwf_out := wfPq_of_session_party_eq hwf_raw hgp.symm hg'_s.symm
+        refine ⟨hgp.trans hParty, hgppk, hgloc, (congrArg SessionState.remoteIdentity hg'_s).trans hs_rem,
+          ⟨hwf_out, ?_, hgAl, pqLength_le_286196_of_wfPq hwf_out⟩⟩
+        simpa [lastResortUses] using hAct.2.1
 
 /-! ## SM transmit and challenge coupling -/
 
-private theorem cliDrvSM_clean_std_run {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
-    (run : CliRun) (W : PEParams) (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (ext : QueryImpl (cliGameSmSpec ℓ (BitVec 512)) (BHDrvM S ℓ))
-    (ds : ModelDriverState S ℓ) (st : SignalPqxdh.KeyIndState S) (i : ℕ)
-    (bi : ModelDriverInstance S ℓ) (im : ModelDriverInstanceMeta S) (gs : SM.GameState BinState (Plain ℓ) Bytes)
-    (q : (cliGameSmSpec ℓ (BitVec 512)).Domain)
-    (hClean : bhDrvInstClean ds i = true) (hbi_opt : ds.bhInsts[i]? = some bi)
-    (him_opt : ds.instMeta[i]? = some im) (hgs : bi.gs = some gs)
-    (hq_bob : bhIsBobRecvSMQuery q = false)
-    (h_no_pk : match q with
-      | .inl (.inl (.inr (.A, c))) => (bhDecodePreKeyMsgE c).isSome = false
-      | .inl (.inr (.A, c)) => (c.head? == some wirePrekey) = false
-      | _ => True) :
-    (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, q⟩).run ds).run st) =
-      (((SM.oracleImplR (cliPqScheme run W ℓ bi (cliPqSigsOf st bi) bi.stA0 bi.stB0)
-          (2 + 1) qep (bhConfigSpkS (Msg := Plain ℓ) decT encT) q).run gs) >>= fun (r, gsOut) =>
-        pure ((r, { ds with bhInsts := ds.bhInsts.set i { bi with gs := some gsOut }, instMeta := ds.instMeta.set i im }), st)) := by
-  have h1 : (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, q⟩).run ds).run st) =
-      (((cliRunStdSM S ℓ run W qep decT encT ds i bi im gs q).run ds).run st) := by
-    unfold cliDrvSM
-    simp only [StateT.run_bind, StateT.run_get, pure_bind, hClean, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-      hbi_opt, him_opt, hq_bob, Bool.and_false, Bool.false_and, hgs]
-    rcases q with (((_ | _) | ⟨_ | _, _⟩) | ⟨_ | _, _⟩) | _ <;> try cases hq_bob
-    all_goals (dsimp [cliStepLocalSM] at h_no_pk ⊢; try simp only [h_no_pk, Bool.false_eq_true, ↓reduceIte])
-  rw [h1, cliRunStdSM_nonBobDl_run _ _ _ _ _ _ _ _ _ _ _ _ hq_bob]
+section EpMgmtAndSend
+variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
 
-private theorem epMgmt_rel_of_gs_rel {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {im : ModelDriverInstanceMeta S} {gs_cli : SM.GameState BinState (Plain ℓ) Bytes}
-    {gs_m : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes}
-    (qep : ℕ) (p : Party) (bad : Bool)
-    (hb_eq : gs_cli.b = gs_m.b) (h_win : gs_cli.win = gs_m.win)
-    (h_ep : gs_cli.epoch = gs_m.epoch) (h_idx : gs_cli.idx = gs_m.idx)
-    (h_max : gs_cli.maxAcc = gs_m.maxAcc) (h_ch : gs_cli.chall = gs_m.chall)
-    (h_comp : gs_cli.comp = gs_m.comp) (h_tL : gs_cli.tL = gs_m.tL)
-    (h_lk : gs_cli.leaks = gs_m.leaks) (h_cr : gs_cli.corrs = gs_m.corrs)
-    (h_epA0 : !im.bobAccepted → gs_m.epoch .A ≤ 1) (h_epB0 : !im.bobAccepted → gs_m.epoch .B = 0)
-    (h_cpA0 : !im.bobAccepted → ∀ pos ∈ gs_m.comp, pos.sender = .A) (h_tL0 : !im.bobAccepted → gs_m.tL = none)
+/-- Agreement invariant preserved by `epMgmt` across coupled CLI and model SM states. -/
+private structure EpMgmtRel (im : ModelDriverInstanceMeta S)
+    (gs_cli s_cli : SM.GameState BinState (Plain ℓ) Bytes)
+    (gs_m s_m : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes) : Prop where
+  st_cli : s_cli.st = gs_cli.st
+  st_m : s_m.st = gs_m.st
+  tr_cli : s_cli.trans = gs_cli.trans
+  tr_m : s_m.trans = gs_m.trans
+  b : s_cli.b = s_m.b
+  win : s_cli.win = s_m.win
+  ep : s_cli.epoch = s_m.epoch
+  idx : s_cli.idx = s_m.idx
+  max : s_cli.maxAcc = s_m.maxAcc
+  ch : s_cli.chall = s_m.chall
+  comp : s_cli.comp = s_m.comp
+  tL : s_cli.tL = s_m.tL
+  lk : s_cli.leaks = s_m.leaks
+  cr : s_cli.corrs = s_m.corrs
+  epA0 : !im.bobAccepted → s_m.epoch .A ≤ 1
+  epB0 : !im.bobAccepted → s_m.epoch .B = 0
+  cpA0 : !im.bobAccepted → ∀ pos ∈ s_m.comp, pos.sender = .A
+  tL0 : !im.bobAccepted → s_m.tL = none
+
+private theorem epMgmt_rel_of_gs_rel {im : ModelDriverInstanceMeta S}
+    {gs_cli : SM.GameState BinState (Plain ℓ) Bytes} {gs_m : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes}
+    (qep : ℕ) (p : Party) (bad : Bool) (h0 : EpMgmtRel im gs_cli gs_cli gs_m gs_m)
     (hbob_of_B : p = .B → im.bobAccepted = true) :
     (gs_cli.epMgmt (2 + 1) qep p bad = none ∧ gs_m.epMgmt (2 + 1) qep p bad = none) ∨
     (∃ s_cli s_m, gs_cli.epMgmt (2 + 1) qep p bad = some s_cli ∧ gs_m.epMgmt (2 + 1) qep p bad = some s_m ∧
-      s_cli.st = gs_cli.st ∧ s_m.st = gs_m.st ∧ s_cli.trans = gs_cli.trans ∧ s_m.trans = gs_m.trans ∧
-      s_cli.b = s_m.b ∧ s_cli.win = s_m.win ∧ s_cli.epoch = s_m.epoch ∧ s_cli.idx = s_m.idx ∧
-      s_cli.maxAcc = s_m.maxAcc ∧ s_cli.chall = s_m.chall ∧ s_cli.comp = s_m.comp ∧
-      s_cli.tL = s_m.tL ∧ s_cli.leaks = s_m.leaks ∧ s_cli.corrs = s_m.corrs ∧
-      (!im.bobAccepted → s_m.epoch .A ≤ 1) ∧ (!im.bobAccepted → s_m.epoch .B = 0) ∧
-      (!im.bobAccepted → ∀ pos ∈ s_m.comp, pos.sender = .A) ∧ (!im.bobAccepted → s_m.tL = none)) := by
+      EpMgmtRel im gs_cli s_cli gs_m s_m) := by
   have h_safeCh : gs_cli.safeCh (2 + 1) p = gs_m.safeCh (2 + 1) p := by
-    unfold SM.GameState.safeCh SM.healedBy
-    rw [h_tL, h_ep]
+    simp [SM.GameState.safeCh, SM.healedBy, h0.tL, h0.ep]
   unfold SM.GameState.epMgmt SM.GameState.leak
-  rw [h_ep, h_safeCh]
+  rw [h0.ep, h_safeCh]
   have hinc : ∀ (h1 : p.sendsIn (gs_m.epoch p + 1) = true),
       (!im.bobAccepted → Function.update gs_m.epoch p (gs_m.epoch p + 1) .A ≤ 1) ∧
-      (!im.bobAccepted → Function.update gs_m.epoch p (gs_m.epoch p + 1) .B = 0) := fun h1 =>
-    ⟨fun hnot => by cases p <;> [(rcases Nat.le_one_iff_eq_zero_or_eq_one.mp (h_epA0 hnot) with h0 | h1' <;> [simp [Function.update, h0]; (rw [h1'] at h1; cases h1)]); (rw [hbob_of_B rfl] at hnot; cases hnot)],
-     fun hnot => by cases p <;> [simp [Function.update, h_epB0 hnot]; (rw [hbob_of_B rfl] at hnot; cases hnot)]⟩
+      (!im.bobAccepted → Function.update gs_m.epoch p (gs_m.epoch p + 1) .B = 0) := fun h1 => by
+    cases p with
+    | A =>
+      refine ⟨fun hnot => ?_, fun hnot => ?_⟩
+      · rcases Nat.le_one_iff_eq_zero_or_eq_one.mp (h0.epA0 hnot) with h0' | h1'
+        · simp [Function.update, h0']
+        · rw [h1'] at h1
+          cases h1
+      · simp [Function.update, h0.epB0 hnot]
+    | B =>
+      refine ⟨fun hnot => ?_, fun hnot => ?_⟩
+      · exact Bool.noConfusion ((hbob_of_B rfl).symm.trans (by simpa using hnot))
+      · exact Bool.noConfusion ((hbob_of_B rfl).symm.trans (by simpa using hnot))
   split_ifs with h1 h2 h3
   · exact Or.inl ⟨rfl, rfl⟩
-  · exact Or.inr ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, hb_eq, h_win, rfl, by rw [h_idx], h_max, h_ch, h_comp,
-      by dsimp only; rw [h_tL], by dsimp only; rw [h_tL, h_lk], h_cr, (hinc h1).1, (hinc h1).2, h_cpA0,
-      fun hnot => False.elim (by simp [SM.GameState.safeCh, SM.healedBy, h_tL0 hnot] at h3)⟩
-  · exact Or.inr ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, hb_eq, h_win, by dsimp only; rw [h_ep], by rw [h_idx],
-      h_max, h_ch, h_comp, h_tL, h_lk, h_cr, (hinc h1).1, (hinc h1).2, h_cpA0, h_tL0⟩
+  · refine Or.inr ⟨_, _, rfl, rfl, ⟨rfl, rfl, rfl, rfl, h0.b, h0.win, rfl, ?_, h0.max, h0.ch, h0.comp,
+      ?_, ?_, h0.cr, (hinc h1).1, (hinc h1).2, h0.cpA0, ?_⟩⟩
+    · rw [h0.idx]
+    · simp [h0.tL]
+    · simp [h0.tL, h0.lk]
+    · intro hnot
+      exact False.elim (by simp [SM.GameState.safeCh, SM.healedBy, h0.tL0 hnot] at h3)
+  · refine Or.inr ⟨_, _, rfl, rfl, ⟨rfl, rfl, rfl, rfl, h0.b, h0.win, ?_, ?_, h0.max, h0.ch,
+      h0.comp, h0.tL, h0.lk, h0.cr, (hinc h1).1, (hinc h1).2, h0.cpA0, h0.tL0⟩⟩
+    · simp [h0.ep]
+    · rw [h0.idx]
   · exact Or.inl ⟨rfl, rfl⟩
-  · exact Or.inr ⟨gs_cli, gs_m, rfl, rfl, rfl, rfl, rfl, rfl, hb_eq, h_win, h_ep, h_idx, h_max, h_ch, h_comp,
-      h_tL, h_lk, h_cr, h_epA0, h_epB0, h_cpA0, h_tL0⟩
+  · exact Or.inr ⟨gs_cli, gs_m, rfl, rfl, h0⟩
 
-private theorem cliAdapterInstRel_of_send_record {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {run : CliRun} {X : UnreachedPqxdhPrimitives} {W : PEParams}
-    (hCli : CliSpecPqxdh run X W) (hℓ : ℓ < 10 ^ 6) {q_rem : ℕ} (hq_pos : 0 < q_rem)
-    {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
-    {bi : ModelDriverInstance S ℓ} {d : BHModelInst S ℓ} {im im_e2e : ModelDriverInstanceMeta S}
-    {inst : BHAdapterInstMeta S} {ack : Bool}
-    (hInstRel : CliAdapterInstRel X W q_rem st_cli ds_cli bi d im im_e2e inst ack)
-    (hInstRem : CliAdapterInstRemoteIdInv d im)
-    {gs_cli s_cli : SM.GameState BinState (Plain ℓ) Bytes} {gs_m s_m : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes}
-    (hgs_cli : bi.gs = some gs_cli) (hgs_m : d.gs = some gs_m) (hCorr : im.ikACorrAtAccept = false)
-    (p : Party) (m_send : Plain ℓ) (coins : BitVec 512) (isChall : Bool) (hbob_of_B : p = .B → im.bobAccepted = true)
-    (hs_st_cli : s_cli.st = gs_cli.st) (hs_st_m : s_m.st = gs_m.st)
-    (hs_tr_cli : s_cli.trans = gs_cli.trans) (hs_tr_m : s_m.trans = gs_m.trans)
-    (hs_b : s_cli.b = s_m.b) (hs_win : s_cli.win = s_m.win) (hs_ep : s_cli.epoch = s_m.epoch) (hs_idx : s_cli.idx =
-      s_m.idx)
-    (hs_max : s_cli.maxAcc = s_m.maxAcc) (hs_ch : s_cli.chall = s_m.chall) (hs_comp : s_cli.comp = s_m.comp)
-    (hs_tL : s_cli.tL = s_m.tL) (hs_lk : s_cli.leaks = s_m.leaks) (hs_cr : s_cli.corrs = s_m.corrs)
-    (hs_epA0 : !im.bobAccepted → s_m.epoch .A ≤ 1) (hs_epB0 : !im.bobAccepted → s_m.epoch .B = 0)
-    (hs_cpA0 : !im.bobAccepted → ∀ pos ∈ s_m.comp, pos.sender = .A) (hs_tL0 : !im.bobAccepted → s_m.tL = none) :
-    let P_v1 := paramsIdsWithSpqr W.C (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB
-    let out_m := (sessionSchemeSpkWithSpqr P_v1 ℓ d.spkCoins).sendPart.send (s_m.st p) m_send coins
-    let out_cli := (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0).sendPart.send
-      (s_cli.st p) m_send coins
-    let pos_cli : SM.Pos := ⟨p, s_cli.epoch p, s_cli.idx p + 1⟩
-    let pos_m : SM.Pos := ⟨p, s_m.epoch p, s_m.idx p + 1⟩
-    let gs_cli' := s_cli.record (2 + 1) p out_cli.1 ⟨pos_cli, m_send, out_cli.2⟩ isChall
-    let gs_m' := s_m.record (2 + 1) p out_m.1 ⟨pos_m, m_send, out_m.2⟩ isChall
-    out_cli.2 = cliWrapAdapterSend inst ack p out_m.2 ∧
-    CliAdapterInstRel X W (q_rem - 1) st_cli ds_cli { bi with gs := some gs_cli' }
-      { d with gs := some gs_m' } im im_e2e inst ack ∧
-    CliAdapterInstRemoteIdInv { d with gs := some gs_m' } im := by
-  intro P_v1 out_m out_cli pos_cli pos_m gs_cli' gs_m'
-  have hgs := hInstRel.gs_rel
-  rw [hgs_cli, hgs_m] at hgs
-  rcases hgs with ⟨_, hrest⟩
-  simp only [hCorr, Bool.false_eq_true, ↓reduceIte] at hrest
-  rcases hrest with ⟨h_acc, _, _, _, _, _, _, _, _, _, h_tr, h_ppkA, h_ppkB, h_idA, h_ack0, _, _, h_trA0, _,
-    _, h_epB1, h_stA, h_stB0, h_stB1, h_pA, h_pB, h_actA, h_actB⟩
-  have hRem_m := hInstRem gs_m hgs_m (by simp [hCorr])
-  have hpos_eq : pos_cli = pos_m := by
-    dsimp only [pos_cli, pos_m]
-    rw [hs_ep, hs_idx]
-  have hst_p : gs_cli.st p = bhBinStateOfParty inst (gs_m.st p) := by
-    cases p <;> [exact h_stA; exact h_stB1 (hbob_of_B rfl)]
-  have hout_cli_eq : out_cli =
-    cliPqSend run W (cliPqDirOf bi (cliPqSigsOf st_cli bi) (bhBinStateOfParty inst (gs_m.st p)))
-    (bhBinStateOfParty inst (gs_m.st p)) m_send.toList coins := by
-    dsimp only [out_cli, SMSchemeR.sendPart, cliPqScheme]
-    rw [hs_st_cli, hst_p]
-  have hout_m_eq : out_m = P_v1.send (gs_m.st p) m_send.toList coins := by
-    dsimp only [out_m, SMSchemeR.sendPart, sessionSchemeSpkWithSpqr, sessionSchemeFixedSpk]
-    rw [hs_st_m]
-  have hSendProps := cliPqSend_party_adapter_props hCli hℓ hq_pos hInstRel p (gs_m.st p) m_send coins pos_m rfl
-    (by cases p <;> [exact h_pA; exact h_pB]) (by cases p <;> [exact h_ppkA; exact h_ppkB]) (fun hA =>
-      hA ▸ h_idA) h_ack0
-    (by cases p <;> [exact hRem_m.1; exact hRem_m.2 (hbob_of_B rfl)])
-      (by cases p <;> [exact h_actA; exact h_actB (hbob_of_B rfl)])
-  dsimp only at hSendProps
-  rw [← hout_cli_eq, ← hout_m_eq] at hSendProps
-  rcases hSendProps with ⟨hout1, hout2, hEntryRel, hp_out, hppk_out, hid_out, hrem_out, hep_out, hAct_out⟩
-  have hneBA : Party.B ≠ Party.A := by decide
-  refine ⟨hout2, { hInstRel with handshake_rel := ?_, gs_rel := ?_ }, fun gs₁ hgs₁ _ => by
-    cases hgs₁
-    dsimp [gs_m', SM.GameState.record]
-    rw [hs_st_m]
-    exact ⟨by cases p <;> [(rw [Function.update_self]; exact hrem_out); (rw [Function.update_of_ne (by decide)]; exact hRem_m.1)],
-           fun hacc => by cases p <;> [(rw [Function.update_of_ne hneBA]; exact hRem_m.2 hacc); (rw [Function.update_self]; exact hrem_out)]⟩⟩
-  · obtain ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, h4⟩ := hInstRel.handshake_rel
-    exact ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, fun _ _ hc₁ hm₁ hcorr₁ hacc₁ => by
-      cases hc₁
-      cases hm₁
-      have hpA : p = .A := by cases p <;> [rfl; (rw [hbob_of_B rfl] at hacc₁; cases hacc₁)]
-      subst hpA
-      rw [show gs_m'.st .B = gs_m.st .B by dsimp [gs_m', SM.GameState.record]; rw [hs_st_m]; simp [Function.update, hneBA]]
-      exact h4 gs_cli gs_m hgs_cli hgs_m hcorr₁ hacc₁⟩
-  · dsimp only
-    refine ⟨hs_b, ?_⟩
-    simp only [hCorr, Bool.false_eq_true, ↓reduceIte]
-    have h_safeCh_s : s_cli.safeCh (2 + 1) p = s_m.safeCh (2 + 1) p := by
-      unfold SM.GameState.safeCh SM.healedBy
-      rw [hs_tL, hs_ep]
-    refine ⟨h_acc, hs_win, hs_ep, by dsimp [gs_cli', gs_m', SM.GameState.record]; rw [hs_idx, hpos_eq], hs_max,
-      by dsimp [gs_cli', gs_m', SM.GameState.record]; rw [hs_ch, hpos_eq],
-      by dsimp [gs_cli', gs_m', SM.GameState.record]; rw [h_safeCh_s, hs_comp, hpos_eq], hs_tL, hs_lk, hs_cr,
-      by dsimp [gs_cli', gs_m', SM.GameState.record]; rw [hs_tr_cli, hs_tr_m, hpos_eq]; exact .cons hEntryRel h_tr,
-      by dsimp [gs_m', SM.GameState.record]; rw [hs_st_m]; cases p <;> simp [Function.update, hppk_out, h_ppkA],
-      by dsimp [gs_m', SM.GameState.record]; rw [hs_st_m]; cases p <;> simp [Function.update, hppk_out, h_ppkB],
-      by dsimp [gs_m', SM.GameState.record]; rw [hs_st_m]; cases p <;> simp [Function.update, hid_out, h_idA],
-      h_ack0, hs_epA0, hs_epB0,
-      fun hnot r hr => by
-        dsimp [gs_m', SM.GameState.record] at hr
-        rw [hs_tr_m] at hr
-        rcases List.mem_cons.mp hr with rfl | h0 <;> [(dsimp [pos_m]; cases p <;> [rfl; (rw [hbob_of_B rfl] at hnot; cases hnot)]); exact h_trA0 hnot r h0],
-      fun hnot pos hp => by
-        dsimp [gs_m', SM.GameState.record] at hp
-        split_ifs at hp <;> [exact hs_cpA0 hnot pos hp; (rcases List.mem_cons.mp hp with rfl | h0 <;> [(dsimp [pos_m]; cases p <;> [rfl; (rw [hbob_of_B rfl] at hnot; cases hnot)]); exact hs_cpA0 hnot pos h0])],
-      hs_tL0,
-      fun hacc => by
-        dsimp [gs_m', SM.GameState.record]
-        rw [hs_st_m]
-        cases p <;> [simp [Function.update, hneBA, h_epB1 hacc]; (simp only [Function.update, ↓reduceDIte]; exact Nat.lt_of_lt_of_le (h_epB1 hacc) hep_out)],
-      by dsimp [gs_cli', gs_m', SM.GameState.record]; rw [hs_st_cli, hs_st_m]; cases p <;> simp [Function.update, hout1, h_stA],
-      fun hnot => by
-        dsimp [gs_cli', SM.GameState.record]
-        rw [hs_st_cli]
-        cases p <;> [simp [Function.update, hneBA, h_stB0 hnot]; (rw [hbob_of_B rfl] at hnot; cases hnot)],
-      fun hacc => by
-        dsimp [gs_cli', gs_m', SM.GameState.record]
-        rw [hs_st_cli, hs_st_m]
-        cases p <;> simp [Function.update, hout1, h_stB1 hacc],
-      by dsimp [gs_m', SM.GameState.record]; rw [hs_st_m]; cases p <;> simp [Function.update, hp_out, h_pA],
-      by dsimp [gs_m', SM.GameState.record]; rw [hs_st_m]; cases p <;> simp [Function.update, hp_out, h_pB],
-      by dsimp [gs_m', SM.GameState.record]; rw [hs_st_m]; cases p <;> [(rw [Function.update_self]; exact hAct_out); (rw [Function.update_of_ne (by decide)]; exact cliPartyActiveInv_mono h_actA (Nat.sub_le _ _))],
-      fun hacc => by dsimp [gs_m', SM.GameState.record]; rw [hs_st_m]; cases p <;> [(rw [Function.update_of_ne hneBA]; exact cliPartyActiveInv_mono (h_actB hacc) (Nat.sub_le _ _)); (rw [Function.update_self]; exact hAct_out)]⟩
+private def sendOrChallRun {Key St Msg C : Type} [DecidableEq Msg] [DecidableEq C]
+    (sch : SMSchemeR Key St Msg (BitVec 512) (BitVec 256) C) (qep : ℕ) (cfg : SM.ConfigR St Msg C)
+    (gs : SM.GameState St Msg C) (isChall : Bool) (p : Party) (m0 m1 : Msg) (r : Option (BitVec 512)) :
+    ProbComp (Option C × SM.GameState St Msg C) :=
+  if cfg.sendOK gs p && !gs.win then
+    SM.samIfNec r >>= fun ⟨cns, bad⟩ =>
+      pure (match gs.epMgmt (2 + 1) qep p bad with
+        | none => (none, gs)
+        | some s =>
+          if isChall && (!(s.safeCh (2 + 1) p) || !(cfg.base.challAllowedIn (s.epoch p))) then (none, gs)
+          else
+            let m_send := if isChall then (cfg.base.challMsg (s.epoch p)).getD (if gs.b then m1 else m0) else m0
+            let out := sch.sendPart.send (s.st p) m_send cns
+            (some out.2, s.record (2 + 1) p out.1 ⟨⟨p, s.epoch p, s.idx p + 1⟩, m_send, out.2⟩ isChall))
+  else pure (none, gs)
+
+private theorem oracleImplR_send_or_chall_run {Key St Msg C : Type} [DecidableEq Msg] [DecidableEq C]
+    (sch : SMSchemeR Key St Msg (BitVec 512) (BitVec 256) C) (qep : ℕ) (cfg : SM.ConfigR St Msg C)
+    (gs : SM.GameState St Msg C) (isChall : Bool) (p : Party) (m0 m1 : Msg) (r : Option (BitVec 512)) :
+    (match isChall with
+      | false =>
+        ((SM.oracleImplR sch (2 + 1) qep cfg (.inl (.inl (.inl (.inl (p, m0, r)))))).run gs :
+          ProbComp (Option C × SM.GameState St Msg C))
+      | true =>
+        ((SM.oracleImplR sch (2 + 1) qep cfg (.inl (.inl (.inl (.inr (p, m0, m1, r)))))).run gs :
+          ProbComp (Option C × SM.GameState St Msg C))) =
+    sendOrChallRun sch qep cfg gs isChall p m0 m1 r := by
+  unfold sendOrChallRun
+  cases isChall
+  all_goals
+    dsimp [SM.oracleImplR, SM.transmitR, SM.transmitImpl, SM.challR, SM.challImpl]
+    by_cases hs : cfg.sendOK gs p = true
+    · by_cases hw : gs.win = true
+      · simp [hs, hw]
+      · simp only [hs, Bool.eq_false_iff.mpr hw, Bool.not_false, Bool.not_true, Bool.and_true, Bool.false_eq_true,
+          ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self, pure_bind, bind_assoc]
+        congr 1
+        funext ⟨cns, bad⟩
+        cases gs.epMgmt 3 qep p bad with
+        | none => simp [StateT.run_pure]
+        | some s =>
+          simp only [Bool.true_and]
+          try split_ifs
+          all_goals simp [StateT.run_set, StateT.run_pure]
+    · simp [Bool.eq_false_iff.mpr hs]
+
+end EpMgmtAndSend
 
 section SendAndChallenge
 variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
@@ -1746,254 +1826,234 @@ private theorem cliDrvSM_send_or_chall_core
     (hRem : CliAdapterDrvRemoteIdInv S ℓ ds_cli σ_e2e)
     (i : ℕ) (p : Party) (isChall : Bool) (m0 m1 : Plain ℓ) (r : Option (BitVec 512)) (hq_pos : 0 < qs_rem i) :
     cliAdapterStepCoupledRem X W b qStart (Function.update qs_rem i (qs_rem i - 1))
-      (if isChall then (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inl (.inl (.inr (p, m0, m1,
-        r))))⟩).run ds_cli).run st_cli)
-       else (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inl (.inl (.inl (p, m0, r))))⟩).run ds_cli).run st_cli))
-      (if isChall then (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i,
-        .inl (.inl (.inl (.inr (p, m0, m1, r))))⟩)).run σ_ad).run σ_e2e)
-       else (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i,
-         .inl (.inl (.inl (.inl (p, m0, r))))⟩)).run σ_ad).run σ_e2e)) := by
-  cases hClean : bhDrvInstClean ds_cli i
-  · cases isChall <;> exact cliDrvSM_adapter_couplingRem_not_clean run X W qep decT encT ext ki hRel hRem i _ hClean
-  · by_cases hi_cli : i < ds_cli.bhInsts.length
-    swap
-    · cases isChall <;>
-        exact cliDrvSM_adapter_couplingRem_oob run X W qep decT encT ext ki hRel hRem i _ (Nat.le_of_not_lt hi_cli)
-    have hi_e2e : i < σ_e2e.insts.length := hRel.insts_len_eq ▸ hi_cli
-    have hi_mb : i < ds_cli.instMeta.length := hRel.meta_cli_len_eq.symm ▸ hi_cli
-    have hi_me : i < σ_e2e.instMeta.length := hRel.meta_e2e_len_eq.symm ▸ hi_e2e
-    have hCorr := bhDrvInstClean_imp_ikACorrAtAccept_false hClean hi_cli hi_mb
-    obtain ⟨inst, hinst_ad, hInstRel⟩ := hRel.insts_rel i hi_cli hi_e2e hi_mb hi_me
-    have hInstRem := hRem i hi_e2e hi_mb
-    set bi := ds_cli.bhInsts[i]; set d := σ_e2e.insts[i]; set im := ds_cli.instMeta[i]; set im_e2e := σ_e2e.instMeta[i]
-    have hbi_opt : ds_cli.bhInsts[i]? = some bi := List.getElem?_eq_getElem hi_cli
-    have hd_opt : σ_e2e.insts[i]? = some d := List.getElem?_eq_getElem hi_e2e
-    have him_opt : ds_cli.instMeta[i]? = some im := List.getElem?_eq_getElem hi_mb
-    have hime_opt : σ_e2e.instMeta[i]? = some im_e2e := List.getElem?_eq_getElem hi_me
-    have hClean_e2e := (bhDrvInstClean_eq_bhE2EDrvInstClean_of_cliRel hRel i).symm.trans hClean
-    have hgs := hInstRel.gs_rel
-    cases hgs_cli : bi.gs with
-    | none =>
-      rw [hgs_cli] at hgs
-      exact False.elim hgs
-    | some gs_cli =>
-    cases hgs_m : d.gs with
-    | none =>
-      rw [hgs_cli, hgs_m] at hgs
-      exact False.elim hgs
-    | some gs_m =>
-    rw [hgs_cli, hgs_m] at hgs
-    rcases hgs with ⟨hb_eq, hrest⟩
-    simp only [hCorr, Bool.false_eq_true, ↓reduceIte] at hrest
-    rcases hrest with ⟨_, h_win, h_ep, h_idx, h_max, h_ch, h_comp, h_tL, h_lk, h_cr, _, _, _, _, _, h_epA0,
-      h_epB0, _, h_cpA0, h_tL0, _⟩
-    have h_sendOK : (bhConfigSpkS (Msg := Plain ℓ) decT encT).sendOK gs_cli p =
-        (configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT).sendOK gs_m p := by
-      dsimp [bhConfigSpkS, configRefuseEarlyBobCorr, configR1OnCurve, SM.configR1, SM.noBobSendInEpoch0]
-      rw [h_ep]
-    have hds_same : { ds_cli with bhInsts := ds_cli.bhInsts.set i { bi with gs := some gs_cli }, instMeta := ds_cli.instMeta.set i im } = ds_cli :=
-      bhDrvState_set_same_gs ds_cli i hi_cli hi_mb gs_cli hgs_cli
-    have he2e_same :
-      { σ_e2e with insts := σ_e2e.insts.set i { d with gs := some gs_m }, instMeta := σ_e2e.instMeta.set i im_e2e } =
-      σ_e2e :=
-      bhE2EDrvState_set_same_gs σ_e2e i hi_e2e hi_me gs_m hgs_m
-    let sch_cli := cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0
-    let P_v1 := paramsIdsWithSpqr W.C (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB
-    let sch_m := sessionSchemeSpkWithSpqr P_v1 ℓ d.spkCoins
-    let cfg_cli := bhConfigSpkS (Msg := Plain ℓ) decT encT
-    let cfg_m := configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT
-    let cliStep : ProbComp ((Option Bytes × ModelDriverState S ℓ) × SignalPqxdh.KeyIndState S) :=
-      if isChall then
-        ((SM.oracleImplR sch_cli (2 + 1) qep cfg_cli (.inl (.inl (.inl (.inr (p, m0, m1,
-          r)))))).run gs_cli) >>= fun (r0, gsOut) =>
-          pure ((r0,
-            { ds_cli with bhInsts := ds_cli.bhInsts.set i { bi with gs := some gsOut }, instMeta := ds_cli.instMeta.set i im }), st_cli)
-      else
-        ((SM.oracleImplR sch_cli (2 + 1) qep cfg_cli (.inl (.inl (.inl (.inl (p, m0, r)))))).run gs_cli) >>= fun (r0,
-          gsOut) =>
-          pure ((r0,
-            { ds_cli with bhInsts := ds_cli.bhInsts.set i { bi with gs := some gsOut }, instMeta := ds_cli.instMeta.set i im }), st_cli)
-    let adStep : ProbComp ((Option Bytes × CliAdapterState S) × BHE2EDrvState S ℓ) :=
-      (if isChall then bhE2EStepLocalSm W.C W.Q.K qep decT encT σ_e2e i (.inl (.inl (.inl (.inr (p, m0, m1, r)))))
-       else bhE2EStepLocalSm W.C W.Q.K qep decT encT σ_e2e i (.inl (.inl (.inl (.inl (p, m0, r)))))) >>= fun (sr,
-         σ_e2e') =>
-        match sr.1 with | none => pure ((none, σ_ad), σ_e2e') | some ct => pure ((some (cliWrapAdapterSend inst (σ_ad.2.1 i) p ct), σ_ad), σ_e2e')
-    have h_step : (if isChall then (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inl (.inl (.inr (p, m0,
-      m1, r))))⟩).run ds_cli).run st_cli)
-        else (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inl (.inl (.inl (p, m0,
-          r))))⟩).run ds_cli).run st_cli)) = cliStep := by
-      cases isChall <;>
-        exact cliDrvSM_clean_std_run run W qep decT encT ext ds_cli st_cli i bi im gs_cli _ hClean hbi_opt
-        him_opt hgs_cli rfl trivial
-    have h_ad_step :
-      (if isChall then (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i,
-      .inl (.inl (.inl (.inr (p, m0, m1, r))))⟩)).run σ_ad).run σ_e2e)
-        else (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i,
-          .inl (.inl (.inl (.inl (p, m0, r))))⟩)).run σ_ad).run σ_e2e)) = adStep := by
+      (match isChall with
+       | false =>
+         ((((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inl (.inl (.inl (p, m0, r))))⟩).run ds_cli).run st_cli) :
+           ProbComp ((Option Bytes × ModelDriverState S ℓ) × SignalPqxdh.KeyIndState S))
+       | true =>
+         ((((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inl (.inl (.inr (p, m0, m1, r))))⟩).run ds_cli).run
+           st_cli) : ProbComp ((Option Bytes × ModelDriverState S ℓ) × SignalPqxdh.KeyIndState S)))
+      (match isChall with
+       | false =>
+         ((((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i,
+           .inl (.inl (.inl (.inl (p, m0, r))))⟩)).run σ_ad).run σ_e2e) :
+           ProbComp ((Option Bytes × CliAdapterState S) × BHE2EDrvState S ℓ))
+       | true =>
+         ((((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i,
+           .inl (.inl (.inl (.inr (p, m0, m1, r))))⟩)).run σ_ad).run σ_e2e) :
+           ProbComp ((Option Bytes × CliAdapterState S) × BHE2EDrvState S ℓ))) := by
+  let q : (cliGameSmSpec ℓ (BitVec 512)).Domain :=
+    match isChall with
+    | false => .inl (.inl (.inl (.inl (p, m0, r))))
+    | true => .inl (.inl (.inl (.inr (p, m0, m1, r))))
+  refine cliDrvSM_clean_dispatch run X W qep decT encT ext ki hRel i q
+    (fun h1 h2 => by
       cases isChall
-      · simp only [adStep, Bool.false_eq_true, ↓reduceIte]
-        rw [cliComposedAdapterImplWith_tr_run, hinst_ad]
-        rfl
-      · simp only [adStep, ↓reduceIte]
-        rw [cliComposedAdapterImplWith_ch_run, hinst_ad]
-        rfl
-    rw [h_step, h_ad_step]
-    by_cases hrun_ok : cfg_m.sendOK gs_m p = true ∧ gs_m.win = false
-    · obtain ⟨h_sendOK_m, h_win_m⟩ := hrun_ok
-      have h_sendOK_cli := h_sendOK.trans h_sendOK_m
-      have h_win_cli := h_win.trans h_win_m
-      have hbob_of_B : p = .B → im.bobAccepted = true := fun hpB => by
-        subst hpB
-        by_cases hbob : im.bobAccepted = true
-        · exact hbob
-        simp only [Bool.not_eq_true] at hbob
-        have hepB0 := h_epB0 (by simp [hbob])
-        dsimp [cfg_m, configRefuseEarlyBobCorr, configR1OnCurve, SM.configR1, SM.noBobSendInEpoch0] at h_sendOK_m
-        simp [hepB0] at h_sendOK_m
-      let f_cli : BitVec 512 × Bool → (Option Bytes × ModelDriverState S ℓ) × SignalPqxdh.KeyIndState S := fun ⟨cns,
-        bad⟩ =>
-        match gs_cli.epMgmt (2 + 1) qep p bad with
-        | none => ((none, ds_cli), st_cli)
-        | some s_cli =>
-          if isChall && (!(s_cli.safeCh (2 + 1) p) || !(cfg_cli.base.challAllowedIn (s_cli.epoch p))) then ((none,
-            ds_cli), st_cli)
-          else
-            let m_send :=
-              if isChall then (cfg_cli.base.challMsg (s_cli.epoch p)).getD (if gs_cli.b then m1 else m0) else m0
-            let out_cli := sch_cli.sendPart.send (s_cli.st p) m_send cns
-            let gs_cli' := s_cli.record (2 + 1) p out_cli.1 ⟨⟨p, s_cli.epoch p, s_cli.idx p + 1⟩, m_send,
-              out_cli.2⟩ isChall
-            ((some out_cli.2,
-              { ds_cli with bhInsts := ds_cli.bhInsts.set i { bi with gs := some gs_cli' }, instMeta := ds_cli.instMeta.set i im }), st_cli)
-      let f_ad : BitVec 512 × Bool → (Option Bytes × CliAdapterState S) × BHE2EDrvState S ℓ := fun ⟨cns, bad⟩ =>
-        match gs_m.epMgmt (2 + 1) qep p bad with
-        | none => ((none, σ_ad), σ_e2e)
-        | some s_m =>
-          if isChall && (!(s_m.safeCh (2 + 1) p) || !(cfg_m.base.challAllowedIn (s_m.epoch p))) then ((none,
-            σ_ad), σ_e2e)
-          else
-            let m_send := if isChall then (cfg_m.base.challMsg (s_m.epoch p)).getD (if gs_m.b then m1 else m0) else m0
-            let out_m := sch_m.sendPart.send (s_m.st p) m_send cns
-            let gs_m' := s_m.record (2 + 1) p out_m.1 ⟨⟨p, s_m.epoch p, s_m.idx p + 1⟩, m_send, out_m.2⟩ isChall
-            ((some (cliWrapAdapterSend inst (σ_ad.2.1 i) p out_m.2), σ_ad),
-              { σ_e2e with insts := σ_e2e.insts.set i { d with gs := some gs_m' }, instMeta := σ_e2e.instMeta.set i im_e2e })
-      have h_cli_eq : cliStep = (SM.samIfNec r >>= fun x => pure (f_cli x)) := by
-        cases isChall
-        · simp only [cliStep, Bool.false_eq_true, ↓reduceIte]
-          dsimp [SM.oracleImplR, SM.transmitR, SM.transmitImpl]
-          simp only [cfg_cli, StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, StateT.run_monadLift,
-            monadLift_self, pure_bind, bind_assoc, h_sendOK_cli, h_win_cli, Bool.not_true, Bool.false_eq_true,
-            ↓reduceIte]
-          congr 1
-          funext ⟨cns, bad⟩
-          rcases hep : gs_cli.epMgmt 3 qep p bad with _ | s_cli <;> simp [f_cli, hep, sch_cli, hds_same]
-        · simp only [cliStep, ↓reduceIte]
-          dsimp [SM.oracleImplR, SM.challR, SM.challImpl]
-          simp only [cfg_cli, StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, StateT.run_monadLift,
-            monadLift_self, pure_bind, bind_assoc, h_sendOK_cli, h_win_cli, Bool.not_true, Bool.false_eq_true,
-            ↓reduceIte]
-          congr 1
-          funext ⟨cns, bad⟩
-          rcases hep : gs_cli.epMgmt 3 qep p bad with _ | s_cli
-          · simp [f_cli, hep, hds_same]
-          · dsimp only [f_cli]
-            rw [hep]
-            dsimp only
-            simp only [Bool.true_and, Bool.or_eq_true, Bool.not_eq_true']
-            split_ifs <;> simp [sch_cli, cfg_cli, hds_same]
-      have h_ad_eq : adStep = (SM.samIfNec r >>= fun x => pure (f_ad x)) := by
-        cases isChall
-        · dsimp [adStep, bhE2EStepLocalSm, SM.oracleImplR, SM.transmitR, SM.transmitImpl, configRefuseEarlyBobCorr,
-            configR1OnCurve]
-          dsimp only [cfg_m, configRefuseEarlyBobCorr, configR1OnCurve] at h_sendOK_m
-          simp only [hClean_e2e, hd_opt, hime_opt, hgs_m, bhIsBobRecvSMQuery, bhIsBobAcceptSMResp, StateT.run_bind,
-            StateT.run_get, StateT.run_set, StateT.run_pure,
-            StateT.run_monadLift, monadLift_self, pure_bind, bind_assoc, bhPackSmResp, h_sendOK_m, h_win_m,
-              Bool.not_true, Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte]
-          congr 1
-          funext ⟨cns, bad⟩
-          rcases hep : gs_m.epMgmt 3 qep p bad with _
-            | s_m <;> simp [f_ad, hep, sch_m, sessionSchemeFixedSpk, sessionSchemeSpkWithSpqr, P_v1, he2e_same]
-        · dsimp [adStep, bhE2EStepLocalSm, SM.oracleImplR, SM.challR, SM.challImpl, configRefuseEarlyBobCorr,
-            configR1OnCurve]
-          dsimp only [cfg_m, configRefuseEarlyBobCorr, configR1OnCurve] at h_sendOK_m
-          simp only [hClean_e2e, hd_opt, hime_opt, hgs_m, bhIsBobRecvSMQuery, bhIsBobAcceptSMResp, StateT.run_bind,
-            StateT.run_get, StateT.run_set, StateT.run_pure,
-            StateT.run_monadLift, monadLift_self, pure_bind, bind_assoc, bhPackSmResp, h_sendOK_m, h_win_m,
-              Bool.not_true, Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte]
-          congr 1
-          funext ⟨cns, bad⟩
-          rcases hep : gs_m.epMgmt 3 qep p bad with _ | s_m
-          · simp [f_ad, hep, he2e_same]
-          · dsimp only [f_ad, cfg_m, configRefuseEarlyBobCorr, configR1OnCurve, sch_m, sessionSchemeFixedSpk,
-              P_v1, sessionSchemeSpkWithSpqr] at *
-            rw [hep]
-            dsimp only
-            simp only [Bool.true_and, Bool.or_eq_true, Bool.not_eq_true']
-            split_ifs <;> simp_all [he2e_same]
-      rw [h_cli_eq, h_ad_eq]
-      refine cliAdapterStepCoupledRem_bind_pure (SM.samIfNec r) f_cli f_ad fun ⟨cns, bad⟩ _ => ?_
-      rcases epMgmt_rel_of_gs_rel qep p bad hb_eq h_win h_ep h_idx h_max h_ch h_comp h_tL h_lk h_cr h_epA0
-        h_epB0 h_cpA0 h_tL0 hbob_of_B with
-        ⟨hep_cli, hep_m⟩
-          | ⟨s_cli, s_m, hep_cli, hep_m, hs_st_cli, hs_st_m, hs_tr_cli, hs_tr_m, hs_b, hs_win, hs_ep, hs_idx,
-          hs_max, hs_ch, hs_comp, hs_tL, hs_lk, hs_cr, hs_epA0, hs_epB0, hs_cpA0, hs_tL0⟩
-      · dsimp only [f_cli, f_ad]
-        rw [hep_cli, hep_m]
-        exact ⟨rfl, cliAdapterDrvRel_decrement_i hRel i, hRem⟩
-      · dsimp only [f_cli, f_ad]
-        rw [hep_cli, hep_m]
-        dsimp only
-        have h_safeCh_s : s_cli.safeCh (2 + 1) p = s_m.safeCh (2 + 1) p := by
-          unfold SM.GameState.safeCh SM.healedBy
-          rw [hs_tL, hs_ep]
-        have h_challOK_s : cfg_cli.base.challAllowedIn (s_cli.epoch p) = cfg_m.base.challAllowedIn (s_m.epoch p) := by
-          dsimp [cfg_cli, cfg_m, bhConfigSpkS, configRefuseEarlyBobCorr, configR1OnCurve]
-          rw [hs_ep]
-          rfl
-        have h_challMsg_s : cfg_cli.base.challMsg (s_cli.epoch p) = cfg_m.base.challMsg (s_m.epoch p) := by
-          dsimp [cfg_cli, cfg_m, bhConfigSpkS, configRefuseEarlyBobCorr, configR1OnCurve]
-          rw [hs_ep]
-          rfl
-        rw [h_safeCh_s, h_challOK_s, h_challMsg_s, hb_eq]
-        cases (isChall && (!s_m.safeCh (2 + 1) p || !cfg_m.base.challAllowedIn (s_m.epoch p)))
-        · simp only [Bool.false_eq_true, ↓reduceIte]
-          let m_send := if isChall then (cfg_m.base.challMsg (s_m.epoch p)).getD (if gs_m.b then m1 else m0) else m0
-          obtain ⟨hout2, hInstRel',
-            hInstRem'⟩ :=
-            cliAdapterInstRel_of_send_record hCli hℓ hq_pos hInstRel hInstRem hgs_cli hgs_m hCorr p m_send cns
-            isChall hbob_of_B
-            hs_st_cli hs_st_m hs_tr_cli hs_tr_m hs_b hs_win hs_ep hs_idx hs_max hs_ch hs_comp hs_tL hs_lk hs_cr
-              hs_epA0 hs_epB0 hs_cpA0 hs_tL0
-          exact ⟨congrArg some hout2,
-            cliAdapterDrvRel_update_inst_ad hRel hi_cli _ _ im im_e2e inst (σ_ad.2.1 i) rfl hinst_ad rfl (fun _ _ =>
-            rfl) (fun _ _ => rfl) hInstRel',
-            cliAdapterDrvRemoteIdInv_update_inst hRem i _ _ _ _ hInstRem'⟩
-        · simp only [↓reduceIte]
-          exact ⟨trivial, cliAdapterDrvRel_decrement_i hRel i, hRem⟩
-    · have hcase : cfg_m.sendOK gs_m p = false ∨ (cfg_m.sendOK gs_m p = true ∧ gs_m.win = true) := by
-        cases h1 : cfg_m.sendOK gs_m p
-        · exact Or.inl rfl
-        cases h2 : gs_m.win <;> [exact False.elim (hrun_ok ⟨h1, h2⟩); exact Or.inr ⟨rfl, rfl⟩]
-      have h_noop : cliStep = pure ((none, ds_cli), st_cli) ∧ adStep = pure ((none, σ_ad), σ_e2e) := by
-        rcases hcase with h_sok | ⟨h_sok, h_wm⟩
-        · have h_sok_cli := h_sendOK.trans h_sok
-          cases isChall <;> constructor <;>
-            (first
-              | (simp only [cliStep, Bool.false_eq_true, ↓reduceIte]; dsimp [SM.oracleImplR, SM.transmitR, SM.transmitImpl, SM.challR, SM.challImpl]; simp only [cfg_cli, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind, h_sok_cli, Bool.not_false, ↓reduceIte, hds_same])
-              | (simp only [adStep, Bool.false_eq_true, ↓reduceIte]; dsimp [bhE2EStepLocalSm, SM.oracleImplR, SM.transmitR, SM.transmitImpl, SM.challR, SM.challImpl, configRefuseEarlyBobCorr, configR1OnCurve]
-                 dsimp only [cfg_m, configRefuseEarlyBobCorr, configR1OnCurve] at h_sok
-                 simp only [hClean_e2e, hd_opt, hime_opt, hgs_m, bhIsBobRecvSMQuery, bhIsBobAcceptSMResp, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind, bhPackSmResp, h_sok, Bool.not_false, Bool.not_true, Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte, he2e_same]))
-        · have h_sok_cli := h_sendOK.trans h_sok
-          have h_wm_cli := h_win.trans h_wm
-          cases isChall <;> constructor <;>
-            (first
-              | (simp only [cliStep, Bool.false_eq_true, ↓reduceIte]; dsimp [SM.oracleImplR, SM.transmitR, SM.transmitImpl, SM.challR, SM.challImpl]; simp only [cfg_cli, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind, h_sok_cli, h_wm_cli, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hds_same])
-              | (simp only [adStep, Bool.false_eq_true, ↓reduceIte]; dsimp [bhE2EStepLocalSm, SM.oracleImplR, SM.transmitR, SM.transmitImpl, SM.challR, SM.challImpl, configRefuseEarlyBobCorr, configR1OnCurve]
-                 dsimp only [cfg_m, configRefuseEarlyBobCorr, configR1OnCurve] at h_sok
-                 simp only [hClean_e2e, hd_opt, hime_opt, hgs_m, bhIsBobRecvSMQuery, bhIsBobAcceptSMResp, StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind, bhPackSmResp, h_sok, h_wm, Bool.not_true, Bool.false_eq_true, Bool.and_false, Bool.false_and, ↓reduceIte, he2e_same]))
-      rw [h_noop.1, h_noop.2]
-      exact cliAdapterStepCoupledRem_ret _ _ _ _ _ (cliAdapterDrvRel_decrement_i hRel i) hRem
+      all_goals
+        dsimp only [q] at h1 h2 ⊢
+        rw [h1, h2]
+        exact cliAdapterStepCoupledRem_ret _ _ _ _ _ (cliAdapterDrvRel_decrement_i hRel i) hRem)
+    fun ctx => ?_
+  have hInstRem := hRem i ctx.hi_e2e ctx.hi_mb
+  rw [← ctx.hd_def, ← ctx.him_def] at hInstRem
+  have h_sendOK : (cfgCli ℓ decT encT).sendOK ctx.gs_cli p = (cfgMod ℓ decT encT).sendOK ctx.gs_m p := by
+    dsimp [cfgCli, cfgMod, bhConfigSpkS, configRefuseEarlyBobCorr, configR1OnCurve, SM.configR1, SM.noBobSendInEpoch0]
+    rw [ctx.h_ep]
+  suffices h_main : cliAdapterStepCoupledRem X W b qStart (Function.update qs_rem i (qs_rem i - 1))
+      (sendOrChallRun (smCliSch run W st_cli ctx.bi) qep (cfgCli ℓ decT encT) ctx.gs_cli isChall p m0 m1 r >>=
+        fun x => pure ((x.1,
+          { ds_cli with
+            bhInsts := ds_cli.bhInsts.set i { ctx.bi with gs := some x.2 }
+            instMeta := ds_cli.instMeta.set i ctx.im }), st_cli))
+      (sendOrChallRun (smModSch W.C W.Q.K ctx.d) qep (cfgMod ℓ decT encT) ctx.gs_m isChall p m0 m1 r >>=
+        fun x => pure ((x.1.map (cliWrapAdapterSend ctx.inst (σ_ad.2.1 i) p), σ_ad),
+          { σ_e2e with
+            insts := σ_e2e.insts.set i { ctx.d with gs := some x.2 }
+            instMeta := σ_e2e.instMeta.set i ctx.im_e2e })) by
+    cases isChall with
+    | false =>
+      dsimp only
+      rw [cliDrvSM_clean_nonBob_run run X W qep decT encT ext ctx _ rfl,
+        cliComposedAdapterImplWith_tr_run, ctx.hinst_ad,
+        bhE2EStepLocalSm_clean_nonBob_run X W qep decT encT ctx _ rfl]
+      simp only [Bool.false_eq_true, ↓reduceIte, bhPackSmResp, bind_assoc, pure_bind]
+      rw [show (SM.oracleImplR (smCliSch run W st_cli ctx.bi) (2 + 1) qep (cfgCli ℓ decT encT) _).run ctx.gs_cli = _
+            from oracleImplR_send_or_chall_run _ qep _ ctx.gs_cli false p m0 m1 r,
+          show (SM.oracleImplR (smModSch W.C W.Q.K ctx.d) (2 + 1) qep (cfgMod ℓ decT encT) _).run ctx.gs_m = _
+            from oracleImplR_send_or_chall_run _ qep _ ctx.gs_m false p m0 m1 r]
+      refine Eq.mpr (congrArg (cliAdapterStepCoupledRem X W b qStart (Function.update qs_rem i (qs_rem i - 1)) _) ?_)
+        h_main
+      refine congrArg (Bind.bind (m := ProbComp) _) ?_
+      funext ⟨r0, _⟩
+      cases r0
+      all_goals rfl
+    | true =>
+      dsimp only
+      rw [cliDrvSM_clean_nonBob_run run X W qep decT encT ext ctx _ rfl,
+        cliComposedAdapterImplWith_ch_run, ctx.hinst_ad,
+        bhE2EStepLocalSm_clean_nonBob_run X W qep decT encT ctx _ rfl]
+      simp only [Bool.false_eq_true, ↓reduceIte, bhPackSmResp, bind_assoc, pure_bind]
+      rw [show (SM.oracleImplR (smCliSch run W st_cli ctx.bi) (2 + 1) qep (cfgCli ℓ decT encT) _).run ctx.gs_cli = _
+            from oracleImplR_send_or_chall_run _ qep _ ctx.gs_cli true p m0 m1 r,
+          show (SM.oracleImplR (smModSch W.C W.Q.K ctx.d) (2 + 1) qep (cfgMod ℓ decT encT) _).run ctx.gs_m = _
+            from oracleImplR_send_or_chall_run _ qep _ ctx.gs_m true p m0 m1 r]
+      refine Eq.mpr (congrArg (cliAdapterStepCoupledRem X W b qStart (Function.update qs_rem i (qs_rem i - 1)) _) ?_)
+        h_main
+      refine congrArg (Bind.bind (m := ProbComp) _) ?_
+      funext ⟨r0, _⟩
+      cases r0
+      all_goals rfl
+  unfold sendOrChallRun
+  rw [h_sendOK, ctx.h_win]
+  cases hrun_ok : (cfgMod ℓ decT encT).sendOK ctx.gs_m p && !ctx.gs_m.win with
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, ctx.hds_same, ctx.he2e_same, Option.map_none]
+    exact cliAdapterStepCoupledRem_ret _ _ _ _ _ ctx.hR hRem
+  | true =>
+    obtain ⟨h_sendOK_m, _⟩ := Bool.and_eq_true_iff.mp hrun_ok
+    simp only [↓reduceIte, bind_assoc, pure_bind]
+    have hbob_of_B : p = .B → ctx.im.bobAccepted = true := fun hpB => by
+      subst hpB
+      by_contra hbob
+      have hepB0 := ctx.h_epB0 (by simpa using hbob)
+      dsimp [cfgMod, configRefuseEarlyBobCorr, configR1OnCurve, SM.configR1, SM.noBobSendInEpoch0] at h_sendOK_m
+      simp [hepB0] at h_sendOK_m
+    refine cliAdapterStepCoupledRem_bind_pure (SM.samIfNec r) _ _ fun ⟨cns, bad⟩ _ => ?_
+    have h0 : EpMgmtRel ctx.im ctx.gs_cli ctx.gs_cli ctx.gs_m ctx.gs_m :=
+      ⟨rfl, rfl, rfl, rfl, ctx.hb_eq, ctx.h_win, ctx.h_ep, ctx.h_idx, ctx.h_max, ctx.h_ch, ctx.h_comp, ctx.h_tL,
+        ctx.h_lk, ctx.h_cr, ctx.h_epA0, ctx.h_epB0, ctx.h_cpA0, ctx.h_tL0⟩
+    rcases epMgmt_rel_of_gs_rel qep p bad h0 hbob_of_B with ⟨hep_cli, hep_m⟩ | ⟨s_cli, s_m, hep_cli, hep_m, hs⟩
+    · simp only [hep_cli, hep_m, ctx.hds_same, ctx.he2e_same, Option.map_none]
+      exact ⟨trivial, ctx.hR, hRem⟩
+    · rw [hep_cli, hep_m]
+      dsimp only
+      have hsafe_s : s_cli.safeCh (2 + 1) p = s_m.safeCh (2 + 1) p := by
+        simp [SM.GameState.safeCh, SM.healedBy, hs.tL, hs.ep]
+      have hcfg_eq : (cfgCli ℓ decT encT).base.challAllowedIn (s_cli.epoch p) =
+            (cfgMod ℓ decT encT).base.challAllowedIn (s_m.epoch p) ∧
+          (cfgCli ℓ decT encT).base.challMsg (s_cli.epoch p) =
+            (cfgMod ℓ decT encT).base.challMsg (s_m.epoch p) := by
+        dsimp [cfgCli, cfgMod, bhConfigSpkS, configRefuseEarlyBobCorr, configR1OnCurve]
+        rw [hs.ep]
+        exact ⟨rfl, rfl⟩
+      rw [hsafe_s, hcfg_eq.1, hcfg_eq.2, ctx.hb_eq]
+      by_cases hblock :
+          (isChall && (!s_m.safeCh (2 + 1) p || !(cfgMod ℓ decT encT).base.challAllowedIn (s_m.epoch p))) = true
+      · simp only [hblock, ↓reduceIte, ctx.hds_same, ctx.he2e_same, Option.map_none]
+        exact ⟨trivial, ctx.hR, hRem⟩
+      · simp only [Bool.eq_false_iff.mpr hblock, Bool.false_eq_true, ↓reduceIte, Option.map_some]
+        let m_send :=
+          if isChall then ((cfgMod ℓ decT encT).base.challMsg (s_m.epoch p)).getD (if ctx.gs_m.b then m1 else m0)
+          else m0
+        have hRem_m := hInstRem ctx.gs_m ctx.hgs_m (by simp [ctx.hCorr])
+        have hpA_of_not_acc : !ctx.im.bobAccepted → p = .A := fun hnot => by
+          cases p with
+          | A => rfl
+          | B =>
+            rw [hbob_of_B rfl] at hnot
+            cases hnot
+        have hst_p : ctx.gs_cli.st p = bhBinStateOfParty ctx.inst (ctx.gs_m.st p) := by
+          cases p
+          · exact ctx.h_stA
+          · exact ctx.h_stB1 (hbob_of_B rfl)
+        have hSendProps := cliPqSend_party_adapter_props hCli hℓ hq_pos ctx.hInstRel p (ctx.gs_m.st p) m_send cns
+          ⟨p, s_m.epoch p, s_m.idx p + 1⟩ rfl
+          (by
+            cases p
+            · exact ctx.h_pA
+            · exact ctx.h_pB)
+          (by
+            cases p
+            · exact ctx.h_ppkA
+            · exact ctx.h_ppkB)
+          (fun hA => hA ▸ ctx.h_idA) ctx.h_ack0
+          (by
+            cases p
+            · exact hRem_m.1
+            · exact hRem_m.2 (hbob_of_B rfl))
+          (by
+            cases p
+            · exact ctx.h_actA
+            · exact ctx.h_actB (hbob_of_B rfl))
+        set out_m := (smModSch W.C W.Q.K ctx.d).sendPart.send (s_m.st p) m_send cns
+        set out_cli := (smCliSch run W st_cli ctx.bi).sendPart.send (s_cli.st p) m_send cns
+        have hout_cli_eq : out_cli =
+            cliPqSend run W (cliPqDirOf ctx.bi (cliPqSigsOf st_cli ctx.bi) (bhBinStateOfParty ctx.inst (ctx.gs_m.st p)))
+              (bhBinStateOfParty ctx.inst (ctx.gs_m.st p)) m_send.toList cns := by
+          dsimp only [out_cli, smCliSch, SMSchemeR.sendPart, cliPqScheme]
+          rw [hs.st_cli, hst_p]
+        have hout_m_eq : out_m =
+            (paramsIdsWithSpqr W.C (spqrV1SessionUniformCoins W.C.F W.Q.K) ctx.d.idA ctx.d.idB).send
+              (ctx.gs_m.st p) m_send.toList cns := by
+          dsimp only [out_m, smModSch, SMSchemeR.sendPart, sessionSchemeFixedSpk]
+          rw [hs.st_m]
+        dsimp only at hSendProps
+        rw [← hout_cli_eq, ← hout_m_eq] at hSendProps
+        obtain ⟨hout1, hout2, hEntryRel, hp_out, hppk_out, hid_out, hrem_out, hep_out, hAct_out⟩ := hSendProps
+        have hneBA : Party.B ≠ Party.A := by decide
+        refine ⟨congrArg some hout2, ctx.updateSameAd _ _ ctx.im ctx.im_e2e ?_, ?_⟩
+        · refine { ctx.hInstRel with
+            handshake_rel := ?_
+            gs_rel := ?_ }
+          · obtain ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, h4⟩ := ctx.hInstRel.handshake_rel
+            refine ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, fun _ _ hc₁ hm₁ hcorr₁ hacc₁ => ?_⟩
+            cases hc₁
+            cases hm₁
+            rw [show (s_m.record (2 + 1) p out_m.1 ⟨⟨p, s_m.epoch p, s_m.idx p + 1⟩, m_send, out_m.2⟩
+                isChall).st .B = ctx.gs_m.st .B by
+              simp [SM.GameState.record, hs.st_m, hpA_of_not_acc hacc₁, Function.update, hneBA]]
+            exact h4 ctx.gs_cli ctx.gs_m ctx.hgs_cli ctx.hgs_m hcorr₁ hacc₁
+          · dsimp only
+            refine ⟨hs.b, ?_⟩
+            simp only [ctx.hCorr, Bool.false_eq_true, ↓reduceIte, SM.GameState.record, hs.st_cli, hs.st_m,
+              hs.tr_cli, hs.tr_m, hs.ep, hs.idx, hsafe_s, hs.ch, hs.comp]
+            refine ⟨ctx.h_acc.symm, hs.win, trivial, trivial, hs.max, trivial, trivial, hs.tL, hs.lk, hs.cr,
+              .cons hEntryRel ctx.h_tr, ?_, ?_, ?_, ctx.h_ack0, hs.epA0, hs.epB0,
+              fun hnot r hr => (List.mem_cons.mp hr).elim (fun h => h ▸ hpA_of_not_acc hnot) (ctx.h_trA0 hnot r),
+              ?hcpA0, hs.tL0, ?_, ?_, ?hstB0, ?_, ?_, ?_, ?_, ?_⟩
+            case hcpA0 =>
+              intro hnot pos hp
+              split_ifs at hp
+              · exact hs.cpA0 hnot pos hp
+              · exact (List.mem_cons.mp hp).elim (fun h => h ▸ hpA_of_not_acc hnot) (hs.cpA0 hnot pos)
+            case hstB0 =>
+              intro hnot
+              simp [hpA_of_not_acc hnot, Function.update, hneBA, ctx.h_stB0 hnot]
+            all_goals cases p
+            all_goals simp only [Function.update_self, Function.update_of_ne hneBA,
+              Function.update_of_ne hneBA.symm]
+            all_goals
+              first
+              | exact hppk_out.trans ctx.h_ppkA
+              | exact ctx.h_ppkA
+              | exact hppk_out.trans ctx.h_ppkB
+              | exact ctx.h_ppkB
+              | exact hid_out.trans ctx.h_idA
+              | exact ctx.h_idA
+              | exact ctx.h_epB1
+              | exact fun hacc => Nat.lt_of_lt_of_le (ctx.h_epB1 hacc) hep_out
+              | exact hout1
+              | exact ctx.h_stA
+              | exact fun _ => hout1
+              | exact ctx.h_stB1
+              | exact hp_out
+              | exact ctx.h_pA
+              | exact ctx.h_pB
+              | exact hAct_out
+              | exact cliPartyActiveInv_mono ctx.h_actA (Nat.sub_le _ _)
+              | exact fun _ => hAct_out
+              | exact fun hacc => cliPartyActiveInv_mono (ctx.h_actB hacc) (Nat.sub_le _ _)
+        · refine cliAdapterDrvRemoteIdInv_update_inst hRem i _ _ _ _ fun _ hgs₁ _ => ?_
+          cases hgs₁
+          dsimp only [SM.GameState.record]
+          rw [hs.st_m]
+          cases p with
+          | A =>
+            simp only [Function.update_self, Function.update_of_ne hneBA]
+            exact ⟨hrem_out, hRem_m.2⟩
+          | B =>
+            simp only [Function.update_self, Function.update_of_ne hneBA.symm]
+            exact ⟨hRem_m.1, fun _ => hrem_out⟩
 
 /-- SM transmit step coupling. -/
 theorem cliDrvSM_adapter_couplingRem_tr (hCli : CliSpecPqxdh run X W) (hℓ : ℓ < 10 ^ 6)
@@ -2045,326 +2105,315 @@ section AliceDeliverAndInjectHelpers
 variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {bobAccepted : Bool} {sid : SignalPqxdh.SessionId S}
   {hdr : SignalPqxdh.HandshakeHdr}
 
+private theorem cliAdapterTrans_find?_map_eq {trans_cli trans_m : List (SM.Record (Plain ℓ) Bytes)}
+    (h : List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) trans_cli trans_m)
+    (f₁ f₂ : SM.Record (Plain ℓ) Bytes → Bool)
+    (hf : ∀ r₁ r₂, CliAdapterTransEntryRel bobAccepted sid hdr r₁ r₂ → f₁ r₁ = f₂ r₂) :
+    (trans_cli.find? f₁).map (fun r => (r.pos, r.msg)) = (trans_m.find? f₂).map (fun r => (r.pos, r.msg)) := by
+  induction h with
+  | nil => rfl
+  | @cons r₁ r₂ _ _ hrel _ ih =>
+    simp only [List.find?_cons, hf r₁ r₂ hrel]
+    cases f₂ r₂
+    · exact ih
+    · simp [hrel.1, hrel.2.1]
+
 private theorem cliAdapterTrans_find?_B_whisper {trans_cli trans_m : List (SM.Record (Plain ℓ) Bytes)}
     (h : List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) trans_cli trans_m) (body : Bytes)
-      (hbody : body ≠ []) :
+    (hbody : body ≠ []) :
     (trans_cli.find? (fun r => r.pos.sender == .B && decide (r.ct = wireWhisper :: body))).map (fun r => (r.pos,
       r.msg)) =
-      (trans_m.find? (fun r => r.pos.sender == .B && decide (r.ct = body))).map (fun r => (r.pos, r.msg)) := by
-  induction h with
-  | nil => rfl
-  | @cons r_cli r_m _ _ hrel _ ih =>
-    rcases hrel with ⟨hpos, hmsg, hct⟩
-    have hpred : (r_cli.pos.sender == .B && decide (r_cli.ct = wireWhisper :: body)) =
-      (r_m.pos.sender == .B && decide (r_m.ct = body)) := by
-      rw [hpos]
-      cases hs : r_m.pos.sender
-      · rfl
-      rcases hct with ⟨h1, h2⟩ | ⟨_, _, _, _, _, hB⟩ <;> [simp [h1, h2, Ne.symm hbody]; simp [hB (by rw [hpos, hs])]]
-    simp only [List.find?_cons, hpred]
-    cases r_m.pos.sender == .B && decide (r_m.ct = body) <;> [exact ih; simp [hpos, hmsg]]
-
-private theorem cliAdapterTrans_find?_nil {trans_cli trans_m : List (SM.Record (Plain ℓ) Bytes)}
-    (h : List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) trans_cli trans_m) (p : Party) :
-    (trans_cli.find? (fun r => r.pos.sender == p && decide (r.ct = []))).map (fun r => (r.pos, r.msg)) =
-      (trans_m.find? (fun r => r.pos.sender == p && decide (r.ct = []))).map (fun r => (r.pos, r.msg)) := by
-  induction h with
-  | nil => rfl
-  | @cons r_cli r_m _ _ hrel _ ih =>
-    rcases hrel with ⟨hpos, hmsg, hct⟩
-    have hct_eq : decide (r_cli.ct = []) = decide (r_m.ct = []) := by
-      rcases hct with ⟨h1, h2⟩ | ⟨hne, _, _, _, hA, hB⟩
-      · simp [h1, h2]
-      have hcli_ne : r_cli.ct ≠ [] := by
-        cases hs : r_cli.pos.sender
-        · intro h0
-          have hw := (hA hs).1
-          rw [h0] at hw
-          unfold bhWireInnerBytes bhDecodePreKeyMsgE at hw
-          cases hw
-        · rw [hB hs]
-          simp
-      simp [hne, hcli_ne]
-    simp only [List.find?_cons, hpos, hct_eq]
-    cases r_m.pos.sender == p && decide (r_m.ct = []) <;> [exact ih; simp [hpos, hmsg]]
-
-private theorem cliAdapterTrans_filter_pos {trans_cli trans_m : List (SM.Record (Plain ℓ) Bytes)}
-    (h : List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) trans_cli trans_m) (pos : SM.Pos) :
-    List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) (trans_cli.filter (·.pos !=
-      pos)) (trans_m.filter (·.pos != pos)) := by
-  induction h with
-  | nil => exact .nil
-  | @cons _ r_m _ _ hrel _ ih =>
-    simp only [List.filter_cons, hrel.1]
-    cases r_m.pos != pos <;> [exact ih; exact .cons hrel ih]
+      (trans_m.find? (fun r => r.pos.sender == .B && decide (r.ct = body))).map (fun r => (r.pos, r.msg)) :=
+  cliAdapterTrans_find?_map_eq h _ _ fun r₁ r₂ ⟨hpos, _, hct⟩ => by
+    rw [hpos]
+    cases hs : r₂.pos.sender with
+    | A => rfl
+    | B =>
+      rcases hct with ⟨h1, h2⟩ | ⟨_, _, _, _, _, hB⟩
+      · simp [h1, h2, Ne.symm hbody]
+      · simp [hB (by rw [hpos, hs])]
 
 private theorem cliAdapterTrans_find?_B_none {trans_cli trans_m : List (SM.Record (Plain ℓ) Bytes)}
     (h : List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) trans_cli trans_m) (c : Bytes) (hc : c ≠ [])
     (hbad : ∀ body, c = wireWhisper :: body → body = [] ∨ (bhDecodePreKeyMsgE body).isSome) :
     trans_cli.find? (fun r => r.pos.sender == .B && decide (r.ct = c)) = none := by
-  induction h with
-  | nil => rfl
-  | @cons r_cli r_m _ _ hrel _ ih =>
-    have hp : (r_cli.pos.sender == .B && decide (r_cli.ct = c)) = false := Bool.eq_false_iff.mpr fun hm => by
+  have hm := cliAdapterTrans_find?_map_eq h (fun r => r.pos.sender == .B && decide (r.ct = c)) (fun _ => false)
+    fun r₁ r₂ hrel => Bool.eq_false_iff.mpr fun hm => by
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hm
       rcases hrel.2.2 with ⟨h1, _⟩ | ⟨hne, hdec, _, _, _, hB⟩
       · exact hc (hm.2 ▸ h1)
-      · rcases hbad r_m.ct (by rw [← hm.2, hB hm.1]) with h0 | h0
+      · rcases hbad r₂.ct (by rw [← hm.2, hB hm.1]) with h0 | h0
         · exact hne h0
         · rw [hdec] at h0
           cases h0
-    simp only [List.find?_cons, hp]
-    exact ih
-
-private theorem cliAdapterTrans_m_ct_len {trans_cli trans_m : List (SM.Record (Plain ℓ) Bytes)}
-    (h : List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) trans_cli trans_m)
-    (r : SM.Record (Plain ℓ) Bytes) (hr : r ∈ trans_m) (hne : r.ct ≠ []) :
-    r.ct.length ≤ 1_000_300 ∧ r.ct.length + 2048 < 2 ^ 32 := by
-  induction h with
-  | nil => simp at hr
-  | @cons _ _ _ _ hrel _ ih =>
-    rcases List.mem_cons.mp hr with rfl | hr'
-    · exact hrel.2.2.elim (fun ⟨_, h2⟩ => absurd h2 hne) (fun ⟨_, _, _, hlen, _, _⟩ => hlen)
-    · exact ih hr'
-
-private theorem cliAdapterTrans_find?_m_ww_none {trans_cli trans_m : List (SM.Record (Plain ℓ) Bytes)}
-    (h : List.Forall₂ (CliAdapterTransEntryRel bobAccepted sid hdr) trans_cli trans_m) (p : Party) (rest : Bytes) :
-    trans_m.find? (fun r => r.pos.sender == p && decide (r.ct = wireWhisper :: rest)) = none := by
-  induction h with
-  | nil => rfl
-  | @cons _ r_m _ _ hrel _ ih =>
-    have hp : (r_m.pos.sender == p && decide (r_m.ct = wireWhisper :: rest)) = false :=
-      hrel.2.2.elim (fun ⟨_, h2⟩ => by simp [h2]) (fun ⟨_, _, hww, _⟩ => by simp [hww rest])
-    simp only [List.find?_cons, hp]
-    exact ih
+  have hnil : trans_m.find? (fun _ => false) = none := List.find?_eq_none.mpr fun _ _ => by decide
+  rw [hnil] at hm
+  exact Option.map_eq_none_iff.mp hm
 
 end AliceDeliverAndInjectHelpers
 
-private theorem cliOracleImplR_deliver_run {Key St Msg Coins RCoins C : Type}
-    [DecidableEq Msg] [DecidableEq C] [SampleableType Coins] [SampleableType RCoins]
-    (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : SM.ConfigR St Msg C) (P : Party) (c : C)
-      (s : SM.GameState St Msg C) :
-    (SM.oracleImplR sm Δ qep cfg (.inl (.inl (.inr (P, c))))).run s =
-      if s.win || (s.inTransit P.other c).isNone then pure (none, s)
-      else ($ᵗ RCoins : ProbComp RCoins) >>= fun rc => pure (deliverRPure sm cfg P c rc s) :=
-  stepR_deliver_eq sm Δ qep cfg P c s
+private theorem coupled_ite_bitvec256 {α β A B : Type} {c₁ c₂ : Bool}
+    {a₀ : α} {b₀ : β} {D₁ : BitVec 256 → α} {D₂ : BitVec 256 → β}
+    {F₁ : α → A} {F₂ : β → B} {Post : A → B → Prop} (hc : c₁ = c₂)
+    (h0 : c₂ = true → Post (F₁ a₀) (F₂ b₀))
+    (h1 : c₂ = false → ∀ rc, Post (F₁ (D₁ rc)) (F₂ (D₂ rc))) :
+    ∃ μ : ProbComp (A × B),
+      DEq (Prod.fst <$> μ)
+        ((if c₁ then pure a₀ else ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun rc => pure (D₁ rc))
+          >>= fun x => pure (F₁ x)) ∧
+      DEq (Prod.snd <$> μ)
+        ((if c₂ then pure b₀ else ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun rc => pure (D₂ rc))
+          >>= fun x => pure (F₂ x)) ∧
+      ∀ x y, (x, y) ∈ support μ → Post x y := by
+  subst hc
+  cases hcm : c₁ with
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
+    refine ⟨(fun rc => (F₁ (D₁ rc), F₂ (D₂ rc))) <$> ($ᵗ BitVec 256 : ProbComp (BitVec 256)), ?_, ?_, ?_⟩
+    · rw [Functor.map_map, map_eq_bind_pure_comp]
+      rfl
+    · rw [Functor.map_map, map_eq_bind_pure_comp]
+      rfl
+    · intro _ _ huv
+      simp only [support_map, Set.mem_image, Prod.mk.injEq] at huv
+      rcases huv with ⟨rc, _, rfl, rfl⟩
+      exact h1 hcm rc
+  | true =>
+    simp only [↓reduceIte, pure_bind]
+    refine ⟨pure (F₁ a₀, F₂ b₀), ?_, ?_, ?_⟩
+    · rw [map_pure]
+    · rw [map_pure]
+    · intro _ _ huv
+      simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at huv
+      rcases huv with ⟨rfl, rfl⟩
+      exact h0 hcm
 
-open CryptoVerification.E2E.BhAdapterIjHelpersV1 in
-private theorem cliOracleImplR_inject_run {Key St Msg Coins RCoins C : Type}
-    [DecidableEq Msg] [DecidableEq C] [SampleableType Coins] [SampleableType RCoins]
-    (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : SM.ConfigR St Msg C) (P : Party) (c : C)
-      (s : SM.GameState St Msg C) :
-    (SM.oracleImplR sm Δ qep cfg (.inl (.inr (P, c)))).run s =
-      if s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) || !(cfg.injOK c) then pure (none, s)
-      else ($ᵗ RCoins : ProbComp RCoins) >>= fun rc => pure (injectPost sm Δ qep cfg s P c rc) :=
-  injectR_run sm Δ qep cfg s P c
+/-- Generic deliver coupling combinator for `SM.oracleImplR` over coupled CLI and model schemes,
+reducing both `cliAdapterStepCoupled` and `cliAdapterStepCoupledRem` goals to the noop, reject,
+and accept postcondition obligations. -/
+theorem cliAdapter_deliver_coupled_gen {Key₁ Key₂ St₁ St₂ Msg C A B : Type}
+    [DecidableEq Msg] [DecidableEq C]
+    {sch₁ : SMSchemeR Key₁ St₁ Msg (BitVec 512) (BitVec 256) C}
+    {sch₂ : SMSchemeR Key₂ St₂ Msg (BitVec 512) (BitVec 256) C}
+    {qep : ℕ} {cfg₁ : SM.ConfigR St₁ Msg C} {cfg₂ : SM.ConfigR St₂ Msg C}
+    {p : Party} {c₁ c₂ : C}
+    {gs₁ : SM.GameState St₁ Msg C} {gs₂ : SM.GameState St₂ Msg C}
+    {F₁ : Option (SM.RecvResult Msg) × SM.GameState St₁ Msg C → A}
+    {F₂ : Option (SM.RecvResult Msg) × SM.GameState St₂ Msg C → B}
+    {Post : A → B → Prop}
+    (hwin : gs₁.win = gs₂.win)
+    (hfind : (gs₁.inTransit p.other c₁).map (fun r => (r.pos, r.msg)) =
+      (gs₂.inTransit p.other c₂).map (fun r => (r.pos, r.msg)))
+    (hmust₁ : ∀ r, cfg₁.must gs₁ p r = false) (hmust₂ : ∀ r, cfg₂.must gs₂ p r = false)
+    (hNoop : Post (F₁ (none, gs₁)) (F₂ (none, gs₂)))
+    (hStep : ∀ r₁ r₂ rc, gs₂.win = false → gs₁.inTransit p.other c₁ = some r₁ →
+      gs₂.inTransit p.other c₂ = some r₂ → r₁.pos = r₂.pos →
+      (sch₁.receive (gs₁.st p) c₁ rc = none ∧ sch₂.receive (gs₂.st p) c₂ rc = none ∧
+        Post (F₁ (some .rejected, gs₁)) (F₂ (some .rejected, gs₂))) ∨
+      (∃ st₁' st₂' t' i' m',
+        sch₁.receive (gs₁.st p) c₁ rc = some (st₁', t', i', m') ∧
+        sch₂.receive (gs₂.st p) c₂ rc = some (st₂', t', i', m') ∧
+        Post (F₁ (some (.accepted t' i' (if gs₁.chall.contains r₁.pos then none else some m')),
+            gs₁.accept p st₁' r₁.pos))
+          (F₂ (some (.accepted t' i' (if gs₂.chall.contains r₂.pos then none else some m')),
+            gs₂.accept p st₂' r₂.pos)))) :
+    ∃ μ : ProbComp (A × B),
+      DEq (Prod.fst <$> μ)
+        ((SM.oracleImplR sch₁ (2 + 1) qep cfg₁ (.inl (.inl (.inr (p, c₁))))).run gs₁ >>= fun x => pure (F₁ x)) ∧
+      DEq (Prod.snd <$> μ)
+        ((SM.oracleImplR sch₂ (2 + 1) qep cfg₂ (.inl (.inl (.inr (p, c₂))))).run gs₂ >>= fun x => pure (F₂ x)) ∧
+      ∀ x y, (x, y) ∈ support μ → Post x y := by
+  have hcond : (gs₁.win || (gs₁.inTransit p.other c₁).isNone) =
+      (gs₂.win || (gs₂.inTransit p.other c₂).isNone) := by
+    have hn := congrArg Option.isNone hfind
+    simp only [Option.isNone_map] at hn
+    rw [hwin, hn]
+  rw [show (SM.oracleImplR sch₁ (2 + 1) qep cfg₁ (.inl (.inl (.inr (p, c₁))))).run gs₁ = _ from
+        stepR_deliver_eq _ _ _ _ _ _ _,
+      show (SM.oracleImplR sch₂ (2 + 1) qep cfg₂ (.inl (.inl (.inr (p, c₂))))).run gs₂ = _ from
+        stepR_deliver_eq _ _ _ _ _ _ _]
+  refine coupled_ite_bitvec256 hcond (fun _ => hNoop) fun hf rc => ?_
+  have hf₁ := hcond.trans hf
+  rcases hr₂ : gs₂.inTransit p.other c₂ with _ | r₂
+  · rw [hr₂] at hf
+    simp at hf
+  rcases hr₁ : gs₁.inTransit p.other c₁ with _ | r₁
+  · rw [hr₁] at hf₁
+    simp at hf₁
+  have hpos : r₁.pos = r₂.pos := by
+    have hpm := hfind
+    rw [hr₁, hr₂] at hpm
+    simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hpm
+    exact hpm.1
+  have hw₂ : gs₂.win = false := (Bool.or_eq_false_iff.mp hf).1
+  have hw₁ : gs₁.win = false := (Bool.or_eq_false_iff.mp hf₁).1
+  rcases hStep r₁ r₂ rc hw₂ hr₁ hr₂ hpos with ⟨h1, h2, hP⟩ | ⟨st₁', st₂', t', i', m', h1, h2, hP⟩
+  · simpa only [deliverRPure, hw₁, hw₂, hr₁, hr₂, hmust₁, hmust₂, h1, h2, Bool.false_and, Bool.and_false,
+      Bool.false_eq_true, ↓reduceIte] using hP
+  · simpa only [deliverRPure, hw₁, hw₂, hr₁, hr₂, hmust₁, hmust₂, h1, h2, Bool.false_and, Bool.and_false,
+      Bool.false_eq_true, ↓reduceIte] using hP
 
-private theorem cliDeliverRPure_reject {Key St Msg Coins RCoins C : Type} [DecidableEq Msg] [DecidableEq C]
-    (sm : SMSchemeR Key St Msg Coins RCoins C) (cfg : SM.ConfigR St Msg C) (P : Party) (c : C) (rc : RCoins)
-      (s : SM.GameState St Msg C) (r : SM.Record Msg C)
-    (hwin : s.win = false) (htr : s.inTransit P.other c = some r) (hmust : cfg.must s P r =
-      false) (hrcv : sm.receive (s.st P) c rc = none) :
-    deliverRPure sm cfg P c rc s = (some .rejected, s) := by
-      unfold deliverRPure
-      simp [hwin, htr, hmust, hrcv]
+/-- Generic inject coupling combinator for `SM.oracleImplR` over coupled CLI and model schemes,
+factoring `injectR_run`, `injectPost`, `qep + 1 < t'`, `trivial`, and `injectFull` case splits
+across `CliPqAdapterSmSendCorrA` and `CliPqAdapterSmBobSim`. -/
+theorem cliAdapter_inject_coupled_gen {Key₁ Key₂ St₁ St₂ Msg C A B : Type}
+    [DecidableEq Msg] [DecidableEq C]
+    {sch₁ : SMSchemeR Key₁ St₁ Msg (BitVec 512) (BitVec 256) C}
+    {sch₂ : SMSchemeR Key₂ St₂ Msg (BitVec 512) (BitVec 256) C}
+    {qep : ℕ} {cfg₁ : SM.ConfigR St₁ Msg C} {cfg₂ : SM.ConfigR St₂ Msg C}
+    {p : Party} {c₁ c₂ : C}
+    {gs₁ : SM.GameState St₁ Msg C} {gs₂ : SM.GameState St₂ Msg C}
+    {F₁ : Option (SM.RecvResult Msg) × SM.GameState St₁ Msg C → A}
+    {F₂ : Option (SM.RecvResult Msg) × SM.GameState St₂ Msg C → B}
+    {Post : A → B → Prop}
+    (hcond : (gs₁.win || (gs₁.inTransit p.other c₁).isSome || !(gs₁.safeInj (2 + 1)) || !(cfg₁.injOK c₁)) =
+      (gs₂.win || (gs₂.inTransit p.other c₂).isSome || !(gs₂.safeInj (2 + 1)) || !(cfg₂.injOK c₂)))
+    (hfull_eq : ∀ t', cfg₁.base.injectFull t' = cfg₂.base.injectFull t')
+    (htriv_eq : ∀ t' i', gs₁.trivial (2 + 1) ⟨p.other, t', i'⟩ = gs₂.trivial (2 + 1) ⟨p.other, t', i'⟩)
+    (hNoop : Post (F₁ (none, gs₁)) (F₂ (none, gs₂)))
+    (hRej : Post (F₁ (some .rejected, gs₁)) (F₂ (some .rejected, gs₂)))
+    (hWin : (∃ rc, sch₂.receive (gs₂.st p) c₂ rc ≠ none) →
+      Post (F₁ (some .rejected, { gs₁ with win := true })) (F₂ (some .rejected, { gs₂ with win := true })))
+    (hStep : ∀ rc,
+      (sch₁.receive (gs₁.st p) c₁ rc = none ∧ sch₂.receive (gs₂.st p) c₂ rc = none) ∨
+      (∃ st₁' st₂' t' i' m',
+        sch₁.receive (gs₁.st p) c₁ rc = some (st₁', t', i', m') ∧
+        sch₂.receive (gs₂.st p) c₂ rc = some (st₂', t', i', m') ∧
+        (gs₂.trivial (2 + 1) ⟨p.other, t', i'⟩ = true →
+          Post (F₁ (some (.accepted t' i' (some m')), gs₁.accept p st₁' ⟨p.other, t', i'⟩))
+            (F₂ (some (.accepted t' i' (some m')), gs₂.accept p st₂' ⟨p.other, t', i'⟩))))) :
+    ∃ μ : ProbComp (A × B),
+      DEq (Prod.fst <$> μ)
+        ((SM.oracleImplR sch₁ (2 + 1) qep cfg₁ (.inl (.inr (p, c₁)))).run gs₁ >>= fun x => pure (F₁ x)) ∧
+      DEq (Prod.snd <$> μ)
+        ((SM.oracleImplR sch₂ (2 + 1) qep cfg₂ (.inl (.inr (p, c₂)))).run gs₂ >>= fun x => pure (F₂ x)) ∧
+      ∀ x y, (x, y) ∈ support μ → Post x y := by
+  rw [show (SM.oracleImplR sch₁ (2 + 1) qep cfg₁ (.inl (.inr (p, c₁)))).run gs₁ = _ from
+        injectR_run _ _ _ _ _ _ _,
+      show (SM.oracleImplR sch₂ (2 + 1) qep cfg₂ (.inl (.inr (p, c₂)))).run gs₂ = _ from
+        injectR_run _ _ _ _ _ _ _]
+  refine coupled_ite_bitvec256 hcond (fun _ => hNoop) fun _ rc => ?_
+  rcases hStep rc with ⟨hr1, hr2⟩ | ⟨st₁', st₂', t', i', m', hr1, hr2, hAcc⟩
+  · simpa only [injectPost, hr1, hr2] using hRej
+  · simp only [injectPost, hr1, hr2, htriv_eq t' i', hfull_eq t']
+    by_cases hq : qep + 1 < t'
+    · simpa only [hq, ↓reduceIte] using hRej
+    · simp only [hq, ↓reduceIte]
+      by_cases htr : gs₂.trivial (2 + 1) ⟨p.other, t', i'⟩ = true
+      · simpa only [htr, ↓reduceIte] using hAcc htr
+      · simp only [htr, Bool.false_eq_true, ↓reduceIte]
+        by_cases hfull : cfg₂.base.injectFull t' = true
+        · simp only [hfull, ↓reduceIte]
+          refine hWin ⟨rc, ?_⟩
+          simp [hr2]
+        · simpa only [hfull, Bool.false_eq_true, ↓reduceIte] using hRej
 
-private theorem cliDeliverRPure_accept {Key St Msg Coins RCoins C : Type} [DecidableEq Msg] [DecidableEq C]
-    (sm : SMSchemeR Key St Msg Coins RCoins C) (cfg : SM.ConfigR St Msg C) (P : Party) (c : C) (rc : RCoins)
-      (s : SM.GameState St Msg C) (r : SM.Record Msg C)
-    (st' : St) (t' i' : ℕ) (m' : Msg) (hwin : s.win = false) (htr : s.inTransit P.other c =
-      some r) (hmust : cfg.must s P r = false)
-    (hrcv : sm.receive (s.st P) c rc = some (st', t', i', m')) :
-    deliverRPure sm cfg P c rc s = (some (.accepted t' i' (if s.chall.contains r.pos then none else some m')),
-      s.accept P st' r.pos) := by
-  unfold deliverRPure
-  simp [hwin, htr, hmust, hrcv]
+section AliceRecvHelpers
+variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
 
-private theorem cliAdapterStepCoupledRem_deliver {S : SignalPqxdh.Setup} {ℓ : ℕ} {GB GM : Type}
-    {X : UnreachedPqxdhPrimitives} {W : PEParams} {b : Bool} {qStart' : ℕ} {qs_rem' : ℕ → ℕ}
-    (m_cli : ProbComp (Option (SM.RecvResult (Plain ℓ)) × GB)) (m_m : ProbComp (Option (SM.RecvResult (Plain ℓ)) × GM))
-    (c_cli c_m : Bool) (s_cli : GB) (s_m : GM)
-    (D_cli : BitVec 256 → Option (SM.RecvResult (Plain ℓ)) × GB) (D_m : BitVec 256 → Option (SM.RecvResult (Plain ℓ)) ×
-      GM)
-    (hm_cli : m_cli = if c_cli then pure (none,
-      s_cli) else ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun rc => pure (D_cli rc))
-    (hm_m : m_m = if c_m then pure (none, s_m) else ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun rc => pure (D_m rc))
-    (hc : c_cli = c_m)
-    (F_cli : Option (SM.RecvResult (Plain ℓ)) × GB → (Option (SM.RecvResult (Plain ℓ)) × ModelDriverState S ℓ) ×
-      SignalPqxdh.KeyIndState S)
-    (F_m : Option (SM.RecvResult (Plain ℓ)) × GM → (Option (SM.RecvResult (Plain ℓ)) × CliAdapterState S) ×
-      BHE2EDrvState S ℓ)
-    (h0 : c_m = true → (F_cli (none, s_cli)).1.1 = (F_m (none, s_m)).1.1 ∧
-      CliAdapterDrvRel S ℓ X W b qStart' qs_rem' (F_cli (none, s_cli)).2 (F_cli (none, s_cli)).1.2 (F_m (none,
-        s_m)).1.2 (F_m (none, s_m)).2 ∧
-      CliAdapterDrvRemoteIdInv S ℓ (F_cli (none, s_cli)).1.2 (F_m (none, s_m)).2)
-    (h1 : c_m = false → ∀ rc, (F_cli (D_cli rc)).1.1 = (F_m (D_m rc)).1.1 ∧
-      CliAdapterDrvRel S ℓ X W b qStart' qs_rem' (F_cli (D_cli rc)).2 (F_cli (D_cli rc)).1.2 (F_m (D_m rc)).1.2
-        (F_m (D_m rc)).2 ∧
-      CliAdapterDrvRemoteIdInv S ℓ (F_cli (D_cli rc)).1.2 (F_m (D_m rc)).2) :
-    cliAdapterStepCoupledRem X W b qStart' qs_rem' (m_cli >>= fun x => pure (F_cli x)) (m_m >>= fun x =>
-      pure (F_m x)) := by
-  subst hm_cli hm_m hc
-  cases hcm : c_cli
-  · simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-    exact cliAdapterStepCoupledRem_bind_pure _ (fun rc => F_cli (D_cli rc)) (fun rc => F_m (D_m rc)) (fun rc _ =>
-      h1 hcm rc)
-  · simp only [↓reduceIte, pure_bind]
-    have h := h0 hcm
-    rcases hF : F_cli (none, s_cli) with ⟨⟨r1, ds1⟩, st1⟩
-    rcases hG : F_m (none, s_m) with ⟨⟨r2, sa2⟩, se2⟩
-    rw [hF, hG] at h
-    obtain ⟨h_eq, h_rel, h_rem⟩ := h
-    dsimp only at h_eq h_rel h_rem
-    subst h_eq
-    exact cliAdapterStepCoupledRem_ret _ _ _ _ _ h_rel h_rem
-
-private theorem cliAdapterInstRel_set_win {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {X : UnreachedPqxdhPrimitives} {W : PEParams} {q_rem : ℕ}
+private theorem cliAdapter_alice_whisper_recv
+    {run : CliRun} {X : UnreachedPqxdhPrimitives} {W : PEParams} {b : Bool} {qStart : ℕ} {qs_rem : ℕ → ℕ}
     {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
-    {bi : ModelDriverInstance S ℓ} {d : BHModelInst S ℓ} {im im_e2e : ModelDriverInstanceMeta S}
-    {inst : BHAdapterInstMeta S} {ack : Bool}
-    (hInstRel : CliAdapterInstRel X W q_rem st_cli ds_cli bi d im im_e2e inst ack)
-      (hInstRem : CliAdapterInstRemoteIdInv d im)
-    {gs_cli : SM.GameState BinState (Plain ℓ) Bytes} {gs_m : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes}
-    (hgs_cli : bi.gs = some gs_cli) (hgs_m : d.gs = some gs_m) :
-    CliAdapterInstRel X W q_rem st_cli ds_cli { bi with gs := some { gs_cli with win := true } }
-      { d with gs := some { gs_m with win := true } } im im_e2e inst ack ∧
-    CliAdapterInstRemoteIdInv { d with gs := some { gs_m with win := true } } im :=
-  ⟨{ hInstRel with
-     handshake_rel := by obtain ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, h4⟩ := hInstRel.handshake_rel
-                         exact ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3,
-                           fun _ _ h5 h6 h7 h8 => by cases h5; cases h6; exact h4 gs_cli gs_m hgs_cli hgs_m h7 h8⟩,
-     gs_rel := by have hgs := hInstRel.gs_rel; rw [hgs_cli, hgs_m] at hgs; rcases hgs with ⟨hb, hrest⟩; refine ⟨hb, ?_⟩
-                  split_ifs at hrest ⊢ <;> [rfl; exact ⟨hrest.1, rfl, hrest.2.2⟩] },
-   fun _ hgs₁ hnc => by cases hgs₁; exact hInstRem gs_m hgs_m hnc⟩
+    {σ_ad : CliAdapterState S} {σ_e2e : BHE2EDrvState S ℓ}
+    {hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e} {i : ℕ}
+    (hCli : CliSpecPqxdh run X W) (ctx : CliActiveSmCtx hRel i)
+    (hRem : CliAdapterDrvRemoteIdInv S ℓ ds_cli σ_e2e) (hq_i : 0 < qs_rem i)
+    (body : Bytes) (rc : BitVec 256)
+    (hc32 : (wireWhisper :: body).length < 2 ^ 32) (hcap : (wireWhisper :: body).length ≤ stdinCapBytes) :
+    ((smCliSch run W st_cli ctx.bi).receive (ctx.gs_cli.st .A) (wireWhisper :: body) rc = none ∧
+      (smModSch W.C W.Q.K ctx.d).receive (ctx.gs_m.st .A) body rc = none) ∨
+    (∃ g' t' i' m',
+      (smCliSch run W st_cli ctx.bi).receive (ctx.gs_cli.st .A) (wireWhisper :: body) rc =
+        some (binStateOfUnderExtras (fun _ => bhInstExtrasA ctx.inst) g', t', i', m') ∧
+      (smModSch W.C W.Q.K ctx.d).receive (ctx.gs_m.st .A) body rc = some (g', t', i', m') ∧
+      ∀ pos, ctx.im.bobAccepted = true →
+        let gs_cli' := ctx.gs_cli.accept .A (binStateOfUnderExtras (fun _ => bhInstExtrasA ctx.inst) g') pos
+        let gs_m' := ctx.gs_m.accept .A g' pos
+        CliAdapterDrvRel S ℓ X W b qStart (Function.update qs_rem i (qs_rem i - 1)) st_cli
+          { ds_cli with
+            bhInsts := ds_cli.bhInsts.set i { ctx.bi with gs := some gs_cli' }
+            instMeta := ds_cli.instMeta.set i ctx.im }
+          (σ_ad.1, (fun j => if j = i then true else σ_ad.2.1 j), σ_ad.2.2)
+          { σ_e2e with
+            insts := σ_e2e.insts.set i { ctx.d with gs := some gs_m' }
+            instMeta := σ_e2e.instMeta.set i ctx.im_e2e } ∧
+        CliAdapterDrvRemoteIdInv S ℓ
+          { ds_cli with
+            bhInsts := ds_cli.bhInsts.set i { ctx.bi with gs := some gs_cli' }
+            instMeta := ds_cli.instMeta.set i ctx.im }
+          { σ_e2e with
+            insts := σ_e2e.insts.set i { ctx.d with gs := some gs_m' }
+            instMeta := σ_e2e.instMeta.set i ctx.im_e2e }) := by
+  have hInstRem := hRem i ctx.hi_e2e ctx.hi_mb
+  rw [← ctx.hd_def, ← ctx.him_def] at hInstRem
+  have hRem_m := hInstRem ctx.gs_m ctx.hgs_m (by simp [ctx.hCorr])
+  obtain ⟨hrw, hpost⟩ := cliPqReceive_A_whisper_props hCli hq_i ctx.hInstRel (ctx.gs_m.st .A) body rc
+    ctx.h_pA hRem_m.1 ctx.h_actA hc32 hcap
+  dsimp only at hrw hpost
+  rcases hP : (paramsIdsWithSpqr W.C (spqrV1SessionUniformCoins W.C.F W.Q.K) ctx.d.idA ctx.d.idB).receive
+      (ctx.gs_m.st .A) body rc with _ | ⟨g', t', i', pt'⟩
+  · refine Or.inl ⟨?_, ?_⟩
+    · show cliPqReceive _ _ _ _ _ _ _ _ = none
+      rw [ctx.hbinA, hrw, hP]
+      rfl
+    · show Option.map _ _ = none
+      rw [hP]
+      rfl
+  · refine Or.inr ⟨g', t', i', padOrTruncatePlain ℓ pt', ?_, ?_, ?_⟩
+    · show cliPqReceive _ _ _ _ _ _ _ _ = _
+      rw [ctx.hbinA, hrw, hP]
+      rfl
+    · show Option.map _ _ = _
+      rw [hP]
+      rfl
+    · intro pos hBacc
+      obtain ⟨hg'_party, hg'_ppk, hg'_id, hg'_rem, hg'_act⟩ := hpost g' t' i' pt' hP
+      have hneBA : Party.B ≠ Party.A := by decide
+      have hna : ∀ {Q : Prop}, !ctx.im.bobAccepted → Q := fun h => by
+        rw [hBacc] at h
+        cases h
+      refine ⟨?_, ?_⟩
+      · refine cliAdapterDrvRel_update_inst_ad hRel ctx.hi_cli _ _ ctx.im ctx.im_e2e ctx.inst true rfl ctx.hinst_ad
+          (by simp) (fun _ _ => rfl) (fun k hk => by simp [hk]) ?_ (ctx.him_def ▸ ⟨rfl, rfl, rfl⟩)
+        refine { ctx.hInstRel with
+          handshake_rel := ?_
+          gs_rel := ?_ }
+        · obtain ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, _⟩ := ctx.hInstRel.handshake_rel
+          exact ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, fun _ _ _ _ _ h => hna h⟩
+        · dsimp only
+          refine ⟨ctx.hb_eq, ?_⟩
+          simp only [ctx.hCorr, Bool.false_eq_true, ↓reduceIte, SM.GameState.accept, SM.GameState.delete]
+          refine ⟨ctx.h_acc.symm, ctx.h_win, ?_, ctx.h_idx, ?_, ?_, ?_, ctx.h_tL, ctx.h_lk, ctx.h_cr,
+            cliAdapterTrans_filter_pos ctx.h_tr pos, ?_, ?_, ?_,
+            fun h => hna h, fun h => hna h, fun h => hna h, fun h => hna h, fun h => hna h, fun h => hna h,
+            ?_, ?_, fun h => hna h, ?_, ?_, ?_, ?_, ?_⟩
+          · rw [ctx.h_ep]
+          · rw [ctx.h_max]
+          · rw [ctx.h_ch]
+          · rw [ctx.h_comp]
+          · simp [Function.update, hg'_ppk]
+          · simp [Function.update, hneBA, ctx.h_ppkB]
+          · simp [Function.update, hg'_id.trans ctx.h_idA]
+          · intro hacc
+            simp [Function.update, hneBA, ctx.h_epB1 hacc]
+          · simp [Function.update, bhBinStateOfParty, hg'_party]
+          · intro hacc
+            simp [Function.update, hneBA, ctx.h_stB1 hacc]
+          · simp [Function.update, hg'_party]
+          · simp [Function.update, hneBA, ctx.h_pB]
+          · rw [Function.update_self]
+            exact hg'_act
+          · intro hacc
+            rw [Function.update_of_ne hneBA]
+            exact cliPartyActiveInv_mono (ctx.h_actB hacc) (Nat.sub_le _ _)
+      · refine cliAdapterDrvRemoteIdInv_update_inst hRem i _ _ _ _ fun _ hgs₁ _ => ?_
+        cases hgs₁
+        refine ⟨?_, ?_⟩
+        · simp [SM.GameState.accept, SM.GameState.delete, Function.update, hg'_rem]
+        · intro hacc
+          simp [SM.GameState.accept, SM.GameState.delete, Function.update, hneBA, hRem_m.2 hacc]
 
-private theorem cliAdapterInstRel_of_alice_accept {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {X : UnreachedPqxdhPrimitives} {W : PEParams} {q_rem : ℕ}
-    {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
-    {bi : ModelDriverInstance S ℓ} {d : BHModelInst S ℓ} {im im_e2e : ModelDriverInstanceMeta S}
-    {inst : BHAdapterInstMeta S} {ack : Bool}
-    (hInstRel : CliAdapterInstRel X W q_rem st_cli ds_cli bi d im im_e2e inst ack)
-      (hInstRem : CliAdapterInstRemoteIdInv d im)
-    {gs_cli : SM.GameState BinState (Plain ℓ) Bytes} {gs_m : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes}
-    (hgs_cli : bi.gs = some gs_cli) (hgs_m : d.gs = some gs_m) (hCorr : im.ikACorrAtAccept =
-      false) (hBacc : im.bobAccepted = true)
-    (g' : GhostState Bytes) (pos : SM.Pos) (hg'_party : g'.party = .A) (hg'_ppk : g'.session.pendingPreKey = false)
-    (hg'_id : g'.session.localIdentity = (gs_m.st .A).session.localIdentity) (hg'_rem : g'.session.remoteIdentity =
-      some d.idB)
-    (hg'_act : CliPartyActiveInv W (cliPqDirA bi) (bhInstExtrasA inst) g' (q_rem - 1)) :
-    let gs_cli' := gs_cli.accept .A (binStateOfUnderExtras (fun _ => bhInstExtrasA inst) g') pos
-    let gs_m' := gs_m.accept .A g' pos
-    CliAdapterInstRel X W (q_rem - 1) st_cli ds_cli { bi with gs := some gs_cli' }
-      { d with gs := some gs_m' } im im_e2e inst true ∧
-    CliAdapterInstRemoteIdInv { d with gs := some gs_m' } im := by
-  intro gs_cli' gs_m'
-  have hgs := hInstRel.gs_rel
-  rw [hgs_cli, hgs_m] at hgs
-  rcases hgs with ⟨hb_eq, hrest⟩
-  simp only [hCorr, Bool.false_eq_true, ↓reduceIte] at hrest
-  rcases hrest with ⟨h_acc, h_win, h_ep, h_idx, h_max, h_ch, h_comp, h_tL, h_lk, h_cr, h_tr, _, h_ppkB, h_idA,
-    _, _, _, _, _, _, h_epB1, _, _, h_stB1, _, h_pB, _, h_actB⟩
-  have hRem_m := hInstRem gs_m hgs_m (by simp [hCorr])
-  have hneBA : Party.B ≠ Party.A := by decide
-  have hna : ∀ {P : Prop}, !im.bobAccepted → P := fun h => by
-    rw [hBacc] at h
-    cases h
-  refine ⟨{ hInstRel with
-      handshake_rel := by obtain ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, _⟩ := hInstRel.handshake_rel
-                          exact ⟨bE, dk, ac, uI, bnd, tI, ss, h1, h2, h3, fun _ _ _ _ _ h => hna h⟩,
-      gs_rel := by
-        dsimp only
-        refine ⟨hb_eq, ?_⟩
-        simp only [hCorr, Bool.false_eq_true, ↓reduceIte, gs_cli', gs_m', SM.GameState.accept, SM.GameState.delete]
-        exact ⟨h_acc, h_win, by rw [h_ep], h_idx, by rw [h_max], by rw [h_ch], by rw [h_comp], h_tL, h_lk, h_cr,
-          cliAdapterTrans_filter_pos h_tr pos, by simp [Function.update, hg'_ppk], by simp [Function.update, hneBA, h_ppkB],
-          by simp [Function.update, hg'_id.trans h_idA], fun h => hna h, fun h => hna h, fun h => hna h, fun h => hna h, fun h => hna h, fun h => hna h,
-          fun hacc => by
-            simp [Function.update, hneBA, h_epB1 hacc], by simp [Function.update, bhBinStateOfParty, hg'_party],
-          fun h => hna h, fun hacc => by simp [Function.update, hneBA, h_stB1 hacc],
-          by simp [Function.update, hg'_party], by simp [Function.update, hneBA, h_pB],
-          by rw [Function.update_self]; exact hg'_act, fun hacc => by rw [Function.update_of_ne hneBA]; exact cliPartyActiveInv_mono (h_actB hacc) (Nat.sub_le _ _)⟩ },
-    fun _ hgs₁ _ => by cases hgs₁; dsimp only [gs_m', SM.GameState.accept, SM.GameState.delete]; exact ⟨by rw [Function.update_self]; exact hg'_rem, fun hacc => by rw [Function.update_of_ne hneBA]; exact hRem_m.2 hacc⟩⟩
-
-private theorem cliDrvSM_clean_A_dl_run {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
-    (run : CliRun) (W : PEParams) (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (ext : QueryImpl (cliGameSmSpec ℓ (BitVec 512)) (BHDrvM S ℓ))
-    (ds : ModelDriverState S ℓ) (st : SignalPqxdh.KeyIndState S) (i : ℕ)
-    (bi : ModelDriverInstance S ℓ) (im : ModelDriverInstanceMeta S) (gs : SM.GameState BinState (Plain ℓ) Bytes)
-    (c : Bytes) (hClean : bhDrvInstClean ds i = true) (hbi_opt : ds.bhInsts[i]? = some bi)
-    (him_opt : ds.instMeta[i]? = some im) (hgs : bi.gs = some gs) :
-    (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inl (.inr (.A, c)))⟩).run ds).run st) =
-      if (bhDecodePreKeyMsgE c).isSome then pure ((none, ds), st)
-      else (((SM.oracleImplR (cliPqScheme run W ℓ bi (cliPqSigsOf st bi) bi.stA0 bi.stB0) (2 +
-        1) qep (bhConfigSpkS (Msg := Plain ℓ) decT encT) (.inl (.inl (.inr (.A, c))))).run gs) >>= fun x =>
-          pure ((x.1,
-            { ds with bhInsts := ds.bhInsts.set i { bi with gs := some x.2 }, instMeta := ds.instMeta.set i im }),
-            st)) := by
-  by_cases hpk : (bhDecodePreKeyMsgE c).isSome = true
-  · unfold cliDrvSM
-    simp only [StateT.run_bind, StateT.run_get, pure_bind, hClean, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-      hbi_opt, him_opt, bhIsBobRecvSMQuery, Bool.and_false, Bool.false_and, hgs, cliStepLocalSM, hpk, StateT.run_pure]
-  · have hpkf := Bool.eq_false_iff.mpr hpk
-    simp only [hpkf, Bool.false_eq_true, ↓reduceIte]
-    exact cliDrvSM_clean_std_run run W qep decT encT ext ds st i bi im gs _ hClean hbi_opt him_opt hgs rfl hpkf
-
-private theorem cliDrvSM_clean_A_ij_run {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
-    (run : CliRun) (W : PEParams) (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (ext : QueryImpl (cliGameSmSpec ℓ (BitVec 512)) (BHDrvM S ℓ))
-    (ds : ModelDriverState S ℓ) (st : SignalPqxdh.KeyIndState S) (i : ℕ)
-    (bi : ModelDriverInstance S ℓ) (im : ModelDriverInstanceMeta S) (gs : SM.GameState BinState (Plain ℓ) Bytes)
-    (c : Bytes) (hClean : bhDrvInstClean ds i = true) (hbi_opt : ds.bhInsts[i]? = some bi)
-    (him_opt : ds.instMeta[i]? = some im) (hgs : bi.gs = some gs) :
-    (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inr (.A, c))⟩).run ds).run st) =
-      if c.head? == some wirePrekey then pure ((none, ds), st)
-      else
-        (((SM.oracleImplR (cliPqScheme run W ℓ bi (cliPqSigsOf st bi) bi.stA0 bi.stB0)
-            (2 + 1) qep (bhConfigSpkS (Msg := Plain ℓ) decT encT)
-            (.inl (.inr (.A, c)))).run gs) >>= fun x =>
-          pure ((x.1, { ds with bhInsts := ds.bhInsts.set i { bi with gs := some x.2 },
-                                instMeta := ds.instMeta.set i im }), st)) := by
-  by_cases hpk : (c.head? == some wirePrekey) = true
-  · unfold cliDrvSM
-    simp only [StateT.run_bind, StateT.run_get, pure_bind, hClean, Bool.not_true,
-      Bool.false_eq_true, ↓reduceIte, hbi_opt, him_opt, bhIsBobRecvSMQuery, Bool.and_false,
-      Bool.false_and, hgs, cliStepLocalSM, hpk, StateT.run_pure]
-  · have hpkf : (c.head? == some wirePrekey) = false := Bool.eq_false_iff.mpr hpk
-    simp only [hpkf, Bool.false_eq_true, ↓reduceIte]
-    exact cliDrvSM_clean_std_run run W qep decT encT ext ds st i bi im gs _ hClean hbi_opt him_opt hgs rfl hpkf
-
-private theorem bhE2EStepLocalSm_clean_A_dl_run {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
-    (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (σ_e2e : BHE2EDrvState S ℓ) (i : ℕ) (d : BHModelInst S ℓ) (im : ModelDriverInstanceMeta S)
-    (gs_m : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes)
-    (hClean_e2e : bhE2EDrvInstClean σ_e2e i = true) (hd_opt : σ_e2e.insts[i]? = some d)
-    (hime_opt : σ_e2e.instMeta[i]? = some im) (hgs_m : d.gs = some gs_m) (c : Bytes) :
-    bhE2EStepLocalSm C K qep decT encT σ_e2e i (.inl (.inl (.inr (.A, c)))) =
-      if (bhDecodePreKeyMsgE c).isSome then pure ((none, none, none), σ_e2e)
-      else (SM.oracleImplR (sessionSchemeFixedSpk (paramsIdsWithSpqr C
-        (spqrV1SessionUniformCoins C.F K) d.idA d.idB) ℓ d.spkCoins) (2 +
-        1) qep (configRefuseEarlyBobCorr decT encT) (.inl (.inl (.inr (.A, c))))).run gs_m >>= fun x =>
-          pure ((none, x.1, none),
-            { σ_e2e with insts := σ_e2e.insts.set i { d with gs := some x.2 }, instMeta := σ_e2e.instMeta.set i im }) := by
-  unfold bhE2EStepLocalSm
-  simp only [hClean_e2e, hd_opt, hime_opt, hgs_m, bhIsBobRecvSMQuery, Bool.not_true, Bool.false_eq_true,
-    Bool.and_false, Bool.false_and, ↓reduceIte, bhIsBobAcceptSMResp, bhPackSmResp, pure_bind]
-
-private theorem bhE2EStepLocalSm_clean_A_ij_run {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
-    (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (σ_e2e : BHE2EDrvState S ℓ) (i : ℕ) (d : BHModelInst S ℓ) (im : ModelDriverInstanceMeta S)
-    (gs_m : SM.GameState (GhostState Bytes) (Plain ℓ) Bytes)
-    (hClean_e2e : bhE2EDrvInstClean σ_e2e i = true) (hd_opt : σ_e2e.insts[i]? = some d)
-    (hime_opt : σ_e2e.instMeta[i]? = some im) (hgs_m : d.gs = some gs_m) (c : Bytes) :
-    bhE2EStepLocalSm C K qep decT encT σ_e2e i (.inl (.inr (.A, c))) =
-      if (bhDecodePreKeyMsgE c).isSome then pure ((none, none, none), σ_e2e)
-      else (SM.oracleImplR (sessionSchemeFixedSpk (paramsIdsWithSpqr C
-        (spqrV1SessionUniformCoins C.F K) d.idA d.idB) ℓ d.spkCoins) (2 +
-        1) qep (configRefuseEarlyBobCorr decT encT) (.inl (.inr (.A, c)))).run gs_m >>= fun x =>
-          pure ((none, x.1, none),
-            { σ_e2e with insts := σ_e2e.insts.set i { d with gs := some x.2 }, instMeta := σ_e2e.instMeta.set i im }) := by
-  unfold bhE2EStepLocalSm
-  simp only [hClean_e2e, hd_opt, hime_opt, hgs_m, bhIsBobRecvSMQuery, Bool.not_true, Bool.false_eq_true,
-    Bool.and_false, Bool.false_and, ↓reduceIte, bhIsBobAcceptSMResp, bhPackSmResp, pure_bind]
+end AliceRecvHelpers
 
 section AliceRecvAndInject
 variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
@@ -2376,7 +2425,6 @@ variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
   {st_cli : SignalPqxdh.KeyIndState S} {ds_cli : ModelDriverState S ℓ}
   {σ_ad : CliAdapterState S} {σ_e2e : BHE2EDrvState S ℓ}
 
-open CryptoVerification.E2E.BhAdapterIjHelpersV1 in
 /-- SM Alice deliver step coupling. -/
 theorem cliDrvSM_adapter_couplingRem_dl_A (hCli : CliSpecPqxdh run X W)
     (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e)
@@ -2386,217 +2434,120 @@ theorem cliDrvSM_adapter_couplingRem_dl_A (hCli : CliSpecPqxdh run X W)
       (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inl (.inr (.A, c)))⟩).run ds_cli).run st_cli)
       (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i, .inl (.inl (.inr (.A,
         c)))⟩)).run σ_ad).run σ_e2e) := by
-  cases hClean : bhDrvInstClean ds_cli i
-  · exact cliDrvSM_adapter_couplingRem_not_clean run X W qep decT encT ext ki hRel hRem i _ hClean
-  · by_cases hi_cli : i < ds_cli.bhInsts.length
-    swap
-    · exact cliDrvSM_adapter_couplingRem_oob run X W qep decT encT ext ki hRel hRem i _ (Nat.le_of_not_lt hi_cli)
-    have hq_i := hq_pos hi_cli
-    have hi_e2e : i < σ_e2e.insts.length := hRel.insts_len_eq ▸ hi_cli
-    have hi_mb : i < ds_cli.instMeta.length := hRel.meta_cli_len_eq.symm ▸ hi_cli
-    have hi_me : i < σ_e2e.instMeta.length := hRel.meta_e2e_len_eq.symm ▸ hi_e2e
-    have hCorr := bhDrvInstClean_imp_ikACorrAtAccept_false hClean hi_cli hi_mb
-    obtain ⟨inst, hinst_ad, hInstRel⟩ := hRel.insts_rel i hi_cli hi_e2e hi_mb hi_me
-    have hInstRem := hRem i hi_e2e hi_mb
-    set bi := ds_cli.bhInsts[i]; set d := σ_e2e.insts[i]; set im := ds_cli.instMeta[i]; set im_e2e := σ_e2e.instMeta[i]
-    have hbi_opt : ds_cli.bhInsts[i]? = some bi := List.getElem?_eq_getElem hi_cli
-    have hd_opt : σ_e2e.insts[i]? = some d := List.getElem?_eq_getElem hi_e2e
-    have him_opt : ds_cli.instMeta[i]? = some im := List.getElem?_eq_getElem hi_mb
-    have hime_opt : σ_e2e.instMeta[i]? = some im_e2e := List.getElem?_eq_getElem hi_me
-    have hClean_e2e := (bhDrvInstClean_eq_bhE2EDrvInstClean_of_cliRel hRel i).symm.trans hClean
-    have hgs := hInstRel.gs_rel
-    cases hgs_cli : bi.gs with
-    | none =>
-      rw [hgs_cli] at hgs
-      exact False.elim hgs
-    | some gs_cli =>
-    cases hgs_m : d.gs with
-    | none =>
-      rw [hgs_cli, hgs_m] at hgs
-      exact False.elim hgs
-    | some gs_m =>
-    rw [hgs_cli, hgs_m] at hgs
-    rcases hgs with ⟨_, hrest⟩
-    simp only [hCorr, Bool.false_eq_true, ↓reduceIte] at hrest
-    rcases hrest with ⟨_, h_win, _, _, _, h_ch, _, _, _, _, h_tr, _, _, _, _, _, _, h_trA0, _, _, _, h_stA, _,
-      _, h_pA, _, h_actA, _⟩
-    have hRem_m := hInstRem gs_m hgs_m (by simp [hCorr])
-    have hR := cliAdapterDrvRel_decrement_i hRel i
-    have hds_same : { ds_cli with bhInsts := ds_cli.bhInsts.set i { bi with gs := some gs_cli }, instMeta := ds_cli.instMeta.set i im } = ds_cli := bhDrvState_set_same_gs ds_cli i hi_cli hi_mb gs_cli hgs_cli
-    have he2e_same :
-      { σ_e2e with insts := σ_e2e.insts.set i { d with gs := some gs_m }, instMeta := σ_e2e.instMeta.set i im_e2e } =
-      σ_e2e := bhE2EDrvState_set_same_gs σ_e2e i hi_e2e hi_me gs_m hgs_m
-    have hbinA : gs_cli.st .A = binStateOfUnderExtras (fun _ => bhInstExtrasA inst) (gs_m.st .A) := by
-      rw [h_stA]
-      simp only [bhBinStateOfParty, h_pA]
-    have hdec_nil : bhDecodePreKeyMsgE ([] : Bytes) = none := by
-      unfold bhDecodePreKeyMsgE
-      rfl
-    have hcli_run : (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inl (.inr (.A, c)))⟩).run ds_cli).run st_cli) =
-        if (bhDecodePreKeyMsgE c).isSome then pure ((none, ds_cli), st_cli)
-        else (((SM.oracleImplR (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0) (2 +
-          1) qep (bhConfigSpkS (Msg := Plain ℓ) decT encT) (.inl (.inl (.inr (.A, c))))).run gs_cli) >>= fun x =>
-          pure ((x.1,
-            { ds_cli with bhInsts := ds_cli.bhInsts.set i { bi with gs := some x.2 }, instMeta := ds_cli.instMeta.set i im }), st_cli)) :=
-      cliDrvSM_clean_A_dl_run run W qep decT encT ext ds_cli st_cli i bi im gs_cli c hClean hbi_opt him_opt hgs_cli
-    have he2e_run : ∀ c', bhE2EStepLocalSm W.C W.Q.K qep decT encT σ_e2e i (.inl (.inl (.inr (.A, c')))) =
-        if (bhDecodePreKeyMsgE c').isSome then pure ((none, none, none), σ_e2e)
-        else (SM.oracleImplR (sessionSchemeFixedSpk (paramsIdsWithSpqr W.C
-          (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB) ℓ d.spkCoins) (2 +
-          1) qep (configRefuseEarlyBobCorr decT encT) (.inl (.inl (.inr (.A, c'))))).run gs_m >>= fun x =>
-          pure ((none, x.1, none),
-            { σ_e2e with insts := σ_e2e.insts.set i { d with gs := some x.2 }, instMeta := σ_e2e.instMeta.set i im_e2e }) :=
-      fun c' => bhE2EStepLocalSm_clean_A_dl_run W.C W.Q.K qep decT encT σ_e2e i d im_e2e gs_m hClean_e2e hd_opt
-        hime_opt hgs_m c'
-    rw [hcli_run, cliComposedAdapterImplWith_dl_A_run]
-    rcases c with _ | ⟨t, body⟩
-    · dsimp only
-      rw [he2e_run []]
-      simp only [hdec_nil, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-      have hcond : (gs_cli.win || (gs_cli.inTransit Party.A.other []).isNone) =
-        (gs_m.win || (gs_m.inTransit Party.A.other []).isNone) := by
-        have hnil := congrArg Option.isNone (cliAdapterTrans_find?_nil h_tr Party.B)
-        simp only [Option.isNone_map] at hnil
-        simp only [SM.GameState.inTransit, Party.other, h_win, hnil]
-      refine cliAdapterStepCoupledRem_deliver _ _ _ _ gs_cli gs_m
-        (fun rc => deliverRPure (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0)
-          (bhConfigSpkS decT encT) .A [] rc gs_cli)
-        (fun rc => deliverRPure (sessionSchemeFixedSpk (paramsIdsWithSpqr W.C
-          (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB) ℓ d.spkCoins) (configRefuseEarlyBobCorr decT encT) .A
-          [] rc gs_m)
-        (cliOracleImplR_deliver_run _ _ _ _ _ _ _) (cliOracleImplR_deliver_run _ _ _ _ _ _ _) hcond _ _
-        (fun _ => by dsimp only; rw [hds_same, he2e_same]; exact ⟨rfl, hR, hRem⟩) (fun hf rc => ?_)
-      have hf_cli := hcond.trans hf
-      rcases hr_m : gs_m.inTransit Party.A.other [] with _ | r_m
-      · rw [hr_m] at hf
-        simp at hf
-      rcases hr_cli : gs_cli.inTransit Party.A.other [] with _ | r_cli
-      · rw [hr_cli] at hf_cli
-        simp at hf_cli
-      have hrcv_cli : (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0).receive (gs_cli.st .A) [] rc =
-        none := by
-        dsimp only [cliPqScheme]
-        rw [hbinA]
-        exact cliPqReceive_A_nil_eq_none hCli bi _ _ _ rc h_pA h_actA
-      rw [cliDeliverRPure_reject _ _ _ _ _ _ r_cli (Bool.or_eq_false_iff.mp hf_cli).1 hr_cli rfl hrcv_cli,
-        cliDeliverRPure_reject _ _ _ _ _ _ r_m
-          (Bool.or_eq_false_iff.mp hf).1 hr_m rfl (by simp [sessionSchemeFixedSpk, params_receive_nil])]
-      dsimp only
-      rw [hds_same, he2e_same]
-      exact ⟨rfl, hR, hRem⟩
-    · dsimp only
-      by_cases hgood : t = wireWhisper ∧ body ≠ [] ∧ (bhDecodePreKeyMsgE body).isSome = false
-      · obtain ⟨rfl, hbne, hdb⟩ := hgood
-        obtain ⟨b0, bs, rfl⟩ := List.exists_cons_of_ne_nil hbne
-        have hdc : (bhDecodePreKeyMsgE (wireWhisper :: b0 :: bs)).isSome = false := by
-          rw [bhDecodePreKeyMsgE_head_ne _ _ (by decide)]
-          rfl
-        simp only [beq_self_eq_true, ↓reduceIte]
-        rw [he2e_run (b0 :: bs)]
-        simp only [hdc, hdb, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-        have hfind := cliAdapterTrans_find?_B_whisper h_tr (b0 :: bs) (List.cons_ne_nil _ _)
-        have hcond : (gs_cli.win || (gs_cli.inTransit Party.A.other (wireWhisper :: b0 :: bs)).isNone) =
-          (gs_m.win || (gs_m.inTransit Party.A.other (b0 :: bs)).isNone) := by
-          have hn := congrArg Option.isNone hfind
-          simp only [Option.isNone_map] at hn
-          simp only [SM.GameState.inTransit, Party.other, h_win, hn]
-        refine cliAdapterStepCoupledRem_deliver _ _ _ _ gs_cli gs_m
-          (fun rc =>
-            deliverRPure (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0) (bhConfigSpkS decT encT) .A
-            (wireWhisper :: b0 :: bs) rc gs_cli)
-          (fun rc =>
-            deliverRPure
-            (sessionSchemeFixedSpk (paramsIdsWithSpqr W.C
-            (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB) ℓ d.spkCoins) (configRefuseEarlyBobCorr decT encT) .A
-            (b0 :: bs) rc gs_m)
-          (cliOracleImplR_deliver_run _ _ _ _ _ _ _) (cliOracleImplR_deliver_run _ _ _ _ _ _ _) hcond _ _
-          (fun _ => by dsimp only [cliAliceAdapterUpdate]; rw [hds_same, he2e_same]; exact ⟨rfl, hR, hRem⟩)
-            (fun hf rc => ?_)
-        have hf_cli := hcond.trans hf
-        rcases hr_m : gs_m.inTransit Party.A.other (b0 :: bs) with _ | r_m
-        · rw [hr_m] at hf
-          simp at hf
-        rcases hr_cli : gs_cli.inTransit Party.A.other (wireWhisper :: b0 :: bs) with _ | r_cli
-        · rw [hr_cli] at hf_cli
-          simp at hf_cli
-        have hr_m' : gs_m.trans.find? (fun r => r.pos.sender == .B && decide (r.ct = b0 :: bs)) = some r_m := hr_m
-        have hr_cli' : gs_cli.trans.find? (fun r => r.pos.sender == .B && decide (r.ct = wireWhisper :: b0 :: bs)) =
-          some r_cli := hr_cli
-        have hpos : r_cli.pos = r_m.pos := by
-          have hpm := hfind
-          rw [hr_m', hr_cli'] at hpm
-          simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hpm
-          exact hpm.1
-        have hmem := List.mem_of_find?_eq_some hr_m'
-        have hsat := List.find?_some hr_m'
-        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hsat
-        have hlenm := cliAdapterTrans_m_ct_len h_tr r_m hmem (by rw [hsat.2]; exact List.cons_ne_nil _ _)
-        rw [hsat.2] at hlenm
-        obtain ⟨hrw,
-          hpost⟩ := cliPqReceive_A_whisper_props hCli hq_i hInstRel (gs_m.st .A) (b0 :: bs) rc h_pA hRem_m.1 h_actA
-          (by simp only [List.length_cons] at hlenm ⊢; omega)
-            (by unfold stdinCapBytes; simp only [List.length_cons] at hlenm ⊢; omega)
-        dsimp only at hrw hpost
-        rcases hP : (paramsIdsWithSpqr W.C (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB).receive
-          (gs_m.st .A) (b0 :: bs) rc with _ | ⟨g', t', i', m'⟩
-        · rw [cliDeliverRPure_reject _ _ _ _ _ _ r_cli
-            (Bool.or_eq_false_iff.mp
-            hf_cli).1 hr_cli rfl (by show cliPqReceive _ _ _ _ _ _ _ _ = none; rw [hbinA, hrw, hP]; rfl),
-            cliDeliverRPure_reject _ _ _ _ _ _ r_m
-              (Bool.or_eq_false_iff.mp hf).1 hr_m rfl (by show Option.map _ _ = _; rw [hP]; rfl)]
-          dsimp only [cliAliceAdapterUpdate]
-          rw [hds_same, he2e_same]
-          exact ⟨rfl, hR, hRem⟩
-        · rw [cliDeliverRPure_accept _ _ _ _ _ _ r_cli _ _ _ _
-            (Bool.or_eq_false_iff.mp
-            hf_cli).1 hr_cli rfl (by show cliPqReceive _ _ _ _ _ _ _ _ = _; rw [hbinA, hrw, hP]; rfl),
-            cliDeliverRPure_accept _ _ _ _ _ _ r_m _ _ _ _
-              (Bool.or_eq_false_iff.mp hf).1 hr_m rfl (by show Option.map _ _ = _; rw [hP]; rfl)]
-          have hBacc : im.bobAccepted = true := by
-            by_contra hn
-            have := h_trA0 (by simpa using hn) r_m hmem
-            rw [hsat.1] at this
-            cases this
-          obtain ⟨hgp, hgppk, hgid, hgrem, hgact⟩ := hpost g' t' i' m' hP
-          obtain ⟨hInstRel',
-            hInstRem'⟩ :=
-            cliAdapterInstRel_of_alice_accept hInstRel hInstRem hgs_cli hgs_m hCorr hBacc g' r_m.pos hgp hgppk
-            hgid hgrem hgact
-          dsimp only [cliAliceAdapterUpdate]
-          rw [hpos]
-          exact ⟨by simp only [h_ch], cliAdapterDrvRel_update_inst_ad hRel hi_cli _ _ im im_e2e inst true rfl hinst_ad (by simp) (fun _ _ => rfl) (fun k hk => by simp [hk]) hInstRel',
-            cliAdapterDrvRemoteIdInv_update_inst hRem i _ _ _ _ hInstRem'⟩
-      · have hbad : ∀ body', t :: body = wireWhisper :: body' → body' = [] ∨ (bhDecodePreKeyMsgE body').isSome :=
-          fun body' h => by
+  refine cliDrvSM_clean_dispatch run X W qep decT encT ext ki hRel i (.inl (.inl (.inr (.A, c))))
+    (fun h1 h2 => by
+      rw [h1, h2]
+      exact cliAdapterStepCoupledRem_ret _ _ _ _ _ (cliAdapterDrvRel_decrement_i hRel i) hRem)
+    fun ctx => ?_
+  have hdec_nil : bhDecodePreKeyMsgE ([] : Bytes) = none := by
+    unfold bhDecodePreKeyMsgE
+    rfl
+  rw [cliDrvSM_clean_nonBob_run run X W qep decT encT ext ctx (.inl (.inl (.inr (.A, c)))) rfl,
+    cliComposedAdapterImplWith_dl_A_run]
+  rcases c with _ | ⟨t, body⟩
+  · dsimp only [bhSmDefaultWithSpqr]
+    rw [bhE2EStepLocalSm_clean_nonBob_run X W qep decT encT ctx (.inl (.inl (.inr (.A, [])))) rfl]
+    simp only [hdec_nil, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind, bhPackSmResp]
+    refine cliAdapter_deliver_coupled_gen ctx.h_win
+      (cliAdapterTrans_find?_map_eq ctx.h_tr _ _ fun r₁ r₂ ⟨hpos, _, hct⟩ => by
+        rw [hpos]
+        cases hs : r₂.pos.sender with
+        | A => rfl
+        | B =>
+          rcases hct with ⟨h1, h2⟩ | ⟨hne, _, _, _, _, hB⟩
+          · simp [h1, h2]
+          · simp [hne, hB (by rw [hpos, hs])])
+      (fun _ => rfl) (fun _ => rfl)
+      (by
+        simp only [ctx.hds_same, ctx.he2e_same]
+        exact ⟨trivial, ctx.hR, hRem⟩)
+      fun _ _ rc _ _ _ _ => ?_
+    refine Or.inl ⟨?_, ?_, ?_⟩
+    · dsimp only [smCliSch, cliPqScheme]
+      rw [ctx.hbinA]
+      exact cliPqReceive_A_nil_eq_none hCli ctx.bi _ _ _ rc ctx.h_pA ctx.h_actA
+    · simp [sessionSchemeFixedSpk, params_receive_nil]
+    · simp only [ctx.hds_same, ctx.he2e_same]
+      exact ⟨trivial, ctx.hR, hRem⟩
+  · dsimp only [bhSmDefaultWithSpqr]
+    by_cases hgood : t = wireWhisper ∧ body ≠ [] ∧ (bhDecodePreKeyMsgE body).isSome = false
+    · obtain ⟨rfl, hbne, hdb⟩ := hgood
+      obtain ⟨b0, bs, rfl⟩ := List.exists_cons_of_ne_nil hbne
+      have hdc : (bhDecodePreKeyMsgE (wireWhisper :: b0 :: bs)).isSome = false := by
+        rw [bhDecodePreKeyMsgE_wireWhisper]
+        rfl
+      simp only [beq_self_eq_true, ↓reduceIte]
+      rw [bhE2EStepLocalSm_clean_nonBob_run X W qep decT encT ctx (.inl (.inl (.inr (.A, b0 :: bs)))) rfl]
+      simp only [hdc, hdb, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind, bhPackSmResp]
+      refine cliAdapter_deliver_coupled_gen ctx.h_win
+        (cliAdapterTrans_find?_B_whisper ctx.h_tr (b0 :: bs) (List.cons_ne_nil _ _))
+        (fun _ => rfl) (fun _ => rfl)
+        (by
+          simp only [cliAliceAdapterUpdate, ctx.hds_same, ctx.he2e_same]
+          exact ⟨trivial, ctx.hR, hRem⟩)
+        fun r_cli r_m rc _ _ hr_m hpos => ?_
+      have hmem := List.mem_of_find?_eq_some hr_m
+      have hsat := List.find?_some hr_m
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hsat
+      have hlenm := hsat.2 ▸ cliAdapterTrans_m_ct_len ctx.h_tr r_m hmem (hsat.2 ▸ List.cons_ne_nil _ _)
+      rcases cliAdapter_alice_whisper_recv hCli ctx hRem (hq_pos ctx.hi_cli) (b0 :: bs) rc
+          (by
+            rw [List.length_cons]
+            omega)
+          (by
+            unfold stdinCapBytes
+            rw [List.length_cons]
+            omega) with ⟨h1, h2⟩ | ⟨g', t', i', m', h1, h2, hupd⟩
+      · refine Or.inl ⟨h1, h2, ?_⟩
+        simp only [cliAliceAdapterUpdate, ctx.hds_same, ctx.he2e_same]
+        exact ⟨trivial, ctx.hR, hRem⟩
+      · refine Or.inr ⟨_, g', t', i', m', h1, h2, ?_⟩
+        have hBacc : ctx.im.bobAccepted = true := by
+          by_contra hn
+          have := ctx.h_trA0 (by simpa using hn) r_m hmem
+          rw [hsat.1] at this
+          cases this
+        obtain ⟨hRel', hRem'⟩ := hupd r_m.pos hBacc
+        simp only [cliAliceAdapterUpdate, hpos]
+        refine ⟨?_, hRel', hRem'⟩
+        simp only [ctx.h_ch]
+    · have hbad : ∀ body', t :: body = wireWhisper :: body' → body' = [] ∨ (bhDecodePreKeyMsgE body').isSome :=
+        fun body' h => by
           obtain ⟨rfl, rfl⟩ := List.cons.inj h
           by_cases h0 : body = []
           · exact Or.inl h0
-          right
-          by_contra h1
-          exact hgood ⟨rfl, h0, by simpa using h1⟩
-        have hcli_eq : (if (bhDecodePreKeyMsgE (t :: body)).isSome = true then pure ((none, ds_cli), st_cli)
-            else (SM.oracleImplR (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0) (2 +
-              1) qep (bhConfigSpkS decT encT) (.inl (.inl (.inr (.A, t :: body))))).run gs_cli >>= fun x =>
-              pure ((x.1,
-                { ds_cli with bhInsts := ds_cli.bhInsts.set i { bi with gs := some x.2 }, instMeta := ds_cli.instMeta.set i im }), st_cli)) = pure ((none, ds_cli), st_cli) := by
-          have hin : (gs_cli.win || (gs_cli.inTransit Party.A.other (t :: body)).isNone) = true := by
-            simp only [SM.GameState.inTransit, Party.other,
-              cliAdapterTrans_find?_B_none h_tr _ (List.cons_ne_nil _ _) hbad, Option.isNone_none, Bool.or_true]
-          split_ifs <;> [rfl; (rw [cliOracleImplR_deliver_run]; simp only [hin, ↓reduceIte, pure_bind, hds_same])]
-        rw [hcli_eq]
-        by_cases ht : t = wireWhisper
-        · subst ht
-          rcases body with _ | ⟨b0, bs⟩
-          · simp only [beq_self_eq_true, ↓reduceIte]
-            exact cliAdapterStepCoupledRem_ret _ _ _ _ _ hR hRem
-          · have hdb : (bhDecodePreKeyMsgE (b0 :: bs)).isSome = true :=
-              (hbad (b0 :: bs) rfl).resolve_left (List.cons_ne_nil _ _)
-            simp only [beq_self_eq_true, ↓reduceIte]
-            rw [he2e_run (b0 :: bs)]
-            simp only [hdb, ↓reduceIte, pure_bind, cliAliceAdapterUpdate]
-            exact cliAdapterStepCoupledRem_ret _ _ _ _ _ hR hRem
-        · simp only [show (t == wireWhisper) = false by simpa using ht, Bool.false_eq_true, ↓reduceIte]
-          exact cliAdapterStepCoupledRem_ret _ _ _ _ _ hR hRem
+          · exact Or.inr (by
+              by_contra h1
+              have h1' : (bhDecodePreKeyMsgE body).isSome = false := by simpa using h1
+              exact hgood ⟨rfl, h0, h1'⟩)
+      have hcli_eq : (if (bhDecodePreKeyMsgE (t :: body)).isSome = true then pure ((none, ds_cli), st_cli)
+          else (SM.oracleImplR (smCliSch run W st_cli ctx.bi) (2 + 1) qep (cfgCli ℓ decT encT)
+              (.inl (.inl (.inr (.A, t :: body))))).run ctx.gs_cli >>= fun x => pure ((x.1,
+                { ds_cli with
+                  bhInsts := ds_cli.bhInsts.set i { ctx.bi with gs := some x.2 }
+                  instMeta := ds_cli.instMeta.set i ctx.im }), st_cli)) =
+          pure ((none, ds_cli), st_cli) := by
+        have hin : (ctx.gs_cli.win || (ctx.gs_cli.inTransit Party.A.other (t :: body)).isNone) = true := by
+          simp only [SM.GameState.inTransit, Party.other,
+            cliAdapterTrans_find?_B_none ctx.h_tr _ (List.cons_ne_nil _ _) hbad, Option.isNone_none, Bool.or_true]
+        split_ifs
+        · rfl
+        · rw [show (SM.oracleImplR (smCliSch run W st_cli ctx.bi) (2 + 1) qep (cfgCli ℓ decT encT)
+              (.inl (.inl (.inr (.A, t :: body))))).run ctx.gs_cli = _ from stepR_deliver_eq _ _ _ _ _ _ _]
+          simp only [hin, ↓reduceIte, pure_bind, ctx.hds_same]
+      rw [hcli_eq]
+      by_cases ht : t = wireWhisper
+      · subst ht
+        rcases body with _ | ⟨b0, bs⟩
+        · simp only [beq_self_eq_true, ↓reduceIte]
+          exact cliAdapterStepCoupledRem_ret _ _ _ _ _ ctx.hR hRem
+        · have hdb := (hbad (b0 :: bs) rfl).resolve_left (List.cons_ne_nil _ _)
+          simp only [beq_self_eq_true, ↓reduceIte]
+          rw [bhE2EStepLocalSm_clean_nonBob_run X W qep decT encT ctx (.inl (.inl (.inr (.A, b0 :: bs)))) rfl]
+          simp only [hdb, ↓reduceIte, pure_bind, cliAliceAdapterUpdate]
+          exact cliAdapterStepCoupledRem_ret _ _ _ _ _ ctx.hR hRem
+      · simp only [show (t == wireWhisper) = false by simpa using ht, Bool.false_eq_true, ↓reduceIte]
+        exact cliAdapterStepCoupledRem_ret _ _ _ _ _ ctx.hR hRem
 
 theorem cliDrvSM_adapter_coupling_dl_A (hCli : CliSpecPqxdh run X W)
     (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e)
@@ -2608,7 +2559,6 @@ theorem cliDrvSM_adapter_coupling_dl_A (hCli : CliSpecPqxdh run X W)
         c)))⟩)).run σ_ad).run σ_e2e) :=
   (cliDrvSM_adapter_couplingRem_dl_A run X W qep decT encT ext ki hCli hRel hRem i c hq_pos).toStepCoupled
 
-open CryptoVerification.E2E.BhAdapterIjHelpersV1 in
 /-- SM Alice inject step coupling. -/
 theorem cliDrvSM_adapter_couplingRem_ij_A (hCli : CliSpecPqxdh run X W)
     (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e)
@@ -2618,286 +2568,174 @@ theorem cliDrvSM_adapter_couplingRem_ij_A (hCli : CliSpecPqxdh run X W)
       (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inr (.A, c))⟩).run ds_cli).run st_cli)
       (((cliComposedAdapterImplWith (modelPrims X W) ki W.C W.Q.K qep decT encT (.inr ⟨i, .inl (.inr (.A,
         c))⟩)).run σ_ad).run σ_e2e) := by
-  cases hClean : bhDrvInstClean ds_cli i
-  · exact cliDrvSM_adapter_couplingRem_not_clean run X W qep decT encT ext ki hRel hRem i _ hClean
-  · by_cases hi_cli : i < ds_cli.bhInsts.length
-    swap
-    · exact cliDrvSM_adapter_couplingRem_oob run X W qep decT encT ext ki hRel hRem i _ (Nat.le_of_not_lt hi_cli)
-    have hq_i := hq_pos hi_cli
-    have hi_e2e : i < σ_e2e.insts.length := hRel.insts_len_eq ▸ hi_cli
-    have hi_mb : i < ds_cli.instMeta.length := hRel.meta_cli_len_eq.symm ▸ hi_cli
-    have hi_me : i < σ_e2e.instMeta.length := hRel.meta_e2e_len_eq.symm ▸ hi_e2e
-    have hCorr := bhDrvInstClean_imp_ikACorrAtAccept_false hClean hi_cli hi_mb
-    obtain ⟨inst, hinst_ad, hInstRel⟩ := hRel.insts_rel i hi_cli hi_e2e hi_mb hi_me
-    have hInstRem := hRem i hi_e2e hi_mb
-    set bi := ds_cli.bhInsts[i]; set d := σ_e2e.insts[i]; set im := ds_cli.instMeta[i]; set im_e2e := σ_e2e.instMeta[i]
-    have hbi_opt : ds_cli.bhInsts[i]? = some bi := List.getElem?_eq_getElem hi_cli
-    have hd_opt : σ_e2e.insts[i]? = some d := List.getElem?_eq_getElem hi_e2e
-    have him_opt : ds_cli.instMeta[i]? = some im := List.getElem?_eq_getElem hi_mb
-    have hime_opt : σ_e2e.instMeta[i]? = some im_e2e := List.getElem?_eq_getElem hi_me
-    have hClean_e2e := (bhDrvInstClean_eq_bhE2EDrvInstClean_of_cliRel hRel i).symm.trans hClean
-    have hgs := hInstRel.gs_rel
-    cases hgs_cli : bi.gs with
-    | none =>
-      rw [hgs_cli] at hgs
-      exact False.elim hgs
-    | some gs_cli =>
-    cases hgs_m : d.gs with
-    | none =>
-      rw [hgs_cli, hgs_m] at hgs
-      exact False.elim hgs
-    | some gs_m =>
-    rw [hgs_cli, hgs_m] at hgs
-    rcases hgs with ⟨_, hrest⟩
-    simp only [hCorr, Bool.false_eq_true, ↓reduceIte] at hrest
-    rcases hrest with ⟨_, h_win, h_ep, _, _, _, h_comp, h_tL, _, _, h_tr, -, -, -, -, -, -, -, h_cpA0, h_tL0,
-      -, h_stA, -, -, h_pA, -, h_actA, -⟩
-    have hRem_m := hInstRem gs_m hgs_m (by simp [hCorr])
-    have hR := cliAdapterDrvRel_decrement_i hRel i
-    have hds_same : { ds_cli with bhInsts := ds_cli.bhInsts.set i { bi with gs := some gs_cli }, instMeta := ds_cli.instMeta.set i im } = ds_cli := bhDrvState_set_same_gs ds_cli i hi_cli hi_mb gs_cli hgs_cli
-    have he2e_same :
-      { σ_e2e with insts := σ_e2e.insts.set i { d with gs := some gs_m }, instMeta := σ_e2e.instMeta.set i im_e2e } =
-      σ_e2e := bhE2EDrvState_set_same_gs σ_e2e i hi_e2e hi_me gs_m hgs_m
-    have hbinA : gs_cli.st .A = binStateOfUnderExtras (fun _ => bhInstExtrasA inst) (gs_m.st .A) := by
-      rw [h_stA]
-      simp only [bhBinStateOfParty, h_pA]
-    have hsafe : gs_cli.safeInj (2 + 1) = gs_m.safeInj (2 + 1) := by
-      simp only [SM.GameState.safeInj, h_tL, h_ep]
-    have hrcv_cli_eq : ∀ (body' : Bytes) (rc : BitVec 256), (wireWhisper :: body').length < 2 ^ 32 →
-      (wireWhisper :: body').length ≤ stdinCapBytes →
-        (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0).receive (gs_cli.st .A)
-          (wireWhisper :: body') rc =
-          ((paramsIdsWithSpqr W.C (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB).receive
-            (gs_m.st .A) body' rc).map
-            (fun (g', t', idx', pt') => (binStateOfUnderExtras (fun _ => bhInstExtrasA inst) g', t', idx',
-              padOrTruncatePlain ℓ pt')) := fun body' rc hc32 hcap => by
-      show cliPqReceive _ _ _ _ _ _ _ _ = _
-      rw [hbinA]
-      exact (cliPqReceive_A_whisper_props hCli hq_i hInstRel (gs_m.st .A) body' rc h_pA hRem_m.1 h_actA hc32 hcap).1
-    have hcli_noop : ∀ c_cli : Bytes, (bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK c_cli = false →
-        ((SM.oracleImplR (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0) (2 +
-          1) qep (bhConfigSpkS decT encT) (.inl (.inr (.A, c_cli)))).run gs_cli >>= fun x =>
-          pure ((x.1,
-            { ds_cli with bhInsts := ds_cli.bhInsts.set i { bi with gs := some x.2 }, instMeta := ds_cli.instMeta.set i im }), st_cli)) = pure ((none, ds_cli), st_cli) :=
-      fun _ hinj => by
-        rw [cliOracleImplR_inject_run]
-        simp only [hinj, Bool.not_false, Bool.or_true, ↓reduceIte, pure_bind, hds_same]
-    have hboth_rej : ∀ (c_cli c_m : Bytes) (upd : Option (SM.RecvResult (Plain ℓ)) → CliAdapterState S),
-        upd none = σ_ad → upd (some .rejected) = σ_ad →
-        ((gs_cli.win || (gs_cli.inTransit Party.A.other c_cli).isSome || !(gs_cli.safeInj (2 +
-          1)) || !((bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK c_cli)) =
-          (gs_m.win || (gs_m.inTransit Party.A.other c_m).isSome || !(gs_m.safeInj (2 +
-            1)) || !((configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT).injOK c_m))) →
-        (∀ rc, (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0).receive (gs_cli.st .A) c_cli rc =
-          none) →
-        (∀ rc, (sessionSchemeFixedSpk (paramsIdsWithSpqr W.C
-          (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB) ℓ d.spkCoins).receive (gs_m.st .A) c_m rc = none) →
-        cliAdapterStepCoupledRem X W b qStart (Function.update qs_rem i (qs_rem i - 1))
-          ((SM.oracleImplR (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0) (2 +
-            1) qep (bhConfigSpkS decT encT) (.inl (.inr (.A, c_cli)))).run gs_cli >>= fun x =>
-            pure ((x.1,
-              { ds_cli with bhInsts := ds_cli.bhInsts.set i { bi with gs := some x.2 }, instMeta := ds_cli.instMeta.set i im }), st_cli))
-          ((SM.oracleImplR (sessionSchemeFixedSpk (paramsIdsWithSpqr W.C
-            (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB) ℓ d.spkCoins) (2 +
-            1) qep (configRefuseEarlyBobCorr decT encT) (.inl (.inr (.A, c_m)))).run gs_m >>= fun x =>
-            pure ((x.1, upd x.1),
-              { σ_e2e with insts := σ_e2e.insts.set i { d with gs := some x.2 }, instMeta := σ_e2e.instMeta.set i im_e2e })) := fun c_cli c_m upd hu0 hu1 hg hrb hrm =>
-      cliAdapterStepCoupledRem_deliver _ _ _ _ gs_cli gs_m
-        (fun rc => injectPost (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0) (2 +
-          1) qep (bhConfigSpkS decT encT) gs_cli .A c_cli rc)
-        (fun rc => injectPost (sessionSchemeFixedSpk (paramsIdsWithSpqr W.C
-          (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB) ℓ d.spkCoins) (2 +
-          1) qep (configRefuseEarlyBobCorr decT encT) gs_m .A c_m rc)
-        (cliOracleImplR_inject_run _ _ _ _ _ _ _) (cliOracleImplR_inject_run _ _ _ _ _ _ _) hg _ _
-        (fun _ => by dsimp only; rw [hu0, hds_same, he2e_same]; exact ⟨rfl, hR, hRem⟩)
-        (fun _ rc => by simp only [injectPost, hrb rc, hrm rc]; rw [hu1, hds_same, he2e_same]; exact ⟨trivial, hR, hRem⟩)
-    have hcli_run : (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inr (.A, c))⟩).run ds_cli).run st_cli) =
-        if c.head? == some wirePrekey then pure ((none, ds_cli), st_cli)
-        else (((SM.oracleImplR (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0) (2 +
-          1) qep (bhConfigSpkS (Msg := Plain ℓ) decT encT) (.inl (.inr (.A, c)))).run gs_cli) >>= fun x =>
-          pure ((x.1,
-            { ds_cli with bhInsts := ds_cli.bhInsts.set i { bi with gs := some x.2 }, instMeta := ds_cli.instMeta.set i im }), st_cli)) :=
-      cliDrvSM_clean_A_ij_run run W qep decT encT ext ds_cli st_cli i bi im gs_cli c hClean hbi_opt him_opt hgs_cli
-    have he2e_run : ∀ c', (bhDecodePreKeyMsgE c').isSome = false →
-      bhE2EStepLocalSm W.C W.Q.K qep decT encT σ_e2e i (.inl (.inr (.A, c'))) =
-        (SM.oracleImplR (sessionSchemeFixedSpk (paramsIdsWithSpqr W.C
-          (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB) ℓ d.spkCoins) (2 +
-          1) qep (configRefuseEarlyBobCorr decT encT) (.inl (.inr (.A, c')))).run gs_m >>= fun x =>
-          pure ((none, x.1, none),
-            { σ_e2e with insts := σ_e2e.insts.set i { d with gs := some x.2 }, instMeta := σ_e2e.instMeta.set i im_e2e }) := fun c' hdc => by
-      have h1 := bhE2EStepLocalSm_clean_A_ij_run W.C W.Q.K qep decT encT σ_e2e i d im_e2e gs_m hClean_e2e hd_opt
-        hime_opt hgs_m c'
-      simpa only [hdc, Bool.false_eq_true, ↓reduceIte] using h1
-    rw [cliComposedAdapterImplWith_ij_A_run, hcli_run]
-    rcases c with _ | ⟨t, body⟩
-    · have hdec : bhDecodePreKeyMsgE ([] : Bytes) = none := by unfold bhDecodePreKeyMsgE; rfl
-      dsimp only
-      simp only [List.head?_nil, reduceCtorEq, beq_iff_eq, ↓reduceIte]
-      rw [hcli_noop [] (by simp [bhConfigSpkS, bhInjOK, hdec])]
-      exact cliAdapterStepCoupledRem_ret _ _ _ _ _ hR hRem
-    · by_cases ht : t = wireWhisper
-      · subst ht
-        have hdc : bhDecodePreKeyMsgE (wireWhisper :: body) = none := bhDecodePreKeyMsgE_head_ne _ _ (by decide)
-        have hne_pk : ((wireWhisper :: body).head? == some wirePrekey) = false := by
-          simp [wireWhisper, wirePrekey]
-        dsimp only
-        simp only [beq_self_eq_true, ↓reduceIte, hne_pk, Bool.false_eq_true]
-        by_cases hcs : (decide ((wireWhisper :: body).length ≤
-          stdinCapBytes) && shortCiphertext (wireWhisper :: body)) = true
-        · simp only [hcs, ↓reduceIte]
-          have hcap := of_decide_eq_true (Bool.and_eq_true_iff.mp hcs).1
-          have hshort := (Bool.and_eq_true_iff.mp hcs).2
-          have hc32 := of_decide_eq_true hshort
-          rcases hdb : bhDecodePreKeyMsgE body with _ | mb
-          · rcases body with _ | ⟨b0, bs⟩
-            · simp only [List.isEmpty_nil, List.isEmpty_cons, ↓reduceIte, Bool.false_eq_true]
-              rw [he2e_run _ (by rw [bhDecodePreKeyMsgE_head_ne _ _ (by decide)]; rfl)]
-              simp only [bind_assoc, pure_bind]
-              refine hboth_rej _ _ (fun _ =>
-                σ_ad) rfl rfl ?_ (fun rc => by rw [hrcv_cli_eq [] rc hc32 hcap, params_receive_nil]; rfl)
-                (fun _ => by simp only [sessionSchemeFixedSpk, params_receive_wireWhisper_cons, Option.map_none])
-              rw [show gs_cli.inTransit Party.A.other [wireWhisper] =
-                none from cliAdapterTrans_find?_B_none h_tr _ (List.cons_ne_nil _ _) (fun _ h =>
-                Or.inl (List.cons.inj h).2.symm),
-                show gs_m.inTransit Party.A.other [wireWhisper,
-                  wireWhisper] = none from cliAdapterTrans_find?_m_ww_none h_tr _ _, hsafe, h_win,
-                show (bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK [wireWhisper] =
-                  true by simp [bhConfigSpkS, bhInjOK, stdinCapBytes, hdc, shortCiphertext, ratchetKeyAdmissible],
-                show (configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT).injOK [wireWhisper, wireWhisper] = true by simp [configRefuseEarlyBobCorr, configR1OnCurve, ratchetKeyAdmissible]]
-            · simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
-              rw [he2e_run _ (by rw [hdb]; rfl)]
-              simp only [bind_assoc, pure_bind]
-              have hfind := cliAdapterTrans_find?_B_whisper h_tr (b0 :: bs) (List.cons_ne_nil _ _)
-              have hcond :
-                (gs_cli.win || (gs_cli.inTransit Party.A.other (wireWhisper :: b0 :: bs)).isSome || !(gs_cli.safeInj
-                (2 + 1)) || !((bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK (wireWhisper :: b0 :: bs))) =
-                  (gs_m.win || (gs_m.inTransit Party.A.other (b0 :: bs)).isSome || !(gs_m.safeInj (2 +
-                    1)) || !((configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg :=
-                    Plain ℓ) decT encT).injOK (b0 :: bs))) := by
+  refine cliDrvSM_clean_dispatch run X W qep decT encT ext ki hRel i (.inl (.inr (.A, c)))
+    (fun h1 h2 => by
+      rw [h1, h2]
+      exact cliAdapterStepCoupledRem_ret _ _ _ _ _ (cliAdapterDrvRel_decrement_i hRel i) hRem)
+    fun ctx => ?_
+  have hInstRem := hRem i ctx.hi_e2e ctx.hi_mb
+  rw [← ctx.hd_def, ← ctx.him_def] at hInstRem
+  let cliIj (c_cli : Bytes) :=
+    (SM.oracleImplR (smCliSch run W st_cli ctx.bi) (2 + 1) qep (cfgCli ℓ decT encT) (.inl (.inr (.A, c_cli)))).run
+      ctx.gs_cli >>= fun x => pure ((x.1,
+        { ds_cli with
+          bhInsts := ds_cli.bhInsts.set i { ctx.bi with gs := some x.2 }
+          instMeta := ds_cli.instMeta.set i ctx.im }), st_cli)
+  have hcli_noop : ∀ c_cli : Bytes, (cfgCli ℓ decT encT).injOK c_cli = false →
+      cliAdapterStepCoupledRem X W b qStart (Function.update qs_rem i (qs_rem i - 1))
+        (cliIj c_cli) (pure ((none, σ_ad), σ_e2e)) := fun _ hinj => by
+    dsimp only [cliIj]
+    rw [show (SM.oracleImplR (smCliSch run W st_cli ctx.bi) (2 + 1) qep (cfgCli ℓ decT encT)
+          (.inl (.inr (.A, _)))).run ctx.gs_cli = _ from injectR_run _ _ _ _ _ _ _]
+    simp only [hinj, Bool.not_false, Bool.or_true, ↓reduceIte, pure_bind, ctx.hds_same]
+    exact cliAdapterStepCoupledRem_ret _ _ _ _ _ ctx.hR hRem
+  have hDualRej : ∀ (body' mBody : Bytes) (updAd : Option (SM.RecvResult (Plain ℓ)) → CliAdapterState S),
+      updAd none = σ_ad → updAd (some .rejected) = σ_ad →
+      (wireWhisper :: body').length < 2 ^ 32 → (wireWhisper :: body').length ≤ stdinCapBytes →
+      ctx.gs_cli.inTransit Party.A.other (wireWhisper :: body') = none →
+      (cfgCli ℓ decT encT).injOK (wireWhisper :: body') = true →
+      (cfgMod ℓ decT encT).injOK (wireWhisper :: mBody) = true →
+      (∀ rc, (smModSch W.C W.Q.K ctx.d).receive (ctx.gs_m.st .A) body' rc = none) →
+      cliAdapterStepCoupledRem X W b qStart (Function.update qs_rem i (qs_rem i - 1)) (cliIj (wireWhisper :: body'))
+        ((SM.oracleImplR (smModSch W.C W.Q.K ctx.d) (2 + 1) qep (cfgMod ℓ decT encT)
+            (.inl (.inr (.A, wireWhisper :: mBody)))).run ctx.gs_m >>= fun x => pure ((x.1, updAd x.1),
+          { σ_e2e with
+            insts := σ_e2e.insts.set i { ctx.d with gs := some x.2 }
+            instMeta := σ_e2e.instMeta.set i ctx.im_e2e })) :=
+    fun body' mBody updAd huN huR hc32 hcap hinC hokC hokM hmodN => by
+      have hrm_none : ∀ rc, (smModSch W.C W.Q.K ctx.d).receive (ctx.gs_m.st .A) (wireWhisper :: mBody) rc = none :=
+        fun _ => by simp only [smModSch, sessionSchemeFixedSpk, params_receive_wireWhisper_cons, Option.map_none]
+      refine cliAdapter_inject_coupled_gen
+        (by rw [hinC, show ctx.gs_m.inTransit Party.A.other (wireWhisper :: mBody) = none from
+          cliAdapterTrans_find?_m_ww_none ctx.h_tr _ _, hokC, hokM, ctx.hsafe, ctx.h_win])
+        (fun _ => rfl) (ctx.htriv_eq Party.A.other)
+        (by
+          simp only [huN, ctx.hds_same, ctx.he2e_same]
+          exact ⟨trivial, ctx.hR, hRem⟩)
+        (by
+          simp only [huR, ctx.hds_same, ctx.he2e_same]
+          exact ⟨trivial, ctx.hR, hRem⟩)
+        (fun ⟨rc, h⟩ => absurd (hrm_none rc) h)
+        fun rc => ?_
+      refine Or.inl ⟨?_, hrm_none rc⟩
+      rcases cliAdapter_alice_whisper_recv hCli ctx hRem (hq_pos ctx.hi_cli) body' rc hc32 hcap with
+        h | ⟨_, _, _, _, _, h2, _⟩
+      · exact h.1
+      · rw [hmodN rc] at h2
+        cases h2
+  rw [cliComposedAdapterImplWith_ij_A_run,
+    cliDrvSM_clean_nonBob_run run X W qep decT encT ext ctx (.inl (.inr (.A, c))) rfl]
+  dsimp only [bhSmDefaultWithSpqr]
+  rcases c with _ | ⟨t, body⟩
+  · have hdec : bhDecodePreKeyMsgE ([] : Bytes) = none := by
+      unfold bhDecodePreKeyMsgE
+      rfl
+    simp only [List.head?_nil, reduceCtorEq, beq_iff_eq, ↓reduceIte]
+    exact hcli_noop [] (by simp [cfgCli, bhConfigSpkS, bhInjOK, hdec])
+  · by_cases ht : t = wireWhisper
+    · subst ht
+      have hdc := bhDecodePreKeyMsgE_wireWhisper body
+      simp only [beq_self_eq_true, ↓reduceIte,
+        show ((wireWhisper :: body).head? == some wirePrekey) = false by simp [wireWhisper, wirePrekey],
+        Bool.false_eq_true]
+      by_cases hcs : (decide ((wireWhisper :: body).length ≤ stdinCapBytes) &&
+          shortCiphertext (wireWhisper :: body)) = true
+      · simp only [hcs, ↓reduceIte]
+        have hcap := of_decide_eq_true (Bool.and_eq_true_iff.mp hcs).1
+        have hshort := (Bool.and_eq_true_iff.mp hcs).2
+        have hc32 := of_decide_eq_true hshort
+        rcases hdb : bhDecodePreKeyMsgE body with _ | mb
+        · rcases body with _ | ⟨b0, bs⟩
+          · simp only [List.isEmpty_nil, List.isEmpty_cons, ↓reduceIte, Bool.false_eq_true]
+            rw [bhE2EStepLocalSm_clean_nonBob_run X W qep decT encT ctx
+              (.inl (.inr (.A, [wireWhisper, wireWhisper]))) rfl]
+            simp only [bhDecodePreKeyMsgE_wireWhisper, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+              bind_assoc, pure_bind, bhPackSmResp]
+            exact hDualRej [] [wireWhisper] (fun _ => σ_ad) rfl rfl hc32 hcap
+              (cliAdapterTrans_find?_B_none ctx.h_tr _ (List.cons_ne_nil _ _)
+                (fun _ h => Or.inl (List.cons.inj h).2.symm))
+              (by simp [cfgCli, bhConfigSpkS, bhInjOK, stdinCapBytes, hdc, shortCiphertext, ratchetKeyAdmissible])
+              (by simp [cfgMod, configRefuseEarlyBobCorr, configR1OnCurve, ratchetKeyAdmissible])
+              (fun _ => by simp [smModSch, sessionSchemeFixedSpk, params_receive_nil])
+          · simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+            rw [bhE2EStepLocalSm_clean_nonBob_run X W qep decT encT ctx (.inl (.inr (.A, b0 :: bs))) rfl]
+            simp only [hdb, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind, bhPackSmResp]
+            have hfind := cliAdapterTrans_find?_B_whisper ctx.h_tr (b0 :: bs) (List.cons_ne_nil _ _)
+            refine cliAdapter_inject_coupled_gen
+              (by
                 have hs := congrArg Option.isSome hfind
                 simp only [Option.isSome_map] at hs
-                rw [h_win,
-                  show (gs_cli.inTransit Party.A.other (wireWhisper :: b0 :: bs)).isSome =
-                  (gs_m.inTransit Party.A.other (b0 :: bs)).isSome from hs, hsafe,
-                  show (bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK (wireWhisper :: b0 :: bs) =
-                    (configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg :=
-                    Plain ℓ) decT encT).injOK
-                    (b0 :: bs) by simp only [bhConfigSpkS, bhInjOK, decide_eq_true hcap, hdc, hshort, Bool.true_and, beq_self_eq_true, ↓reduceIte, configRefuseEarlyBobCorr, configR1OnCurve]]
-              refine cliAdapterStepCoupledRem_deliver _ _ _ _ gs_cli gs_m
-                (fun rc => injectPost (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0) (2 +
-                  1) qep (bhConfigSpkS decT encT) gs_cli .A (wireWhisper :: b0 :: bs) rc)
-                (fun rc =>
-                  injectPost
-                  (sessionSchemeFixedSpk (paramsIdsWithSpqr W.C
-                  (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB) ℓ d.spkCoins) (2 +
-                  1) qep (configRefuseEarlyBobCorr decT encT) gs_m .A (b0 :: bs) rc)
-                (cliOracleImplR_inject_run _ _ _ _ _ _ _) (cliOracleImplR_inject_run _ _ _ _ _ _ _) hcond _ _
-                (fun _ => by dsimp only [cliAliceAdapterUpdate]; rw [hds_same, he2e_same]; exact ⟨rfl, hR, hRem⟩)
-                  (fun _ rc => ?_)
-              obtain ⟨-,
-                hpost⟩ :=
-                cliPqReceive_A_whisper_props hCli hq_i hInstRel (gs_m.st .A)
-                (b0 :: bs) rc h_pA hRem_m.1 h_actA hc32 hcap
-              rcases hP : (paramsIdsWithSpqr W.C (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB).receive
-                (gs_m.st .A) (b0 :: bs) rc with _ | ⟨g', t', i', m'⟩
-              · simp only [injectPost, show (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0).receive (gs_cli.st .A) (wireWhisper :: b0 :: bs) rc = none by rw [hrcv_cli_eq _ rc hc32 hcap, hP]; rfl,
-                  show (sessionSchemeFixedSpk (paramsIdsWithSpqr W.C (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB) ℓ d.spkCoins).receive (gs_m.st .A) (b0 :: bs) rc = none by show Option.map _ _ = _; rw [hP]; rfl]
-                dsimp only [cliAliceAdapterUpdate]
-                rw [hds_same, he2e_same]
-                exact ⟨trivial, hR, hRem⟩
-              · have htriv : gs_cli.trivial (2 + 1) ⟨Party.A.other, t', i'⟩ = gs_m.trivial (2 + 1) ⟨Party.A.other,
-                  t', i'⟩ := by
-                  simp only [SM.GameState.trivial, h_comp, h_tL,
-                    cliAdapterTrans_any_pos h_tr (fun p => p == ⟨Party.A.other, t', i'⟩)]
-                simp only [injectPost, show (cliPqScheme run W ℓ bi (cliPqSigsOf st_cli bi) bi.stA0 bi.stB0).receive (gs_cli.st .A) (wireWhisper :: b0 :: bs) rc = some (binStateOfUnderExtras (fun _ => bhInstExtrasA inst) g', t', i', padOrTruncatePlain ℓ m') by rw [hrcv_cli_eq _ rc hc32 hcap, hP]; rfl,
-                  show (sessionSchemeFixedSpk (paramsIdsWithSpqr W.C (spqrV1SessionUniformCoins W.C.F W.Q.K) d.idA d.idB) ℓ d.spkCoins).receive (gs_m.st .A) (b0 :: bs) rc = some (g', t', i', padOrTruncatePlain ℓ m') by show Option.map _ _ = _; rw [hP]; rfl,
-                  htriv, show (bhConfigSpkS (Msg := Plain ℓ) decT encT).base.injectFull t' = (configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT).base.injectFull t' from rfl]
-                by_cases hq : qep + 1 < t'
-                · simp only [hq, ↓reduceIte]
-                  dsimp only [cliAliceAdapterUpdate]
-                  rw [hds_same, he2e_same]
-                  exact ⟨trivial, hR, hRem⟩
-                · simp only [hq, ↓reduceIte]
-                  by_cases htr : gs_m.trivial (2 + 1) ⟨Party.A.other, t', i'⟩ = true
-                  · simp only [htr, ↓reduceIte]
-                    have hBacc : im.bobAccepted = true := by
-                      by_contra hn
-                      have hn' : (!im.bobAccepted) = true := by simpa using hn
-                      have h' := htr
-                      simp [SM.GameState.trivial, h_tL0 hn', SM.healedBy] at h'
-                      have := h_cpA0 hn' _ h'
-                      simp [Party.other] at this
-                    obtain ⟨hgp, hgppk, hgid, hgrem, hgact⟩ := hpost g' t' i' m' hP
-                    obtain ⟨hInstRel',
-                      hInstRem'⟩ :=
-                      cliAdapterInstRel_of_alice_accept hInstRel hInstRem hgs_cli hgs_m hCorr hBacc g' ⟨Party.A.other,
-                      t', i'⟩ hgp hgppk hgid hgrem hgact
-                    dsimp only [cliAliceAdapterUpdate]
-                    exact ⟨trivial,
-                      cliAdapterDrvRel_update_inst_ad hRel hi_cli _ _ im im_e2e inst true rfl hinst_ad (by simp)
-                      (fun _ _ => rfl) (fun k hk => by simp [hk]) hInstRel',
-                      cliAdapterDrvRemoteIdInv_update_inst hRem i _ _ _ _ hInstRem'⟩
-                  · simp only [htr, Bool.false_eq_true, ↓reduceIte]
-                    by_cases hfull : (configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg :=
-                      Plain ℓ) decT encT).base.injectFull t' = true
-                    · simp only [hfull, ↓reduceIte]
-                      dsimp only [cliAliceAdapterUpdate]
-                      obtain ⟨hInstRel',
-                        hInstRem'⟩ :=
-                        cliAdapterInstRel_set_win
-                        (cliAdapterInstRel_mono_q_rem hInstRel (Nat.sub_le _ _)) hInstRem hgs_cli hgs_m
-                      exact ⟨trivial,
-                        cliAdapterDrvRel_update_inst_ad hRel hi_cli _ _ im im_e2e inst
-                        (σ_ad.2.1 i) rfl hinst_ad rfl (fun _ _ => rfl) (fun _ _ => rfl) hInstRel',
-                        cliAdapterDrvRemoteIdInv_update_inst hRem i _ _ _ _ hInstRem'⟩
-                    · simp only [hfull, Bool.false_eq_true, ↓reduceIte]
-                      dsimp only [cliAliceAdapterUpdate]
-                      rw [hds_same, he2e_same]
-                      exact ⟨trivial, hR, hRem⟩
-          · rcases body with _ | ⟨b0, bs⟩
-            · rw [show bhDecodePreKeyMsgE ([] : Bytes) = none by unfold bhDecodePreKeyMsgE; rfl] at hdb
-              cases hdb
-            by_cases hb0 : b0 = wirePrekey
-            swap
-            · rw [bhDecodePreKeyMsgE_head_ne _ _ hb0] at hdb
-              cases hdb
-            subst hb0
-            simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
-            rw [he2e_run _ (by rw [bhDecodePreKeyMsgE_head_ne _ _ (by decide)]; rfl)]
-            simp only [bind_assoc, pure_bind]
-            refine hboth_rej _ _ (cliAliceAdapterUpdate σ_ad i) rfl rfl ?_
-              (fun rc => by rw [hrcv_cli_eq _ rc hc32 hcap, params_receive_wirePrekey_cons]; rfl)
-              (fun _ => by simp only [sessionSchemeFixedSpk, params_receive_wireWhisper_cons, Option.map_none])
-            rw [show gs_cli.inTransit Party.A.other (wireWhisper :: wirePrekey :: bs) =
-              none from cliAdapterTrans_find?_B_none h_tr _ (List.cons_ne_nil _ _) (fun _ h =>
-              Or.inr (by obtain ⟨-, rfl⟩ := List.cons.inj h; rw [hdb]; rfl)),
-              show gs_m.inTransit Party.A.other (wireWhisper :: wirePrekey :: bs) =
-                none from cliAdapterTrans_find?_m_ww_none h_tr _ _, hsafe, h_win,
-              show (bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK (wireWhisper :: wirePrekey :: bs) =
-                true by simp only [bhConfigSpkS, bhInjOK, decide_eq_true hcap, hdc, hshort, Bool.true_and, beq_self_eq_true, ↓reduceIte, ratchetKeyOnCurve_wirePrekey_cons],
-              show (configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT).injOK (wireWhisper :: wirePrekey :: bs) = true by simp only [configRefuseEarlyBobCorr, configR1OnCurve, ratchetKeyOnCurve_wireWhisper_cons]]
-        · have hinj : (bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK (wireWhisper :: body) = false :=
-            Bool.eq_false_iff.mpr fun h =>
-              hcs (by unfold bhConfigSpkS bhInjOK at h; dsimp only at h; simp only [Bool.and_eq_true] at h ⊢; exact h.1)
-          simp only [Bool.eq_false_iff.mpr hcs, Bool.false_eq_true, ↓reduceIte]
-          rw [hcli_noop _ hinj]
-          exact cliAdapterStepCoupledRem_ret _ _ _ _ _ hR hRem
-      · have htb : (t == wireWhisper) = false := by simpa using ht
-        dsimp only
-        simp only [htb, Bool.false_eq_true, ↓reduceIte]
-        by_cases htp : (t == wirePrekey) = true
-        · have hhd : ((t :: body).head? == some wirePrekey) = true := by
-            simp [beq_iff_eq.mp htp]
-          simp only [hhd, ↓reduceIte]
-          exact cliAdapterStepCoupledRem_ret _ _ _ _ _ hR hRem
-        · have htpf : (t == wirePrekey) = false := by simpa using htp
-          have hhd : ((t :: body).head? == some wirePrekey) = false := by
-            simpa using htpf
-          simp only [hhd, Bool.false_eq_true, ↓reduceIte]
-          have hdn : bhDecodePreKeyMsgE (t :: body) = none :=
-            bhDecodePreKeyMsgE_head_ne t body (by simpa using htpf)
-          rw [hcli_noop _ (by simp [bhConfigSpkS, bhInjOK, hdn, htb, htpf])]
-          exact cliAdapterStepCoupledRem_ret _ _ _ _ _ hR hRem
+                rw [ctx.h_win, show (ctx.gs_cli.inTransit Party.A.other (wireWhisper :: b0 :: bs)).isSome =
+                    (ctx.gs_m.inTransit Party.A.other (b0 :: bs)).isSome from hs, ctx.hsafe,
+                  show (cfgCli ℓ decT encT).injOK (wireWhisper :: b0 :: bs) = (cfgMod ℓ decT encT).injOK (b0 :: bs) by
+                    simp only [cfgCli, cfgMod, bhConfigSpkS, bhInjOK, decide_eq_true hcap, hdc, hshort, Bool.true_and,
+                      beq_self_eq_true, ↓reduceIte, configRefuseEarlyBobCorr, configR1OnCurve]])
+              (fun _ => rfl) (ctx.htriv_eq Party.A.other)
+              (by
+                simp only [cliAliceAdapterUpdate, ctx.hds_same, ctx.he2e_same]
+                exact ⟨trivial, ctx.hR, hRem⟩)
+              (by
+                simp only [cliAliceAdapterUpdate, ctx.hds_same, ctx.he2e_same]
+                exact ⟨trivial, ctx.hR, hRem⟩)
+              (fun _ => by
+                simp only [cliAliceAdapterUpdate]
+                refine ⟨trivial,
+                  ctx.updateSameAd _ _ ctx.im ctx.im_e2e
+                    (cliAdapterInstRel_set_win (cliAdapterInstRel_mono_q_rem ctx.hInstRel (Nat.sub_le _ 1))
+                      ctx.hgs_cli ctx.hgs_m),
+                  cliAdapterDrvRemoteIdInv_update_inst hRem i _ _ _ _ fun _ hgs₁ hnc => ?_⟩
+                cases hgs₁
+                exact hInstRem ctx.gs_m ctx.hgs_m hnc)
+              fun rc => ?_
+            rcases cliAdapter_alice_whisper_recv hCli ctx hRem (hq_pos ctx.hi_cli) (b0 :: bs) rc hc32 hcap with
+              h | ⟨g', t', i', m', h1, h2, hupd⟩
+            · exact Or.inl h
+            · refine Or.inr ⟨_, g', t', i', m', h1, h2, fun htr => ?_⟩
+              have hBacc : ctx.im.bobAccepted = true := by
+                by_contra hn
+                have hn' : (!ctx.im.bobAccepted) = true := by simpa using hn
+                have h' := htr
+                simp [SM.GameState.trivial, ctx.h_tL0 hn', SM.healedBy] at h'
+                exact absurd (ctx.h_cpA0 hn' _ h') (by simp)
+              obtain ⟨hRel', hRem'⟩ := hupd ⟨Party.A.other, t', i'⟩ hBacc
+              simp only [cliAliceAdapterUpdate]
+              exact ⟨trivial, hRel', hRem'⟩
+        · obtain ⟨_, hhead⟩ := bhDecodePreKeyMsgE_eq_some_imp hdb
+          rcases body with _ | ⟨b0, bs⟩
+          · simp at hhead
+          obtain rfl : b0 = wirePrekey := Option.some.inj hhead
+          simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+          rw [bhE2EStepLocalSm_clean_nonBob_run X W qep decT encT ctx
+            (.inl (.inr (.A, wireWhisper :: wirePrekey :: bs))) rfl]
+          simp only [bhDecodePreKeyMsgE_wireWhisper, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+            bind_assoc, pure_bind, bhPackSmResp]
+          exact hDualRej (wirePrekey :: bs) (wirePrekey :: bs) (cliAliceAdapterUpdate σ_ad i) rfl rfl hc32 hcap
+            (cliAdapterTrans_find?_B_none ctx.h_tr _ (List.cons_ne_nil _ _) fun _ h =>
+              Or.inr (by
+                obtain ⟨-, rfl⟩ := List.cons.inj h
+                rw [hdb]
+                rfl))
+            (by simp only [cfgCli, bhConfigSpkS, bhInjOK, decide_eq_true hcap, hdc, hshort, Bool.true_and,
+              beq_self_eq_true, ↓reduceIte, ratchetKeyOnCurve_wirePrekey_cons])
+            (by simp only [cfgMod, configRefuseEarlyBobCorr, configR1OnCurve, ratchetKeyOnCurve_wireWhisper_cons])
+            (fun _ => by simp [smModSch, sessionSchemeFixedSpk, params_receive_wirePrekey_cons])
+      · have hinj : (cfgCli ℓ decT encT).injOK (wireWhisper :: body) = false :=
+          Bool.eq_false_iff.mpr fun h => hcs (by
+            unfold cfgCli bhConfigSpkS bhInjOK at h
+            dsimp only at h
+            exact (Bool.and_eq_true_iff.mp h).1)
+        simp only [Bool.eq_false_iff.mpr hcs, Bool.false_eq_true, ↓reduceIte]
+        exact hcli_noop (wireWhisper :: body) hinj
+    · have htb : (t == wireWhisper) = false := by simpa using ht
+      simp only [htb, Bool.false_eq_true, ↓reduceIte]
+      by_cases htp : (t == wirePrekey) = true
+      · simp only [show ((t :: body).head? == some wirePrekey) = true by simp [beq_iff_eq.mp htp], ↓reduceIte]
+        exact cliAdapterStepCoupledRem_ret _ _ _ _ _ ctx.hR hRem
+      · have htpf : (t == wirePrekey) = false := by simpa using htp
+        simp only [show ((t :: body).head? == some wirePrekey) = false by simpa using htpf,
+          Bool.false_eq_true, ↓reduceIte]
+        exact hcli_noop (t :: body) (by simp [cfgCli, bhConfigSpkS, bhInjOK,
+          bhDecodePreKeyMsgE_head_ne t body (by simpa using htpf), htb, htpf])
 
 theorem cliDrvSM_adapter_coupling_ij_A (hCli : CliSpecPqxdh run X W)
     (hRel : CliAdapterDrvRel S ℓ X W b qStart qs_rem st_cli ds_cli σ_ad σ_e2e)

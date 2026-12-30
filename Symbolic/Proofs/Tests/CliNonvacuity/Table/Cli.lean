@@ -12,6 +12,10 @@ module
 public import Symbolic.Proofs.Tests.CliNonvacuity.Table.CliDefs
 import Symbolic.Proofs.Tests.CliNonvacuity.Table.Builder
 import Symbolic.Proofs.Tests.CliNonvacuity.Table.Chunk07
+import Symbolic.Proofs.Tests.CliNonvacuity.Table.CliQuad0
+import Symbolic.Proofs.Tests.CliNonvacuity.Table.CliQuad1
+import Symbolic.Proofs.Tests.CliNonvacuity.Table.CliQuad2
+import Symbolic.Proofs.Tests.CliNonvacuity.Table.CliQuad3
 import DyLeanLemmas.DY.Bytes.Basic
 
 public section
@@ -175,30 +179,10 @@ private theorem cliAddrOf_eq_trW :
       | isTrue _ => rfl | isFalse h => exact absurd cli_t_142_158_eq.2 h
   · exact (hne cli_t_191_ne.1 cli_t_191_ne.2).symm
 
-set_option maxRecDepth 200000
-
-local macro "cli_quad " nm:ident s0:ident s1:ident s2:ident s3:ident : command =>
-  `(private theorem b0 :
-      checkSubBytesWith myInterp S0Comp myGhostComp.σ cliAddrOf 10 cli_idTree $s0 = true := by
-      decide +kernel
-    private theorem b1 :
-      checkSubBytesWith myInterp S0Comp myGhostComp.σ cliAddrOf 10 cli_idTree $s1 = true := by
-      decide +kernel
-    private theorem b2 :
-      checkSubBytesWith myInterp S0Comp myGhostComp.σ cliAddrOf 10 cli_idTree $s2 = true := by
-      decide +kernel
-    private theorem b3 :
-      checkSubBytesWith myInterp S0Comp myGhostComp.σ cliAddrOf 10 cli_idTree $s3 = true := by
-      decide +kernel
-    private theorem $nm :
-      checkSubBytesWith myInterp S0Comp myGhostComp.σ cliAddrOf 10 cli_idTree
-        (.branch (.branch $s0 $s1) (.branch $s2 $s3)) = true :=
-      checkSubBytesWith_branch (checkSubBytesWith_branch b0 b1) (checkSubBytesWith_branch b2 b3))
-
-cli_quad cliQuad0 cli_sub_0000 cli_sub_0001 cli_sub_0010 cli_sub_0011
-cli_quad cliQuad1 cli_sub_0100 cli_sub_0101 cli_sub_0110 cli_sub_0111
-cli_quad cliQuad2 cli_sub_1000 cli_sub_1001 cli_sub_1010 cli_sub_1011
-cli_quad cliQuad3 cli_sub_1100 cli_sub_1101 cli_sub_1110 cli_sub_1111
+open Symbolic.Proofs.Tests.CliNonvacuity.Table.CliQuad0 (cliQuad0)
+open Symbolic.Proofs.Tests.CliNonvacuity.Table.CliQuad1 (cliQuad1)
+open Symbolic.Proofs.Tests.CliNonvacuity.Table.CliQuad2 (cliQuad2)
+open Symbolic.Proofs.Tests.CliNonvacuity.Table.CliQuad3 (cliQuad3)
 
 theorem cliTable_bytes :
     checkSubBytes myInterp S0Comp myGhostComp 10 cli_idTree cli_idTree = true :=

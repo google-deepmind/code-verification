@@ -99,7 +99,7 @@ private theorem isQueryBoundP_or_add_local {ι : Type} {spec : OracleSpec ι} {�
     (h₁ : oa.IsQueryBoundP p₁ n₁) (h₂ : oa.IsQueryBoundP p₂ n₂) :
     oa.IsQueryBoundP p (n₁ + n₂) := by
   induction oa using OracleComp.inductionOn generalizing n₁ n₂ with
-  | pure _ => trivial
+  | pure _ => exact isQueryBoundP_pure _ _ _
   | query_bind t mx ih =>
     rw [isQueryBoundP_query_bind_iff] at h₁ h₂ ⊢
     refine ⟨?_, fun u => ?_⟩
@@ -180,7 +180,7 @@ private theorem bhE2EDrvImplWithSessionTracked_eq_tracked
             d.idA d.idB) ℓ d.spkCoins)
           (2 + 1) qep (configRefuseEarlyBobCorr decT encT))
         P ki C K := by
-  funext q; ext σH
+  apply QueryImpl.ext; intro q; ext σH
   unfold bhE2EDrvImplWithSessionTracked bhE2EDrvImplWithTracked
   rcases q with n | ((kq | ⟨⟨sid⟩⟩) | ⟨i, sq⟩)
   · rfl

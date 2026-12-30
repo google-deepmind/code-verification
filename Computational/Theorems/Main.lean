@@ -15,6 +15,7 @@ public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import LibsignalBinary.Specifications.SignalSession.CliElf
 import Computational.Proofs.LibsignalCli.ElfHeadlinePq
 import Computational.Proofs.LibsignalCli.Keygen.Hop1FlatBound
+import Computational.Proofs.Hndl.WordRAM.CompCli.KeygenHndlLinks
 
 /-!
 # Binary Security and Correctness Theorems for `libsignal-cli`
@@ -31,12 +32,12 @@ exception (`DEV-CLI22`). See `Computational/docs/TRUSTED_BASE.md` for the truste
 | Lemma 4 (binary refinement) | `CryptoVerification.SignalSession.libsignal_cli_pq_binary_correct` | `LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean` |
 | Theorem 2a (standard model) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_standard_model` | `Computational/Specifications/LibsignalCli/ReadableHeadlines.lean` |
 | Theorem 2b (shared RO-HKDF) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_random_oracle_hkdf` | `Computational/Specifications/LibsignalCli/ReadableHeadlines.lean` |
+| Theorem 2c (post-quantum HNDL, standard model) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_secure_post_quantum_hndl` | `Computational/Specifications/LibsignalCli/ReadableHeadlines.lean` |
 | Concrete `T_A = 2 ^ 64` benchmark (Clause 1) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_benchmark_clause1` | `Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean` |
 | Concrete `T_A = 2 ^ 64` benchmark (Clause 2) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_benchmark_clause2` | `Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean` |
 
-Post-quantum harvest-now-decrypt-later (HNDL) companions at the `OracleComp` level (standard model,
-with DH secrets revealed) are proved in `Computational/Proofs/LibsignalCli/ElfHeadlinePq.lean`, and
-unconditional end-to-end Word-RAM post-quantum HNDL companions live in
+Pre-`keygen` post-quantum HNDL companions at the `OracleComp` and Word-RAM levels also live in
+`Computational/Proofs/LibsignalCli/ElfHeadlinePq.lean` and
 `Computational/Proofs/Hndl/WordRAM/CompCli/EndToEndHeadline.lean`.
 -/
 
@@ -57,10 +58,12 @@ end CryptoVerification.SignalSession
 namespace CryptoVerification.LibsignalCli
 
 open CryptoVerification.SignalSession (cliElfBytes)
-open CryptoVerification.LibsignalCli.Readable (CliSecureRandomOracleHkdf CliSecureStandardModel)
+open CryptoVerification.LibsignalCli.Readable (CliSecurePostQuantumHndl CliSecureRandomOracleHkdf
+  CliSecureStandardModel)
 open CryptoVerification.LibsignalCli.Benchmark (CliBinaryBenchmarkClause1
   CliBinaryBenchmarkClause2)
 open Computational.Proofs.LibsignalCli.Keygen.Hop1FlatBound (cliKeygenAbstractLinks_closed)
+open Computational.Proofs.Hndl.WordRAM.CompCli.KeygenHndlLinks (cliKeygenHndlAbstractLinks_closed)
 
 /-- **Theorem 2a (standard-model binary security).** The pinned binary is a well-behaved AArch64 ELF
 and bounds multi-session distinguishing advantage in the standard model (no random oracle) by
@@ -82,6 +85,21 @@ ROM-free standard-model guarantee. -/
 theorem libsignal_cli_pq_secure_random_oracle_hkdf :
     CliSecureRandomOracleHkdf cliElfBytes :=
   Abstract.libsignal_cli_pq_secure_random_oracle_hkdf_proof cliKeygenAbstractLinks_closed
+
+/-- **Theorem 2c (standard-model post-quantum HNDL binary security, Forward Secrecy only).** The
+pinned binary is a well-behaved AArch64 ELF and bounds multi-session harvest-now-decrypt-later
+(HNDL) distinguishing advantage — with `.revealDhSecrets` exposing all classical X25519 handshake
+scalars — purely in the standard model (zero random oracle, zero wire-length cap, zero classical
+Gap-DH / X25519 / XEdDSA / CKA hardness assumptions) by Round-3 Kyber-1024 IND-CCA2, standard-model
+HKDF-SHA256 PRF, the 7 symmetric/KDF/multi-wire-AEAD session bounds, KEM decapsulation failures,
+and `SampleNTT` divergence (`DEV-CLI22`). **Scope note:** `cliDrvSMKeygenHndlM` refuses all
+non-`corr` SM queries (`transmit`, `chall`, `deliver`, `inject`) once `gs.tL.isSome` (Forward
+Secrecy only — no Post-Compromise Security or post-compromise session continuation, unlike
+Theorems 2a–2b); see `CliSecurePostQuantumHndl` for the exact two-hop `D_prim` advice factor and
+uniform `sessionGameAnsBound` answer floor. -/
+theorem libsignal_cli_pq_secure_post_quantum_hndl :
+    CliSecurePostQuantumHndl cliElfBytes :=
+  Abstract.libsignal_cli_pq_secure_post_quantum_hndl_proof cliKeygenHndlAbstractLinks_closed
 
 /-- **Concrete `T_A = 2 ^ 64` benchmark corollary (Clause 1, standard model).** Under concrete
 standard-model hardness and `SampleNTT` rarity assumptions, the pinned binary is well-behaved and

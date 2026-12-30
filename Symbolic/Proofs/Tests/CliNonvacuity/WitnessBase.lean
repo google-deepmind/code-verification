@@ -84,35 +84,70 @@ theorem le_length_aesCbcEncrypt (E : AesKey → Block → Block) (k : AesKey) (i
 
 /-! ## Collision-Free SHA-256 Mixer and Kyber-1024 Primitives -/
 
-structure ShaAcc where
-  w0 : BitVec 32
-  w1 : BitVec 32
-  w2 : BitVec 32
-  w3 : BitVec 32
-  w4 : BitVec 32
-  w5 : BitVec 32
-  w6 : BitVec 32
-  w7 : BitVec 32
+@[expose] def forceNat {α : Type} (n : Nat) (k : Nat → α) : α :=
+  @Nat.casesOn (fun _ => α) n (k 0) (fun m => k (Nat.add m 1))
 
-@[expose] def shaMixInit : ShaAcc :=
-  { w0 := 0x6a09e667#32, w1 := 0xbb67ae85#32, w2 := 0x3c6ef372#32, w3 := 0xa54ff53a#32
-    w4 := 0x510e527f#32, w5 := 0x9b05688c#32, w6 := 0x1f83d9ab#32, w7 := 0x5be0cd19#32 }
+private theorem forceNat_eq {α : Type} (n : Nat) (k : Nat → α) : forceNat n k = k n := by
+  cases n <;> rfl
 
-@[expose] def shaMixByte (s : ShaAcc) (b : BitVec 8) : ShaAcc :=
-  let v : BitVec 32 := b.setWidth 32
-  let t : BitVec 32 := ((s.w0 <<< 7) ||| (s.w0 >>> 25)) + s.w4 + v + 0x9e3779b9#32
-  { w0 := s.w1 ^^^ v, w1 := s.w2 + t, w2 := s.w3, w3 := s.w4 ^^^ (t <<< 3)
-    w4 := s.w5 + s.w0, w5 := s.w6, w6 := s.w7 ^^^ (t >>> 5), w7 := t }
+@[expose] def shaMixStepN {α : Type} (w0 w1 w2 w3 w4 w5 w6 w7 v : Nat)
+    (k : Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → α) : α :=
+  let rot := Nat.lor (Nat.land (Nat.shiftLeft w0 7) 4294967295) (Nat.shiftRight w0 25)
+  forceNat (Nat.mod (Nat.add (Nat.add (Nat.add rot w4) v) 0x9e3779b9) 4294967296) fun t =>
+  forceNat (Nat.xor w1 v) fun w0' =>
+  forceNat (Nat.mod (Nat.add w2 t) 4294967296) fun w1' =>
+  forceNat (Nat.xor w4 (Nat.land (Nat.shiftLeft t 3) 4294967295)) fun w3' =>
+  forceNat (Nat.mod (Nat.add w5 w0) 4294967296) fun w4' =>
+  forceNat (Nat.xor w7 (Nat.shiftRight t 5)) fun w6' =>
+  k w0' w1' w3 w3' w4' w6 w6' t
 
-@[expose] def word32LE (w : BitVec 32) : HwBytes :=
-  [w.extractLsb' 0 8, w.extractLsb' 8 8, w.extractLsb' 16 8, w.extractLsb' 24 8]
+@[expose] def shaMixLoopN {α : Type} :
+    List (BitVec 8) → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat →
+    (Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → α) → α
+  | [], w0, w1, w2, w3, w4, w5, w6, w7, k => k w0 w1 w2 w3 w4 w5 w6 w7
+  | b :: bs, w0, w1, w2, w3, w4, w5, w6, w7, k =>
+    forceNat b.toNat fun v =>
+      shaMixStepN w0 w1 w2 w3 w4 w5 w6 w7 v fun w0' w1' w2' w3' w4' w5' w6' w7' =>
+        shaMixLoopN bs w0' w1' w2' w3' w4' w5' w6' w7' k
+
+@[expose] def word32LENat (w : Nat) : HwBytes :=
+  [BitVec.ofNat 8 (Nat.mod w 256),
+   BitVec.ofNat 8 (Nat.mod (Nat.div w 256) 256),
+   BitVec.ofNat 8 (Nat.mod (Nat.div w 65536) 256),
+   BitVec.ofNat 8 (Nat.div w 16777216)]
 
 @[expose] def mySha256Raw (st blk : ByteString) : HwBytes :=
-  let s := (st ++ [0xA5#8] ++ blk).foldl shaMixByte shaMixInit
-  word32LE s.w0 ++ word32LE s.w1 ++ word32LE s.w2 ++ word32LE s.w3 ++
-    word32LE s.w4 ++ word32LE s.w5 ++ word32LE s.w6 ++ word32LE s.w7
+  shaMixLoopN st
+    0x6a09e667 0xbb67ae85 0x3c6ef372 0xa54ff53a
+    0x510e527f 0x9b05688c 0x1f83d9ab 0x5be0cd19
+    fun w0 w1 w2 w3 w4 w5 w6 w7 =>
+  shaMixStepN w0 w1 w2 w3 w4 w5 w6 w7 0xA5
+    fun w0 w1 w2 w3 w4 w5 w6 w7 =>
+  shaMixLoopN blk w0 w1 w2 w3 w4 w5 w6 w7
+    fun w0 w1 w2 w3 w4 w5 w6 w7 =>
+  word32LENat w0 ++ word32LENat w1 ++ word32LENat w2 ++ word32LENat w3 ++
+    word32LENat w4 ++ word32LENat w5 ++ word32LENat w6 ++ word32LENat w7
 
-@[simp] theorem length_mySha256Raw (st blk : ByteString) : (mySha256Raw st blk).length = 32 := rfl
+private theorem shaMixLoopN_length {n : Nat}
+    {k : Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → HwBytes}
+    (hk : ∀ a b c d e f g h, (k a b c d e f g h).length = n) :
+    ∀ (bs : List (BitVec 8)) (w0 w1 w2 w3 w4 w5 w6 w7 : Nat),
+      (shaMixLoopN bs w0 w1 w2 w3 w4 w5 w6 w7 k).length = n
+  | [], w0, w1, w2, w3, w4, w5, w6, w7 => hk w0 w1 w2 w3 w4 w5 w6 w7
+  | _ :: bs, w0, w1, w2, w3, w4, w5, w6, w7 => by
+    unfold shaMixLoopN shaMixStepN
+    simp only [forceNat_eq]
+    exact shaMixLoopN_length hk bs _ _ _ _ _ _ _ _
+
+@[simp] theorem length_mySha256Raw (st blk : ByteString) : (mySha256Raw st blk).length = 32 := by
+  unfold mySha256Raw
+  apply shaMixLoopN_length
+  intro _ _ _ _ _ _ _ _
+  unfold shaMixStepN
+  simp only [forceNat_eq]
+  apply shaMixLoopN_length
+  intro _ _ _ _ _ _ _ _
+  rfl
 
 @[expose] def myKyberCt (pk rand : ByteString) : HwBytes :=
   [0xA1#8] ++ (rand ++ List.replicate 32 0#8).take 32 ++

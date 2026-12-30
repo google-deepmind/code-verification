@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.LegacySpec.Session.StatementSession
 public import ToMathlib.MeasureTheory.Measure.Bool
 import Mathlib.Tactic.Ring
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.OracleComp.SimSemantics.SimulateQ
 import VCVio.EvalDist.Monad.Basic
 import VCVio.EvalDist.ProbabilityBounds
@@ -313,7 +313,7 @@ theorem fst_gameRCoinLogged {Key St Msg Coins RCoins C : Type}
     (fun s m r => by simp [forgetCoinHom, smSchemeCoinLogged, pureCoinSchemeRM, MonadWriter.tell])
     (fun s c rc => by simp [forgetCoinHom, smSchemeCoinLogged, pureCoinSchemeRM]) Δ qep cfg A
   have himpl : oracleImplRM (pureCoinSchemeRM sm) Δ qep cfg = oracleImplR sm Δ qep cfg :=
-    funext (oracleImplRM_pure_eq sm Δ qep cfg)
+    QueryImpl.ext (oracleImplRM_pure_eq sm Δ qep cfg)
   rw [himpl] at h
   change (forgetCoinHom Coins).toFun _ = _
   simpa [gameR, runR, monadLift_self, bind_assoc] using h

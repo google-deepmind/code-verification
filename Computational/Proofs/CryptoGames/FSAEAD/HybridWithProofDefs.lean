@@ -64,15 +64,15 @@ variable [DecidableEq AD] [DecidableEq M] [DecidableEq C]
 @[expose] def oraclesWith :
     QueryImpl (spec (RatchetSenderState CK) (RatchetReceiverState CK MK) AD M (ℕ × C))
       (StateT St m) :=
-  (transmitHWith ideal ae G P D ops : QueryImpl _ _)
-    + (challengeHWith ideal ae G P D ops : QueryImpl _ _)
-    + (corruptSenderH (m := m) (AD := AD) (M := M) (C := C) G P :
+  (QueryImpl.mk (transmitHWith ideal ae G P D ops) : QueryImpl _ _)
+    + (QueryImpl.mk (challengeHWith ideal ae G P D ops) : QueryImpl _ _)
+    + (QueryImpl.mk (corruptSenderH (m := m) (AD := AD) (M := M) (C := C) G P) :
         QueryImpl (Unit →ₒ Option (RatchetSenderState CK)) (StateT St m))
-    + (corruptReceiverH (m := m) (AD := AD) (M := M) (C := C) (MK := MK) G P :
+    + (QueryImpl.mk (corruptReceiverH (m := m) (AD := AD) (M := M) (C := C) (MK := MK) G P) :
         QueryImpl (Unit →ₒ Option (RatchetSenderState CK × RatchetReceiverState CK MK))
           (StateT St m))
-    + (deliverH ae G maxSkip P D ops : QueryImpl _ _)
-    + (injectH ae G maxSkip P D ops : QueryImpl _ _)
+    + (QueryImpl.mk (deliverH ae G maxSkip P D ops) : QueryImpl _ _)
+    + (QueryImpl.mk (injectH ae G maxSkip P D ops) : QueryImpl _ _)
 
 /-- Full adversary query implementation (coins plus hybrid game oracles). -/
 @[expose] def implWith : QueryImpl (unifSpec + spec (RatchetSenderState CK) (RatchetReceiverState CK MK) AD M

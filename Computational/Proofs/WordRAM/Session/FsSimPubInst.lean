@@ -57,7 +57,7 @@ import Computational.Proofs.WordRAM.Session.LinkSlices
 import Computational.Proofs.WordRAM.Session.NatFieldsFit
 import Computational.Proofs.WordRAM.Session.SessTargetQueryCharFs
 import Computational.Proofs.WordRAM.Session.SpkExtCode
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Concrete 1-Stage Simulation for `pubRed` (`pubRed_instSimRW`, SESS-FS-1)

@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-meta import Lean
 public import Computational.Proofs.WordRAM.Compile.CanonQueries  -- proof-setup: allow-public-import WireQDom appears in exported WireQDom theorems
 public import Computational.Proofs.WordRAM.Session.BankedSessionCanonQ  -- proof-setup: allow-public-import sessChalQDom appears in exported WireQDom theorems
 public import Computational.Proofs.WordRAM.Session.DynIdsFsSim  -- proof-setup: allow-public-import dynSimFig8 and dynSimDeliverForge appear in exported theorems
@@ -67,6 +66,7 @@ import Computational.Proofs.WordRAM.Compile.Interface
 import Computational.Proofs.WordRAM.Compile.MacroWordAtomic
 import Computational.Proofs.WordRAM.Compile.NatRange
 import Computational.Proofs.WordRAM.Compile.Phase
+import Computational.Proofs.WordRAM.Compile.PmOmega
 import Computational.Proofs.WordRAM.Compile.QueryG
 import Computational.Proofs.WordRAM.Compile.ReSamp
 import Computational.Proofs.WordRAM.Compile.Spec
@@ -244,61 +244,6 @@ open Computational.Proofs.WordRAM.Session.SpkSessOKLib (liftC_renameM_eq liftE_r
 open Computational.Proofs.WordRAM.Session.SpkSessQuery (nativeRC_reSampR_eq)
 
 namespace Computational.Proofs.WordRAM.Session.DynOuterDFRuntimeSim
-
-private meta def pmOmegaCore : Lean.Elab.Tactic.TacticM Unit := do
-  let g ← Lean.Elab.Tactic.getMainGoal
-  g.withContext do
-    let lctx ← Lean.getLCtx
-    let target ← Lean.instantiateMVars (← g.getType)
-    let mut keep : Std.HashSet Lean.FVarId := {}
-    for fv in (Lean.collectFVars {} target).fvarIds do
-      keep := keep.insert fv
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      let ty ← Lean.instantiateMVars decl.type
-      if (← Lean.Meta.isProp ty) then
-        let c := Lean.Expr.getAppFn (ty.consumeMData)
-        let isArith : Bool :=
-          match c with
-          | .const n _ =>
-            n == ``LE.le || n == ``LT.lt || n == ``GE.ge || n == ``GT.gt ||
-            n == ``Eq || n == ``Ne || n == ``And || n == ``Not
-          | _ => false
-        if isArith then
-          let mut usesTarget := false
-          for fv in (Lean.collectFVars {} ty).fvarIds do
-            if keep.contains fv then usesTarget := true
-          if usesTarget then
-            keep := keep.insert decl.fvarId
-    let mut worklist : List Lean.Expr := []
-    for fv in keep do
-      if let some d := lctx.find? fv then
-        worklist := (← Lean.instantiateMVars d.type) :: worklist
-        if let some v := d.value? then
-          worklist := (← Lean.instantiateMVars v) :: worklist
-    let mut visited : Std.HashSet Lean.FVarId := keep
-    while !worklist.isEmpty do
-      let mut nextWork : List Lean.Expr := []
-      for e in worklist do
-        for fv in (Lean.collectFVars {} e).fvarIds do
-          if !visited.contains fv then
-            visited := visited.insert fv
-            keep := keep.insert fv
-            if let some d := lctx.find? fv then
-              nextWork := (← Lean.instantiateMVars d.type) :: nextWork
-              if let some v := d.value? then
-                nextWork := (← Lean.instantiateMVars v) :: nextWork
-      worklist := nextWork
-    let mut toClear : Array Lean.FVarId := #[]
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      if !keep.contains decl.fvarId then
-        toClear := toClear.push decl.fvarId
-    let g' ← if toClear.isEmpty then pure g else g.tryClearMany toClear
-    Lean.Elab.Tactic.replaceMainGoal [g']
-    Lean.Elab.Tactic.evalTactic (← `(tactic| omega))
-
-local elab "pm_omega" : tactic => pmOmegaCore
 
 /-! ## §1. `noLIdsC = true`, `1×` `size` / `cost`, & `1×` `wOpSamp` Query Bounds -/
 
@@ -733,7 +678,7 @@ private theorem wireEval_reSamp_dropSamplePtC_eq :
 
 private theorem gsupp_reSamp_withBase_eq_withAtomic (A : AnsPred J) {α : Type} (oa : OracleComp (unifSpec + wireSpec I₂) α) :
     gsupp I₁ A oa = gsupp I₂ A oa := by
-  have hguard : ansGuard I₁ A = ansGuard I₂ A := funext fun q => by rcases q with _ | ⟨_, _⟩ <;> rfl
+  have hguard : ansGuard I₁ A = ansGuard I₂ A := QueryImpl.ext fun q => by rcases q with _ | ⟨_, _⟩ <;> rfl
   dsimp only [gsupp]; rw [hguard]; rfl
 
 private theorem compFitsW_reSamp_dropSamplePtC_iff {w : ℕ} (enc : (b : (atomicSig ℓ Pt).Base) → (atomicSig ℓ Pt).den b → List Bool) (A : AnsPred J) :
@@ -926,7 +871,8 @@ private def pullReOpQEC (EC : ExtCodeC O I₁) : ExtCodeC O I₂ where
   foldM := EC.foldM; foldMLen := EC.foldMLen; foldMReq := EC.foldMReq; sampX := EC.sampX
   queryX | .inl g => EC.queryX (.inl g) | .inr (.inl ⟨s, h⟩) => EC.queryX (.inr (.inl ⟨s, (isSome_reSampStbl_eq f stbl s).symm.trans h⟩)) | .inr (.inr g) => EC.queryX (.inr (.inr g))
 
-private def bwdReOpQ : QueryImpl (unifSpec + wireSpec I₂) (OracleComp (unifSpec + wireSpec I₁))
+private def bwdReOpQ : QueryImpl (unifSpec + wireSpec I₂) (OracleComp (unifSpec + wireSpec I₁)) where
+  toFun
   | .inl u => (query (spec := unifSpec + wireSpec I₁) (.inl u) : OracleComp _ (unifSpec.Range u))
   | .inr ⟨.inl g, x⟩ => (query (spec := unifSpec + wireSpec I₁) (.inr ⟨.inl g, x⟩) : OracleComp _ _)
   | .inr ⟨.inr (.inl ⟨s, h⟩), x⟩ => (query (spec := unifSpec + wireSpec I₁) (.inr ⟨.inr (.inl ⟨s, (isSome_reSampStbl_eq f stbl s).symm.trans h⟩), x⟩) : OracleComp _ _)

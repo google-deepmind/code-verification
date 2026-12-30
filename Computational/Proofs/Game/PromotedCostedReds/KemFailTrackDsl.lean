@@ -125,7 +125,8 @@ private theorem initV1BraidStE_eval (emb : KemTrackOpEmbed ℓ Pt C K O) (isAlic
           (emb.pureE .bv256ToBytes32 pqrKeyE)))).eval ρ =
     (false, some (some (V1State.encodeRaw
       (((simInitKemFailTrack C.F (pqrKeyE.eval ρ)).st (if isAlice then .A else .B)).into_pb)))) := by
-    simp only [emb.eval_spqrE, emb.eval_pureE, Expr.eval, AtomicPureOp.eval, AtomicSpqrKemOp.eval]
+    simp only [emb.eval_spqrE, emb.eval_pureE, Expr.eval, AtomicSpqrKemOp.eval]
+    dsimp only [AtomicPureOp.eval]
     change CryptoVerification.E2E.Costed.spqrNegotiateInitEval (ℓ := ℓ) C.F K 1#8
       (if isAlice then 0#32 else 1#32) (keyToBytes32 (pqrKeyE.eval ρ)) = _
     rw [Computational.Proofs.E2E.Dsl.ClampsLossless.spqrNegotiateInitEval_clamp_lossless]
@@ -162,8 +163,9 @@ theorem initKemFailTrackE_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
       kemTrackAtomicEnc (ℓ := ℓ) (Pt := Pt) (simInitKemFailTrack C.F (pqrKeyE.eval ρ)) := by
   dsimp only [initKemFailTrackE, Expr.eval]
   rw [initV1BraidStE_eval, initV1BraidStE_eval]
-  simp [emb.eval_pureE, AtomicPureOp.eval, Expr.v0, Expr.eval,
-    kemTrackAtomicEnc, kemCoinsAtomicEnc, simInitKemFailTrack]
+  simp only [emb.eval_pureE, Expr.v0, Expr.eval]
+  dsimp only [AtomicPureOp.eval]
+  simp [kemTrackAtomicEnc, kemCoinsAtomicEnc, simInitKemFailTrack]
 
 theorem initKemFailSessionTrackE_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
     {Γ : List (Ty ASig)} (pqrKeyE : Expr O Γ BV256) (ρ : Env Γ) :
@@ -189,7 +191,9 @@ private theorem isKeysUnsampledV1E_eval (emb : KemTrackOpEmbed ℓ Pt C K O) {Γ
     (isKeysUnsampledV1E emb v1E).eval ρ =
       (match st with | .keysUnsampled _ => true | _ => false) := by
   have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
-  simp only [isKeysUnsampledV1E, Expr.eval, hv1, emb.eval_pureE, AtomicPureOp.eval, hp1]
+  simp only [isKeysUnsampledV1E, Expr.eval, hv1, emb.eval_pureE]
+  dsimp only [AtomicPureOp.eval]
+  simp only [hp1]
   cases st <;> solve_v1_tag
 
 private theorem isHeaderReceivedV1E_eval (emb : KemTrackOpEmbed ℓ Pt C K O) {Γ : List (Ty ASig)}
@@ -198,7 +202,9 @@ private theorem isHeaderReceivedV1E_eval (emb : KemTrackOpEmbed ℓ Pt C K O) {�
     (isHeaderReceivedV1E emb v1E).eval ρ =
       (match st with | .headerReceived _ => true | _ => false) := by
   have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
-  simp only [isHeaderReceivedV1E, Expr.eval, hv1, emb.eval_pureE, AtomicPureOp.eval, hp1]
+  simp only [isHeaderReceivedV1E, Expr.eval, hv1, emb.eval_pureE]
+  dsimp only [AtomicPureOp.eval]
+  simp only [hp1]
   cases st <;> solve_v1_tag
 
 private theorem encRandBvE_eval (emb : KemTrackOpEmbed ℓ Pt C K O) {Γ : List (Ty ASig)}
@@ -209,7 +215,9 @@ private theorem encRandBvE_eval (emb : KemTrackOpEmbed ℓ Pt C K O) {Γ : List 
     | nil => rfl
     | cons b tl ih => exact congrArg (fun w : BitVec 256 => (w <<< 8) ||| b.zeroExtend 256) ih
   have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  simp only [encRandBvE, hrq, emb.eval_pureE, AtomicPureOp.eval, hp32, simEncRandOf]
+  simp only [encRandBvE, hrq, emb.eval_pureE, simEncRandOf]
+  dsimp only [AtomicPureOp.eval]
+  simp only [hp32]
   exact (hEq _).symm
 
 private theorem eval_pGet_party {Γ : List (Ty ASig)} {t : Ty ASig}
@@ -277,8 +285,9 @@ private theorem nextKemCandC_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
     have hEkEq : (boolEqE (ekSideIsAE emb (trE_e (.fst .v0))) (.fst (.snd .v0))).eval (.cons p0 ρ) =
         (simEkSideIsA tr.e != (Q == .A)) := by
       simp only [boolEqE, ekSideIsAE, trE_e, p0, kemTrackAtomicEnc, Expr.eval, Expr.v0, Env.get,
-        emb.eval_pureE, AtomicPureOp.eval, simEkSideIsA]
-      cases Q <;> cases decide (tr.e.toNat % 2 = 1) <;> rfl
+        emb.eval_pureE, simEkSideIsA]
+      dsimp only [AtomicPureOp.eval]
+      by_cases hmod : tr.e.toNat % 2 = 1 <;> cases Q <;> simp [hmod, partyToBool]
     simp only [hEkEq, isHeaderReceivedV1E_eval emb _ _ (tr.st Q) hv1Q]
     cases hSide : (simEkSideIsA tr.e != (Q == .A))
     · simp
@@ -404,7 +413,8 @@ theorem stepKemFailSendPairC_eval (emb : KemTrackOpEmbed ℓ Pt C K O) (q : ℕ)
         kemCoinsAtomicEnc (simNextKemCoins C.F tr.c (tr.st Q) (coinBytes rq)) :=
       nextKemCoinsE_eval emb _ _ _ ρS tr.c (tr.st Q) rq
         (by simp [trE_c, ρS, pPost, kemTrackAtomicEnc, Expr.eval, Expr.v1]) hv1Q1 rfl
-    simp only [trMk, pSet, Expr.eval, hC', hCtrQ, emb.eval_pureE, AtomicPureOp.eval]
+    simp only [trMk, pSet, Expr.eval, hC', hCtrQ, emb.eval_pureE]
+    dsimp only [AtomicPureOp.eval]
     have hTake : (List.map (fun x => ((x.1.epoch, spqrMsgPayloadSuffix x.1), x.2))
         tr.sentB ++ [((out.msg.epoch, spqrMsgPayloadSuffix out.msg),
           BitVec.ofNat 32 (tr.sendCtr Q (out.msg.epoch.toNat - 1) + 1))]).take (q + 1) =
@@ -507,8 +517,9 @@ theorem findRevHonestWireIdxE_eval (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ
   let p : Bytes × Party → Bool := fun wp => wp.1 == w && wp.2 == Q.other
   have htake : (hw.map fun (x, P) => (x, partyToBool P)).take L =
       hw.map fun (x, P) => (x, partyToBool P) := List.take_of_length_le (by simpa using hlen)
-  simp only [findRevHonestWireIdxE, boolEqE, emb.eval_pureE, AtomicPureOp.eval,
+  simp only [findRevHonestWireIdxE, boolEqE, emb.eval_pureE,
     Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, hhw, hq, hwv, htake, List.foldr_map]
+  dsimp only [AtomicPureOp.eval]
   rw [← foldr_stepRevIdx_eq_findIdx p hw]
   refine congrArg Prod.fst (congrFun (congrFun (congrArg List.foldr ?_) (none, 0)) hw)
   funext wp acc
@@ -530,8 +541,9 @@ theorem findRevHonestIdxE_eval (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ)
     fun wc => wc.1 == w && Party.senderOf wc.2.1.1 == Q.other
   have htake : (honest.map (honestPairEnc (ℓ := ℓ) (Pt := Pt))).take L =
       honest.map honestPairEnc := List.take_of_length_le (by simpa using hlen)
-  simp only [findRevHonestIdxE, emb.eval_pureE, AtomicPureOp.eval,
+  simp only [findRevHonestIdxE, emb.eval_pureE,
     Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, hhon, hq, hw, htake, List.foldr_map]
+  dsimp only [AtomicPureOp.eval]
   rw [← foldr_stepRevIdx_eq_findIdx p honest]
   refine congrArg Prod.fst (congrFun (congrFun (congrArg List.foldr ?_) (none, 0)) honest)
   funext wc acc
@@ -548,7 +560,9 @@ private theorem b64Take48ToB32E_eval (emb : KemTrackOpEmbed ℓ Pt C K O)
     (b64Take48ToB32E emb suf).eval ρ = bs := by
   have hpre : encode_varint ((0#32).zeroExtend 64) (encode_varint 0#64 [1#8]) = [1#8, 0#8, 0#8] :=
     rfl
-  simp only [b64Take48ToB32E, emb.eval_pureE, AtomicPureOp.eval, Expr.eval, hsuf, hpre,
+  simp only [b64Take48ToB32E, emb.eval_pureE, Expr.eval, hsuf]
+  dsimp only [AtomicPureOp.eval]
+  simp only [hpre,
     List.take_of_length_le (show bs.length ≤ 64 by omega),
     List.take_of_length_le (show ([1#8, 0#8, 0#8] ++ bs).length ≤ 96 by simp; omega)]
   rfl
@@ -629,7 +643,8 @@ theorem stepKemFailDeliverE_eval (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ)
                 simp [CryptoVerification.LibsignalSpqrV1.Message.deserialize,
                   CryptoVerification.LibsignalSpqrV1.MessageType.tryFromU8, bind, Except.bind]
               rw [hdes0] at hdes; cases hdes; exact hm_eq rfl
-      simp only [emb.eval_pureE, AtomicPureOp.eval, Expr.eval]
+      simp only [emb.eval_pureE, Expr.eval]
+      dsimp only [AtomicPureOp.eval]
       rw [show (b64Take48ToB32E emb (.snd (.fst .v1))).eval _ = spqrMsgPayloadSuffix m from hmSuf2]
       simp only [pSet, trE_e, trE_c, trE_st, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
         env_get_zero, env_get_succ, ρ2, ρ1, ρ0, kemTrackAtomicEnc, hNoneIff]

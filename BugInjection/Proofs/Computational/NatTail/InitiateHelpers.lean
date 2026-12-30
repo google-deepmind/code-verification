@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64 -- proof-setup: allow-public-import
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Common.AtomSepHoareBase -- proof-setup: allow-public-import
@@ -24,14 +24,12 @@ public import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr -- proof-setup: allow
 public import LibsignalBinary.Proofs.Cli.HandshakeInitiate0 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b4 -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Cli.HandshakeInitiate1
-import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2
 import LibsignalBinary.Proofs.Cli.RatchetClone0
 import LibsignalBinary.Proofs.Cli.RatchetDrop1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # Shared Image-Free Spatial Lenses & Callee Wrappers for Mutant `initiate` (`NatTail.InitiateHelpers`)
@@ -102,14 +100,32 @@ open LibsignalBinary.Proofs.Cli.RatchetEncrypt2 (reaches_forget_ptsTo_len reache
 open LibsignalBinary.Proofs.Cli.HandshakeInitiate0 (
   initKeyPairFromRaw32 initKemCoins initSpqrParams coinsFillUninitDropSpec clampScalar_toList_eq
 )
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate1 (
-  sepImp_mp_swap split_ptsTo_word64_dq split_ptsTo_word128_dq
-)
 open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b (
-  drop_min_length_eq InitiateParams75c
+  drop_min_length_eq OptPublicKeyUninitAt InitiateParams75c
 )
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2 (mk_lens)
 open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b4 (InitiateParams45a)
+
+private theorem split_ptsTo_word64_dq (p : BitVec 64) (dq : Dfrac) {bs : List (BitVec 8)} {n : Nat}
+    (hlen : bs.length = 8 + n) (hbnd : 8 + n ≤ 2 ^ 64 := by omega) :
+    ptsTo p dq bs = (ptsToU64 p dq (word64OfBytesLE bs 0) ∗ ptsTo (p + 8#64) dq (bs.drop 8)) := by
+  have ht : bs.take 8 = leBytes64 (word64OfBytesLE bs 0) :=
+    (AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega)).symm
+  conv_lhs => rw [← List.take_append_drop 8 bs]
+  rw [ptsTo_append (by simp; omega), ht]
+  rfl
+
+private theorem split_ptsTo_word128_dq (p : BitVec 64) (dq : Dfrac) {bs : List (BitVec 8)} {n : Nat}
+    (hlen : bs.length = 16 + n) (hbnd : 16 + n ≤ 2 ^ 64 := by omega) :
+    ptsTo p dq bs = (ptsToU128 p dq (word128OfBytesLE bs 0) ∗ ptsTo (p + 16#64) dq (bs.drop 16)) := by
+  have ht : bs.take 16 = leBytes128 (word128OfBytesLE bs 0) :=
+    (AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega)).symm
+  conv_lhs => rw [← List.take_append_drop 16 bs]
+  rw [ptsTo_append (by simp; omega), ht]
+  rfl
+
+private theorem mk_lens {S T A R : SepProp} (hsplit : S ⊢ A ∗ R) (hjoin : A ∗ R ⊢ T) :
+    S ⊢ A ∗ (A -∗ T) :=
+  Entails.trans hsplit (sepConj_mono_right A (sepImp_intro (Entails.trans (Entails.of_eq (sepConj_comm R A)) hjoin)))
 
 /-! ## 1. `CliHrmLoadedCtx`-Free Callee & Vtable Wrappers -/
 
@@ -959,12 +975,12 @@ theorem params75c_dh_lens {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         PrivateKeyAt (spF + 0x3a8#64) .full baseKp.privateKey ∗
         PublicKeyAt (spF + 0x3c8#64) .full bundle.identityKey.publicKey ∗
         PublicKeyAt (spF + 0x3e8#64) .full bundle.signedPreKeyPublic ∗
-        OptPublicKeyAt (spF + 0x438#64) .full bundle.preKeyPublic) ∗
+        OptPublicKeyUninitAt (spF + 0x438#64) bundle.preKeyPublic) ∗
       ((PrivateKeyAt (spF + 0x368#64) .full ourIdSk ∗
           PrivateKeyAt (spF + 0x3a8#64) .full baseKp.privateKey ∗
           PublicKeyAt (spF + 0x3c8#64) .full bundle.identityKey.publicKey ∗
           PublicKeyAt (spF + 0x3e8#64) .full bundle.signedPreKeyPublic ∗
-          OptPublicKeyAt (spF + 0x438#64) .full bundle.preKeyPublic) -∗
+          OptPublicKeyUninitAt (spF + 0x438#64) bundle.preKeyPublic) -∗
         InitiateParams75c m spF kpkClonePtr ourIk ourIdSk baseKp bundle selfS) := by
   unfold InitiateParams75c IdentityKeyPairAt KeyPairAt IdentityKeyAt
   conv_lhs => simp only [sepConj_assoc]
@@ -1052,7 +1068,7 @@ theorem params75c_build_keys_lens {onExit : ProcessOutcome → Prop} {pl : LinkP
     PrivateKeyAt ((spF + 0x388#64) + 32#64) .full baseKp.privateKey ∗
     PublicKeyAt (spF + 0x3e8#64) .full bundle.signedPreKeyPublic ∗
     ptsToU64 (spF + 0x428#64) .full kpkClonePtr ∗ ptsToU64 (spF + 0x430#64) .full 1568#64 ∗
-    OptPublicKeyAt (spF + 0x438#64) .full bundle.preKeyPublic ∗
+    OptPublicKeyUninitAt (spF + 0x438#64) bundle.preKeyPublic ∗
     ptsToU8 (spF + 0x459#64) .full (if selfS then 1#8 else 0#8) ∗
     ptsToUninit (spF + 0x45a#64) 0x17e ∗ ptsTo kpkClonePtr .full bundle.kyberPreKeyPublicRaw ∗
     m.Block kpkClonePtr 1568) (by sep_perm)))
@@ -1077,7 +1093,7 @@ theorem params45a_unack_lens {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     IdentityKeyAt (spF + 0x3c8#64) .full bundle.identityKey ∗
     PublicKeyAt (spF + 0x3e8#64) .full bundle.signedPreKeyPublic ∗
     PublicKeyAt (spF + 0x408#64) .full bundle.signedPreKeyPublic ∗ ptsToU64 (spF + 0x428#64) .full kpkClonePtr ∗
-    ptsToU64 (spF + 0x430#64) .full 1568#64 ∗ OptPublicKeyAt (spF + 0x438#64) .full bundle.preKeyPublic ∗
+    ptsToU64 (spF + 0x430#64) .full 1568#64 ∗ OptPublicKeyUninitAt (spF + 0x438#64) bundle.preKeyPublic ∗
     ptsToU8 (spF + 0x459#64) .full (if selfS then 1#8 else 0#8) ∗ ptsToUninit (spF + 0x45a#64) 6 ∗
     ptsTo kpkClonePtr .full bundle.kyberPreKeyPublicRaw ∗ m.Block kpkClonePtr 1568)
     (by dsimp only [KeyPairAt]; sep_perm)))

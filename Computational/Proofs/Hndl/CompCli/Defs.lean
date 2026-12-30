@@ -103,7 +103,7 @@ open Computational.Proofs.LibsignalCli.MainHaltedPrefixCore (SessionHaltTracker
 `SignalPqxdh.pqxdhKeyIndImpl1KeyReal`, except `.revealDhSecrets` is enabled and returns all
 X25519 handshake secret scalars (`ikDhSks`, `spkSks`, `opkSks`, `ekSks`). -/
 @[expose] def pqxdhKeyIndImpl1KeyHndl (S : SignalPqxdh.Setup) (P : SignalPqxdh.Primitives) :
-    QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp) := fun q =>
+    QueryImpl (SignalPqxdh.keyIndSpec S) (StateT (SignalPqxdh.KeyIndState S) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .revealDhSecrets => SignalPqxdh.pqxdhKeyIndImpl false S P .revealDhSecrets
   | q => SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P q
@@ -174,7 +174,7 @@ Forward Secrecy). -/
 @[expose] def stripSmCorr {St Msg Coins C α : Type}
     (oa : AdversaryComp St Msg Coins C α) : AdversaryComp St Msg Coins C α :=
   simulateQ
-    (fun q => match q with
+    (QueryImpl.mk fun q => match q with
       | .inr (.inr _) => pure none
       | q => query (spec := unifSpec + CryptoGames.SM.spec St Msg Coins C) q)
     oa
@@ -211,7 +211,7 @@ coin queries occur. -/
 subsequent non-`corr` SM queries on that already-corrupted session with `none`. -/
 @[expose] def guardPostCorrSmStep {St Msg Coins C : Type} :
     QueryImpl (unifSpec + CryptoGames.SM.spec St Msg Coins C)
-      (StateT Bool (AdversaryComp St Msg Coins C)) := fun q =>
+      (StateT Bool (AdversaryComp St Msg Coins C)) := QueryImpl.mk fun q =>
   match q with
   | .inl n => StateT.lift (query (spec := unifSpec + CryptoGames.SM.spec St Msg Coins C) (.inl n))
   | .inr (.inr P) => do
@@ -246,7 +246,7 @@ Forward Secrecy), while post-corruption non-`corr` queries on that session retur
 @[expose] def stripCliSmCorr {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC : Type}
     (A : CliGameAdversary S ℓ PQC) : CliGameAdversary S ℓ PQC :=
   ⟨simulateQ
-    (fun q => match q with
+    (QueryImpl.mk fun q => match q with
       | .inr ⟨_, .inr _⟩ => pure none
       | q => query (spec := cliGameSpec S ℓ PQC) q)
     A.run⟩
@@ -272,7 +272,7 @@ returns `some _`), and answers subsequent non-`corr` SM queries on that already-
 `i` with `bhSmDefaultWithSpqr` (`none`). -/
 @[expose] def guardPostCorrCliStep {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC : Type} :
     QueryImpl (cliGameSpec S ℓ PQC) (StateT (ℕ → Bool) (OracleComp (cliGameSpec S ℓ PQC))) :=
-  fun q => match q with
+  QueryImpl.mk fun q => match q with
   | .inr ⟨i, .inr P⟩ => do
     let r ← StateT.lift (query (spec := cliGameSpec S ℓ PQC) (.inr ⟨i, .inr P⟩))
     if r.isSome then modify (fun c => Function.update c i true)
@@ -333,7 +333,7 @@ real `corr-P` queries on every session `i` (returning the actual `GhostState Byt
 `.revealDhSecrets` delegates to `SignalPqxdh.pqxdhKeyIndImpl useRo S P .revealDhSecrets`,
 exposing all classical X25519 handshake secret scalars. -/
 @[expose] def bhHndlDrvKeyInd (S : SignalPqxdh.Setup) (ℓ : ℕ) (P : SignalPqxdh.Primitives)
-    (useRo : Bool := false) : QueryImpl (SignalPqxdh.keyIndSpec S) (BHDrvM S ℓ) := fun q =>
+    (useRo : Bool := false) : QueryImpl (SignalPqxdh.keyIndSpec S) (BHDrvM S ℓ) := QueryImpl.mk fun q =>
   match q with
   | .revealDhSecrets => StateT.lift (SignalPqxdh.pqxdhKeyIndImpl useRo S P .revealDhSecrets)
   | q => bhDrvKeyInd S ℓ P useRo q
@@ -351,7 +351,7 @@ driver and is instead proved standalone in `Hndl/Spqr/AdapterSeam.lean`); furthe
     (runM : Inputs → M (Option Outcome)) (qep : Nat)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (ext : QueryImpl (cliGameSmSpec l (BitVec 512)) (CliDrvMT S l M)) :
-    QueryImpl (cliGameDrSpec l (BitVec 512)) (CliDrvMT S l M) := fun ⟨i, q⟩ => do
+    QueryImpl (cliGameDrSpec l (BitVec 512)) (CliDrvMT S l M) := QueryImpl.mk fun ⟨i, q⟩ => do
   let ds ← get
   match ds.instGs[i]? with
   | some (some gs) =>
@@ -389,7 +389,7 @@ driver and is instead proved standalone in `Hndl/Spqr/AdapterSeam.lean`); furthe
     (ext : QueryImpl (cliGameSmSpec l (BitVec 512)) (CliDrvMT S l M)) (mode : BHDrvMode S) :
     QueryImpl (cliGameSpec S l (BitVec 512)) (CliDrvMT S l M) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (CliDrvMT S l M) +
-    (fun q => bhLiftCliM (M := M) (bhHndlDrvKeyInd S l P false q)) +
+    QueryImpl.mk (fun q => bhLiftCliM (M := M) (bhHndlDrvKeyInd S l P false q)) +
     cliDrvCtlM S l P runM W mode + cliHndlDrvSMM S l runM qep decT encT ext
 
 /-- `ProbComp` specialization of `cliHndlDrvImplM`. -/
@@ -399,7 +399,7 @@ driver and is instead proved standalone in `Hndl/Spqr/AdapterSeam.lean`); furthe
     (ext : QueryImpl (cliGameSmSpec l (BitVec 512)) (CliDrvM S l)) (mode : BHDrvMode S) :
     QueryImpl (cliGameSpec S l (BitVec 512)) (CliDrvM S l) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (CliDrvM S l) +
-    (fun q => bhLiftCli (bhHndlDrvKeyInd S l P false q)) +
+    QueryImpl.mk (fun q => bhLiftCli (bhHndlDrvKeyInd S l P false q)) +
     cliDrvCtlM S l P (cliRunPure run) W mode + cliHndlDrvSMM S l (cliRunPure run) qep decT encT ext
 
 /-- Run `A` against `cliHndlDrvImpl` from the empty `CliDriverState`. -/
@@ -499,7 +499,7 @@ and leaves `bound` unchanged when `exc? = none`. -/
     (ext : QueryImpl (cliGameSmSpec l (BitVec 512)) (CliDrvMT S l M)) (mode : BHDrvMode S) :
     QueryImpl (cliGameSpec S l (BitVec 512)) (CliDrvMT S l M) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (CliDrvMT S l M) +
-    (fun q => bhLiftCliM (M := M) (bhHndlDrvKeyInd S l P false q)) +
+    QueryImpl.mk (fun q => bhLiftCliM (M := M) (bhHndlDrvKeyInd S l P false q)) +
     cliDrvCtlM S l P runM W mode + cliDrvSMM S l runM qep decT encT ext
 
 /-- Full-PCS HNDL-handshake CLI experiment: `.revealDhSecrets` enabled on the handshake phase AND
@@ -561,7 +561,7 @@ unmodified `Dir.cliDrvSMM` (full FS + `Δ = 3` PCS with zero post-corruption gua
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (ext : QueryImpl (cliGameSmSpec ℓ (BitVec 512)) (BHDrvM S ℓ)) (mode : BHDrvMode S) :
     QueryImpl (cliGameSpec S ℓ (BitVec 512)) (BHDrvM S ℓ) :=
-  fun q => match q with
+  QueryImpl.mk fun q => match q with
   | .inl (.inl (.inr .revealDhSecrets)) =>
     StateT.lift (SignalPqxdh.pqxdhKeyIndImpl false S P .revealDhSecrets)
   | q => cliDrvImpl S ℓ P run W qep decT encT ext mode q
@@ -643,7 +643,7 @@ real `corr-P` Forward Secrecy). -/
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvState S ℓ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do
@@ -674,7 +674,7 @@ real `corr-P` Forward Secrecy). -/
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ) CoinLogM) := fun q =>
+      (StateT (BHE2EDrvState S ℓ) CoinLogM) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1))) : CoinLogM _)
   | .inr (.inl (.inl kq)) => do
@@ -723,7 +723,7 @@ real `corr-P` Forward Secrecy). -/
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := fun q =>
+      (StateT (BHE2EDrvState S ℓ × List τ) ProbComp) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => do

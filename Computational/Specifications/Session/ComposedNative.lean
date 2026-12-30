@@ -115,7 +115,7 @@ abbrev RefuseM (St Msg Coins C : Type) := StateT (RefuseState C) (SM.AdversaryCo
 /-- Forwards `transmit` queries and records accepted ciphertexts in `RefuseState`. -/
 def refuseTransmit {St Msg Coins C : Type} :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C) (RefuseM St Msg Coins C) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let res ← StateT.lift (SM.transmitQuery (St := St) P m r)
     match res with
     | some c =>
@@ -127,7 +127,7 @@ def refuseTransmit {St Msg Coins C : Type} :
 /-- Forwards `chall` queries and records accepted challenge ciphertexts in `RefuseState`. -/
 def refuseChall {St Msg Coins C : Type} :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C) (RefuseM St Msg Coins C) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let res ← StateT.lift (SM.challQuery (St := St) P m₀ m₁ r)
     match res with
     | some c =>
@@ -139,7 +139,7 @@ def refuseChall {St Msg Coins C : Type} :
 /-- Forwards `deliver` queries and updates `RefuseState` when a ciphertext is accepted. -/
 def refuseDeliver {St Msg Coins C : Type} [DecidableEq C] :
     QueryImpl ((Party × C) →ₒ Option (SM.RecvResult Msg)) (RefuseM St Msg Coins C) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let res ← StateT.lift (SM.deliverQuery (St := St) (Coins := Coins) P c)
     match res with
     | some (.accepted _ _ _) =>
@@ -151,7 +151,7 @@ def refuseDeliver {St Msg Coins C : Type} [DecidableEq C] :
 /-- Forwards `inject` queries and updates `RefuseState` when a forged ciphertext is accepted. -/
 def refuseInject {St Msg Coins C : Type} :
     QueryImpl ((Party × C) →ₒ Option (SM.RecvResult Msg)) (RefuseM St Msg Coins C) :=
-  fun ⟨P, c⟩ => do
+  QueryImpl.mk fun ⟨P, c⟩ => do
     let res ← StateT.lift (SM.injectQuery (St := St) (Coins := Coins) P c)
     match res with
     | some (.accepted t' i' _) =>
@@ -164,7 +164,7 @@ def refuseInject {St Msg Coins C : Type} :
 forwards all other corruption queries. -/
 def refuseCorr {St Msg Coins C : Type} :
     QueryImpl (Party →ₒ Option St) (RefuseM St Msg Coins C) :=
-  fun P => do
+  QueryImpl.mk fun P => do
     let rs ← get
     if (P == .B && (rs.epoch .B == 0)) || (P == .B && decide (rs.epoch .A < 10)) then
       return none
@@ -175,7 +175,7 @@ def refuseCorr {St Msg Coins C : Type} :
 `refuseInject`, and `refuseCorr` over `unifSpec + SM.spec`. -/
 def refuseCorrB0Impl {St Msg Coins C : Type} [DecidableEq C] :
     QueryImpl (unifSpec + SM.spec St Msg Coins C) (RefuseM St Msg Coins C) :=
-  let c : QueryImpl unifSpec (RefuseM St Msg Coins C) := fun n =>
+  let c : QueryImpl unifSpec (RefuseM St Msg Coins C) := QueryImpl.mk fun n =>
     StateT.lift (query (spec := unifSpec + SM.spec St Msg Coins C) (.inl n))
   let i₁ : QueryImpl ((Party × Msg × Option Coins) →ₒ Option C) (RefuseM St Msg Coins C) :=
     refuseTransmit

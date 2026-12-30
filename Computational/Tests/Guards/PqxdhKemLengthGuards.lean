@@ -182,7 +182,7 @@ def shCrPadCtAdv : KemShCrAdv where
   q_prim := 0
 
 theorem shCrPadCtAdv_bounded : shCrPadCtAdv.Bounded :=
-  ⟨fun _ _ => trivial, fun _ _ _ => trivial⟩
+  ⟨fun _ _ => isQueryBoundP_pure _ _ _, fun _ _ _ => isQueryBoundP_pure _ _ _⟩
 
 theorem kemShCr_shCrPadCtAdv_of_encaps_len (P : Primitives)
     (hLen : ∀ pk r ss ct, P.kemEncaps pk r = some (ss, ct) → ct.length = kyberCtLen) :
@@ -218,7 +218,7 @@ def shCrPadPkAdv : KemShCrAdv where
   q_prim := 0
 
 theorem shCrPadPkAdv_bounded : shCrPadPkAdv.Bounded :=
-  ⟨fun _ _ => trivial, fun _ _ _ => trivial⟩
+  ⟨fun _ _ => isQueryBoundP_pure _ _ _, fun _ _ _ => isQueryBoundP_pure _ _ _⟩
 
 theorem kemShCr_shCrPadPkAdv_of_keyGen_len (P : Primitives)
     (hKg : ∀ seed, seed.length = 64 → (P.kemKeyGen seed).1.length = kyberPkLen) :

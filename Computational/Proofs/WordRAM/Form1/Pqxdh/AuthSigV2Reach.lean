@@ -1559,7 +1559,7 @@ private theorem dynX_canonAuTruncQuery_dom (W : CanonWidths) {w : ℕ} (hw64 : 6
       (∀ x ∈ S, f x ≤ B) → sSup (f '' S) ≤ B := fun {α S f B} h => by
     by_cases hne : (f '' S).Nonempty
     · exact csSup_le hne fun _ ⟨x, hx, hEq⟩ => hEq ▸ h x hx
-    · rw [Set.not_nonempty_iff_eq_empty.mp hne, csSup_empty]; exact Nat.zero_le _
+    · rw [Set.not_nonempty_iff_eq_empty.mp hne, sSup_empty]; exact Nat.zero_le _
   have hLit32 : SdOpX w (.pbytesLit 32 []) () ≤ 46818 := by
     have h := pqAuthEMF_opTableOKSize_opB w hw64 (.pbytesLit 32 []) rfl ()
     have hc : pqAtomicOps.cost (.pbytesLit 32 []) = 32 := rfl
@@ -1780,7 +1780,7 @@ private theorem dynX_canonAuTruncC_dom (W : CanonWidths) {w : ℕ} (hw64 : 64 �
     by_cases hne : S₁.Nonempty
     · exact csSup_le hne fun a ha => by
         obtain ⟨b, hb, hab⟩ := hle a ha; exact hab.trans (le_csSup hF'.bddAbove hb)
-    · rw [Set.not_nonempty_iff_eq_empty.mp hne, csSup_empty]; exact Nat.zero_le _
+    · rw [Set.not_nonempty_iff_eq_empty.mp hne, sSup_empty]; exact Nat.zero_le _
   have hfin : GsuppFiniteAll SdI SdTrA :=
     gsuppFiniteAll_pqSigDdhTruncAns
   intro Γ t c; induction c with
@@ -3008,7 +3008,8 @@ abbrev sdQ (q : SdSpec.Domain) : OracleComp SdSpec (SdSpec.Range q) :=
   | .inr (.inl (.sign _)), v => v.take 64
   | .inr (.inr _), v => v
 
-@[expose] def truncChalImpl : QueryImpl SdSpec (OracleComp SdSpec)
+@[expose] def truncChalImpl : QueryImpl SdSpec (OracleComp SdSpec) where
+  toFun
   | .inl (.inr (.isCanonical x)) =>
       let ok := decide (x.length = 32)
       (fun y => ok && y) <$> sdQ (.inl (.inr (.isCanonical (if ok then x else []))))
@@ -3574,7 +3575,7 @@ theorem queries_unit_le_cost :
       dsimp only [Comp.queries, Comp.cost]
       have h : 1 ≤ SdI.qCost g :=
         one_le_pqAuthChalIface_qCost (C := sigAndDdhOracle)
-          (fun t => by rcases t with _ | _ <;> (simp [sigAndDdhOracle]; try omega)) g
+          (fun | .inl _ => by simp [sigAndDdhOracle]; omega | .inr _ => by simp [sigAndDdhOracle]) g
       exact h.trans (Nat.le_add_left _ _)
   | _, _, .bind c k => by
       dsimp only [Comp.queries, Comp.cost]

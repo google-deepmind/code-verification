@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.IoDefs -- proof-setup: allow-public-import
@@ -27,7 +27,7 @@ import LibsignalBinary.Proofs.Cli.StoresDir1
 import LibsignalBinary.Proofs.Cli.StoresDir2
 import LibsignalBinary.Proofs.Cli.StoresSessionPreKey1
 import LibsignalBinary.Proofs.Cli.StoresSessionPreKey2
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # `Synthetic/Bug16` Eager `Dir::put<String>` & `store_session::{closure#0}` Contracts
@@ -45,13 +45,14 @@ public section
 
 namespace BugInjection.Proofs.Computational.Bug16.StoreSession
 
-open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap stdioOpenTok)
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
   Entails Reaches regsOwn emp ptsTo ptsToU64 ptsToU128 ptsToUninit ptsToUninit_add
-  fdCredit fsEntries ValidRelFilePath cStringOfBytes updateFsEntries
+  fdCredit fdCredit_add fsTreeOwn fsResolveParentTarget? fsTreePathHasMode parentDir
+  stdoutStream stderrStream ValidRelFilePath cStringOfBytes
   emp_sepConj sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
@@ -63,7 +64,7 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (
 )
 open LibsignalBinary.Proofs.Cli.IoBase (writeFileSym)
 open LibsignalBinary.Proofs.Cli.IoDefs (
-  writeFileOkSpec writeFileOkSpec_frameX16 writeFileOkSpec_frameX30
+  writeFileTree writeFileOkSpec writeFileOkSpec_frameX16 writeFileOkSpec_frameX30
 )
 open LibsignalBinary.Proofs.Cli.ParseDefs (pathBytes addressTextBytes CliAddressRef growOneDirEntrySym)
 open LibsignalBinary.Proofs.Cli.ParseAlloc (
@@ -126,43 +127,51 @@ abbrev bug16StoreSessionPollAtom :=
     (m : MallocngIface onExit pl) : Nat :=
   4432 + Nat.max 64 (Nat.max m.mallocStackNeed (Nat.max m.reallocStackNeed m.freeStackNeed))
 
-@[expose] def Bug16WritePre (entries : Arm64.FsPath → Option Arm64.FsEntry)
+@[expose] def Bug16WritePre (tree : FsTree)
     (dirBytes nameBytes valBytes : List (BitVec 8)) : Prop :=
   let fullPath := pathBytes dirBytes nameBytes
+  let norm := normalizePath (cStringOfBytes fullPath)
   dirBytes.length ≠ 0 ∧ dirBytes.length + 1 + nameBytes.length < 4096 ∧
   0#8 ∉ fullPath ∧ valBytes.length ≤ FS_SAFE_MAX_FILESIZE ∧
   ValidRelFilePath (cStringOfBytes fullPath) ∧
-  entries (normalizePath (cStringOfBytes fullPath)) ≠ some .dir ∧
-  ancestorWalkErrno? { entries := entries } (cStringOfBytes fullPath) = none
+  (∀ e, tree.entries norm = some e → e.kind = .regFile) ∧
+  fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (cStringOfBytes fullPath) (followLast := true)) =
+    some (some (parentDir norm), some norm, tree.lookupName norm) ∧
+  (if (tree.lookupName norm).isSome then fsTreePathHasMode tree norm S_IWUSR
+   else fsTreePathHasMode tree (parentDir norm) S_IWUSR) = true ∧
+  (∀ i, tree.lookupName norm = some i →
+    (tree.inodes i).isSome = true ∧
+    (∀ p, tree.pathOf i = some p → p.isEmpty = false ∧ tree.lookupName p = some i))
 
-@[expose] def bug16WriteEntries (entries : Arm64.FsPath → Option Arm64.FsEntry)
-    (dirBytes nameBytes valBytes : List (BitVec 8)) :
-    Arm64.FsPath → Option Arm64.FsEntry :=
-  updateFsEntries entries (normalizePath (cStringOfBytes (pathBytes dirBytes nameBytes)))
-    (some (.file valBytes))
+@[expose] def bug16WriteTree (tree : FsTree)
+    (dirBytes nameBytes valBytes : List (BitVec 8)) : FsTree :=
+  writeFileTree tree (normalizePath (cStringOfBytes (pathBytes dirBytes nameBytes))) valBytes
 
 @[expose] def bug16DirPutStringEmptySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl)
     (dirPtr pathPtr keyStringPtr valVecPtr : BitVec 64) (dqDir : Dfrac)
-    (entries : Arm64.FsPath → Option Arm64.FsEntry)
-    (dirBytes nameBytes valBytes : List (BitVec 8))
+    (tree : FsTree)
+    (dirBytes nameBytes valBytes outBs errBs : List (BitVec 8))
     (physAvail slotsAvail : Nat) : AbiSpec where
   stackNeed := bug16DirPutStackNeed m
   pre := fun rb =>
     ⌜rb.x0 = dirPtr ∧ rb.x1 = keyStringPtr ∧ rb.x2 = valVecPtr ∧
       pathPtr.toNat + dirBytes.length ≤ 2 ^ 64 ∧
-      Bug16WritePre entries dirBytes nameBytes valBytes ∧
+      Bug16WritePre tree dirBytes nameBytes valBytes ∧
       BUG16_DIR_PUT_PHYS ≤ physAvail ∧ BUG16_DIR_PUT_SLOTS ≤ slotsAvail⌝ ∗
     ptsTo pathPtr dqDir dirBytes ∗
     DirOwn m.Block dirPtr pathPtr dirBytes.length .full [] ∗
     RustVecU8Own m.Block keyStringPtr .full nameBytes ∗
     RustVecU8Own m.Block valVecPtr .full valBytes ∗
-    openatCap ∗ fsEntries .full entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+    fsTreeOwn .full tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ptsTo pathPtr dqDir dirBytes ∗
     DirOwn m.Block dirPtr pathPtr dirBytes.length .full [(nameBytes, valBytes)] ∗
     ptsToUninit keyStringPtr 24 ∗ ptsToUninit valVecPtr 24 ∗
-    openatCap ∗ fsEntries .full (bug16WriteEntries entries dirBytes nameBytes valBytes) ∗
+    openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+    fsTreeOwn .full (bug16WriteTree tree dirBytes nameBytes valBytes) ∗
     m.Heap (physAvail - BUG16_DIR_PUT_PHYS) (slotsAvail - BUG16_DIR_PUT_SLOTS)
 
 #derive_abi_frames bug16DirPutStringEmptySpec
@@ -263,8 +272,8 @@ private theorem bug16_put_append_ret_at_120 {onExit : ProcessOutcome → Prop} {
 theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
     (dirPtr pathPtr keyStringPtr valVecPtr : BitVec 64) (dqDir : Dfrac)
-    (entries : Arm64.FsPath → Option Arm64.FsEntry)
-    (dirBytes nameBytes valBytes : List (BitVec 8)) (physAvail slotsAvail : Nat)
+    (tree : FsTree)
+    (dirBytes nameBytes valBytes outBs errBs : List (BitVec 8)) (physAvail slotsAvail : Nat)
     (hcode : ctx ⊢ CodeAtomLoaded bug16DirPutStringAtom pl)
     (hven4c : pl.veneerAt bug16DirPutStringAtom.id 0x4c = none)
     (hven60 : pl.veneerAt bug16DirPutStringAtom.id 0x60 = none)
@@ -275,7 +284,7 @@ theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : L
         (dirPath4096Spec m sretPtr pathPtr namePtr dqDir .full dirBytes nameBytes pa sa))
     (hwrite : ∀ pPtr bPtr,
       AbiCallOk onExit (pl.symAddr writeFileSym) ctx
-        (writeFileOkSpec pPtr bPtr .full .full entries (pathBytes dirBytes nameBytes) valBytes))
+        (writeFileOkSpec pPtr bPtr .full .full tree (pathBytes dirBytes nameBytes) valBytes outBs errBs))
     (hfree : ∀ ptr req pa sa,
       AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx
         (freeBlockNoRefundSpec m.Heap m.Block ptr req pa sa m.freeStackNeed))
@@ -284,7 +293,7 @@ theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : L
         (rawVecGrowOneFreshSpec m.Heap m.Block selfPtr oldPtr 48 pa sa m.mallocStackNeed)) :
     AbiCallOk onExit (pl.atomAddr bug16DirPutStringAtom.id) ctx
       (bug16DirPutStringEmptySpec m dirPtr pathPtr keyStringPtr valVecPtr dqDir
-        entries dirBytes nameBytes valBytes physAvail slotsAvail) := by
+        tree dirBytes nameBytes valBytes outBs errBs physAvail slotsAvail) := by
   let maxSt := Nat.max 64 (Nat.max m.mallocStackNeed (Nat.max m.reallocStackNeed m.freeStackNeed))
   let remStack := 4304 + maxSt
   have hst_eq : bug16DirPutStackNeed m = 128 + remStack := by
@@ -300,7 +309,7 @@ theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : L
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [bug16DirPutStringEmptySpec]
   refine reaches_pure_4th fun ⟨hx0, hx1, hx2, hpathBnd, hwp, hphys, hslots⟩ => ?_
   subst hx0 hx1 hx2
-  rcases hwp with ⟨hdirNe, hlt4096, hnoNul, hvalMax, hvalidPath, hnotDir, hanc⟩
+  rcases hwp with ⟨hdirNe, hlt4096, hnoNul, hvalMax, hvalidPath, hreg, hres, hmode, hino⟩
   rw [hst_eq]
   sep_rw [Entails.of_eq (by unfold DirOwn; rfl :
     DirOwn m.Block rb0.x0 pathPtr dirBytes.length .full [] = _)]
@@ -334,7 +343,16 @@ theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : L
     Entails.of_eq (ptsToU64_pair_eq (rb0.x2 + 8#64) valBuf (BitVec.ofNat 64 valBytes.length))]
   sym_steps to 0x60
   have hfp_len : (pathBytes dirBytes nameBytes).length < 4096 := by rw [pathBytes_length]; exact hlt4096
+  have hfdc_split : fdCredit (FsState.maxOpenFds - 3) =
+      (fdCredit 1 ∗ fdCredit (FsState.maxOpenFds - 4)) := by
+    conv => lhs; rw [show FsState.maxOpenFds - 3 = 1 + (FsState.maxOpenFds - 4) by decide]
+    exact fdCredit_add 1 (FsState.maxOpenFds - 4)
+  unfold openatCap
+  sep_rw [Entails.of_eq hfdc_split.symm]
   sym_call (hwrite pBuf valBuf)
+  sep_rw [Entails.of_eq hfdc_split]
+  have hopenat_fold : (fdCredit 1 ∗ stdioOpenTok) = openatCap := rfl
+  sep_rw [Entails.of_eq hopenat_fold]
   have hcs2 : CsAboveX27 rb0 _ :=
     csAboveX27_step ‹CalleeSavedPreserved _ _› (by dsimp only [CsAboveX27] at hcs1 ⊢; prove_dir_cs)
   revert hcs2; clear hcs1 ‹CalleeSavedPreserved _ _›; intro hcs2
@@ -365,7 +383,8 @@ theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : L
   rw [show (rb0.x0 + 8#64) + 8#64 = rb0.x0 + 16#64 by clear * -; bv_omega]
   let putFrame : SepProp :=
     ptsTo pathPtr dqDir dirBytes ∗ ptsToUninit rb0.x1 24 ∗ openatCap ∗
-    fsEntries .full (bug16WriteEntries entries dirBytes nameBytes valBytes) ∗
+    fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+    fsTreeOwn .full (bug16WriteTree tree dirBytes nameBytes valBytes) ∗
     m.Heap (physAvail - BUG16_DIR_PUT_PHYS) (slotsAvail - BUG16_DIR_PUT_SLOTS)
   have hfin_120 : ∀ (rb120 : MachineRegs) (nBuf : BitVec 64) (nCap : Nat),
       1 ≤ nCap → 48 * nCap < 2 ^ 63 → nBuf ≠ 0#64 → nBuf.toNat % 8 = 0 →
@@ -393,7 +412,8 @@ theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : L
           ptsTo pathPtr dqDir dirBytes ∗
           DirOwn m.Block rb0.x0 pathPtr dirBytes.length .full [(nameBytes, valBytes)] ∗
           ptsToUninit rb0.x1 24 ∗ ptsToUninit rb0.x2 24 ∗ openatCap ∗
-          fsEntries .full (bug16WriteEntries entries dirBytes nameBytes valBytes) ∗
+          fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+          fsTreeOwn .full (bug16WriteTree tree dirBytes nameBytes valBytes) ∗
           m.Heap (physAvail - BUG16_DIR_PUT_PHYS) (slotsAvail - BUG16_DIR_PUT_SLOTS)) :=
     fun rb120 nBuf nCap h1 h2 h3 h4 h5 hr1 hr2 hr3 hr4 hr5 hr6 hr7 hr8 hcs =>
       Reaches.mono_pre (by dsimp +zetaDelta only [spFrame, putFrame]; sep_perm)
@@ -419,7 +439,7 @@ theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : L
       change slotsAvail - PATH_SLOTS - mallocSlotsCost 192 = _; dsimp only [BUG16_DIR_PUT_SLOTS]; omega
     rw [hp_eq, hs_eq]
     exact Reaches.mono_pre
-      (by dsimp +zetaDelta only [spFrame, putFrame, bug16WriteEntries]
+      (by dsimp +zetaDelta only [spFrame, putFrame, bug16WriteTree]
           simp only [BitVec.add_assoc, BitVec.reduceAdd, Nat.add_sub_cancel_left]; sep_perm)
       (hfin_120 rb120 newBuf 4 (by decide) (by decide) hnewNe (by omega) (by omega)
         rfl rfl rfl rfl rfl rfl rfl rfl (by dsimp +zetaDelta only [rb120]; prove_dir_cs))
@@ -434,7 +454,7 @@ theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : L
       (by dsimp only [BUG16_DIR_PUT_PHYS]; omega)
       (by dsimp only [BUG16_DIR_PUT_SLOTS]; omega)]
     exact Reaches.mono_pre
-      (by dsimp +zetaDelta only [spFrame, putFrame, bug16WriteEntries]
+      (by dsimp +zetaDelta only [spFrame, putFrame, bug16WriteTree]
           simp only [BitVec.add_assoc, BitVec.reduceAdd, Nat.add_sub_cancel_left]; sep_perm)
       (hfin_120 rb120 bufPtr cap (by omega) h48cap63 hbufNe hbufAl8 hbufBnd
         rfl rfl rfl rfl rfl rfl rfl rfl (by dsimp +zetaDelta only [rb120]; prove_dir_cs))
@@ -456,17 +476,17 @@ theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : L
     (sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
     (sessSerBounded : List (List (BitVec 8)) → Option ProtoSessionData → Prop)
     (sretPtr pinBoxPtr selfPtr pathPtr addrPtr recPtr : BitVec 64)
-    (dqDir dqAddr dqRec : Dfrac) (entries : Arm64.FsPath → Option Arm64.FsEntry)
+    (dqDir dqAddr dqRec : Dfrac) (tree : FsTree)
     (dirBytes nameBytes : List (BitVec 8)) (devId : BitVec 8)
     (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
-    (serBytes : List (BitVec 8)) (physAvail slotsAvail codecPhys codecSlots : Nat) : AbiSpec where
+    (serBytes outBs errBs : List (BitVec 8)) (physAvail slotsAvail codecPhys codecSlots : Nat) : AbiSpec where
   stackNeed := bug16StoreSessionStackNeed m
   pre := fun rb =>
     let addrTxt := addressTextBytes nameBytes devId
     ⌜rb.x8 = sretPtr ∧ rb.x0 = pinBoxPtr ∧ sretPtr.toNat + 48 ≤ 2 ^ 64 ∧
       pathPtr.toNat + dirBytes.length ≤ 2 ^ 64 ∧ nameBytes.length ≤ 8180 ∧
       sessSerBounded prev curr ∧ sessEnc prev curr = some serBytes ∧
-      Bug16WritePre entries dirBytes addrTxt serBytes ∧
+      Bug16WritePre tree dirBytes addrTxt serBytes ∧
       bug16StoreSessionPhys codecPhys ≤ physAvail ∧
       bug16StoreSessionSlots codecSlots ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗ ptsTo pathPtr dqDir dirBytes ∗
@@ -474,7 +494,8 @@ theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : L
     DirOwn m.Block selfPtr pathPtr dirBytes.length .full [] ∗
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
     SessionRecordRawOwn m.Block recPtr dqRec prev curr ∗
-    openatCap ∗ fsEntries .full entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+    fsTreeOwn .full tree ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     let addrTxt := addressTextBytes nameBytes devId
     ptsTo pathPtr dqDir dirBytes ∗ PollReadyUnitResultOwn m.Block sretPtr true ∗
@@ -482,7 +503,8 @@ theorem bug16_dir_put_string_empty_ok {onExit : ProcessOutcome → Prop} {pl : L
     BoxedFuture32Ptr3Own m.Block pinBoxPtr selfPtr addrPtr recPtr 1#8 ∗
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
     SessionRecordRawOwn m.Block recPtr dqRec prev curr ∗
-    openatCap ∗ fsEntries .full (bug16WriteEntries entries dirBytes addrTxt serBytes) ∗
+    openatCap ∗ fdCredit (FsState.maxOpenFds - 4) ∗ stdoutStream outBs ∗ stderrStream errBs ∗
+    fsTreeOwn .full (bug16WriteTree tree dirBytes addrTxt serBytes) ∗
     m.Heap (physAvail - bug16StoreSessionPhys codecPhys)
       (slotsAvail - bug16StoreSessionSlots codecSlots)
 
@@ -521,10 +543,10 @@ theorem bug16_store_session_poll_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     {sessSerBounded : List (List (BitVec 8)) → Option ProtoSessionData → Prop}
     {codecPhys codecSlots : Nat}
     (sretPtr pinBoxPtr selfPtr pathPtr addrPtr recPtr : BitVec 64)
-    (dqDir dqAddr dqRec : Dfrac) (entries : Arm64.FsPath → Option Arm64.FsEntry)
+    (dqDir dqAddr dqRec : Dfrac) (tree : FsTree)
     (dirBytes nameBytes : List (BitVec 8)) (devId : BitVec 8)
     (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
-    (serBytes : List (BitVec 8)) (physAvail slotsAvail : Nat)
+    (serBytes outBs errBs : List (BitVec 8)) (physAvail slotsAvail : Nat)
     (hcode : ctx ⊢ CodeAtomLoaded bug16StoreSessionPollAtom pl)
     (hven2c : pl.veneerAt bug16StoreSessionPollAtom.id 0x2c = none)
     (hven38 : pl.veneerAt bug16StoreSessionPollAtom.id 0x38 = none)
@@ -539,10 +561,10 @@ theorem bug16_store_session_poll_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     (hput : ∀ kPtr vPtr pa sa,
       AbiCallOk onExit (pl.atomAddr bug16DirPutStringAtom.id) ctx
         (bug16DirPutStringEmptySpec m selfPtr pathPtr kPtr vPtr dqDir
-          entries dirBytes (addressTextBytes nameBytes devId) serBytes pa sa)) :
+          tree dirBytes (addressTextBytes nameBytes devId) serBytes outBs errBs pa sa)) :
     AbiCallOk onExit (pl.atomAddr bug16StoreSessionPollAtom.id) ctx
       (bug16StoreSessionPollSpec m sessEnc sessSerBounded sretPtr pinBoxPtr selfPtr pathPtr
-        addrPtr recPtr dqDir dqAddr dqRec entries dirBytes nameBytes devId prev curr serBytes
+        addrPtr recPtr dqDir dqAddr dqRec tree dirBytes nameBytes devId prev curr serBytes outBs errBs
         physAvail slotsAvail codecPhys codecSlots) := by
   have hst_put : bug16DirPutStackNeed m ≤
       32976 + Nat.max 64 (m.mallocStackNeed.max (m.reallocStackNeed.max m.freeStackNeed)) - 208 := by
@@ -577,7 +599,7 @@ theorem bug16_store_session_poll_ok {onExit : ProcessOutcome → Prop} {pl : Lin
   sep_rw [b16_vecU8_close_q m.Block (rb.sp - 208#64 + 32#64)
     ⟨add_off_bnd hspF_bnd (by decide), hleS, h63S, hneS, hbufS⟩]
   have hput_pre : pathPtr.toNat + dirBytes.length ≤ 2 ^ 64 ∧
-      Bug16WritePre entries dirBytes (addressTextBytes nameBytes devId) serBytes ∧
+      Bug16WritePre tree dirBytes (addressTextBytes nameBytes devId) serBytes ∧
       BUG16_DIR_PUT_PHYS ≤ p2 ∧ BUG16_DIR_PUT_SLOTS ≤ s2 :=
     ⟨hpathBnd, hwp, by dsimp only [p2, p1, bug16StoreSessionPhys] at hphys ⊢; omega,
       by dsimp only [s2, s1, bug16StoreSessionSlots] at hslots ⊢; omega⟩

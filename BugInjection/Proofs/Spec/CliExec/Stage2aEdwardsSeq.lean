@@ -10,10 +10,10 @@ limitations under the License.
 module
 
 public import Arm64
-public import ProofLib.Logic.Core
-public import ProofLib.Logic.Hoare
-public import ProofLib.Logic.ABI
-public import ProofLib.Object.StaticTypes
+public import ProofLib.Arm64.Logic.Core
+public import ProofLib.Arm64.Logic.Hoare
+public import ProofLib.Arm64.Logic.ABI
+public import ProofLib.Arm64.Object.StaticTypes
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Edwards -- proof-setup: allow-public-import

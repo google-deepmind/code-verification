@@ -77,7 +77,7 @@ theorem bhMkPrefixExact_true_eq_bhMkPrefixHyb_succ (k : ℕ) :
     bhMkPrefixExact k true = bhMkPrefixHyb (k + 1) := by
   funext len kr1 kr2; unfold bhMkPrefixExact bhMkPrefixHyb
   rw [show (if len == k then true else decide (len < k)) = decide (len < k + 1) by
-    by_cases h1 : len = k <;> (simp [h1]; try omega)]; rfl
+    by_cases h1 : len = k <;> simp [h1, Nat.lt_succ_iff, Nat.le_iff_lt_or_eq]]; rfl
 
 theorem bhMkPrefixExact_false_eq_bhMkPrefixHyb (k : ℕ) :
     bhMkPrefixExact k false = bhMkPrefixHyb k := by
@@ -443,7 +443,7 @@ abbrev BHKioDrvM (S : SignalPqxdh.Setup) (ℓ : ℕ) (M : Type → Type) := Stat
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (kio : (q : SignalPqxdh.KeyIndQuery S) → M SignalPqxdh.KeyIndResponse)
     (mkKB : ModelDriverKeyBitGen) :
-    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (BHKioDrvM S ℓ M) := fun q =>
+    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (BHKioDrvM S ℓ M) := QueryImpl.mk fun q =>
   match q with
   | .inl n => liftM (query (spec := unifSpec) n : ProbComp (Fin (n + 1)))
   | .inr (.inl (.inl kq)) => bhKioKeyInd P kio kq
@@ -455,7 +455,7 @@ abbrev BHKioDrvM (S : SignalPqxdh.Setup) (ℓ : ℕ) (M : Type → Type) := Stat
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (kio : (q : SignalPqxdh.KeyIndQuery S) → M SignalPqxdh.KeyIndResponse)
     (mkP : BHDrvPrefixKeyBitGen) :
-    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (BHKioDrvM S ℓ M) := fun q =>
+    QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) (BHKioDrvM S ℓ M) := QueryImpl.mk fun q =>
   StateT.mk fun σ => (bhKioImplGen P C K qep decT encT kio (mkP σ.insts.length) q).run σ
 
 @[simp] theorem bhKioImplPrefix_run_eq_gen {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]

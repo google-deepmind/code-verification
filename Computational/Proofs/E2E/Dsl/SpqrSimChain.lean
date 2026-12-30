@@ -32,37 +32,41 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.E2E.Dsl.SpqrSimChain
 
-open List Option Prod Sum BitVec OracleSpec OracleComp
-open ReductionDsl (Ty Ops Var Expr Comp Iface Env bits)
-open CryptoGames.HMAC (keyToBytes32)
+open Computational.Proofs.E2E.Dsl.ClampsLossless (bRecvClosed_encodeRaw_take64000
+  bSendClosed_encodeRaw_take64000 spqrChainNextKeyEval_take32_lossless spqrChainNextKeyRaw
+  spqrChain_roundtrip spqrSplitJoin_topStateTight spqrVn_roundtrip
+  v1State_encodeRaw_take64000_of_bOkTight)
+open Computational.Proofs.E2E.Dsl.TablesHonest (cost_e2ePureOp e2eCryptoOp e2ePureOp
+  eval_e2ePureOp)
 open CryptoGames.HKDF (bytesToKey32)
-open CryptoGames.LibsignalSession (Crypto ShaCompress PublicKey)
+open CryptoGames.HMAC (toBEBytes)
+open CryptoGames.LibsignalSession (Crypto PublicKey ShaCompress)
 open CryptoVerification.E2E (Bytes keyToBytes32_bytesToKey32)
-open CryptoVerification.E2E.Costed (B U8 U32 U64 BV256 BV512 E2EPureOp E2ECryptoOp
-  e2eSig e2ePureOps e2eCryptoOps e2eOps spqrParamsT spqrVnT spqrPrevEntryT spqrDirT
-  spqrEpochLinkT spqrChainT spqrStatePartsT splitSpqrPrev spqrParamsToV spqrVnToV spqrVnOfV
-  spqrDirToV spqrDirOfV spqrChainToV spqrChainOfV spqrSplitEval spqrJoinEval spqrMsgPayloadSuffix
-  spqrBraidSendEval spqrBraidRecvEval spqrNegotiateInitEval spqrChainFromVnEval
-  spqrChainAddEpochEval spqrChainNextKeyEval)
-open Computational.Proofs.E2E.Dsl.TablesHonest (e2ePureOp e2eCryptoOp
-  eval_e2ePureOp cost_e2ePureOp eval_e2eCryptoOp cost_e2eCryptoOp)
-open Computational.Proofs.E2E.Dsl.ClampsLossless (spqrVn_roundtrip spqrChain_roundtrip
-  spqrSplitJoin_topStateTight v1State_encodeRaw_take64000_of_bOkTight
-  bSendClosed_encodeRaw_take64000 bRecvClosed_encodeRaw_take64000
-  spqrChainNextKeyEval_take32_lossless spqrChainNextKeyRaw)
-open CryptoVerification.LibsignalSpqrV1 (MlKem Direction Version ChainParamsPB EpochDirectionPB
-  ChainEpochPB ChainPB VersionNegotiationPB V1State Chain ChainEpoch ChainEpochDirection
-  EpochSecret States Message spqrPolyApi spqrAuthApi spqrDeps spqrHkdfWith coinBytes
-  pbToPqRatchetState hkdfToVecUnchecked hkdfToSliceUnchecked chainFromVersionNegotiation chainFrom
-  SpqrApiResult ChainResult)
-open CryptoVerification.SpqrV1Sync.InSync (St)
+open CryptoVerification.E2E.Costed (B BV256 BV512 E2EPureOp U32 U64 U8 e2eOps e2eSig
+  splitSpqrPrev spqrBraidRecvEval spqrBraidSendEval spqrChainAddEpochEval spqrChainFromVnEval
+  spqrChainNextKeyEval spqrChainOfV spqrChainT spqrChainToV spqrDirToV spqrEpochLinkT spqrJoinEval
+  spqrMsgPayloadSuffix spqrNegotiateInitEval spqrParamsToV spqrSplitEval spqrVnOfV spqrVnT
+  spqrVnToV)
+open CryptoVerification.LibsignalSpqrV1 (Chain ChainEpoch ChainEpochDirection ChainPB ChainResult
+  Direction EPOCHS_TO_KEEP_PRIOR_TO_SEND_EPOCH EpochSecret Message MlKem States StatesPanic
+  StatesResult V1Recv V1Send V1State VersionNegotiationPB chainNextInfo coinBytes
+  hkdfToSliceUnchecked hkdfToVecUnchecked pbToPqRatchetState spqrHkdfWith spqrPolyApi)
+open CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.HeaderReceived (send_ct1_chunk)
+open CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.EkSentCt1Received (recv_ct2_chunk)
+open CryptoVerification.LibsignalSpqrV1.Proto (encodeKey encodeMessage encodeOptMessage
+  encodeState spqrDecodeState)
+open CryptoVerification.LibsignalSpqrV1.Unchunked.SendCt.HeaderReceived (send_ct1)
+open CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSentCt1Received (recv_ct2)
 open CryptoVerification.SpqrV1Sync.ChainSync (ChainOk)
-open CryptoVerification.SpqrV1Sync.TopSync (topPb topBytes vnOf SendPrevNil)
-open CryptoVerification.SpqrV1Sync.SendTotal (BOkTight RecvSmallTight TopWitness TopStateTight
-  TopStateTightW topStateTightW_length_le)
-open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (length_seedAt length_nextAt chain_fromPb_intoPb)
-open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec (spqrDecodeState_encodeState decode_v1State)
-open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (st_bCodec chainCur_le_phiB)
+open CryptoVerification.SpqrV1Sync.InSync (St)
+open CryptoVerification.SpqrV1Sync.SendTotal (BOkTight RecvSmallTight TopStateTightW TopWitness
+  topStateTightW_length_le)
+open CryptoVerification.SpqrV1Sync.TopSync (SendPrevNil topBytes topPb vnOf)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (chain_fromPb_intoPb length_nextAt
+  length_seedAt)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec (decode_v1State spqrDecodeState_encodeState)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (chainCur_le_phiB st_bCodec)
+open ReductionDsl (Comp Env Expr Iface Ops Ty bits)
 
 /-! ## SPQR primitive wrappers -/
 
@@ -236,18 +240,11 @@ theorem topBytes_ne_nil (F : ShaCompress) (K : MlKem) (st : St F)
     topBytes F K st vn? ch? ≠ [] := by
   intro hnil
   have hlen : 0 < (topBytes F K st vn? ch?).length := by
-    have heq : topBytes F K st vn? ch? =
-        CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
-          VersionNegotiationPB.encodeRaw 1#32 vn? ++
-        CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
-          ChainPB.encodeRaw 2#32 (ch?.map Chain.intoPb) ++
-        CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage
-          V1State.encodeRaw 3#32 st.into_pb := rfl
-    rw [heq]
-    have hk : CryptoVerification.LibsignalSpqrV1.Proto.encodeKey 3#32 .lengthDelimited =
-        [0x1a#8] := rfl
-    simp only [CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage, hk, List.length_append,
-      List.length_singleton]
+    have hk : encodeKey 3#32 .lengthDelimited = [0x1a#8] := rfl
+    change 0 < (encodeOptMessage VersionNegotiationPB.encodeRaw 1#32 vn? ++
+      encodeOptMessage ChainPB.encodeRaw 2#32 (ch?.map Chain.intoPb) ++
+      encodeMessage V1State.encodeRaw 3#32 st.into_pb).length
+    simp only [encodeMessage, hk, List.length_append, List.length_singleton]
     omega
   rw [hnil] at hlen
   exact Nat.lt_irrefl 0 hlen
@@ -259,15 +256,10 @@ theorem spqrSplitEval_topStateTightW {ℓ : ℕ} (F : ShaCompress) (K : MlKem)
         (w.vn?.map (spqrVnToV (ℓ := ℓ)),
          (w.ch?.map Chain.intoPb).map (spqrChainToV (ℓ := ℓ)))) := by
   have hlen : bytes.length ≤ 286196 := topStateTightW_length_le F K hw
-  have hlt64 : bytes.length < 2 ^ 64 := by omega
-  have henc : bytes =
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeState
-        (pbToPqRatchetState (topPb w.st w.vn? w.ch?)) := hw.htop.hbytes
-  have hdec :
-      CryptoVerification.LibsignalSpqrV1.Proto.spqrDecodeState bytes =
-        .ok (pbToPqRatchetState (topPb w.st w.vn? w.ch?)) := by
+  have henc : bytes = encodeState (pbToPqRatchetState (topPb w.st w.vn? w.ch?)) := hw.htop.hbytes
+  have hdec : spqrDecodeState bytes = .ok (pbToPqRatchetState (topPb w.st w.vn? w.ch?)) := by
     rw [henc]
-    exact spqrDecodeState_encodeState _ (henc ▸ hlt64)
+    exact spqrDecodeState_encodeState _ (henc ▸ by omega)
   unfold spqrSplitEval
   rw [hdec]
   dsimp only [pbToPqRatchetState, topPb, Option.map]
@@ -282,6 +274,29 @@ theorem spqrJoinEval_topStateTightW {ℓ : ℕ} (F : ShaCompress) (K : MlKem)
   obtain ⟨-, hrt⟩ := spqrSplitJoin_topStateTight (ℓ := ℓ) F K ⟨w, hw⟩
   rw [spqrSplitEval_topStateTightW (ℓ := ℓ) F K hw, Option.map_some, Option.some.injEq] at hrt
   exact hrt
+
+theorem chainOk_send_next_le_64 (F : ShaCompress)
+    (authKey : Bytes) (dir : Direction) (secret : ℕ → Bytes) (sendCtr : ℕ → ℕ)
+    (recvSet : ℕ → Finset ℕ) (ch : Chain)
+    (hok : ChainOk F authKey dir secret sendCtr recvSet ch) :
+    ∀ l ∈ ch.links, l.send.next.length ≤ 64 := by
+  intro l hl_mem
+  obtain ⟨i, hi_lt, hl_get⟩ := List.mem_iff_getElem.mp hl_mem
+  have hl_opt : ch.links[i]? = some l := by
+    simp [hi_lt, hl_get]
+  let e := ch.sendEpoch.toNat - 1 + i
+  have hlen := hok.hlen
+  have hsend_le := hok.hsend_le
+  by_cases hold : i = 0 ∧ 1 ≤ ch.sendEpoch.toNat
+  · rcases hold with ⟨rfl, hpos⟩
+    rw [hok.hsendOld l hpos hl_opt]
+    decide
+  · obtain ⟨l', hl', hsok⟩ := hok.hsendDir e (by omega) (by omega)
+    rw [Nat.add_sub_cancel_left, hl_opt] at hl'
+    injection hl' with hl'_eq
+    subst hl'_eq
+    rw [hsok.hnext, length_nextAt F _ (length_seedAt F authKey secret dir e)]
+    decide
 
 theorem spqrChain_roundtrip_chainOk {ℓ : ℕ} (F : ShaCompress)
     (authKey : Bytes) (dir : Direction) (secret : ℕ → Bytes) (sendCtr : ℕ → ℕ)
@@ -298,69 +313,30 @@ theorem spqrChain_roundtrip_chainOk {ℓ : ℕ} (F : ShaCompress)
     dsimp only [Chain.intoPb] at hlk_mem
     rcases List.mem_map.mp hlk_mem with ⟨l, hl_mem, rfl⟩
     obtain ⟨i, hi_lt, hl_get⟩ := List.mem_iff_getElem.mp hl_mem
-    have hl_opt : ch.links[i]? = some l := by simp [hi_lt, hl_get]
+    have hl_opt : ch.links[i]? = some l := by
+      simp [hi_lt, hl_get]
     let e := ch.sendEpoch.toNat - 1 + i
     have hlen := hok.hlen
     have hsend_le := hok.hsend_le
-    have he_lo : ch.sendEpoch.toNat - 1 ≤ e := Nat.le_add_right _ _
-    have he_hi : e ≤ ch.currentEpoch.toNat := by omega
-    have he_idx : e - (ch.sendEpoch.toNat - 1) = i := Nat.add_sub_cancel_left _ _
     refine ⟨?_, ?_⟩
     · intro s hs
       simp only [Option.mem_def, Option.some.injEq] at hs
       subst hs
+      refine ⟨chainOk_send_next_le_64 F authKey dir secret sendCtr recvSet ch hok l hl_mem, ?_⟩
       dsimp only [ChainEpochDirection.intoPb]
-      refine ⟨?_, ?_⟩
-      · by_cases hold : i = 0 ∧ 1 ≤ ch.sendEpoch.toNat
-        · rcases hold with ⟨rfl, hpos⟩
-          rw [hok.hsendOld l hpos hl_opt]
-          decide
-        · have hse : ch.sendEpoch.toNat ≤ e := by omega
-          obtain ⟨l', hl', hsok⟩ := hok.hsendDir e hse he_hi
-          rw [he_idx, hl_opt] at hl'
-          injection hl' with hl'_eq
-          subst hl'_eq
-          rw [hsok.hnext, length_nextAt F _ (length_seedAt F authKey secret dir e)]
-          decide
-      · rw [hsp l hl_mem]
-        decide
+      rw [hsp l hl_mem]
+      decide
     · intro r hr
       simp only [Option.mem_def, Option.some.injEq] at hr
       subst hr
+      obtain ⟨l', hl', hrok⟩ := hok.hrecvDir e (Nat.le_add_right _ _) (by omega)
+      rw [Nat.add_sub_cancel_left, hl_opt] at hl'
+      injection hl' with hl'_eq
+      subst hl'_eq
+      refine ⟨?_, Nat.le_trans (hsmall l hl_mem) (by decide)⟩
       dsimp only [ChainEpochDirection.intoPb]
-      refine ⟨?_, ?_⟩
-      · obtain ⟨l', hl', hrok⟩ := hok.hrecvDir e he_lo he_hi
-        rw [he_idx, hl_opt] at hl'
-        injection hl' with hl'_eq
-        subst hl'_eq
-        rw [hrok.hnext, length_nextAt F _ (length_seedAt F authKey secret dir.switch e)]
-        decide
-      · exact Nat.le_trans (hsmall l hl_mem) (by decide)
-
-theorem chainOk_send_next_le_64 (F : ShaCompress)
-    (authKey : Bytes) (dir : Direction) (secret : ℕ → Bytes) (sendCtr : ℕ → ℕ)
-    (recvSet : ℕ → Finset ℕ) (ch : Chain)
-    (hok : ChainOk F authKey dir secret sendCtr recvSet ch) :
-    ∀ l ∈ ch.links, l.send.next.length ≤ 64 := by
-  intro l hl_mem
-  obtain ⟨i, hi_lt, hl_get⟩ := List.mem_iff_getElem.mp hl_mem
-  have hl_opt : ch.links[i]? = some l := by simp [hi_lt, hl_get]
-  let e := ch.sendEpoch.toNat - 1 + i
-  have hlen := hok.hlen
-  have hsend_le := hok.hsend_le
-  have he_hi : e ≤ ch.currentEpoch.toNat := by omega
-  have he_idx : e - (ch.sendEpoch.toNat - 1) = i := Nat.add_sub_cancel_left _ _
-  by_cases hold : i = 0 ∧ 1 ≤ ch.sendEpoch.toNat
-  · rcases hold with ⟨rfl, hpos⟩
-    rw [hok.hsendOld l hpos hl_opt]
-    decide
-  · have hse : ch.sendEpoch.toNat ≤ e := by omega
-    obtain ⟨l', hl', hsok⟩ := hok.hsendDir e hse he_hi
-    rw [he_idx, hl_opt] at hl'
-    injection hl' with hl'_eq
-    subst hl'_eq
-    rw [hsok.hnext, length_nextAt F _ (length_seedAt F authKey secret dir e)]
-    decide
+      rw [hrok.hnext, length_nextAt F _ (length_seedAt F authKey secret dir.switch e)]
+      decide
 
 theorem topStateTightW_links_le_three (F : ShaCompress) (K : MlKem)
     {bytes : Bytes} {w : TopWitness F} (hw : TopStateTightW F K bytes w) :
@@ -372,197 +348,96 @@ theorem topStateTightW_links_le_three (F : ShaCompress) (K : MlKem)
   have hphi := hw.hphi
   omega
 
-private theorem except_bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
-    (h : (x >>= f) = .ok b) : ∃ a, x = .ok a ∧ f a = .ok b := by
-  cases x <;> simp_all [bind, Except.bind]
+/-- Unpacks an `Except` bind equality `(x >>= f) = .ok b` into an existential witness. -/
+theorem except_bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β} :
+    (x >>= f) = .ok b ↔ ∃ a, x = .ok a ∧ f a = .ok b := by
+  cases x with
+  | error _ =>
+    simp [bind, Except.bind]
+  | ok a =>
+    simp [bind, Except.bind]
 
-private theorem statesOfPanic_ok {α : Type}
-    {x : Except CryptoVerification.LibsignalSpqrV1.StatesPanic α} {a : α}
-    (h : CryptoVerification.LibsignalSpqrV1.StatesResult.ofPanic x = .ok a) : x = .ok a := by
-  cases x <;> simp_all [CryptoVerification.LibsignalSpqrV1.StatesResult.ofPanic]
-
-private theorem hkdfToVec32_spqrAuthApi (F : ShaCompress) (salt ikm info : Bytes) :
-    (spqrAuthApi F).hkdf_to_vec salt ikm info 32 =
-      .ok (hkdfToVecUnchecked F salt ikm info 32) := rfl
+private theorem statesOfPanic_eq_ok {α : Type}
+    {x : Except StatesPanic α} {a : α} :
+    StatesResult.ofPanic x = .ok a ↔ x = .ok a := by
+  cases x with
+  | error _ =>
+    simp [StatesResult.ofPanic]
+  | ok _ =>
+    simp [StatesResult.ofPanic]
 
 theorem states_send_secret_len (F : ShaCompress) (K : MlKem) {st st' : St F}
     {tape tape' : Bytes} {m : Message spqrPolyApi} {es : EpochSecret}
     (h : st.send K tape = .ok ({ msg := m, key := some es, state := st' }, tape')) :
     es.secret.length = 32 := by
   cases st with
-  | keysUnsampled _ =>
-    simp only [States.send] at h; obtain ⟨_, _, hret⟩ := except_bind_ok h; cases hret
-  | keysSampled _ =>
-    simp only [States.send] at h; obtain ⟨_, _, hret⟩ := except_bind_ok h; cases hret
-  | headerSent _ =>
-    simp only [States.send] at h; obtain ⟨_, _, hret⟩ := except_bind_ok h; cases hret
-  | ct1Received _ =>
-    simp only [States.send] at h; obtain ⟨_, _, hret⟩ := except_bind_ok h; cases hret
-  | ekSentCt1Received _ =>
-    simp only [States.send] at h; cases h
-  | noHeaderReceived _ =>
-    simp only [States.send] at h; cases h
   | headerReceived state =>
-    simp only [States.send] at h
-    obtain ⟨⟨state', chunk, es0, tape1⟩, hp, hret⟩ := except_bind_ok h
-    cases hret
-    have hs := statesOfPanic_ok hp
-    unfold CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.HeaderReceived.send_ct1_chunk at hs
-    obtain ⟨⟨uc, ct1, es1, tape2⟩, huc, hs2⟩ := except_bind_ok hs
-    obtain ⟨_, _, hs3⟩ := except_bind_ok hs2
-    obtain ⟨_, _, hs4⟩ := except_bind_ok hs3
-    cases hs4
-    unfold CryptoVerification.LibsignalSpqrV1.Unchunked.SendCt.HeaderReceived.send_ct1 at huc
-    obtain ⟨_, _, huc2⟩ := except_bind_ok huc
-    obtain ⟨sec1, hsec1, huc3⟩ := except_bind_ok huc2
-    obtain ⟨_, _, huc4⟩ := except_bind_ok huc3
-    cases huc4
-    rw [hkdfToVec32_spqrAuthApi] at hsec1
+    simp only [States.send, except_bind_eq_ok, statesOfPanic_eq_ok, send_ct1_chunk, send_ct1,
+      Except.ok.injEq, Prod.mk.injEq, V1Send.mk.injEq, Option.some.injEq] at h
+    rcases h with ⟨⟨_, _, _, _⟩, ⟨⟨_, _, _, _⟩, ⟨_, _, _, hsec1, _, _, hucEq⟩, _, _, _, _, hchEq⟩,
+      ⟨_, rfl, _⟩, _⟩
+    cases hchEq
+    cases hucEq
+    change Except.ok (hkdfToVecUnchecked F _ _ _ 32) = Except.ok _ at hsec1
     cases hsec1
     simp [hkdfToVecUnchecked, hkdfToSliceUnchecked]
-  | ct1Sampled _ =>
-    simp only [States.send] at h; obtain ⟨_, _, hret⟩ := except_bind_ok h; cases hret
-  | ekReceivedCt1Sampled _ =>
-    simp only [States.send] at h; obtain ⟨_, _, hret⟩ := except_bind_ok h; cases hret
-  | ct1Acknowledged _ =>
-    simp only [States.send] at h; cases h
-  | ct2Sampled _ =>
-    simp only [States.send] at h; obtain ⟨_, _, hret⟩ := except_bind_ok h; cases hret
+  | _ =>
+    simp only [States.send, except_bind_eq_ok, Except.ok.injEq, Prod.mk.injEq, V1Send.mk.injEq,
+      reduceCtorEq, false_and, and_false, exists_false] at h
 
 theorem states_recv_secret_len (F : ShaCompress) (K : MlKem) {st st' : St F}
     {m : Message spqrPolyApi} {es : EpochSecret}
     (h : st.recv K m = .ok { key := some es, state := st' }) :
     es.secret.length = 32 := by
   cases st with
-  | keysUnsampled _ =>
-    simp only [States.recv] at h; split at h <;> cases h
-  | keysSampled _ =>
-    simp only [States.recv] at h
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · cases hp : m.payload <;> rw [hp] at h <;> try cases h
-        obtain ⟨_, _, hret⟩ := except_bind_ok h; cases hret
-  | headerSent _ =>
-    simp only [States.recv] at h
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · cases hp : m.payload <;> rw [hp] at h <;> try cases h
-        obtain ⟨res, _, hret⟩ := except_bind_ok h; cases res <;> cases hret
-  | ct1Received _ =>
-    simp only [States.recv] at h
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · cases hp : m.payload <;> rw [hp] at h <;> try cases h
-        obtain ⟨_, _, hret⟩ := except_bind_ok h; cases hret
   | ekSentCt1Received state =>
     simp only [States.recv] at h
-    split at h
+    split_ifs at h
     · cases h
-    · split at h
-      · cases h
-      · cases hp : m.payload with
-        | ct2 chunk =>
-          rw [hp] at h
-          obtain ⟨res, hres, hret⟩ := except_bind_ok h
-          cases res with
-          | stillReceiving _ => cases hret
-          | done p =>
-            rcases p with ⟨s1, sec⟩
-            cases hret
-            unfold CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.EkSentCt1Received.recv_ct2_chunk
-              at hres
-            split at hres
-            · cases hres
-            · obtain ⟨_, _, hres2⟩ := except_bind_ok hres
-              obtain ⟨dec?, _, hres3⟩ := except_bind_ok hres2
-              cases dec? with
-              | none => cases hres3
-              | some _ =>
-                dsimp only at hres3
-                split at hres3
-                · cases hres3
-                · obtain ⟨⟨uc', sec'⟩, huc, hres4⟩ := except_bind_ok hres3
-                  obtain ⟨_, _, hres5⟩ := except_bind_ok hres4
-                  cases hres5
-                  unfold CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSentCt1Received.recv_ct2
-                    at huc
-                  obtain ⟨_, _, huc2⟩ := except_bind_ok huc
-                  obtain ⟨ss1, hss1, huc3⟩ := except_bind_ok huc2
-                  obtain ⟨_, _, huc4⟩ := except_bind_ok huc3
-                  obtain ⟨vres, _, huc5⟩ := except_bind_ok huc4
-                  cases vres with
-                  | error _ => cases huc5
-                  | ok _ =>
-                    dsimp only at huc5
-                    split at huc5
-                    · cases huc5
-                    · cases huc5
-                      rw [hkdfToVec32_spqrAuthApi] at hss1
-                      cases hss1
-                      simp [hkdfToVecUnchecked, hkdfToSliceUnchecked]
-        | _ =>
-          rw [hp] at h
-          cases h
-  | noHeaderReceived _ =>
+    · cases hp : m.payload with
+      | ct2 chunk =>
+        rw [hp, except_bind_eq_ok] at h
+        rcases h with ⟨res, hres, hret⟩
+        cases res with
+        | stillReceiving _ => cases hret
+        | done p =>
+          cases hret
+          unfold recv_ct2_chunk at hres
+          split_ifs at hres
+          simp only [except_bind_eq_ok] at hres
+          rcases hres with ⟨_, _, _ | _, _, hres3⟩
+          · cases hres3
+          · dsimp only at hres3
+            split_ifs at hres3
+            simp only [except_bind_eq_ok, recv_ct2] at hres3
+            rcases hres3 with ⟨⟨_, _⟩, ⟨_, _, ss1, hss1, _, _, _ | _, _, huc5⟩, _, _, hres5⟩
+            · cases huc5
+            · cases hres5
+              dsimp only at huc5
+              split_ifs at huc5
+              cases huc5
+              change Except.ok (hkdfToVecUnchecked F _ _ _ 32) = Except.ok ss1 at hss1
+              cases hss1
+              simp [hkdfToVecUnchecked, hkdfToSliceUnchecked]
+      | _ =>
+        rw [hp] at h
+        cases h
+  | _ =>
     simp only [States.recv] at h
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · cases hp : m.payload <;> rw [hp] at h <;> try cases h
-        obtain ⟨res, _, hret⟩ := except_bind_ok h; cases res <;> cases hret
-  | headerReceived _ =>
-    simp only [States.recv] at h; split at h <;> cases h
-  | ct1Sampled _ =>
-    simp only [States.recv] at h
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · cases hp : m.payload <;> rw [hp] at h <;> dsimp only at h <;> try cases h
-        all_goals
-          obtain ⟨res, _, hret⟩ := except_bind_ok h
-          cases res <;> cases hret
-  | ekReceivedCt1Sampled _ =>
-    simp only [States.recv] at h
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · cases hp : m.payload with
-        | ct1Ack b =>
-          cases b <;> rw [hp] at h <;> simp only [↓reduceIte, Bool.false_eq_true] at h
-          · cases h
-          · obtain ⟨_, _, hret⟩ := except_bind_ok h; cases hret
-        | ekCt1Ack _ =>
-          rw [hp] at h; simp only [↓reduceIte] at h
-          obtain ⟨_, _, hret⟩ := except_bind_ok h; cases hret
-        | none | hdr _ | ek _ | ct1 _ | ct2 _ =>
-          rw [hp] at h; simp only [Bool.false_eq_true, ↓reduceIte] at h; cases h
-  | ct1Acknowledged _ =>
-    simp only [States.recv] at h
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · cases hp : m.payload <;> rw [hp] at h <;> dsimp only at h <;> try cases h
-        all_goals
-          obtain ⟨res, _, hret⟩ := except_bind_ok h
-          cases res <;> cases hret
-  | ct2Sampled _ =>
-    simp only [States.recv] at h
-    split at h
-    · split at h
-      · obtain ⟨_, _, hret⟩ := except_bind_ok h
-        cases hret
-      · cases h
-    · cases h
+    split_ifs at h
+    all_goals
+      first
+      | cases h
+      | simp only [except_bind_eq_ok, Except.ok.injEq, V1Recv.mk.injEq, reduceCtorEq,
+          false_and, and_false, exists_false] at h
+      | (cases hp : m.payload
+         all_goals
+           rw [hp] at h
+           simp only [except_bind_eq_ok, Except.ok.injEq, V1Recv.mk.injEq, reduceCtorEq,
+             false_and, and_false, exists_false] at h
+         all_goals
+           rcases h with ⟨res, _, hret⟩
+           cases res <;> cases hret)
 
 theorem decode_v1State_of_bOkTight (F : ShaCompress) (K : MlKem) (st : St F)
     (hbok : BOkTight st) :
@@ -628,69 +503,57 @@ theorem spqrBraidRecvEval_of_bOkTight {ℓ : ℕ} (F : ShaCompress) (K : MlKem)
 
 /-! ## Bounded list combinators -/
 
-private theorem foldr_drop_aux {α : Type} (n : ℕ) :
-    ∀ (ys : List α) (off : ℕ),
-      ys.foldr (fun y (p : ℕ × List α) =>
-        (p.1 - 1, if n ≤ p.1 - 1 then y :: p.2 else p.2)) (off + ys.length, []) =
-        (off, ys.drop (n - off))
-  | [], off => by simp
-  | y :: rest, off => by
-    have hlen : off + (y :: rest).length = (off + 1) + rest.length := by
-      simp only [List.length_cons]; omega
-    simp only [List.foldr_cons, hlen, foldr_drop_aux n rest (off + 1)]
-    have hsub1 : (off + 1) - 1 = off := Nat.add_sub_cancel off 1
-    rw [hsub1]
-    by_cases hle : n ≤ off
-    · have h0 : n - off = 0 := Nat.sub_eq_zero_of_le hle
-      have h0' : n - (off + 1) = 0 := Nat.sub_eq_zero_of_le (by omega)
-      simp [hle, h0, h0']
-    · have hgt : n - off = (n - (off + 1)) + 1 := by omega
-      simp [hle, hgt]
+/-- Indexed right fold applying `step (off + k) ys[k]` from right to left starting at `init`. -/
+@[expose] def foldrIdx {α β : Type} (step : ℕ → α → β → β) : ℕ → List α → β → β
+  | _, [], init => init
+  | off, y :: rest, init => step off y (foldrIdx step (off + 1) rest init)
 
-private theorem foldr_get_aux {α : Type} (idx : ℕ) :
+private theorem foldr_idx_aux {α β : Type} (step : ℕ → α → β → β) (init : β) :
     ∀ (ys : List α) (off : ℕ),
-      ys.foldr (fun y (p : ℕ × Option α) =>
-        (p.1 - 1, if p.1 - 1 = idx then some y else p.2)) (off + ys.length, none) =
-        (off, if off ≤ idx then ys[idx - off]? else none)
-  | [], off => by simp
+      ys.foldr (fun y (p : ℕ × β) => (p.1 - 1, step (p.1 - 1) y p.2)) (off + ys.length, init) =
+        (off, foldrIdx step off ys init)
+  | [], _ => rfl
   | y :: rest, off => by
     have hlen : off + (y :: rest).length = (off + 1) + rest.length := by
-      simp only [List.length_cons]; omega
-    simp only [List.foldr_cons, hlen, foldr_get_aux idx rest (off + 1)]
-    have hsub1 : (off + 1) - 1 = off := Nat.add_sub_cancel off 1
-    rw [hsub1]
-    by_cases heq : off = idx
-    · subst heq
-      simp
-    · by_cases hle : off ≤ idx
-      · have hle' : off + 1 ≤ idx := by omega
-        have hidx : idx - off = (idx - (off + 1)) + 1 := by omega
-        simp [heq, hle, hle', hidx]
-      · have hle' : ¬ (off + 1 ≤ idx) := by omega
-        simp [heq, hle, hle']
+      simp only [List.length_cons]
+      omega
+    rw [List.foldr_cons, hlen, foldr_idx_aux step init rest (off + 1), Nat.add_sub_cancel]
+    rfl
 
-private theorem foldr_set_aux {α : Type} (idx : ℕ) (val : α) :
+/-- Evaluates a counter-decrementing `List.foldr` from `(xs.length, init)` via `foldrIdx`. -/
+theorem foldr_idx_snd {α β : Type} (step : ℕ → α → β → β) (init : β) (xs : List α) :
+    (xs.foldr (fun y (p : ℕ × β) => (p.1 - 1, step (p.1 - 1) y p.2)) (xs.length, init)).2 =
+      foldrIdx step 0 xs init := by
+  have h := congrArg Prod.snd (foldr_idx_aux step init xs 0)
+  simpa using h
+
+private theorem foldrIdx_cons_length {α β : Type} (g : ℕ → α → β) :
     ∀ (ys : List α) (off : ℕ),
-      ys.foldr (fun y (p : ℕ × List α) =>
-        (p.1 - 1, (if p.1 - 1 = idx then val else y) :: p.2)) (off + ys.length, []) =
-        (off, if off ≤ idx then ys.set (idx - off) val else ys)
-  | [], off => by simp
-  | y :: rest, off => by
-    have hlen : off + (y :: rest).length = (off + 1) + rest.length := by
-      simp only [List.length_cons]; omega
-    simp only [List.foldr_cons, hlen, foldr_set_aux idx val rest (off + 1)]
-    have hsub1 : (off + 1) - 1 = off := Nat.add_sub_cancel off 1
-    rw [hsub1]
-    by_cases heq : off = idx
-    · subst heq
-      have hle' : ¬ (off + 1 ≤ off) := by omega
-      simp [hle']
-    · by_cases hle : off ≤ idx
-      · have hle' : off + 1 ≤ idx := by omega
-        have hidx : idx - off = (idx - (off + 1)) + 1 := by omega
-        simp [heq, hle, hle', hidx]
-      · have hle' : ¬ (off + 1 ≤ idx) := by omega
-        simp [heq, hle, hle']
+      (foldrIdx (fun k y acc => g k y :: acc) off ys []).length = ys.length
+  | [], _ => rfl
+  | _ :: rest, off => by simp [foldrIdx, foldrIdx_cons_length g rest (off + 1)]
+
+private theorem foldrIdx_cons_getElem {α β : Type} (g : ℕ → α → β) :
+    ∀ (ys : List α) (off j : ℕ) (hj : j < ys.length),
+      (foldrIdx (fun k y acc => g k y :: acc) off ys [])[j]'(by
+        rw [foldrIdx_cons_length]
+        exact hj) = g (off + j) ys[j]
+  | [], _, _, hj => absurd hj (Nat.not_lt_zero _)
+  | _ :: _, _, 0, _ => by simp [foldrIdx]
+  | _ :: rest, off, j + 1, hj => by
+    have ih := foldrIdx_cons_getElem g rest (off + 1) j (Nat.lt_of_succ_lt_succ hj)
+    simpa [foldrIdx, Nat.add_assoc, Nat.add_comm 1 j] using ih
+
+/-- Proves equality between a cons-based `foldrIdx` and a list `zs` via length and elements. -/
+theorem foldrIdx_cons_ext {α β : Type} (g : ℕ → α → β) (ys : List α) (zs : List β)
+    (hlen : ys.length = zs.length)
+    (hget : ∀ (j : ℕ) (hj : j < ys.length), g j ys[j] = zs[j]'(hlen ▸ hj)) :
+    foldrIdx (fun k y acc => g k y :: acc) 0 ys [] = zs := by
+  apply List.ext_getElem
+  · rw [foldrIdx_cons_length, hlen]
+  · intro j hj1 _
+    rw [foldrIdx_cons_length] at hj1
+    exact (foldrIdx_cons_getElem g ys 0 j hj1).trans (by simpa using hget j hj1)
 
 /-- Computes `l.drop n` in `Expr` on lists of length at most `K`. -/
 @[expose] def listDropExpr {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
@@ -707,24 +570,20 @@ theorem eval_listDropExpr {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2e
     (hlen : (l.eval ρ).length ≤ K) :
     (listDropExpr K n l).eval ρ = (l.eval ρ).drop (n.eval ρ) := by
   simp only [listDropExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get,
-    List.take_of_length_le hlen]
-  have h := foldr_drop_aux (n.eval ρ) (l.eval ρ) 0
-  rw [Nat.zero_add, Nat.sub_zero] at h
-  have hcongr :
-      (l.eval ρ).foldr
-        (fun x acc =>
-          (acc.1 - 1, if (!decide (acc.1 - 1 < n.eval ρ)) = true then x :: acc.2 else acc.2))
-        ((l.eval ρ).length, []) =
-      (l.eval ρ).foldr
-        (fun y (p : ℕ × List t.denote) =>
-          (p.1 - 1, if n.eval ρ ≤ p.1 - 1 then y :: p.2 else p.2))
-        ((l.eval ρ).length, []) := by
-    congr 1
-    funext y p
-    have hb : ((!decide (p.1 - 1 < n.eval ρ)) = true) ↔ n.eval ρ ≤ p.1 - 1 := by
-      simp
-    by_cases hc : n.eval ρ ≤ p.1 - 1 <;> simp [hb, hc]
-  rw [hcongr, h]
+    List.take_of_length_le hlen, Bool.not_eq_true', decide_eq_false_iff_not, not_lt]
+  rw [foldr_idx_snd (step := fun k (y : t.denote) acc => if n.eval ρ ≤ k then y :: acc else acc)]
+  suffices ∀ (m : ℕ) (ys : List t.denote) (off : ℕ),
+      foldrIdx (fun k y acc => if m ≤ k then y :: acc else acc) off ys [] =
+        ys.drop (m - off) by
+    simpa using this (n.eval ρ) (l.eval ρ) 0
+  intro m ys off
+  induction ys generalizing off with
+  | nil => simp [foldrIdx]
+  | cons y rest ih =>
+    simp only [foldrIdx, ih (off + 1)]
+    by_cases hle : m ≤ off
+    · simp [hle, Nat.sub_eq_zero_of_le hle, Nat.sub_eq_zero_of_le (by omega : m ≤ off + 1)]
+    · simp [hle, show m - off = (m - (off + 1)) + 1 by omega]
 
 /-- Computes `l[idx]?` in `Expr` on lists of length at most `K`. -/
 @[expose] def listGetExpr {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
@@ -741,22 +600,23 @@ theorem eval_listGetExpr {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eS
     (hlen : (l.eval ρ).length ≤ K) :
     (listGetExpr K idx l).eval ρ = (l.eval ρ)[idx.eval ρ]? := by
   simp only [listGetExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get,
-    List.take_of_length_le hlen]
-  have h := foldr_get_aux (idx.eval ρ) (l.eval ρ) 0
-  simp only [Nat.zero_add, Nat.zero_le, ↓reduceIte, Nat.sub_zero] at h
-  have hcongr :
-      (l.eval ρ).foldr
-        (fun x acc =>
-          (acc.1 - 1, if decide (acc.1 - 1 = idx.eval ρ) = true then some x else acc.2))
-        ((l.eval ρ).length, none) =
-      (l.eval ρ).foldr
-        (fun y (p : ℕ × Option t.denote) =>
-          (p.1 - 1, if p.1 - 1 = idx.eval ρ then some y else p.2))
-        ((l.eval ρ).length, none) := by
-    congr 1
-    funext y p
-    by_cases hc : p.1 - 1 = idx.eval ρ <;> simp [hc]
-  rw [hcongr, h]
+    List.take_of_length_le hlen, decide_eq_true_eq]
+  rw [foldr_idx_snd (step := fun k (y : t.denote) acc => if k = idx.eval ρ then some y else acc)]
+  suffices ∀ (m : ℕ) (ys : List t.denote) (off : ℕ),
+      foldrIdx (fun k y acc => if k = m then some y else acc) off ys none =
+        if off ≤ m then ys[m - off]? else none by
+    simpa using this (idx.eval ρ) (l.eval ρ) 0
+  intro m ys off
+  induction ys generalizing off with
+  | nil => simp [foldrIdx]
+  | cons y rest ih =>
+    simp only [foldrIdx, ih (off + 1)]
+    by_cases heq : off = m
+    · subst heq
+      simp
+    · by_cases hle : off ≤ m
+      · simp [heq, hle, show off + 1 ≤ m by omega, show m - off = (m - (off + 1)) + 1 by omega]
+      · simp [heq, hle, show ¬ (off + 1 ≤ m) by omega]
 
 /-- Computes `l.set idx val` in `Expr` on lists of length at most `K`. -/
 @[expose] def listSetExpr {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
@@ -774,23 +634,15 @@ theorem eval_listSetExpr {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eS
     (hlen : (l.eval ρ).length ≤ K) :
     (listSetExpr K idx val l).eval ρ = (l.eval ρ).set (idx.eval ρ) (val.eval ρ) := by
   simp only [listSetExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get,
-    List.take_of_length_le hlen]
-  have h := foldr_set_aux (idx.eval ρ) (val.eval ρ) (l.eval ρ) 0
-  simp only [Nat.zero_add, Nat.zero_le, ↓reduceIte, Nat.sub_zero] at h
-  have hcongr :
-      (l.eval ρ).foldr
-        (fun x acc =>
-          (acc.1 - 1,
-            (if decide (acc.1 - 1 = idx.eval ρ) = true then val.eval ρ else x) :: acc.2))
-        ((l.eval ρ).length, []) =
-      (l.eval ρ).foldr
-        (fun y (p : ℕ × List t.denote) =>
-          (p.1 - 1, (if p.1 - 1 = idx.eval ρ then val.eval ρ else y) :: p.2))
-        ((l.eval ρ).length, []) := by
-    congr 1
-    funext y p
-    by_cases hc : p.1 - 1 = idx.eval ρ <;> simp [hc]
-  rw [hcongr, h]
+    List.take_of_length_le hlen, decide_eq_true_eq]
+  rw [foldr_idx_snd (step := fun k (y : t.denote) acc =>
+    (if k = idx.eval ρ then val.eval ρ else y) :: acc)]
+  refine foldrIdx_cons_ext _ _ _ (by simp) fun j hj => ?_
+  rw [List.getElem_set]
+  by_cases hji : j = idx.eval ρ
+  · subst hji
+    simp
+  · simp [hji, Ne.symm hji]
 
 /-! ## Chain resolution, `addEpoch`, and `Chain.sendKey` -/
 
@@ -820,16 +672,18 @@ theorem eval_spqrEpochIdxExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitive
     (hlen : linksLen.eval ρ = ch.links.length) :
     (spqrEpochIdxExpr curEp linksLen epoch).eval ρ =
       (ch.epochIdx (epoch.eval ρ)).toOption := by
-  simp only [spqrEpochIdxExpr, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
+  simp only [spqrEpochIdxExpr, Expr.eval, eval_e2ePureOp,
     Expr.v0, Expr.v1, Env.get, hcur, hlen, Chain.epochIdx, gt_iff_lt]
+  dsimp only [E2EPureOp.eval]
   by_cases hgt : ch.currentEpoch < epoch.eval ρ
   · simp [hgt, Except.toOption]
   · simp only [hgt, decide_false, Bool.false_eq_true, ↓reduceIte]
     by_cases hlt : (ch.currentEpoch - epoch.eval ρ).toNat < ch.links.length
-    · have hge : ¬ ((ch.currentEpoch - epoch.eval ρ).toNat ≥ ch.links.length) := by omega
-      simp only [hlt, decide_true, ↓reduceIte, hge, Except.toOption]
-    · have hge : (ch.currentEpoch - epoch.eval ρ).toNat ≥ ch.links.length := by omega
-      simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte, hge, Except.toOption]
+    · simp only [hlt, decide_true, ↓reduceIte,
+        show ¬ ((ch.currentEpoch - epoch.eval ρ).toNat ≥ ch.links.length) by omega,
+        Except.toOption]
+    · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte,
+        show (ch.currentEpoch - epoch.eval ρ).toNat ≥ ch.links.length by omega, Except.toOption]
 
 @[expose] def spqrResolveChainComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -950,35 +804,16 @@ theorem eval_clearLinkSendNextExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Prim
     (lk : Expr (e2eOps ℓ P C K decT encT) Γ spqrEpochLinkT) (ρ : Env Γ) :
     (clearLinkSendNextExpr lk).eval ρ = clearLinkSendNext (lk.eval ρ) := by
   rcases h : lk.eval ρ with ⟨s?, r?⟩
-  cases s? <;> simp [clearLinkSendNextExpr, clearLinkSendNext, h, Expr.eval, eval_e2ePureOp,
-    E2EPureOp.eval, Expr.v0, Env.get]
+  simp only [clearLinkSendNextExpr, clearLinkSendNext, h, Expr.eval, eval_e2ePureOp,
+    Expr.v0, Env.get]
+  dsimp only [E2EPureOp.eval]
+  cases s? <;> rfl
 
 @[expose] def clearSendPrefixV {ℓ : ℕ} :
     ℕ → List (spqrEpochLinkT (ℓ := ℓ)).denote → List (spqrEpochLinkT (ℓ := ℓ)).denote
   | 0, xs => xs
   | _ + 1, [] => []
   | n + 1, x :: xs => clearLinkSendNext x :: clearSendPrefixV n xs
-
-private theorem foldr_clearSendPrefix_aux {ℓ : ℕ} (n : ℕ) :
-    ∀ (ys : List (spqrEpochLinkT (ℓ := ℓ)).denote) (off : ℕ),
-      ys.foldr (fun y (p : ℕ × List (spqrEpochLinkT (ℓ := ℓ)).denote) =>
-        (p.1 - 1, (if p.1 - 1 < n then clearLinkSendNext y else y) :: p.2))
-        (off + ys.length, []) =
-        (off, clearSendPrefixV (n - off) ys)
-  | [], off => by
-    cases hn : n - off <;> simp [clearSendPrefixV]
-  | y :: rest, off => by
-    have hlen : off + (y :: rest).length = (off + 1) + rest.length := by
-      simp only [List.length_cons]; omega
-    simp only [List.foldr_cons, hlen, foldr_clearSendPrefix_aux n rest (off + 1)]
-    have hsub1 : (off + 1) - 1 = off := Nat.add_sub_cancel off 1
-    rw [hsub1]
-    by_cases hlt : off < n
-    · have hn : n - off = (n - (off + 1)) + 1 := by omega
-      simp [hlt, hn, clearSendPrefixV]
-    · have hn0 : n - off = 0 := by omega
-      have hn0' : n - (off + 1) = 0 := by omega
-      simp [hlt, hn0, hn0', clearSendPrefixV]
 
 @[expose] def linksClearSendPrefixExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
     {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -1002,7 +837,7 @@ private theorem clearSendPrefixV_map_intoPb {ℓ : ℕ} :
       (Chain.clearSendNextPrefix n lks).map (fun lk =>
         (some (spqrDirToV (ℓ := ℓ) lk.send.intoPb),
          some (spqrDirToV (ℓ := ℓ) lk.recv.intoPb)))
-  | 0, lks => rfl
+  | 0, _ => rfl
   | _ + 1, [] => rfl
   | n + 1, lk :: rest => by
     simp only [List.map_cons, Chain.clearSendNextPrefix, clearSendPrefixV,
@@ -1018,23 +853,24 @@ theorem eval_linksClearSendPrefixExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.P
     (linksClearSendPrefixExpr n links).eval ρ =
       clearSendPrefixV (n.eval ρ) (links.eval ρ) := by
   simp only [linksClearSendPrefixExpr, Expr.eval, eval_clearLinkSendNextExpr,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get, List.take_of_length_le hlen]
-  have h := foldr_clearSendPrefix_aux (ℓ := ℓ) (n.eval ρ) (links.eval ρ) 0
-  rw [Nat.zero_add, Nat.sub_zero] at h
-  have hcongr :
-      (links.eval ρ).foldr
-        (fun x acc =>
-          (acc.1 - 1,
-            (if decide (acc.1 - 1 < n.eval ρ) = true then clearLinkSendNext x else x) :: acc.2))
-        ((links.eval ρ).length, []) =
-      (links.eval ρ).foldr
-        (fun y (p : ℕ × List (spqrEpochLinkT (ℓ := ℓ)).denote) =>
-          (p.1 - 1, (if p.1 - 1 < n.eval ρ then clearLinkSendNext y else y) :: p.2))
-        ((links.eval ρ).length, []) := by
-    congr 1
-    funext y p
-    by_cases hc : p.1 - 1 < n.eval ρ <;> simp [hc]
-  rw [hcongr, h]
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get, List.take_of_length_le hlen, decide_eq_true_eq]
+  rw [foldr_idx_snd (step := fun k (y : (spqrEpochLinkT (ℓ := ℓ)).denote) acc =>
+    (if k < n.eval ρ then clearLinkSendNext y else y) :: acc)]
+  suffices ∀ (m : ℕ) (ys : List (spqrEpochLinkT (ℓ := ℓ)).denote) (off : ℕ),
+      foldrIdx (fun k y acc => (if k < m then clearLinkSendNext y else y) :: acc)
+        off ys [] = clearSendPrefixV (m - off) ys by
+    simpa using this (n.eval ρ) (links.eval ρ) 0
+  intro m ys off
+  induction ys generalizing off with
+  | nil =>
+    cases m - off with
+    | zero => rfl
+    | succ _ => rfl
+  | cons y rest ih =>
+    simp only [foldrIdx, ih (off + 1)]
+    by_cases hlt : off < m
+    · simp [hlt, show m - off = (m - (off + 1)) + 1 by omega, clearSendPrefixV]
+    · simp [hlt, show m - off = 0 by omega, show m - (off + 1) = 0 by omega, clearSendPrefixV]
 
 /-- Simulates `Chain.sendKey` on `(ch, epoch)` in `ReductionDsl`. -/
 @[expose] def spqrChainSendKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
@@ -1096,7 +932,8 @@ theorem queries_spqrChainSendKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Pr
     (spqrChainSendKeyComp I ch epoch).queries w ws = 0 := by
   simp [spqrChainSendKeyComp, Comp.queries]
 
-private theorem spqrChainToV_links_eq {ℓ : ℕ} (ch : Chain) (hlen4 : ch.links.length ≤ 4) :
+/-- Projects the links field of `spqrChainToV ch.intoPb` when `ch.links.length ≤ 4`. -/
+theorem spqrChainToV_links_eq {ℓ : ℕ} (ch : Chain) (hlen4 : ch.links.length ≤ 4) :
     (spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.1 =
       ch.links.map (fun lk =>
         (some (spqrDirToV (ℓ := ℓ) lk.send.intoPb),
@@ -1105,80 +942,43 @@ private theorem spqrChainToV_links_eq {ℓ : ℕ} (ch : Chain) (hlen4 : ch.links
   rw [List.take_of_length_le (by simpa using hlen4), List.map_map]
   rfl
 
-private theorem clearSendNextPrefix_length :
+/-- Extracts counter and byte-length invariants from a successful `nextKeyInternal` step. -/
+theorem nextKeyInternal_spqrHkdf_props (F : ShaCompress) {next next' mk : Bytes}
+    {ctr ctr' idx : BitVec 32}
+    (h : ChainEpochDirection.nextKeyInternal (spqrHkdfWith F) next ctr =
+      .ok (next', ctr', idx, mk)) :
+    ctr' = ctr + 1#32 ∧ idx = ctr' ∧ next'.length = 32 ∧ mk.length = 32 := by
+  unfold ChainEpochDirection.nextKeyInternal at h
+  split_ifs at h
+  injection h with h'
+  rcases Prod.mk.inj h' with ⟨rfl, h2⟩
+  rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
+  rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+  have h64 : (spqrHkdfWith F (List.replicate 32 0#8) next
+      (toBEBytes 4 (ctr + 1#32) ++ chainNextInfo) 64).length = 64 := by
+    simp [spqrHkdfWith]
+  refine ⟨rfl, rfl, ?_, ?_⟩
+  · rw [List.length_take, h64]
+    decide
+  · rw [List.length_take, List.length_drop, h64]
+    decide
+
+private theorem clearSendNextPrefix_props :
     ∀ (m : ℕ) (xs : List ChainEpoch),
-      (Chain.clearSendNextPrefix m xs).length = xs.length
-  | 0, _ => rfl
-  | _ + 1, [] => rfl
-  | m + 1, _ :: xs => by
-    simp [Chain.clearSendNextPrefix, clearSendNextPrefix_length m xs]
-
-private theorem clearSendNextPrefix_next_le :
-    ∀ (m : ℕ) (xs : List ChainEpoch),
-      (∀ x ∈ xs, x.send.next.length ≤ 64) →
-      ∀ x ∈ Chain.clearSendNextPrefix m xs, x.send.next.length ≤ 64
-  | 0, _, hx => hx
-  | _ + 1, [], _ => by intro x hx; cases hx
-  | m + 1, _ :: ys, hy => by
-    intro x hx
-    simp only [Chain.clearSendNextPrefix, List.mem_cons] at hx
-    rcases hx with rfl | hx_tail
-    · simp [ChainEpochDirection.clearNext]
-    · exact clearSendNextPrefix_next_le m ys (fun z hz => hy z (List.mem_cons_of_mem _ hz)) x hx_tail
-
-private def sendKeyPrep (self : Chain) (epoch : BitVec 64) (epochIndex0 : ℕ) : Chain × ℕ :=
-  if self.sendEpoch != epoch then
-    let dropCount := epochIndex0 - CryptoVerification.LibsignalSpqrV1.EPOCHS_TO_KEEP_PRIOR_TO_SEND_EPOCH
-    let epochIndex' := epochIndex0 - dropCount
-    let links1 := self.links.drop dropCount
-    let links2 := Chain.clearSendNextPrefix epochIndex' links1
-    ({ self with sendEpoch := epoch, links := links2 }, epochIndex')
-  else
-    (self, epochIndex0)
-
-private theorem chain_sendKey_option_eq {ℓ : ℕ} (hkdf : CryptoVerification.LibsignalSpqrV1.HkdfFn)
-    (self : Chain) (epoch : BitVec 64) :
-    (match self.sendKey hkdf epoch with
-      | .ok (ch', (idx, mkBytes)) =>
-        some (spqrChainToV (ℓ := ℓ) ch'.intoPb, (idx, bytesToKey32 mkBytes))
-      | .error _ => none) =
-    if epoch < self.sendEpoch then
-      none
-    else
-      match self.epochIdx epoch with
-      | .error _ => none
-      | .ok epochIndex0 =>
-        let prep := sendKeyPrep self epoch epochIndex0
-        match prep.1.links[prep.2]? with
-        | none => none
-        | some link =>
-          match link.send.nextKey hkdf with
-          | .error _ => none
-          | .ok (send', (idx, mkBytes)) =>
-            some (spqrChainToV (ℓ := ℓ)
-              ({ prep.1 with links := prep.1.links.set prep.2 { link with send := send' } } : Chain).intoPb,
-              (idx, bytesToKey32 mkBytes)) := by
-  unfold Chain.sendKey sendKeyPrep
-  by_cases hlt : epoch < self.sendEpoch
-  · simp [hlt]
-  · simp only [hlt, ↓reduceIte]
-    cases self.epochIdx epoch with
-    | error _ => rfl
-    | ok epochIndex0 =>
-      dsimp only [ChainResult.ofError, Bind.bind, Except.bind]
-      let dc := epochIndex0 - CryptoVerification.LibsignalSpqrV1.EPOCHS_TO_KEEP_PRIOR_TO_SEND_EPOCH
-      let ei' := epochIndex0 - dc
-      by_cases hne : self.sendEpoch != epoch <;> simp only [hne, ↓reduceIte, Bool.false_eq_true]
-      · cases (Chain.clearSendNextPrefix ei' (self.links.drop dc))[ei']? with
-        | none => rfl
-        | some link =>
-          dsimp only
-          rcases link.send.nextKey hkdf with _ | ⟨_, _, _⟩ <;> rfl
-      · cases self.links[epochIndex0]? with
-        | none => rfl
-        | some link =>
-          dsimp only
-          rcases link.send.nextKey hkdf with _ | ⟨_, _, _⟩ <;> rfl
+      (Chain.clearSendNextPrefix m xs).length = xs.length ∧
+      ((∀ x ∈ xs, x.send.next.length ≤ 64) →
+        ∀ x ∈ Chain.clearSendNextPrefix m xs, x.send.next.length ≤ 64)
+  | 0, _ => ⟨rfl, id⟩
+  | _ + 1, [] => ⟨rfl, fun _ _ hx => nomatch hx⟩
+  | m + 1, _ :: ys => by
+    obtain ⟨ihLen, ihNext⟩ := clearSendNextPrefix_props m ys
+    refine ⟨?_, ?_⟩
+    · simp [Chain.clearSendNextPrefix, ihLen]
+    · intro hy x hx
+      simp only [Chain.clearSendNextPrefix, List.mem_cons] at hx
+      rcases hx with rfl | hx_tail
+      · simp [ChainEpochDirection.clearNext]
+      · exact ihNext (fun z hz => hy z (List.mem_cons_of_mem _ hz)) x hx_tail
 
 theorem eval_spqrChainSendKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
     {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -1195,237 +995,126 @@ theorem eval_spqrChainSendKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primi
           some (spqrChainToV (ℓ := ℓ) ch'.intoPb, (idx, bytesToKey32 mkBytes))
         | .error _ => none) := by
   have hlks_eq := spqrChainToV_links_eq (ℓ := ℓ) ch hlen4
-  have hcur_eq : (spqrChainToV (ℓ := ℓ) ch.intoPb).2.1 = ch.currentEpoch := rfl
-  have hsend_eq : (spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.2.2.1 = ch.sendEpoch := rfl
-  have hdir_eq : (spqrChainToV (ℓ := ℓ) ch.intoPb).1 = ch.dir.toI32 := rfl
-  have hroot_eq : (spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.2.1 = ch.nextRoot.take 64 := rfl
-  have hpar_eq : (spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.2.2.2 =
-      some (spqrParamsToV ch.params) := rfl
-  simp only [spqrChainSendKeyComp, Comp.eval, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v6, Env.get, hch, pure_bind,
-    hsend_eq]
+  have hlks_len : ((spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.1).length = ch.links.length := by
+    rw [hlks_eq, List.length_map]
+  have hse_eq : (spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.2.2.1 = ch.sendEpoch := rfl
+  have hU64Lt : ∀ p, E2EPureOp.eval ℓ .u64Lt p = decide (p.1 < p.2) := fun _ => rfl
+  have hU64Eq : ∀ p, E2EPureOp.eval ℓ .u64Eq p = (p.1 == p.2) := fun _ => rfl
+  simp only [spqrChainSendKeyComp, Comp.eval, Expr.eval, eval_e2ePureOp, hU64Lt, hU64Eq,
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v6, Env.get, hch, pure_bind]
   generalize epExpr.eval ρ = ep
-  refine Eq.trans ?_
-    (congrArg pure (chain_sendKey_option_eq (ℓ := ℓ) (spqrHkdfWith C.F) ch ep)).symm
+  unfold Chain.sendKey
+  change (if decide (ep < ch.sendEpoch) = true then _ else _) = _
   by_cases hlt : ep < ch.sendEpoch
   · simp [hlt]
   · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte]
-    have hlks_len : ((spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.1).length = ch.links.length := by
-      rw [hlks_eq, List.length_map]
-    have heidx :
-        (spqrEpochIdxExpr (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-          (.fst (.snd (.fst (Expr.var Var.zero))))
-          (.len (.fst (.snd (.snd (.fst (Expr.var Var.zero))))))
-          (.snd (Expr.var Var.zero))).eval
-            (Env.cons (t := .prod spqrChainT U64) (spqrChainToV (ℓ := ℓ) ch.intoPb, ep) ρ) =
-          (ch.epochIdx ep).toOption := by
-      apply eval_spqrEpochIdxExpr
-      · exact hcur_eq
-      · simpa [Expr.eval, Env.get] using hlks_len
-    rw [heidx]
+    rw [eval_spqrEpochIdxExpr (ch := ch) (hcur := rfl)
+      (hlen := by simpa [Expr.eval, Env.get] using hlks_len)]
+    simp only [Expr.eval, Env.get]
     cases hepIdx : ch.epochIdx ep with
     | error _ =>
-      simp [Except.toOption]
+      simp [Except.toOption, ChainResult.ofError, Bind.bind, Except.bind]
     | ok epochIndex0 =>
-      dsimp only [Except.toOption]
-      have hlks_le4 : ((spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.1).length ≤ 4 := by
-        rw [hlks_len]; exact hlen4
+      dsimp only [Except.toOption, ChainResult.ofError, Bind.bind, Except.bind]
       let fLink : ChainEpoch → (spqrEpochLinkT (ℓ := ℓ)).denote := fun lk =>
         (some (spqrDirToV (ℓ := ℓ) lk.send.intoPb),
          some (spqrDirToV (ℓ := ℓ) lk.recv.intoPb))
-      let ρBase : Env (.prod spqrChainT U64 :: Γ) :=
-        Env.cons (t := .prod spqrChainT U64) (spqrChainToV (ℓ := ℓ) ch.intoPb, ep) ρ
-      let ρEp0 : Env (.nat :: .prod spqrChainT U64 :: Γ) :=
-        Env.cons (t := .nat) epochIndex0 ρBase
-      let self1 := (sendKeyPrep ch ep epochIndex0).1
-      let epochIndex := (sendKeyPrep ch ep epochIndex0).2
-      have hprep_props :
-          self1.dir = ch.dir ∧
-          self1.currentEpoch = ch.currentEpoch ∧
-          self1.nextRoot = ch.nextRoot ∧
-          self1.params = ch.params ∧
-          self1.links.length ≤ 4 ∧
-          (∀ lk ∈ self1.links, lk.send.next.length ≤ 64) ∧
-          (if (ch.sendEpoch == ep) = true then
-            (ch.sendEpoch, ((spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.1, epochIndex0))
-          else
-            (ep,
-             ((linksClearSendPrefixExpr (Pt := Pt) (P := P) (C := C) (K := K)
-                (decT := decT) (encT := encT) (Expr.var Var.zero)
-                (listDropExpr 4 (Expr.var Var.zero.succ)
-                  (.fst (.snd (.snd (.fst (Expr.var Var.zero.succ.succ.succ))))))).eval
-                (Env.cons (t := .nat) (epochIndex0 - (epochIndex0 - 1))
-                  (Env.cons (t := .nat) (epochIndex0 - 1) ρEp0)),
-              epochIndex0 - (epochIndex0 - 1)))) =
-            (self1.sendEpoch, (self1.links.map fLink, epochIndex)) := by
-        dsimp only [self1, epochIndex, sendKeyPrep]
-        by_cases heq_ep : ch.sendEpoch == ep
-        · have hne_ep : (ch.sendEpoch != ep) = false := by
-            cases h : ch.sendEpoch == ep <;> simp_all
-          simp only [hne_ep, heq_ep, Bool.false_eq_true, ↓reduceIte, true_and]
-          exact ⟨hlen4, hnext, by rw [hlks_eq]⟩
-        · have hne_ep : (ch.sendEpoch != ep) = true := by
-            cases h : ch.sendEpoch == ep <;> simp_all
-          let dropCount := epochIndex0 - 1
-          let epochIndex' := epochIndex0 - dropCount
-          let links1 := ch.links.drop dropCount
-          let links2 := Chain.clearSendNextPrefix epochIndex' links1
-          have hlen1 : links1.length ≤ 4 := by
-            simp only [links1, List.length_drop]
-            omega
-          have hlen2 : links2.length ≤ 4 := by
-            dsimp only [links2]
-            rw [clearSendNextPrefix_length]
-            exact hlen1
-          have hnext2 : ∀ lk ∈ links2, lk.send.next.length ≤ 64 :=
-            clearSendNextPrefix_next_le epochIndex' links1
-              (fun z hz => hnext z (List.mem_of_mem_drop hz))
-          simp only [hne_ep, heq_ep, Bool.false_eq_true, ↓reduceIte,
-            CryptoVerification.LibsignalSpqrV1.EPOCHS_TO_KEEP_PRIOR_TO_SEND_EPOCH]
-          refine ⟨trivial, trivial, trivial, trivial, hlen2, hnext2, ?_⟩
-          let ρClr : Env (.nat :: .nat :: .nat :: .prod spqrChainT U64 :: Γ) :=
-            Env.cons (t := .nat) epochIndex' (Env.cons (t := .nat) dropCount ρEp0)
-          have hdrop_eval :
-              (listDropExpr (O := e2eOps ℓ P C K decT encT) 4 (Expr.var Var.zero.succ)
-                (.fst (.snd (.snd (.fst (Expr.var Var.zero.succ.succ.succ)))))).eval ρClr =
-                links1.map fLink := by
-            rw [eval_listDropExpr (O := e2eOps ℓ P C K decT encT) 4 _ _ ρClr
-              (by simpa [ρClr, ρEp0, ρBase, Expr.eval, Env.get] using hlks_le4)]
-            simp only [ρClr, ρEp0, ρBase, Expr.eval, Env.get, hlks_eq, ← List.map_drop]
-            rfl
-          have hclr_eval :
-              (linksClearSendPrefixExpr (Pt := Pt) (P := P) (C := C) (K := K)
-                (decT := decT) (encT := encT) (Expr.var Var.zero)
-                (listDropExpr 4 (Expr.var Var.zero.succ)
-                  (.fst (.snd (.snd (.fst (Expr.var Var.zero.succ.succ.succ))))))).eval ρClr =
-                links2.map fLink := by
-            rw [eval_linksClearSendPrefixExpr _ _ ρClr
-              (by rw [hdrop_eval, List.length_map]; exact hlen1)]
-            rw [hdrop_eval]
-            simpa [ρClr, Expr.eval, Env.get, fLink] using
-              clearSendPrefixV_map_intoPb (ℓ := ℓ) epochIndex' links1
-          exact congrArg (fun l => (ep, (l, epochIndex'))) hclr_eval
-      obtain ⟨hdir1, hcur1, hroot1, hpar1, hlen_self1, hnext_self1, hval1⟩ := hprep_props
-      dsimp only [ρEp0, ρBase] at hval1
-      rw [hval1]
-      let ρMid : Env (.prod U64 (.prod (.list spqrEpochLinkT) .nat) ::
-          .nat :: .prod spqrChainT U64 :: Γ) :=
-        Env.cons (t := .prod U64 (.prod (.list spqrEpochLinkT) .nat))
-          (self1.sendEpoch, (self1.links.map fLink, epochIndex)) ρEp0
-      have hget_eval :
-          (listGetExpr (O := e2eOps ℓ P C K decT encT) 4
-            (.snd (.snd (Expr.var Var.zero)))
-            (.fst (.snd (Expr.var Var.zero)))).eval ρMid =
-            (self1.links[epochIndex]?).map fLink := by
-        rw [eval_listGetExpr (O := e2eOps ℓ P C K decT encT) 4 _ _ ρMid
-          (by simp only [ρMid, Expr.eval, Env.get, List.length_map]; exact hlen_self1)]
-        simp [ρMid, Expr.eval, Env.get, List.getElem?_map]
-      dsimp only [ρMid, ρEp0, ρBase] at hget_eval
-      rw [hget_eval]
-      change _ = pure (match self1.links[epochIndex]? with
-        | none => none
+      simp only [hse_eq]
+      by_cases heq_ep : ch.sendEpoch == ep
+      on_goal 1 =>
+        have hne_ep : (ch.sendEpoch != ep) = false := by simp [bne, heq_ep]
+        simp only [hne_ep, heq_ep, Bool.false_eq_true, ↓reduceIte, hlks_eq]
+        let self1 := ch
+        let ei := epochIndex0
+        have hdir1 : self1.dir = ch.dir := rfl
+        have hcur1 : self1.currentEpoch = ch.currentEpoch := rfl
+        have hroot1 : self1.nextRoot = ch.nextRoot := rfl
+        have hpar1 : self1.params = ch.params := rfl
+        have hlen1 : self1.links.length ≤ 4 := hlen4
+        have hnext1 : ∀ lk ∈ self1.links, lk.send.next.length ≤ 64 := hnext
+      on_goal 2 =>
+        have hne_ep : (ch.sendEpoch != ep) = true := by simp [bne, heq_ep]
+        simp only [hne_ep, heq_ep, Bool.false_eq_true, ↓reduceIte,
+          EPOCHS_TO_KEEP_PRIOR_TO_SEND_EPOCH]
+        let dc := epochIndex0 - 1
+        let ei := epochIndex0 - dc
+        let links1 := ch.links.drop dc
+        obtain ⟨hclrLen, hclrNext⟩ := clearSendNextPrefix_props ei links1
+        let self1 : Chain :=
+          { ch with
+            sendEpoch := ep
+            links := Chain.clearSendNextPrefix ei links1 }
+        have hdir1 : self1.dir = ch.dir := rfl
+        have hcur1 : self1.currentEpoch = ch.currentEpoch := rfl
+        have hroot1 : self1.nextRoot = ch.nextRoot := rfl
+        have hpar1 : self1.params = ch.params := rfl
+        have hlen1 : self1.links.length ≤ 4 := by
+          simp only [self1, hclrLen, links1, List.length_drop]
+          omega
+        have hnext1 : ∀ lk ∈ self1.links, lk.send.next.length ≤ 64 :=
+          hclrNext (fun z hz => hnext z (List.mem_of_mem_drop hz))
+        rw [eval_linksClearSendPrefixExpr (hlen := by
+          rw [eval_listDropExpr (hlen := by simpa [Expr.eval, Env.get, hlks_len] using hlen4)]
+          simp only [Expr.eval, Env.get, hlks_eq, List.length_drop, List.length_map]
+          omega)]
+        rw [eval_listDropExpr (hlen := by simpa [Expr.eval, Env.get, hlks_len] using hlen4)]
+        simp only [Expr.eval, Env.get, hlks_eq, ← List.map_drop]
+        rw [clearSendPrefixV_map_intoPb (ℓ := ℓ) ei links1]
+      all_goals
+        rw [eval_listGetExpr (hlen := by simpa [Expr.eval, Env.get, List.length_map] using hlen1)]
+        simp only [Expr.eval, Env.get, List.getElem?_map]
+        cases hlk : self1.links[ei]? with
+        | none => rfl
         | some link =>
-          match link.send.nextKey (spqrHkdfWith C.F) with
-          | .error _ => none
-          | .ok (send', (idx, mkBytes)) =>
-            some (spqrChainToV (ℓ := ℓ)
-              ({ self1 with links := self1.links.set epochIndex { link with send := send' } } : Chain).intoPb,
-              (idx, bytesToKey32 mkBytes)))
-      cases hlk : self1.links[epochIndex]? with
-      | none => rfl
-      | some link =>
-        have hlk_mem : link ∈ self1.links := List.mem_of_getElem? hlk
-        have hlk_next64 : link.send.next.length ≤ 64 := hnext_self1 link hlk_mem
-        have hnext_take : link.send.next.take 64 = link.send.next :=
-          List.take_of_length_le hlk_next64
-        dsimp only [Option.map]
-        have hflk1 : (fLink link).1 =
-            some (link.send.ctr, (link.send.next, splitSpqrPrev 2201 link.send.prev.data)) := by
-          simp [fLink, ChainEpochDirection.intoPb, spqrDirToV, hnext_take]
-        have hflk_eq : fLink link =
-            (some (link.send.ctr, (link.send.next, splitSpqrPrev 2201 link.send.prev.data)),
-             some (spqrDirToV (ℓ := ℓ) link.recv.intoPb)) := by
-          simp [fLink, ChainEpochDirection.intoPb, spqrDirToV, hnext_take]
-        rw [hflk_eq]
-        dsimp only
-        rw [eval_spqrChainNextKeyC]
-        simp only [Expr.eval, Env.get, spqrChainNextKeyEval_take32_lossless,
-          spqrChainNextKeyRaw, ChainEpochDirection.nextKey]
-        cases hnk : ChainEpochDirection.nextKeyInternal (spqrHkdfWith C.F) link.send.next
-            link.send.ctr with
-        | error p =>
-          simp only [Bind.bind, Except.bind]
-          rfl
-        | ok nkOut =>
-          rcases nkOut with ⟨next', ctr', idx, mkBytes⟩
-          have hnext'32 : next'.length ≤ 64 := by
-            unfold ChainEpochDirection.nextKeyInternal at hnk
-            split_ifs at hnk
-            injection hnk with hnk'
-            rcases Prod.mk.inj hnk' with ⟨rfl, _⟩
-            exact Nat.le_trans (List.length_take_le 32 _) (by decide)
-          simp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
-          dsimp only [PFunctor.FreeM.bind]
-          apply congrArg PFunctor.FreeM.pure
-          apply congrArg some
-          refine Prod.ext ?_ rfl
-          let ρEnd : Env (.prod (B 32) (.prod U32 BV256) ::
-              .prod .bool (.opt (.prod (B 32) (.prod U32 BV256))) ::
-              spqrDirT :: spqrEpochLinkT ::
-              .prod U64 (.prod (.list spqrEpochLinkT) .nat) ::
-              .nat :: .prod spqrChainT U64 :: Γ) :=
-            Env.cons (t := .prod (B 32) (.prod U32 BV256))
-              (next', (idx, bytesToKey32 mkBytes))
-              (Env.cons (t := .prod .bool (.opt (.prod (B 32) (.prod U32 BV256))))
-                (false, some (next', (idx, bytesToKey32 mkBytes)))
-                (Env.cons (t := spqrDirT)
-                  (link.send.ctr, (link.send.next, splitSpqrPrev 2201 link.send.prev.data))
-                  (Env.cons (t := spqrEpochLinkT)
-                    (some (link.send.ctr, (link.send.next, splitSpqrPrev 2201 link.send.prev.data)),
-                     some (spqrDirToV (ℓ := ℓ) link.recv.intoPb))
-                    ρMid)))
-          have hset_eval :
-              (listSetExpr (O := e2eOps ℓ P C K decT encT) 4
-                (.snd (.snd (Expr.var Var.zero.succ.succ.succ.succ)))
-                (.pair (.some (.pair (.fst (.snd (Expr.var Var.zero)))
-                  (.pair (.fst (Expr.var Var.zero)) (.snd (.snd (Expr.var Var.zero.succ.succ))))))
-                  (.snd (Expr.var Var.zero.succ.succ.succ)))
-                (.fst (.snd (Expr.var Var.zero.succ.succ.succ.succ)))).eval ρEnd =
-                (self1.links.set epochIndex { link with send := { link.send with next := next', ctr := ctr' } }).map
-                  fLink := by
-            rw [eval_listSetExpr (O := e2eOps ℓ P C K decT encT) 4 _ _ _ ρEnd
-              (by dsimp only [ρEnd, ρMid]; simp only [Expr.eval, Env.get, List.length_map]; exact hlen_self1)]
-            have hctr_eq : ctr' = idx := by
-              unfold ChainEpochDirection.nextKeyInternal at hnk
-              split_ifs at hnk
-              injection hnk with hnk'
-              rcases Prod.mk.inj hnk' with ⟨_, h2⟩
-              rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
-              injection h3
-            subst hctr_eq
-            dsimp only [ρEnd, ρMid]
-            simp only [Expr.eval, Env.get, List.map_set]
-            congr 2
-            dsimp only [fLink]
-            simp [ChainEpochDirection.intoPb, spqrDirToV,
-              List.take_of_length_le hnext'32]
-          dsimp only [ρEnd, ρMid, ρEp0, ρBase] at hset_eval
-          rw [hset_eval]
-          let linksOut := self1.links.set epochIndex
-            { link with send := { link.send with next := next', ctr := ctr' } }
-          have hlen_set : linksOut.length ≤ 4 := by
-            dsimp only [linksOut]
-            rw [List.length_set]
-            exact hlen_self1
-          have hlks_out :=
-            spqrChainToV_links_eq (ℓ := ℓ) { self1 with links := linksOut } hlen_set
-          refine Prod.ext ?_ (Prod.ext ?_ (Prod.ext ?_ (Prod.ext ?_ (Prod.ext ?_ ?_))))
-          · exact hdir_eq.trans (congrArg Direction.toI32 hdir1.symm)
-          · exact hcur_eq.trans hcur1.symm
-          · exact hlks_out.symm
-          · exact hroot_eq.trans (congrArg (·.take 64) hroot1.symm)
-          · rfl
-          · exact hpar_eq.trans (congrArg (fun p => some (spqrParamsToV p)) hpar1.symm)
+          have hnext_take : link.send.next.take 64 = link.send.next :=
+            List.take_of_length_le (hnext1 link (List.mem_of_getElem? hlk))
+          have hdir_eq : spqrDirToV (ℓ := ℓ) link.send.intoPb =
+              (link.send.ctr, (link.send.next, splitSpqrPrev 2201 link.send.prev.data)) := by
+            simp [ChainEpochDirection.intoPb, spqrDirToV, hnext_take]
+          dsimp only [Option.map]
+          rw [hdir_eq]
+          rw [eval_spqrChainNextKeyC]
+          simp only [Expr.eval, Env.get, spqrChainNextKeyEval_take32_lossless,
+            spqrChainNextKeyRaw, ChainEpochDirection.nextKey]
+          cases hnk : ChainEpochDirection.nextKeyInternal (spqrHkdfWith C.F) link.send.next
+              link.send.ctr with
+          | error _ =>
+            simp only [ChainResult.ofPanic, Bind.bind, Except.bind]
+            rfl
+          | ok nkOut =>
+            rcases nkOut with ⟨next', ctr', idx, mkBytes⟩
+            obtain ⟨_, rfl, hnext'32, _⟩ := nextKeyInternal_spqrHkdf_props C.F hnk
+            simp only [ChainResult.ofPanic, Bind.bind, Except.bind, Pure.pure, Except.pure]
+            dsimp only [PFunctor.FreeM.bind]
+            apply congrArg PFunctor.FreeM.pure
+            apply congrArg some
+            refine Prod.ext ?_ rfl
+            rw [eval_listSetExpr (hlen := by
+              simp only [Expr.eval, Env.get, List.length_map]
+              exact hlen1)]
+            simp only [Expr.eval, Env.get]
+            have hdir_upd :
+                (some (idx, (next', splitSpqrPrev 2201 link.send.prev.data)),
+                 some (spqrDirToV (ℓ := ℓ) link.recv.intoPb)) =
+                fLink { link with
+                  send := { link.send with
+                    next := next'
+                    ctr := idx } } := by
+              simp [fLink, ChainEpochDirection.intoPb, spqrDirToV,
+                List.take_of_length_le (Nat.le_trans (le_of_eq hnext'32) (by decide : 32 ≤ 64))]
+            rw [hdir_upd, ← List.map_set]
+            let linksOut := self1.links.set ei
+              { link with
+                send := { link.send with
+                  next := next'
+                  ctr := idx } }
+            have hlks_out := spqrChainToV_links_eq (ℓ := ℓ) { self1 with links := linksOut }
+              (by simpa [linksOut] using hlen1)
+            refine Prod.ext (congrArg Direction.toI32 hdir1.symm)
+              (Prod.ext hcur1.symm
+                (Prod.ext hlks_out.symm
+                  (Prod.ext (congrArg (·.take 64) hroot1.symm)
+                    (Prod.ext rfl (congrArg (fun p => some (spqrParamsToV p)) hpar1.symm)))))
 
 /-! ## Cost bounds -/
 

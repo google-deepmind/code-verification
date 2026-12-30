@@ -189,7 +189,7 @@ def cliDrvSMKeygenM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (runM : Inputs → M (Option Outcome)) (qep : Nat)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (ext : QueryImpl (cliGameSmSpec l (BitVec 512)) (KeygenCliDrvMT S l M)) :
-    QueryImpl (cliGameDrSpec l (BitVec 512)) (KeygenCliDrvMT S l M) := fun ⟨i, q⟩ => do
+    QueryImpl (cliGameDrSpec l (BitVec 512)) (KeygenCliDrvMT S l M) := QueryImpl.mk fun ⟨i, q⟩ => do
   let ds ← get
   if !keygenDrvInstClean ds i then return bhSmDefaultWithSpqr q
   else
@@ -213,7 +213,8 @@ def cliDrvSMKeygenM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
 def cliDrvCtlKeygenM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (S : SignalPqxdh.Setup) (l : Nat) (P : SignalPqxdh.Primitives)
     (runM : Inputs → M (Option Outcome)) (mode : BHDrvMode S) :
-    QueryImpl (bhDrCtlSpec S) (KeygenCliDrvMT S l M)
+    QueryImpl (bhDrCtlSpec S) (KeygenCliDrvMT S l M) where
+  toFun
   | .startDR sid => cliDrvKeygenStartM S l P runM mode sid
 
 /-- Full composed-game oracle handler for `cliPqExpWithKeygen` over monad `M`. -/

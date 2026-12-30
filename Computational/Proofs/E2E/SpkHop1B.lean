@@ -362,7 +362,7 @@ theorem tryDecryptFromRecord_stepped_error_of_testSpk_false (P : Params Bytes PQ
 /-! ## Lazy-table simulation and `hop2DH` equivalence -/
 
 @[expose] def lazyStep : QueryImpl (prfSpec Pt (BitVec 256)) (StateT (List (Pt × BitVec 256)) ProbComp) :=
-  fun x => do
+  QueryImpl.mk fun x => do
     let tbl ← get
     match tbl.lookup x with
     | some v => return v
@@ -407,12 +407,21 @@ theorem evalDist_branch_true_eq_lazyImpl {Key : Type} [SampleableType Key]
         id_map, StateT.run_bind, map_bind]
       cases t with
       | inl u =>
-        simp only [prfOracleImpl, lazyImpl, QueryImpl.add_apply_inl, QueryImpl.liftTarget_apply,
+        have hP : prfOracleImpl mac (.inl u) =
+            (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+              (StateT (PRFState Key Pt (BitVec 256)) ProbComp) u := rfl
+        have hL : lazyImpl (Pt := Pt) (.inl u) =
+            (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+              (StateT (List (Pt × BitVec 256)) ProbComp) u := rfl
+        simp only [hP, hL, QueryImpl.liftTarget_apply,
           QueryImpl.ofLift_apply, StateT.run_monadLift, monadLift_self, bind_assoc, pure_bind]
         exact bind_congr fun a => ih a tbl
       | inr x =>
-        simp only [prfOracleImpl, lazyImpl, QueryImpl.add_apply_inr,
-          MACScheme.prfEval, lazyStep, StateT.run_bind, StateT.run_get, pure_bind, ↓reduceIte]
+        have hP : prfOracleImpl mac (.inr x) = mac.prfEval x := rfl
+        have hL : lazyImpl (Pt := Pt) (.inr x) = lazyStep x := rfl
+        simp only [hP, hL,
+          MACScheme.prfEval, lazyStep, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get,
+          pure_bind, ↓reduceIte]
         cases tbl.lookup x with
         | some v => simp only [StateT.run_pure, pure_bind]; exact ih v tbl
         | none =>
@@ -463,8 +472,9 @@ private theorem simulateQ_lazyImpl_run'_inr {α : Type} (x : Pt)
       | some v => (simulateQ lazyImpl (k v)).run' t0
       | none => ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun v =>
           (simulateQ lazyImpl (k v)).run' ((x, v) :: t0) := by
+  have hL : lazyImpl (Pt := Pt) (.inr x) = lazyStep x := rfl
   simp only [StateT.run'_eq, simulateQ_bind, simulateQ_query, OracleQuery.input_query,
-    OracleQuery.cont_query, id_map, lazyImpl, QueryImpl.add_apply_inr, lazyStep,
+    OracleQuery.cont_query, id_map, hL, lazyStep, QueryImpl.mk_apply,
     StateT.run_bind, StateT.run_get, pure_bind]
   cases t0.lookup x <;>
     simp [StateT.run_pure, StateT.run_monadLift, monadLift_self, StateT.run_set,
@@ -533,8 +543,8 @@ theorem evalDist_lazyStep_discard
       | some _ => (simulateQ lazyImpl comp).run' tbl
       | none => ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun u =>
           (simulateQ lazyImpl comp).run' ((x₀, u) :: tbl) := by
-    unfold lazyStep
-    simp only [StateT.run'_eq, StateT.run_bind, StateT.run_get, pure_bind, map_eq_bind_pure_comp]
+    simp only [lazyStep, QueryImpl.mk_apply, StateT.run'_eq, StateT.run_bind, StateT.run_get,
+      pure_bind, map_eq_bind_pure_comp]
     cases tbl.lookup x₀ <;>
       simp [StateT.run_pure, StateT.run_monadLift, monadLift_self, StateT.run_set, bind_assoc]
   rw [hrun]

@@ -21,7 +21,7 @@ import VCVio.OracleComp.EvalDist.Measure
 import Computational.Proofs.SignalPqxdh.Security.FgGapDh
 import Computational.Proofs.SignalPqxdh.Security.FgGapDhIkCoupling
 import Computational.Proofs.SpecLemmas.SignalPqxdh.Game
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # One-Key `GapDhWithSign` Couplings (Cases A, B, C, and D)
@@ -407,7 +407,7 @@ private theorem prob_badKeyIndFg_1Key_le_core {S : Setup} {b : QueryBudget} {P :
   have hu := length_of_mem_support_sampleScalar32 huSk
   have hv := length_of_mem_support_sampleScalar32 hvSk
   exact evalDist_simulateQ_le_of_step_or_dead (dead uSk vSk) (inv uSk vSk hu hv)
-    (preImpl uSk vSk) (fun q => StateT.mk (stepPure uSk (P.x25519Base uSk) (P.x25519Base vSk) q))
+    (preImpl uSk vSk) (QueryImpl.mk fun q => StateT.mk (stepPure uSk (P.x25519Base uSk) (P.x25519Base vSk) q))
     (hPres uSk vSk hu hv) (hStep uSk vSk hu hv) (fun p => pure (badPred p.2))
     (fun p => pure (P.pow8 (extPure (P.x25519Base uSk) (P.x25519Base vSk) p.2) == P.pow8 (P.x25519 uSk (P.x25519Base vSk))))
     (fun _ s1 hD => by simp [hDeadBad uSk vSk hu hv s1 hD]) (hTerm uSk vSk hu hv)
@@ -495,8 +495,9 @@ theorem fgStepCoupling_dh1_1Key (S : Setup) (b : QueryBudget) (P : Primitives)
       | initPrin _ => cases hDel
       | genSPK u j =>
         have hNe : (u.val == uIdx) = false := by simpa [isDelegatedQuery1Key] using hDel
-        unfold fgKeyInd1KeySimImpl fgKeyInd1KeyStepPure fgGenSPK1KeyPure; simp [hNe]
-      | _ => unfold fgKeyInd1KeySimImpl fgKeyInd1KeyStepPure; rfl)
+        simp only [fgKeyInd1KeySimImpl, StateT_run_mk]
+        unfold fgKeyInd1KeyStepPure fgGenSPK1KeyPure; simp [hNe]
+      | _ => simp only [fgKeyInd1KeySimImpl, StateT_run_mk]; unfold fgKeyInd1KeyStepPure; rfl)
     (fun _ _ => by simp only [fgKeyIndSimImpl, StateT_run_mk, simulateQ_gapDhFullImpl_fgKeyIndStep])
     (fun _ h => by cases h; exact ⟨hvSk, rfl⟩) (fun h => nomatch h)
     (fun _ ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ =>
@@ -679,8 +680,9 @@ theorem fgStepCoupling_dh2_1Key (S : Setup) (b : QueryBudget) (P : Primitives)
       | initPrin _ => cases hDel
       | genSPK u j =>
         have hNe : (u.val == kIdx) = false := by simpa [isDelegatedQuery1Key] using hDel
-        unfold fgKeyInd1KeySimImplIk fgKeyInd1KeyStepPureIk fgGenSPK1KeyPure; simp [hNe]
-      | _ => unfold fgKeyInd1KeySimImplIk fgKeyInd1KeyStepPureIk; rfl)
+        simp only [fgKeyInd1KeySimImplIk, StateT_run_mk]
+        unfold fgKeyInd1KeyStepPureIk fgGenSPK1KeyPure; simp [hNe]
+      | _ => simp only [fgKeyInd1KeySimImplIk, StateT_run_mk]; unfold fgKeyInd1KeyStepPureIk; rfl)
     (fun hDel _ => by rw [fgKeyIndSimImplIk_run]; cases q with | initPrin _ => cases hDel | _ => rfl)
     (fun _ h => nomatch h) (fun _ => FgGapDh.Ik.spkBundleFlatIdx_ne_noSpkIdx S)
     (fun _ ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ =>
@@ -820,8 +822,12 @@ theorem fgStepCoupling_dh3_1Key (S : Setup) (b : QueryBudget) (P : Primitives)
     (fun hNe =>
       ⟨by cases q with
           | initPrin u => exact absurd rfl (hNe u)
-          | genSPK _ _ => unfold fgKeyInd1KeySimImpl fgKeyInd1KeyStepPure fgGenSPK1KeyPure fgKeyIndSimImpl; simp
-          | _ => unfold fgKeyInd1KeySimImpl fgKeyInd1KeyStepPure fgKeyIndSimImpl; simp,
+          | genSPK _ _ =>
+            simp only [fgKeyInd1KeySimImpl, fgKeyIndSimImpl, StateT_run_mk]
+            unfold fgKeyInd1KeyStepPure fgGenSPK1KeyPure; simp
+          | _ =>
+            simp only [fgKeyInd1KeySimImpl, fgKeyIndSimImpl, StateT_run_mk]
+            unfold fgKeyInd1KeyStepPure; simp,
        fun k2' hC => by
          rw [pqxdhKeyIndFgPreImpl1Key_eq_of_ne_initPrin false sIdx bIdx (some uSk) (some vSk) P q hNe]
          exact fgStepCoupling_dh3 S b P hP sIdx bIdx uSk vSk huSk hvSk q rem hst st.sim hDeadFull
@@ -922,8 +928,12 @@ theorem fgStepCoupling_dh4_1Key (S : Setup) (b : QueryBudget) (P : Primitives)
           | initPrin u => exact absurd rfl (hNe u)
           | genSPK _ _ =>
             rw [fgKeyIndSimImplOpk_run]
-            unfold fgKeyInd1KeySimImplOpk fgKeyInd1KeyStepPureOpk fgGenSPK1KeyPure fgKeyIndStepPureOpk; simp
-          | _ => rw [fgKeyIndSimImplOpk_run]; unfold fgKeyInd1KeySimImplOpk fgKeyInd1KeyStepPureOpk; simp,
+            simp only [fgKeyInd1KeySimImplOpk, StateT_run_mk]
+            unfold fgKeyInd1KeyStepPureOpk fgGenSPK1KeyPure fgKeyIndStepPureOpk; simp
+          | _ =>
+            rw [fgKeyIndSimImplOpk_run]
+            simp only [fgKeyInd1KeySimImplOpk, StateT_run_mk]
+            unfold fgKeyInd1KeyStepPureOpk; simp,
        fun k2' hC => by
          have hPreEq : pqxdhKeyIndFgPreImpl1KeyOpk sIdx oIdx (some uSk) (some vSk) S P q =
              pqxdhKeyIndFgPreImplOpk sIdx oIdx (some uSk) (some vSk) S P q := by

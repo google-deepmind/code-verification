@@ -25,7 +25,7 @@ import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SM.GameCosted
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Promoted `CostedReduction` Evaluation Proofs for `spkLeakRed`

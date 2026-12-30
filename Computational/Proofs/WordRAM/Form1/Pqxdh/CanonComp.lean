@@ -17,7 +17,7 @@ public import Computational.Proofs.WordRAM.Compile.PqBlobOps  -- proof-setup: al
 import Computational.Proofs.WordRAM.Form1.NativeCodecsLawful
 import Computational.Proofs.SignalPqxdh.Security.SaltKey
 import LibsignalBinary.UntrustedSpecs.Crypto.Hkdf
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Canonical PQXDH `WireSec` retracts, argument-relativized `PrimOKCOn`, and `Comp` normalizers
@@ -1382,7 +1382,7 @@ theorem mapQueryRed_eval {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomicS
     (mapQueryRed @fQ R).eval Adv x = R.eval Adv x := by
   unfold CostedReduction.eval CostedReduction.impl; dsimp only [mapQueryRed]
   have hh : handlerImpl (C := Cd) (mapQueryComp @fQ R.handle) = handlerImpl (C := Cd) R.handle := by
-    funext q; rcases q with u | t
+    apply QueryImpl.ext; intro q; rcases q with u | t
     · rfl
     · apply StateT.ext; intro s; simp only [handlerImpl, mapQueryComp_eval fQ hfQ R.handle hR.handle]
   rw [mapQueryComp_eval fQ hfQ R.init hR.init, hh]

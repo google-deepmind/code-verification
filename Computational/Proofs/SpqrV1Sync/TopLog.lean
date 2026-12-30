@@ -1109,7 +1109,7 @@ theorem filterMap_sent_append
     (n : ℕ) :
     ((sendIdx sent Q).drop n).filterMap (fun j => (sent ++ [x])[j]?.bind fun p => spqrPos p.2.1) =
       ((sendIdx sent Q).drop n).filterMap (fun j => sent[j]?.bind fun p => spqrPos p.2.1) :=
-  List.filterMap_congr fun j hj => by rw [List.getElem?_append_left (sendIdx_lt sent Q j (List.mem_of_mem_drop hj))]
+  List.filterMap_congr rfl fun j hj => by rw [List.getElem?_append_left (sendIdx_lt sent Q j (List.mem_of_mem_drop hj))]
 
 private theorem elf_drop_append_of_le {α : Type} (l1 l2 : List α) (n : ℕ) (h : n ≤ l1.length) :
     (l1 ++ l2).drop n = l1.drop n ++ l2 := by

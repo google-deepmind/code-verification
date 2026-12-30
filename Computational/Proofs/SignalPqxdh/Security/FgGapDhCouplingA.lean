@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.SignalPqxdh.Security.RoKemHop -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhIkInv -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhOpkInv -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 
@@ -146,7 +146,8 @@ theorem liftKeyIndAdvShCr_commutes {S : Setup} {α : Type}
 
 /-- `G3` oracle implementation appending adversary `.roQuery` inputs to `advRoLog`. -/
 @[expose] def pqxdhKeyIndAdvG3Impl (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndAdvCutoffState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndAdvCutoffState S) ProbComp) where
+  toFun
   | .roQuery sec =>
     StateT.mk fun hst => do
       let (r, shCr') ← (pqxdhKeyIndShCrImpl false S P (.roQuery sec)).run hst.shCr
@@ -243,7 +244,8 @@ theorem pqxdhKeyIndAdvG3Impl_toFg {S : Setup} (P : Primitives)
       return .drKeyResp (if testReal then r.drKeyReal else r.drKeyRand)
 
 @[expose] def pqxdhKeyIndAdvTestImpl (testReal : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndAdvCutoffState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndAdvCutoffState S) ProbComp) where
+  toFun
   | .testSession sid => liftKeyIndAdvShCr (liftKeyIndShCrBase (runKeyIndTestSession testReal S sid))
   | q => pqxdhKeyIndAdvG3Impl S P q
 

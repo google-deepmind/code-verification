@@ -238,13 +238,13 @@ theorem simulateQ_uncurryStateT_run {ι₁ ι₂ : Type}
     {spec₁ : OracleSpec.{0, 0} ι₁} {spec₂ : OracleSpec.{0, 0} ι₂} {S₁ S₂ α : Type}
     (impl : QueryImpl spec₁ (StateT S₁ (StateT S₂ (OracleComp spec₂))))
     (oa : OracleComp spec₁ α) (s₁ : S₁) (s₂ : S₂) :
-    (simulateQ (fun qy => uncurryStateT (impl qy)) oa).run (s₁, s₂) =
+    (simulateQ (QueryImpl.mk fun qy => uncurryStateT (impl qy)) oa).run (s₁, s₂) =
       (fun z => (z.1.1, (z.1.2, z.2))) <$> (((simulateQ impl oa).run s₁).run s₂) := by
   induction oa using OracleComp.inductionOn generalizing s₁ s₂ with
   | pure a => simp
   | query_bind qy k ih =>
-    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-      StateT.run_bind, uncurryStateT, StateT.run_mk, map_eq_bind_pure_comp,
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query,
+      OracleQuery.cont_query, StateT.run_bind, uncurryStateT, StateT.run_mk, map_eq_bind_pure_comp,
       Function.comp_def, bind_assoc, pure_bind]
     congr 1; funext z
     simpa only [uncurryStateT, id_eq, map_eq_bind_pure_comp, Function.comp_def] using

@@ -1901,18 +1901,32 @@ private theorem compCert_eq {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicS
   induction c <;>
     simp only [compCert, compOpsB, compQueriesInB, compKS, exprCert_eq, *]
 
+private def fastLe (a b : ℕ) : Bool := Nat.beq (a - b) 0
+
+private theorem fastLe_eq_ble (a b : ℕ) : fastLe a b = Nat.ble a b := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [fastLe, Nat.beq_eq, Nat.ble_eq]
+  exact Nat.sub_eq_zero_iff_le
+
+private def fastKStatsLeB (a b : KStats) : Bool :=
+  fastLe a.nodes b.nodes && fastLe a.len b.len &&
+    fastLe a.samps b.samps && fastLe a.qrys b.qrys && fastLe a.opW b.opW
+
+private theorem kStats_leB_of_fast {a b : KStats} (h : fastKStatsLeB a b = true) : a.leB b = true := by
+  simpa only [fastKStatsLeB, KStats.leB, fastLe_eq_ble] using h
+
 private def compCertB {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (u : I.Tag → Bool) (B : KStats) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp pqAtomicOps I Γ t) : Bool :=
   let (o, q, s) := compCert u c
-  o && q && s.leB B
+  o && q && fastKStatsLeB s B
 
 private theorem unpack_compCertB {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {u : I.Tag → Bool} {B : KStats} {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     {c : Comp pqAtomicOps I Γ t} (h : compCertB u B c = true) :
     compOpsB pqMFOpB c = true ∧ compQueriesInB u c = true ∧ compKSB B c = true := by
   simp only [compCertB, compCert_eq, Bool.and_eq_true] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+  exact ⟨h.1.1, h.1.2, kStats_leB_of_fast h.2⟩
 
 /-! ### 7.2. Single-pass per-arm certificates (checked once per shared arm!) -/
 

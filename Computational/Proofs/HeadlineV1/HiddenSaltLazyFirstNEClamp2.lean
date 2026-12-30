@@ -96,7 +96,7 @@ private def cellImplDF (qep : ℕ) (tL : Option ℕ) (tStar : ℕ) :
     QueryImpl
       (unifSpec +
         SM.specDF (SimFig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (SimFig8C Pt))
-      (StateT (CellState Pt ℓ) ProbComp) := fun q s => do
+      (StateT (CellState Pt ℓ) ProbComp) := QueryImpl.mk fun q s => do
   let idOf : Party → IdentityKey := fun R => if R == Party.A then P.idA else P.idB
   let fig := lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam
   let ((a, mir'), gs') ←

@@ -304,7 +304,8 @@ variable {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut ch r
 @[simp] theorem handlerImpl_compUnInl {σ : Ty S}
     (c : Comp (Ops.sum O₁ O₂) I [σ, Cd.Q] (.prod Cd.R σ)) (h : CompOps IsInlOp c) :
     handlerImpl (C := Cd) (compUnInl c h) = handlerImpl (C := Cd) c := by
-  funext q; cases q with | inl _ => rfl | inr _ => simp only [handlerImpl, compUnInl_eval]
+  apply QueryImpl.ext; intro q
+  cases q with | inl _ => rfl | inr _ => simp only [handlerImpl, compUnInl_eval]
 
 @[simp] theorem runFuel_compUnInl {σ : Ty S}
     (c : Comp (Ops.sum O₁ O₂) I [σ, Cd.Q] (.prod Cd.R σ)) (h : CompOps IsInlOp c)

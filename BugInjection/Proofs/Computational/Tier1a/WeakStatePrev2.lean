@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Proofs.Runtime.Spec
@@ -71,6 +71,7 @@ open Arm64 AtomSep AtomSep.ObjLink VerifiedLibraries.Mallocng VerifiedLibraries.
   LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev0
   LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1a LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1b
   LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1c LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1
+  BugInjection.Proofs.Computational.Tier1a.MdpCommon
   BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms
   BugInjection.Proofs.Computational.Tier1a.WeakStatePrev2a
 open Arm64.Process (ProcessOutcome)
@@ -225,7 +226,7 @@ private theorem ss_u32_store_tail {onExit : ProcessOutcome → Prop} {pl : LinkP
   all_goals (
     rw [regs_eq_x1_sp r hx1 hs.1]; dsimp only [ptsToU32, MdpPrevEnv.spF]
     sym_steps 2; sym_bind_regs rOut
-    refine reaches_exit_sub pl ctx 0x20e8#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
+    refine exit_mdpSub (pl := pl) ctx 0x20e8#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
     exact Reaches.mono_pre (by dsimp only [ptsToU32, MdpPrevEnv.spF]; sep_frame)
       (hk rOut (mdpMergeSavedRegs_postCall rOut hs hs)))
 
@@ -264,7 +265,7 @@ private theorem ss_u32_at_jt {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       x0 := 0#64, sp := e.spF, x29 := e.spF + 0xc80#64 } := by
     cases rJt; dsimp [MdpPrevEnv.spF] at hx0Jt hsp_j hx29_j; subst hx0Jt hsp_j hx29_j; rfl
   let loff := tag.spec.targetLocalOff; let voff := loff + 8
-  have henc_call := liftMdpAtomOk wsMdpWin_209c 0x209c
+  have henc_call := liftMdpAtomOk wsMdpWin_209c 0x209c (by decide)
     (ws_handshake_decode_varint_encode_ok m (e.spF + 0xbe8#64) (e.spF + 0x920#64) (curPtr + 1#64) e.dq
       (val.zeroExtend 64) rest pa sa e.hpl e.hctx e.hwire
       (e.hslow (e.spF + 0xbe8#64) (e.spF + 0x920#64) (curPtr + 1#64) .full e.dq
@@ -281,22 +282,22 @@ private theorem ss_u32_at_jt {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     have hcs2 : CalleeSavedPreserved _ _ := ‹_›; have hs2 := mdpMergeSavedRegs_call2 hsJt hsJt hcs2
     sym_open_inv as ⟨hx0_2, hx1_2⟩; sym_open_inv [CliProstBufCursorOwn] as ⟨_, _, hrem_bd⟩
     rw [hlen_seg] at hrem_bd ⊢; rw [hsplit2, hx0_2, hx1_2])
-  · sym_steps; sym_bind_regs rS; refine reaches_exit_sub pl ctx 0x2408#64 ?_
+  · sym_steps; sym_bind_regs rS; exit_mdp_to ctx 0x2408#64
     sep_rw [pack_mdp_cursor hbpp hsl hrem_bd]
     refine Reaches.mono_pre (by sep_frame; exact Entails.rfl) <|
       ss_u32_store_tail e .ver val rS _ post (by decide) (mdpMergeSavedRegs_postCall rS hsJt hs2) rfl
         fun rOut hsOut => Reaches.mono_pre (by rw [← hcomb_seg]; sep_frame) (hk rOut hsOut)
   · dsimp only [ptsToU32]; sym_steps to 0x4c; sym_bind_regs rOut
-    refine reaches_exit_sub pl ctx 0x20e8#64 ?_
+    exit_mdp_to ctx 0x20e8#64
     sep_rw [pack_mdp_cursor hbpp hsl hrem_bd]
     refine Reaches.mono_pre ?_ (hk rOut (mdpMergeSavedRegs_postCall rOut hsJt hs2))
     dsimp only [ptsToU32, MdpPrevEnv.spF]; rw [← hcomb_seg]; sep_frame
-  · sym_steps; sym_bind_regs rS; refine reaches_exit_sub pl ctx 0x2548#64 ?_
+  · sym_steps; sym_bind_regs rS; exit_mdp_to ctx 0x2548#64
     sep_rw [pack_mdp_cursor hbpp hsl hrem_bd]
     refine Reaches.mono_pre (by sep_frame; exact Entails.rfl) <|
       ss_u32_store_tail e .remReg val rS _ post (by decide) (mdpMergeSavedRegs_postCall rS hsJt hs2) rfl
         fun rOut hsOut => Reaches.mono_pre (by rw [← hcomb_seg]; sep_frame) (hk rOut hsOut)
-  · sym_steps; sym_bind_regs rS; refine reaches_exit_sub pl ctx 0x2540#64 ?_
+  · sym_steps; sym_bind_regs rS; exit_mdp_to ctx 0x2540#64
     sep_rw [pack_mdp_cursor hbpp hsl hrem_bd]
     refine Reaches.mono_pre (by sep_frame; exact Entails.rfl) <|
       ss_u32_store_tail e .locReg val rS _ post (by decide) (mdpMergeSavedRegs_postCall rS hsJt hs2) rfl
@@ -397,7 +398,7 @@ private theorem ss_bytes_at_jt {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       x0 := 2#64, sp := e.spF, x24 := e.spF + 0x930#64, x29 := e.spF + 0xc80#64 } := by
     cases rJt; dsimp [MdpPrevEnv.spF] at hx0Jt hsp_j hx24_j hx29_j; subst hx0Jt hsp_j hx24_j hx29_j; rfl
   let loff := tag.spec.targetLocalOff; let voff := loff + 8
-  have hbm := liftMdpAtomOk wsMdpWin_209c 0x209c
+  have hbm := liftMdpAtomOk wsMdpWin_209c 0x209c (by decide)
     (handshake_bytes_merge_fresh_nonempty_ok m (e.spF + tag.spOff) 1#64
       (e.spF + 0xbe8#64) (e.spF + 0x920#64) (curPtr + 1#64) e.dq
       fieldBs rest pa sa e.hpl e.hctx ep.hrt_ctx ep.hm ep.hrt e.hwire e.hslow)
@@ -413,7 +414,7 @@ private theorem ss_bytes_at_jt {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     sym_call hbm
     have hcs2 : CalleeSavedPreserved _ _ := ‹_›; have hs2 := mdpMergeSavedRegs_call2 hsJt hsJt hcs2
     sym_open_inv as ⟨hx0_2⟩; rw [hlen_seg, hsplit2, hx0_2]; sym_steps to 0x4c; sym_bind_regs rOut
-    refine reaches_exit_sub pl ctx 0x20e8#64 ?_
+    exit_mdp_to ctx 0x20e8#64
     refine Reaches.mono_pre ?_ (hk rOut (mdpMergeSavedRegs_postCall rOut hsJt hs2))
     dsimp only [MdpCur]; rw [← hcomb_seg]; sep_frame)
 
@@ -576,7 +577,7 @@ private theorem ss_step_opt_chain_at_20e8 {onExit : ProcessOutcome → Prop} {pl
         ((encodeChainRaw ch).length + rest.length) < 2 ^ 62 := by
       simp [List.length_append, vBs, body] at hlen62 ⊢; omega
     have _ := hbody24 ch rfl; have _ := hch_b ch rfl
-    sym_call (liftMdpAtomOk wsMdpWin_209c 0x209c
+    sym_call (liftMdpAtomOk wsMdpWin_209c 0x209c (by decide)
       (handshake_chain_merge_fresh_ok m ep.hpool pops (e.spF + 0x9c0#64)
         (e.spF + 0xbe8#64) (e.spF + 0x920#64) (curPtr + 1#64) e.dq
         ch rest pa sa e.hpl e.hctx ep.hrt_ctx ep.hrt ep.pext))
@@ -587,7 +588,7 @@ private theorem ss_step_opt_chain_at_20e8 {onExit : ProcessOutcome → Prop} {pl
       show encodeVarint (BitVec.ofNat 64 (encodeChainRaw ch).length) ++ (encodeChainRaw ch ++ rest) =
           vBs ++ (body ++ rest) from rfl, hsplit2, hx0_2]
     sym_steps to 0x4c; sym_bind_regs rOut
-    refine reaches_exit_sub pl ctx 0x20e8#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
+    refine exit_mdpSub (pl := pl) ctx 0x20e8#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
     refine Reaches.mono_pre ?_ (hk rOut pa' sa' (mdpMergeSavedRegs_postCall rOut hsJt hs2) hpa' hsa')
     dsimp only [OptProtoChainOwn, encodeOptChain, MdpCur]; rw [← hcomb_seg]; sep_frame
 
@@ -653,7 +654,7 @@ private theorem ss_copy_rchain_at_20fc {onExit : ProcessOutcome → Prop} {pl : 
   sym_steps 4
   rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 104#64) = 104#64 from rfl, hmadd]
   sym_steps to 0x4c; sym_bind_regs rOut
-  refine reaches_exit_sub pl ctx 0x20e8#64 ?_
+  exit_mdp_to ctx 0x20e8#64
   rw [leBytes128_of_len16 hc0, leBytes128_of_len16 hc1, leBytes128_of_len16 hc2,
     leBytes128_of_len16 hc3, leBytes128_of_len16 hc4, leBytes128_of_len16 hc5,
     leBytes64_of_len8 hc6, hlen_succ]
@@ -808,7 +809,7 @@ private theorem ss_rchain_grow_and_copy {onExit : ProcessOutcome → Prop} {pl :
       rw [heq] at hbne_cap; simp at hbne_cap
     have hc_ne0 : cap ≠ 0 := by omega
     simp only [hc_ne0, ↓reduceIte]; sym_bind_regs rCopy
-    refine reaches_exit_sub pl ctx 0x209c#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
+    refine exit_mdpSub (pl := pl) ctx 0x209c#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
     exact Reaches.mono_pre (by sep_frame) <| hpost_copy cap bufPtr pa1 sa1 rCopy hlt_cap hc63 h104c63
       hbp_ne hbp_al hbp_bd (by omega) (by omega) (mdpMergeSavedRegs_postCall rCopy hs hs) rfl
   · have heq_cap : chs.length = cap := by
@@ -827,7 +828,7 @@ private theorem ss_rchain_grow_and_copy {onExit : ProcessOutcome → Prop} {pl :
       have hcsG : CalleeSavedPreserved _ _ := ‹_›; have hsG := mdpMergeSavedRegs_call2 hs hs hcsG
       sym_open_inv as ⟨newCap, newBuf, pa2, sa2, hgt0, hnc63, h104nc63, hnb_ne, hnb_al, hnb_bd, hpa2, hsa2⟩
       simp only [Nat.sub_zero, ptsTo_nil, emp_sepConj]; sym_steps 1; sym_bind_regs rCopy
-      refine reaches_exit_sub pl ctx 0x209c#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
+      refine exit_mdpSub (pl := pl) ctx 0x209c#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
       refine Reaches.mono_pre ?_ <| hpost_copy newCap newBuf pa2 sa2 rCopy (by omega) hnc63 h104nc63
         hnb_ne hnb_al hnb_bd hpa2 hsa2 (mdpMergeSavedRegs_postCall rCopy hs hsG) rfl
       rw [hchs_nil, protoChainSliceOwn_nil m.Block newBuf .full]; dsimp only [List.length_nil]
@@ -858,7 +859,7 @@ private theorem ss_rchain_grow_and_copy {onExit : ProcessOutcome → Prop} {pl :
       have hcsG : CalleeSavedPreserved _ _ := ‹_›; have hsG := mdpMergeSavedRegs_call2 hs hs hcsG
       sym_open_inv as ⟨newCap, newBuf, pa2, sa2, hgt_c, hnc63, h104nc63, hnb_ne, hnb_al, hnb_bd, hpa2, hsa2⟩
       rw [hub_len]; sep_rw [hrec_sl newBuf (by omega)]; sym_steps 1; sym_bind_regs rCopy
-      refine reaches_exit_sub pl ctx 0x209c#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
+      refine exit_mdpSub (pl := pl) ctx 0x209c#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
       refine Reaches.mono_pre ?_ <| hpost_copy newCap newBuf pa2 sa2 rCopy (by omega) hnc63 h104nc63
         hnb_ne hnb_al hnb_bd hpa2 hsa2 (mdpMergeSavedRegs_postCall rCopy hs hsG) rfl
       rw [heq_cap, show 104 * newCap - 104 * cap = 104 * (newCap - cap) by omega]; sep_frame
@@ -951,7 +952,7 @@ private theorem ss_step_one_rchain_at_20e8 {onExit : ProcessOutcome → Prop} {p
     simp [List.length_append, vBs, body] at hlen62 ⊢; omega
   have _ : mallocPhysCost 72 + chainDecodePhys pops ch ≤ pa := by omega
   have _ : mallocSlotsCost 72 + chainDecodeSlots pops ch ≤ sa := by omega
-  sym_call (liftMdpAtomOk wsMdpWin_209c 0x209c
+  sym_call (liftMdpAtomOk wsMdpWin_209c 0x209c (by decide)
     (handshake_chain_merge_fresh_ok m ep.hpool pops (e.spF + 0xbf0#64)
       (e.spF + 0xbe8#64) (e.spF + 0x920#64) (curPtr + 1#64) e.dq
       ch rest pa sa e.hpl e.hctx ep.hrt_ctx ep.hrt ep.pext))
@@ -962,7 +963,7 @@ private theorem ss_step_one_rchain_at_20e8 {onExit : ProcessOutcome → Prop} {p
     show encodeVarint (BitVec.ofNat 64 (encodeChainRaw ch).length) ++ (encodeChainRaw ch ++ rest) =
         vBs ++ (body ++ rest) from rfl, hsplit2, hx0_2]
   sym_bind_regs r200
-  refine reaches_exit_sub pl ctx 0x229c#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
+  refine exit_mdpSub (pl := pl) ctx 0x229c#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
   refine Reaches.mono_pre (by sep_frame; exact Entails.rfl) <|
     ss_rchain_grow_and_copy ep ch chs pa1 sa1 r200 _ post hchs64 (by omega) (by omega)
       (mdpMergeSavedRegs_postCall r200 hsJt hs2) rfl fun rOut pa2 sa2 hsOut hpa2 hsa2 =>
@@ -1176,7 +1177,7 @@ private theorem mdp_bounce_1f20_to_1f6c {onExit : ProcessOutcome → Prop} {pl :
   dsimp only [ptsToU32]; sym_steps 9; sym_branch hbne_ver
   · exfalso; simp only [bne_iff_ne, ne_eq] at hbne_ver; exact hbne_ver hver_eq.symm
   sym_bind_regs rOut
-  refine reaches_exit_sub pl ctx 0x1f6c#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
+  refine exit_mdpSub (pl := pl) ctx 0x1f6c#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
   refine reaches_forget_ptsTo (e.spF + 0x928#64) 8 (by sep_frame; exact Entails.rfl) rfl ?_
   refine reaches_forget_ptsTo (e.spF + 0xbe8#64) 8 (by sep_frame; exact Entails.rfl) rfl ?_
   have hpack_ik :
@@ -1232,7 +1233,7 @@ private theorem mdp_exit_and_bounce_at_20e8 {onExit : ProcessOutcome → Prop} {
   have hr0 : r = { r with sp := e.spF, x29 := e.spF + 0xc80#64 } := by
     cases r; dsimp [MdpPrevEnv.spF] at hsp_r hx29_r; subst hsp_r hx29_r; rfl
   rw [hr0]; dsimp only [MdpPrevEnv.spF, List.length_nil]; sym_steps 3; sym_bind_regs r25ac
-  refine reaches_exit_sub pl ctx 0x25ac#64 ?_
+  exit_mdp_to ctx 0x25ac#64
   sym_open_inv [RustVecU8Own] as ⟨ikCap, ikBuf, h930_24, hik_le, hik63, hik_ne, hik_bd⟩
   sep_rw [reloc_sessionMid304 m.Block .full old_sd (e.spF + 0x948#64) (e.spF + 0x948#64) h948_bd]
   rw [sepExists_sepConj_left]; refine Reaches.exists_left fun mid304 => ?_
@@ -1272,7 +1273,7 @@ private theorem mdp_exit_and_bounce_at_20e8 {onExit : ProcessOutcome → Prop} {
   · exfalso; simp only [bne_eq_false_iff_eq] at hcmn2
     exact ofNat64_add_small_ne_zero hik63 (k := 2) (by decide) (by decide) hcmn2
   sym_bind_regs r1f20
-  refine reaches_exit_sub pl ctx 0x1f20#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
+  refine exit_mdpSub (pl := pl) ctx 0x1f20#64 (hpc := by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
   have hex : MdpExitRegs e.rb0 e.a e.prevBuf r1f20 :=
     ⟨rfl, rfl, hs.2.1, hs.2.2.1, rfl, hs.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.1,
      hs.2.2.2.2.2.2.2.2.2.1, rfl,

@@ -953,9 +953,15 @@ private theorem bhGameChoosesCoins_cliGameAdversaryReassoc {S : Setup} {ℓ : �
           _ (.inr (.inl (.inr cq))) 0).2 (by simp [bhGameChoosesCoins, bhGameChoosesCoinsOnly])
       · refine (isQueryBoundP_query_iff (spec := unifSpec + bhGameSpec S ℓ (BitVec 512))
           _ (.inr (.inr ⟨i, sq⟩)) 0).2 ?_
-        rcases sq with (((⟨_, _, _⟩ | ⟨_, _, _, _⟩) | _) | _) | _ <;>
-          (simp [composedChoosesCoins, bhGameChoosesCoins, bhGameChoosesCoinsOnly,
-            smSpecChoosesCoins] at h0 ⊢; try exact h0)
+        rcases sq with (((⟨_, _, _⟩ | ⟨_, _, _, _⟩) | _) | _) | _
+        · simp [composedChoosesCoins, bhGameChoosesCoins, bhGameChoosesCoinsOnly,
+            smSpecChoosesCoins] at h0 ⊢
+          exact h0
+        · simp [composedChoosesCoins, bhGameChoosesCoins, bhGameChoosesCoinsOnly,
+            smSpecChoosesCoins] at h0 ⊢
+          exact h0
+        all_goals
+          simp [bhGameChoosesCoins, bhGameChoosesCoinsOnly, smSpecChoosesCoins]
   exact haux A.run hHC
 
 /-- Honest-send-coin preservation through the Hop-1 CLI adapter (`cliDslBA_hop1`). -/
@@ -1030,7 +1036,9 @@ private theorem splitWhisperWire_len_le (ℓ : ℕ) (c body : Bytes)
     (hy : (e2ePureOps ℓ).eval .splitWhisperWire c = some body) :
     body.length ≤ c.length := by
   cases c with
-  | nil => simp [e2ePureOps, E2EPureOp.eval] at hy
+  | nil =>
+      dsimp only [e2ePureOps, E2EPureOp.eval] at hy
+      cases hy
   | cons hd tl =>
       dsimp only [e2ePureOps, E2EPureOp.eval] at hy
       split_ifs at hy; cases hy; simp
@@ -1225,8 +1233,8 @@ private theorem cliAdapterIjArm_hop1TgtOK_alice {S : Setup} {ℓ n qStart : ℕ}
       (allQueriesP_hop1_ij_pair _ _ _ idx hIdxLt c ?_ hBaseIj ?_)
       (fun _ => allQueriesP_comp_ret _ _)
     · simp only [Expr.eval, Expr.v5, Expr.v6, Env.get]
-    · try (have hsw := splitWhisperWire_expr_len_le (by with_reducible assumption)
-           simp only [Expr.eval, Env.get] at hsw)
+    · have hsw := splitWhisperWire_expr_len_le (by with_reducible assumption)
+      simp only [Expr.eval, Env.get] at hsw
       simp only [Expr.eval, Expr.v1, Expr.v2,
         adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim, Env.get]
       first | omega | exact (wrapWhisperWire_len_le ℓ _).trans (by omega)
@@ -1635,7 +1643,7 @@ private def logDrvImpl {S : Setup} {ℓ : ℕ} {Pt : Type}
     (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
-      (StateT (LogDrvState S ℓ) ProbComp) := fun q =>
+      (StateT (LogDrvState S ℓ) ProbComp) := QueryImpl.mk fun q =>
   StateT.mk fun s =>
     (fun x => (x.1.1, (x.1.2, s.2 ++ x.2))) <$>
       WriterT.run ((cliE2EDrvImplWithCoinLogged P ki C K qep decT encT q).run s.1)
@@ -1835,10 +1843,10 @@ private theorem smDispatch_out_of_range_eq {S : Setup} {ℓ : ℕ} {Pt : Type}
       | with_reducible apply oor_caseOpt
       | with_reducible apply oor_bind_ret
       | ((with_reducible apply oor_bind_dl);
-          (try simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
+          (simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
             Env.get]); rfl)
       | ((with_reducible apply oor_bind_ij);
-          (try simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
+          (simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
             Env.get]); rfl)
 
 private def SmPinv {S : Setup} {ℓ : ℕ} {Pt : Type}
@@ -2141,6 +2149,25 @@ private theorem ctl_startDR_step_inv {S : Setup} {ℓ : ℕ} {Pt : Type}
       injection h2 with ho hσ2; subst ho; subst hσ2
       exact ⟨rfl, hMir1, fun _ => rfl, (by intro _ h; nomatch h)⟩
 
+private theorem handlerImpl_inl_run_hop1 {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (h : Comp (e2eAdapterOps ℓ decT encT) (e2eBhAdapterIface S ℓ)
+      [cliAdapterStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]
+      (.prod (e2eBhAdapterCodec S ℓ).R (cliAdapterStateTy S ℓ)))
+    (u : ℕ) (s : (cliAdapterStateTy S ℓ).denote) :
+    (handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ) h (.inl u)).run s =
+      (StateT.lift ((e2eBhAdapterIface S ℓ).fwdU u)).run s := rfl
+
+private theorem handlerImpl_inr_run_hop1 {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (h : Comp (e2eAdapterOps ℓ decT encT) (e2eBhAdapterIface S ℓ)
+      [cliAdapterStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]
+      (.prod (e2eBhAdapterCodec S ℓ).R (cliAdapterStateTy S ℓ)))
+    (t : (bhGameSpec S ℓ (BitVec 512)).Domain) (s : (cliAdapterStateTy S ℓ).denote) :
+    (handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ) h (.inr t)).run s =
+      (h.eval (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc t) .nil)) >>=
+        fun p => pure ((e2eBhAdapterCodec S ℓ).rdec t p.1, p.2)) := rfl
+
 set_option linter.unusedSimpArgs false in
 private theorem simulateQ_hop1_eq_lst_logDrv {S : Setup} {ℓ : ℕ} {Pt α : Type}
     (P : Primitives)
@@ -2224,7 +2251,7 @@ private theorem simulateQ_hop1_eq_lst_logDrv {S : Setup} {ℓ : ℕ} {Pt α : Ty
           ((query (spec := unifSpec) u : ProbComp (Fin (u + 1))) >>= fun r =>
             pure (r, (σ, log))) := by
         simpa [e2eBhAdapterIface, e2eAdapterIface] using logDrvImpl_unif P ki C K qep decT encT u σ log
-      dsimp only [handlerImpl]
+      rw [handlerImpl_inl_run_hop1, handlerImpl_inl_run_hop1]
       simp only [StateT.run_lift, map_eq_bind_pure_comp, Function.comp_def, simulateQ_bind,
         simulateQ_pure, StateT.run_bind, StateT.run_pure, hSimU, bind_assoc, pure_bind, id_eq]
       exact bind_congr fun r =>
@@ -2244,11 +2271,16 @@ private theorem simulateQ_hop1_eq_lst_logDrv {S : Setup} {ℓ : ℕ} {Pt α : Ty
               (e2eBhAdapterCodec S ℓ).Q]) (.var .zero)).eval
             (.cons (keyIndQenc (.roQuery sec)) (.cons (.inl (keyIndQenc (.roQuery sec)))
               (.cons s (.cons (.inl (.inl (keyIndQenc (.roQuery sec)))) .nil)))) = true := rfl
-        dsimp only [handlerImpl, cliAdapterHop1Handle, cliAdapterHandle, cliAdapterKiOrCtlArmHop1,
+        rw [handlerImpl_inr_run_hop1, handlerImpl_inr_run_hop1]
+        set _implH := handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ)
+          (cliAdapterHop1Handle S ℓ b qStart decT encT)
+        set _implL := handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ)
+          (cliAdapterHandle decT encT S ℓ)
+        dsimp only [cliAdapterHop1Handle, cliAdapterHandle, cliAdapterKiOrCtlArmHop1,
           cliAdapterKiOrCtlArm, cliQuery, e2eBhAdapterCodec, e2eAdapterCodec,
           e2eBhAdapterIface, e2eAdapterIface, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v3,
           env_get_zero, env_get_succ]
-        simp only [StateT.run_mk]; rw [hIsRo]
+        rw [hIsRo]
         have hMirRo : ∀ kr,
             (stepBaseMirrorExpr (S := S) (ℓ := ℓ) (decT := decT) (encT := encT)
               (Γ := [keyIndRT, keyIndQT S, .sum (keyIndQT S) (sidT S),
@@ -2280,11 +2312,16 @@ private theorem simulateQ_hop1_eq_lst_logDrv {S : Setup} {ℓ : ℕ} {Pt α : Ty
             (.cons (keyIndQenc kq) (.cons (.inl (keyIndQenc kq))
               (.cons s (.cons (.inl (.inl (keyIndQenc kq))) .nil)))) = false := by
           cases kq with | roQuery sec => exact (hRo ⟨sec, rfl⟩).elim | _ => rfl
-        dsimp only [handlerImpl, cliAdapterHop1Handle, cliAdapterHandle, cliAdapterKiOrCtlArmHop1,
+        rw [handlerImpl_inr_run_hop1, handlerImpl_inr_run_hop1]
+        set _implH := handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ)
+          (cliAdapterHop1Handle S ℓ b qStart decT encT)
+        set _implL := handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ)
+          (cliAdapterHandle decT encT S ℓ)
+        dsimp only [cliAdapterHop1Handle, cliAdapterHandle, cliAdapterKiOrCtlArmHop1,
           cliAdapterKiOrCtlArm, cliQuery, e2eBhAdapterCodec, e2eAdapterCodec, e2eBhAdapterIface,
           e2eAdapterIface, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v3,
           env_get_zero, env_get_succ]
-        simp only [StateT.run_mk]; rw [hRoFalse]
+        rw [hRoFalse]
         simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_mk, bind_assoc, pure_bind,
           bind_map_left, simulateQ_bind, simulateQ_pure, StateT.run_bind, StateT.run_pure,
           keyIndQdec_keyIndQenc]
@@ -2343,11 +2380,16 @@ private theorem simulateQ_hop1_eq_lst_logDrv {S : Setup} {ℓ : ℕ} {Pt α : Ty
       have hqCtl' : ∀ r, (mx r).IsQueryBoundP isCtl (mStart - 1) :=
         fun r => by simpa [hCtl1] using hqCtl.2 r
       have hCurBnd : DrvMirrorBounded b s.2.2 := hDrv ▸ hDrvBnd hMir (by omega) hLens
-      dsimp only [handlerImpl, cliAdapterHop1Handle, cliAdapterHandle, cliAdapterKiOrCtlArmHop1,
+      rw [handlerImpl_inr_run_hop1, handlerImpl_inr_run_hop1]
+      set _implH := handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ)
+        (cliAdapterHop1Handle S ℓ b qStart decT encT)
+      set _implL := handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ)
+        (cliAdapterHandle decT encT S ℓ)
+      dsimp only [cliAdapterHop1Handle, cliAdapterHandle, cliAdapterKiOrCtlArmHop1,
         cliAdapterKiOrCtlArm, cliQuery, e2eBhAdapterCodec, e2eAdapterCodec, e2eBhAdapterIface,
         e2eAdapterIface, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.bhCtlUnStart,
         Comp.eval, Expr.eval, Expr.v0, env_get_zero, env_get_succ]
-      simp only [StateT.run_mk]; rw [sidOfV_sidV]
+      rw [sidOfV_sidV]
       simp only [StateT.run_mk, bind_assoc, bind_map_left, simulateQ_bind, StateT.run_bind]
       refine bind_congr_of_forall_mem_support _ fun ⟨optIdx, σ₁, log₁⟩ hm => ?_
       have hCtlStep := ctl_startDR_step_inv P hKi C K qep decT encT hMir sid optIdx hm
@@ -2410,7 +2452,12 @@ private theorem simulateQ_hop1_eq_lst_logDrv {S : Setup} {ℓ : ℕ} {Pt α : Ty
         fun r => by simpa [hOn0] using hqOn.2 r
       have hqCtl' : ∀ r, (mx r).IsQueryBoundP isCtl mStart :=
         fun r => by simpa [hCtl0] using hqCtl.2 r
-      dsimp only [handlerImpl, cliAdapterHop1Handle, cliAdapterHandle, adapterNoneSmRespExpr,
+      rw [handlerImpl_inr_run_hop1, handlerImpl_inr_run_hop1]
+      set _implH := handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ)
+        (cliAdapterHop1Handle S ℓ b qStart decT encT)
+      set _implL := handlerImpl (C := e2eBhAdapterCodec S ℓ) (I := e2eBhAdapterIface S ℓ)
+        (cliAdapterHandle decT encT S ℓ)
+      dsimp only [cliAdapterHop1Handle, cliAdapterHandle, adapterNoneSmRespExpr,
         e2eBhAdapterCodec, e2eAdapterCodec, Comp.eval, Expr.eval, Expr.v0, Expr.v1,
         env_get_zero, env_get_succ]
       by_cases hlt : idx < qStart

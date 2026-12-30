@@ -88,7 +88,7 @@ DEFAULT_REL_ELF = DEFAULT_REL_OUT_DIR / DEFAULT_ELF_NAME
 DEFAULT_REL_LOCK = pathlib.Path("third_party/libsignal/libsignal-session/cli-elf/inputs.lock")
 DEFAULT_REL_LEAN_MOD = pathlib.Path("LibsignalBinary/Specifications/SignalSession/CliElf.lean")
 DEFAULT_REL_STRING_INC = pathlib.Path("third_party/libsignal/libsignal-session/cli-elf/string-include")
-DEFAULT_REL_ENGINE = pathlib.Path("arm64-semantics")
+DEFAULT_REL_ENGINE = pathlib.Path("asm-verify")
 DEFAULT_REL_IO_PLACED_BIN = pathlib.Path(".GeneratedLean/GeneratedLean/SignalSessionIoPlacedObj.bin")
 DEFAULT_REL_IO_PLACED_LEAN = pathlib.Path(".GeneratedLean/GeneratedLean/SignalSessionIoPlacedObj.lean")
 DEFAULT_REL_IO_INDEX = pathlib.Path(".GeneratedLean/GeneratedLean/SignalSessionIoIndex.json")
@@ -1480,13 +1480,13 @@ def collect_proved_block_symbols(repo_root: pathlib.Path, lock: dict[str, Any]) 
     proved: set[str] = set()
     scan_files: list[pathlib.Path] = (
         sorted((repo_root / ".GeneratedLean" / "GeneratedLean").glob("*PlacedObj*.lean"))
-        + sorted((repo_root / "arm64-semantics" / "VerifiedLibraries").rglob("Generated/*.lean"))
+        + sorted((repo_root / "asm-verify" / "VerifiedLibraries").rglob("Generated/*.lean"))
         + sorted(
             (repo_root / "LibsignalBinary" / "Proofs" / "SignalSession" / "Cli").glob("*Relink/TieSpec.lean")
         )
         + [
-            repo_root / "arm64-semantics" / "VerifiedLibraries" / "Mallocng" / "Spec" / "PlacedLib.lean",
-            repo_root / "arm64-semantics" / "VerifiedLibraries" / "Musl" / "Proofs" / "SyscallSym.lean",
+            repo_root / "asm-verify" / "VerifiedLibraries" / "Mallocng" / "Spec" / "PlacedLib.lean",
+            repo_root / "asm-verify" / "VerifiedLibraries" / "Musl" / "Proofs" / "SyscallSym.lean",
         ]
     )
     for path in scan_files:
@@ -2450,12 +2450,12 @@ def build_into(
         if not explicit_engine:
             if not eng_head.startswith(exp_eng):
                 raise RuntimeError(
-                    f"arm64-semantics HEAD {eng_head[:12]} does not match inputs.lock commit {exp_eng!r}"
+                    f"asm-verify HEAD {eng_head[:12]} does not match inputs.lock commit {exp_eng!r}"
                 )
         else:
             print(f"cli-elf: using explicit --engine {engine_dir} (HEAD {eng_head[:12]}, lock={exp_eng[:12]})")
     else:
-        print(f"cli-elf: skipping arm64-semantics git HEAD check (no .git in {engine_dir}; expected {exp_eng[:12]})")
+        print(f"cli-elf: skipping asm-verify git HEAD check (no .git in {engine_dir}; expected {exp_eng[:12]})")
 
     cache_tmp_root = get_cache_tmp_root()
     with tempfile.TemporaryDirectory(dir=cache_tmp_root, prefix="cli-elf.") as run_tmp_str:
@@ -3057,7 +3057,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--elf", type=pathlib.Path, default=None, help="ELF path for --verify-pin / --check")
     ap.add_argument("--lean-mod", type=pathlib.Path, default=None, help="Lean pin module for --verify-pin")
     ap.add_argument("--lock-only", action="store_true", help="for --verify-pin: verify against inputs.lock only (skip CliElf.lean)")
-    ap.add_argument("--engine", type=pathlib.Path, default=None, help="engine directory (default: arm64-semantics)")
+    ap.add_argument("--engine", type=pathlib.Path, default=None, help="engine directory (default: asm-verify)")
     ap.add_argument(
         "--no-strip-runtime-debug",
         action="store_true",

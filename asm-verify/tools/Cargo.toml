@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = [
+    "arm64-decompile",
+    "bv-smt",
+    "elf2lean",
+    "isa-oracle",
+    "proc-snapshot",
+    "run-trusted-tests",
+    "sail-aarch64",
+    "sail-x86",
+    "snapshot-link",
+    "tcb-map",
+    "unicorn-aarch64",
+    "unicorn-x86",
+    "vdec/vdec-core",
+    "vdec/vdec-arm64",
+    "vdec/vdec-x86",
+    "x86-native-oracle",
+]
+exclude = ["dev"]
+
+# Fast-compiling release profile for all host verification tools.
+[profile.release]
+opt-level = 3
+lto = "off"
+debug = false
+strip = "none"
+
+# Keep debug assertions and fast incremental rebuilds for `cargo test`, while optimizing heavy
+# dependencies (`regex`, `syn`, `serde`, `object`, `gimli`, `walkdir`, `toml`, `unicorn-engine`).
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

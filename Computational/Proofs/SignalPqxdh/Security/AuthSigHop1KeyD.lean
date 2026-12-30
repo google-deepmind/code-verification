@@ -49,7 +49,7 @@ namespace Proofs.SignalPqxdh.Security
 /-- Frozen one-key `Exact` provenance oracle with principal `k`'s identity scalar pre-sampled. -/
 private def pqxdhAuthSigPreImpl1Key (k : ℕ) (optSk : Option Bytes) (S : Setup)
     (P : Primitives) : QueryImpl (authSpec S) (StateT (AuthState S) ProbComp) :=
-  freezeImpl AuthState.hasWonAuth (fun _ => .noneResp) (fun q =>
+  freezeImpl AuthState.hasWonAuth (fun _ => .noneResp) (QueryImpl.mk fun q =>
     match q with
     | .initPrin u => fgPreAuthInitPrin1Key true k optSk S P u
     | q => pqxdhAuthWithProvImpl1Key S P (checkBundleProvenanceExact P) q)
@@ -154,7 +154,8 @@ private theorem evalDist_authSigPerK_lhs_eq_preSample (S : Setup) (P : Primitive
   refine OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool) _ _ (fun secb _ => ?_)
   have hNone : pqxdhAuthSigPreImpl1Key k none S P =
       pqxdhAuthWithProvFrozenImpl1Key S P (checkBundleProvenanceExact P) := by
-    funext q; unfold pqxdhAuthSigPreImpl1Key pqxdhAuthWithProvFrozenImpl1Key; cases q <;> rfl
+    apply QueryImpl.ext; intro q
+    unfold pqxdhAuthSigPreImpl1Key pqxdhAuthWithProvFrozenImpl1Key; cases q <;> rfl
   rw [← hNone]; symm
   refine evalDist_simulateQ_preSample_slot_eq sampleScalar32 fired
     (pqxdhAuthSigPreImpl1Key k none S P) (fun sk => pqxdhAuthSigPreImpl1Key k (some sk) S P)
@@ -409,7 +410,7 @@ private theorem runAuthSendWithProv_exact_pres_b5 (S : Setup) (P : Primitives)
         intro x hx; simp only [StateT.run_bind, StateT.run_set, pure_bind] at hx
         split at hx <;> (split at hx <;> (
           simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx; subst hx
-          exact hCons _ _ rfl rfl rfl rfl (by first | rfl | simp only [*]) (by rw [hprov]) (by rw [hprov])))
+          exact hCons _ _ rfl rfl rfl rfl (by simp only [*]) (by rw [hprov]) (by rw [hprov])))
       · exact SatisfiesAt.pure _ _ _ h0
   · exact SatisfiesAt.pure _ _ _ h0
 

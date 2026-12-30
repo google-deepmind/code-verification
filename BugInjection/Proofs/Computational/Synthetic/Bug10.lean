@@ -11,7 +11,7 @@ module
 
 public import BugInjection.Framework.ComputationalDisproof
 public import GeneratedLean.BugInjectionMutant
-import ProofLib
+import ProofLib.Arm64
 import LibsignalBinary.Proofs.Runtime.Top
 import LibsignalBinary.Proofs.Wire.Top
 import LibsignalBinary.Proofs.Crypto.Top
@@ -93,7 +93,7 @@ open LibsignalBinary.Proofs.Protocol.SessionBuild5a (sessionStateWithSenderChain
 open LibsignalBinary.Proofs.Protocol.PoolAlloc4d (abiCallOk_conseq)
 open LibsignalBinary.Proofs.Cli.MainExecStartup (cliShaHwStorageInv)
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
-  CliMainStartupCtx cliAbortRunEnv_with_fsEntries
+  CliMainStartupCtx cliAbortRunEnv_with_fsTree
 )
 open LibsignalBinary.Proofs.Cli.MainBridge8 (
   mainValidPhys_default_le mainValidSlots_default_le
@@ -397,12 +397,12 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
           ent pm ia rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp pa sa
           hplStart.cliAll.hrm bug10FullPlacement.ndef_memcpy hhrm_ctx htry_ctx hm_ctx
           hproto hs rfl rfl (Nat.le_max_left _ _) (Nat.le_max_left _ _) hstk_dec
-          ⟨emp, by rw [sepConj_emp]; exact cliAbortRunEnv_with_fsEntries abortTidEnv ent⟩
+          ⟨emp, by rw [sepConj_emp]; exact cliAbortRunEnv_with_fsTree abortTidEnv ent⟩
       have hrt_c := LibsignalBinary.Proofs.Cli.Ratchet.cliRatchetContracts_ok m hpool_rt
         realCrypto.F realPqxdhPrims.K bug10ProtocolOps cliStoresSpqrOps bug10Hops
         (LibsignalBinary.Proofs.Cli.MainExecStartup2.CliAbortRunEnv abortTidEnv)
         hplStart.cliAll.hrm bug10FullPlacement.ndef_memcpy hhrm_ctx htry_ctx hm_ctx
-        hproto hs (cliAbortRunEnv_with_fsEntries abortTidEnv) rfl rfl rfl rfl
+        hproto hs (cliAbortRunEnv_with_fsTree abortTidEnv) rfl rfl rfl rfl
         (fun _ => Nat.le_max_right _ _) (fun _ => Nat.le_max_right _ _) hstk_rt
       exact ⟨hproto, hleaf,
         ⟨vacuous_cliHrm_init_ok (fun _ _ _ _ _ _ _ _ _ _ h => h),

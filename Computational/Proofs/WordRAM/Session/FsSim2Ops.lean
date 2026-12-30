@@ -54,7 +54,7 @@ import Computational.Proofs.WordRAM.Session.FsSimBase
 import Computational.Proofs.WordRAM.Session.FsSliceInst
 import Computational.Proofs.WordRAM.Session.LinkSlices
 import Computational.Proofs.WordRAM.Session.NatFieldsFit
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import Mathlib.Data.Nat.Log
 
 /-!
@@ -539,7 +539,8 @@ theorem inlR_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
       (Comp.inlR I' Rt c).renameM ξ = Comp.inlR I' Rt (c.renameM ξ) := by
   intro Γ Δ t ξ c
   induction c generalizing Δ with
-  | _ => simp only [Comp.inlR, Comp.renameM, *]; try rfl
+  | sample _ _ | query _ _ => rfl
+  | _ => simp only [Comp.inlR, Comp.renameM, *]
 
 theorem liftE_renameM {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
     (I : Iface S T) (Emb : TEmbed T T') (tbl : OpQTbl O T') (stbl : SampQTbl I T')
@@ -970,7 +971,8 @@ private theorem pbytesLit32_ok {Γ : List (Ty (atomicSig ℓ Pt))} (bs : List UI
       exprWork (fsSiteOpX ℓ Pt C encT w) (opPure ℓ Pt C encT (.pbytesLit 32 bs) .unit) ρ ≤
         1377 * 68 := by
   have hpbl : (atomicPureOps ℓ Pt).ioW (.pbytesLit 32 bs) () ≤ 4 := by
-    simp only [Ops.ioW, Ty.io, AtomicSort.io, AtomicPureOp.eval, hlen]; omega
+    dsimp only [Ops.ioW, atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod, AtomicPureOp.eval]
+    simp only [Ty.io, AtomicSort.io, hlen]; omega
   refine ⟨⟨trivial, valFitsW_pbytes32 hWin _ hlen,
     fits_opFitsK_of_headroom hWin hℓ hW (by
       change (atomicPureOps ℓ Pt).ioW (.pbytesLit 32 bs) () + 1 ≤ _; omega)⟩, ?_⟩
@@ -3126,7 +3128,7 @@ private theorem sSup_set_mono {S₁ S₂ : Set ℕ} (hfin : S₂.Finite)
   · exact csSup_le hne fun v hv => by
       obtain ⟨w, hw, hvw⟩ := hle v hv
       exact hvw.trans (le_csSup hfin.bddAbove hw)
-  · rw [Set.not_nonempty_iff_eq_empty.mp hne, csSup_empty]; exact Nat.zero_le _
+  · rw [Set.not_nonempty_iff_eq_empty.mp hne, sSup_empty]; exact Nat.zero_le _
 
 /-- Direct pointwise monotonicity of `dynX` in `SiteD`, requiring only `GsuppFiniteAll I A`. -/
 theorem dynX_le_of_siteD_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}

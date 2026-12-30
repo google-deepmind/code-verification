@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 
 /-!
 # Shared AtomSep Separation-Logic & AArch64 ABI Combinators (`LibsignalBinary.Proofs.Common.AtomSepHoareBase`)

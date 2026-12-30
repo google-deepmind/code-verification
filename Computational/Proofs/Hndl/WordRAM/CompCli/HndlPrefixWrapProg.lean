@@ -2155,7 +2155,7 @@ private theorem wireIso_prefixWireBij_impl_eq_wireBridge {ℓ w : ℕ} {Pt : Typ
         (prefixWireBij ℓ Pt MP w hw0).domCodec (prefixWireBij ℓ Pt MP w hw0).pairCodec _ _
         (WireIso.ofBij (prefixWireBij ℓ Pt MP w hw0)) =
       wireBridge (prefixLiftIface ℓ Pt MP w hw0) := by
-  funext q; rcases q with u | ⟨g, x⟩; rfl; exact ((prefixWireBij ℓ Pt MP w hw0).bridge g x).symm
+  apply QueryImpl.ext; intro q; rcases q with u | ⟨g, x⟩; rfl; exact ((prefixWireBij ℓ Pt MP w hw0).bridge g x).symm
 
 private theorem isQueryBoundP_of_coup_lift {ι : Type} {W : OracleSpec ι} {α β : Type}
     {Rel : α → β → Prop} {x : OracleComp W α} {y : OracleComp W β}

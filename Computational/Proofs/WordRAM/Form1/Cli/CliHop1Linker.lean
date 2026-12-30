@@ -139,15 +139,15 @@ private theorem deliverRM_track_eq_lk {Key St Msg Coins RCoins C τ : Type}
     dsimp only; simp only [StateT.run_bind, StateT.run_lift, liftM_state_run_lk,
       map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
     congr 1; funext rc
-    rcases sm.receive (s.st P) c rc with _ | ⟨_, _, _, _⟩ <;> dsimp only <;> (try split_ifs) <;>
+    rcases sm.receive (s.st P) c rc with _ | ⟨_, _, _, _⟩ <;> dsimp only <;> split_ifs <;>
       simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, Function.comp_apply, pure_bind]
 
 private theorem injectRM_track_eq_lk {Key St Msg Coins RCoins C τ : Type}
     [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
     (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     injectRM (smSchemeTrackState (τ := τ) sm) Δ qep cfg =
-      fun q => liftStateT (injectR sm Δ qep cfg q) := by
-  funext ⟨P, c⟩; ext s tr; rw [liftStateT_run_state_lk]
+      QueryImpl.mk fun q => liftStateT (injectR sm Δ qep cfg q) := by
+  apply QueryImpl.ext; rintro ⟨P, c⟩; ext s tr; rw [liftStateT_run_state_lk]
   unfold injectRM injectR smSchemeTrackState
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases (s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) || !(cfg.injOK c))
@@ -179,7 +179,7 @@ private theorem bhE2EExpWithKiSessionTracked_coupling_eq_lk {τ : Type} {ℓ : �
       (Δ : ℕ) (cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes),
       transmitRSessionTracked (toCouplingTrackerLinker T) sm Δ qep cfg =
         Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.transmitRSessionTracked T sm Δ qep cfg := by
-    intro RCoins sm Δ cfg; rcases T with ⟨init, onSend, onDeliver⟩; funext ⟨P, m, r⟩ s tr
+    intro RCoins sm Δ cfg; rcases T with ⟨init, onSend, onDeliver⟩; apply QueryImpl.ext; rintro ⟨P, m, r⟩; funext s tr
     unfold transmitRSessionTracked Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.transmitRSessionTracked toCouplingTrackerLinker
     dsimp only; change StateT.run (StateT.run _ s) tr = StateT.run (StateT.run _ s) tr
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
@@ -193,7 +193,7 @@ private theorem bhE2EExpWithKiSessionTracked_coupling_eq_lk {τ : Type} {ℓ : �
       (Δ : ℕ) (cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes),
       challRSessionTracked (toCouplingTrackerLinker T) sm Δ qep cfg =
         Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.challRSessionTracked T sm Δ qep cfg := by
-    intro RCoins sm Δ cfg; rcases T with ⟨init, onSend, onDeliver⟩; funext ⟨P, m₀, m₁, r⟩ s tr
+    intro RCoins sm Δ cfg; rcases T with ⟨init, onSend, onDeliver⟩; apply QueryImpl.ext; rintro ⟨P, m₀, m₁, r⟩; funext s tr
     unfold challRSessionTracked Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.challRSessionTracked toCouplingTrackerLinker
     dsimp only; change StateT.run (StateT.run _ s) tr = StateT.run (StateT.run _ s) tr
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
@@ -210,7 +210,7 @@ private theorem bhE2EExpWithKiSessionTracked_coupling_eq_lk {τ : Type} {ℓ : �
       (cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes),
       deliverRSessionTracked (toCouplingTrackerLinker T) sm cfg =
         Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.deliverRSessionTracked T sm cfg := by
-    intro RCoins _ sm cfg; funext ⟨P, c⟩
+    intro RCoins _ sm cfg; apply QueryImpl.ext; rintro ⟨P, c⟩
     unfold deliverRSessionTracked Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.deliverRSessionTracked
     simp only [deliverRM_track_eq_lk]; ext s tr
     simp only [toCouplingTrackerLinker, StateT.run_bind, StateT.run_get, StateT.run_lift,
@@ -227,7 +227,7 @@ private theorem bhE2EExpWithKiSessionTracked_coupling_eq_lk {τ : Type} {ℓ : �
     rw [hTr, hCh, hDl, injectRM_track_eq_lk]
   have hDrv : bhE2EDrvImplWithSessionTracked (toCouplingTrackerLinker T) P ki C K qep decT encT =
       Computational.Proofs.LibsignalCli.MainHaltedPrefixCore.bhE2EDrvImplWithSessionTracked T P ki C K qep decT encT := by
-    funext q; rcases q with _ | ((_ | _) | ⟨i, sq⟩)
+    apply QueryImpl.ext; intro q; rcases q with _ | ((_ | _) | ⟨i, sq⟩)
     · rfl
     · rfl
     · rfl
@@ -252,13 +252,13 @@ private theorem bhE2EExpWithKiSessionTracked_coupling_eq_lk {τ : Type} {ℓ : �
           · cases pD <;> dsimp only [bhDecodeSmWireQuery]
             · cases (bhDecodePreKeyMsgE cD).isSome <;> rfl
             · cases im.bobAccepted <;> (cases bhDecodePreKeyMsgE cD with
-                | none => rfl | some _ => dsimp only; first | rfl | (split_ifs <;> rfl))
+                | none => rfl | some _ => dsimp only; split_ifs <;> rfl)
           · cases pI <;> dsimp only [bhDecodeSmWireQuery]
             · cases (bhDecodePreKeyMsgE cI).isSome <;> rfl
             · cases im.bobAccepted
               · rfl
               · cases bhDecodePreKeyMsgE cI with
-                | none => rfl | some _ => dsimp only; first | rfl | (split_ifs <;> rfl)
+                | none => rfl | some _ => dsimp only; split_ifs <;> rfl
   unfold Computational.Proofs.LibsignalCli.MainHaltedCoupling.bhE2EExpWithKiSessionTracked bhE2EExpWithKiSessionTracked; rw [hDrv]
 
 theorem cliHaltedPointwiseCoupled_cliDslBA_hop1 (S : Setup) (ℓ : ℕ)
@@ -447,7 +447,8 @@ theorem eqOnAnsPred_simMPrimAdv_of_restrictHonest {w : ℕ} (S : Setup) (ℓ : �
       let hSh := hC x.1 x.2
       (⟨x.1, ⟨hSh, (shortAnsAt_sum_inl_iff W1 W2 b1 b2 mq x.1).2 hSh⟩⟩ : { a // honestW' (.inl mq) a })) <$>
         MonadAttach.attach c)
-  let evalHonestMPrim : QueryImpl (unifSpec + specHonest (W1 + W2) honestW') (OracleComp TgtSpec)
+  let evalHonestMPrim : QueryImpl (unifSpec + specHonest (W1 + W2) honestW') (OracleComp TgtSpec) :=
+    QueryImpl.mk fun
     | .inl u => (query (spec := TgtSpec) (.inl u) : OracleComp TgtSpec (unifSpec.Range u))
     | .inr (.inl (.inl p)) => mkPrim (.inl p) (SignalPqxdh.primImpl MP.P p) (hFit (.inl p))
     | .inr (.inl (.inr p)) =>
@@ -466,7 +467,7 @@ theorem eqOnAnsPred_simMPrimAdv_of_restrictHonest {w : ℕ} (S : Setup) (ℓ : �
   have hCompEq : evalHonestMPrim ∘ₛ restrictHonest honestW' =
       restrictAnsPred (spec := BhGA S ℓ) (bhGoodAns w S ℓ) ∘ₛ
         simMPrimAdv ℓ X25519Pt MP (BhGA S ℓ) := by
-    funext t; rcases t with u | ((p | p) | bq) <;>
+    apply QueryImpl.ext; intro t; rcases t with u | ((p | p) | bq) <;>
       first
       | (simp [QueryImpl.compose, restrictHonest, simMPrimAdv, restrictAnsPred, evalHonestMPrim,
           Functor.map_map, TgtSpec, W2]; done)
@@ -562,13 +563,13 @@ theorem isQueryBoundP_cliGameAdversaryReassoc_counts (S : Setup) (ℓ : ℕ)
         (hOrAdd (by rintro (((_ | _) | _) | _) ⟨h1, h2⟩ <;> simp at h1 h2) hOnMin hStart) hDr
       change IsQueryBoundP A.run _ (min b.q_on b.q_total + qStart + qDR)
       refine hImp (fun x hx => ?_) h123
-      rcases x with ((_ | kq) | _) | _ <;> try simp at hx ⊢
+      rcases x with ((_ | kq) | _) | _ <;> simp at hx ⊢
       cases kq <;> simp [bhQueryKind] at hx ⊢
     · apply hPushReassoc (fun t => decide (bhQueryKind t = 1))
       have hRoMin := hMin hRo (hImp (by rintro (((_ | kq) | _) | _) h <;> simp at h ⊢) hTot)
       change IsQueryBoundP A.run _ (min b.q_ro b.q_total)
       refine hImp (fun x hx => ?_) hRoMin
-      rcases x with ((_ | kq) | _) | _ <;> try simp [bhQueryKind] at hx ⊢
+      rcases x with ((_ | kq) | _) | _ <;> simp [bhQueryKind] at hx ⊢
       cases kq <;> simp at hx ⊢
     · omega
 

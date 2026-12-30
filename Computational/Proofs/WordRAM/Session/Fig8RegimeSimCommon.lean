@@ -540,7 +540,7 @@ theorem pureOp_lit_bounds_of_primQB (qb : PrimQueryBnd C K Dh encPt encT decT la
   · exact (qb.ok_pure (.bytesLit 32 []) ()).trans (by
       rw [show (atomicPureOps ℓ Pt).cost (.bytesLit 32 []) = 32 from rfl,
         show compSz (ℓ := ℓ) (Pt := Pt) w (.bytesLit 32 []) () = 2 from by
-          simp only [compSz, Ops.ioW, ReductionDsl.AtomicPureOp.eval, Ty.io,
+          dsimp only [compSz, Ops.ioW, ReductionDsl.AtomicPureOp.eval, Ty.io,
             ReductionDsl.AtomicSort.io, List.length_nil]]
       clear! qb; omega)
   · exact (qb.ok_pure (.u64Lit 0#64) ()).trans (by clear! qb; change 1377 * 2 + 1377 * 2 ≤ 10000; omega)

@@ -36,7 +36,7 @@ import Computational.Proofs.WordRAM.Link.NativeRelocCap
 import Computational.Proofs.WordRAM.Link.RelocCallUnit2
 import Computational.Proofs.WordRAM.Link.TransducerCompose
 import Computational.Proofs.WordRAM.Link.TransducerLink2
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Flat-Link Stage-2 Composition `#66` (`kindRed`) Coroutine (`FlatCliModelInstKind`)

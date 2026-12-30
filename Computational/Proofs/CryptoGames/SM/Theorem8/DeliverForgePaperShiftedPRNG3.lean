@@ -128,7 +128,7 @@ private def injectEG {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv R
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
     (b_auth : Bool) (Δ_off qep tStar : ℕ) (cfg : SM.Config M) :
     QueryImpl ((Party × (Header T × E)) →ₒ Option (SM.RecvResult M))
-      (EM tspec Γv T Sv SSv RSv M E HS) := fun ⟨P, c⟩ => do
+      (EM tspec Γv T Sv SSv RSv M E HS) := QueryImpl.mk fun ⟨P, c⟩ => do
   let es ← get; let s := es.g
   if es.abort || s.win || (s.inTransit P.other c).isSome || !(s.safeInj (2 + Δ_off)) then
     return none
@@ -139,7 +139,7 @@ private def deliverForgeEG {ι : Type} {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv
     (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv)
     (b_auth : Bool) (Δ_off qep tStar : ℕ) (cfg : SM.Config M) :
     QueryImpl ((Party × (Header T × E) × (Header T × E)) →ₒ Option (SM.RecvResult M))
-      (EM tspec Γv T Sv SSv RSv M E HS) := fun ⟨P, c, c'⟩ => do
+      (EM tspec Γv T Sv SSv RSv M E HS) := QueryImpl.mk fun ⟨P, c, c'⟩ => do
   let es ← get; let s := es.g
   if es.abort || s.win then return none
   match s.inTransit P.other c with
@@ -1604,7 +1604,6 @@ private theorem lemma10_gen (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG K
             (initES_P cka prng fs lam (some (prng.up (prng.init kr) lam).1) kr kc)
             (initSP prng lam (some (l - 1)) kr)) := by
       unfold PRFPRNG.branch authSimGen engRunGen runPS initES_P
-      change _ = _
       have hinit_mo : initPRNG cka prng fs lam (moHook b_auth l t) =
           initPRNG cka prng fs lam ⟨true, some (l - 1), t⟩ := rfl
       rw [hinit_mo]
@@ -1648,7 +1647,7 @@ private theorem authSimGen_true_eq {ι : Type} {tspec : OracleSpec.{0, 0} ι}
   have hImpl : implEDFG true l hk Δ_off qep fs.maxSkip tStar (Config.auth tStar)
       ⟨true, tL, tStar⟩ = implEDFShiftedPaper l hk (2 + Δ_off) qep fs.maxSkip (Config.auth tStar)
       ⟨true, tL, tStar⟩ := by
-    funext q; rcases q with _ | (((((_ | _) | _) | ⟨P, c⟩) | _) | ⟨P, c, c'⟩) <;>
+    apply QueryImpl.ext; intro q; rcases q with _ | (((((_ | _) | _) | ⟨P, c⟩) | _) | ⟨P, c, c'⟩) <;>
       simp [implEDFG, implEDFShiftedPaper, injectEG, injectE, deliverForgeEG, deliverForgeE,
         postRecvInj, trivHook] <;> congr!
   rw [hImpl]; congr 1; funext r; cases r <;> rfl
@@ -1664,7 +1663,7 @@ private theorem authSimGen_false_zero_eq {ι : Type} {tspec : OracleSpec.{0, 0} 
   have hImpl : implEDFG false l hk 0 qep fs.maxSkip tStar (Config.auth tStar)
       ⟨true, tL, tStar⟩ = implEDFShiftedDir2Paper l hk qep fs.maxSkip tStar (Config.auth tStar)
       ⟨true, tL, tStar⟩ := by
-    funext q; rcases q with _ | (((((_ | _) | _) | ⟨P, c⟩) | _) | ⟨P, c, c'⟩) <;>
+    apply QueryImpl.ext; intro q; rcases q with _ | (((((_ | _) | _) | ⟨P, c⟩) | _) | ⟨P, c, c'⟩) <;>
       simp [implEDFG, implEDFShiftedDir2Paper, injectEG, injectEB1, deliverForgeEG,
         deliverForgeEB1, postRecvInj, trivHook, trivB1] <;> congr!
   rw [hImpl]; congr 1; funext r; cases r <;> rfl

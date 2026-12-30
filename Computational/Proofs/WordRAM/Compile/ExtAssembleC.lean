@@ -24,8 +24,8 @@ public import Computational.Proofs.WordRAM.Compile.CompConsumeFirst  -- proof-se
 public import Computational.Proofs.WordRAM.Compile.QueryG  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Codec  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.SpecG  -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Computation-side `ExtCodeC` / `ExtOKC` and code-size assembly (`ExtAssembleC`, untrusted). -/
 

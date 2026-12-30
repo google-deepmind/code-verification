@@ -256,7 +256,7 @@ theorem newRandoms_self (tr : ExecTrace) : newRandoms tr tr = [] := by simp [new
 theorem newRandoms_append_rnd_ge {tr₀ tr : ExecTrace} (hle : tr₀.length ≤ tr.length) (n : Nat) :
     newRandoms tr₀ (tr.append (DY.Random.ExecEntryT.mk n)) = newRandoms tr₀ tr ++ [(randTerm tr.length n, n)] := by
   unfold newRandoms; rw [newIndices_append_ge hle, List.filterMap_append]
-  refine congrArg₂ List.append (List.filterMap_congr fun j hj => ?_) (by simp [at?_append_self])
+  refine congrArg₂ List.append (List.filterMap_congr rfl fun j hj => ?_) (by simp [at?_append_self])
   rw [at?_append_of_lt tr _ (by unfold newIndices at hj; rw [List.mem_range'] at hj; omega)]
 
 theorem newRandoms_append_nonRnd_ge {E : Type} [ExecTraceTypes.Has E]
@@ -268,7 +268,7 @@ theorem newRandoms_append_nonRnd_ge {E : Type} [ExecTraceTypes.Has E]
       (((tr.append e).at? i : Option DY.Random.ExecEntryT).map fun r => (randTerm i r.length, r.length))) = [] := by
     simp [at?_append_eq_of_proj tr e rfl _ hproj]
   rw [hnil, List.append_nil]
-  refine List.filterMap_congr fun j hj => ?_
+  refine List.filterMap_congr rfl fun j hj => ?_
   rw [at?_append_of_lt tr e (by unfold newIndices at hj; rw [List.mem_range'] at hj; omega)]
 
 theorem run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).1 =

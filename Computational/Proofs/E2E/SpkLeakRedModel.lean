@@ -125,7 +125,7 @@ variable {Pt : Type} [Zero Pt] [DecidableEq Pt] {ℓ : ℕ} {PQC : Type} [Sample
     QueryImpl ((Party × Bytes) →ₒ Option (SM.RecvResult (CBC.Plain ℓ)))
       (StateT (SM.GameState (GhostState Bytes) (CBC.Plain ℓ) Bytes)
         (OracleComp (unifSpec + prfSpec Pt (BitVec 256)))) :=
-  fun ⟨Q, c⟩ => do
+  QueryImpl.mk fun ⟨Q, c⟩ => do
     let st ← get
     if st.win then return none
     match st.inTransit Q.other c with
@@ -143,7 +143,7 @@ variable {Pt : Type} [Zero Pt] [DecidableEq Pt] {ℓ : ℕ} {PQC : Type} [Sample
     QueryImpl ((Party × Bytes) →ₒ Option (SM.RecvResult (CBC.Plain ℓ)))
       (StateT (SM.GameState (GhostState Bytes) (CBC.Plain ℓ) Bytes)
         (OracleComp (unifSpec + prfSpec Pt (BitVec 256)))) :=
-  fun ⟨Q, c⟩ => do
+  QueryImpl.mk fun ⟨Q, c⟩ => do
     let st ← get
     if st.win || (st.inTransit Q.other c).isSome || !(st.safeInj 3) ||
         !(ratchetKeyAdmissible protoSignalCodec decT encT c) then
@@ -165,7 +165,8 @@ variable {Pt : Type} [Zero Pt] [DecidableEq Pt] {ℓ : ℕ} {PQC : Type} [Sample
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (qep : ℕ) (s : BitVec 256) :
     QueryImpl (unifSpec + SM.spec (GhostState Bytes) (CBC.Plain ℓ) PQC Bytes)
       (StateT (SM.GameState (GhostState Bytes) (CBC.Plain ℓ) Bytes)
-        (OracleComp (unifSpec + prfSpec Pt (BitVec 256))))
+        (OracleComp (unifSpec + prfSpec Pt (BitVec 256)))) where
+  toFun
   | .inl u => StateT.lift (query (spec := unifSpec + prfSpec Pt (BitVec 256)) (.inl u))
   | .inr (.inl (.inl (.inl (.inl x)))) =>
     liftSpkGameM (SM.transmitR (sessionSchemeU P ℓ) 3 qep (configRefuseEarlyBobCorr decT encT) x)

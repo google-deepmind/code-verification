@@ -941,7 +941,8 @@ theorem findChainIdxE_sessOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableE
       stepE.eval (.cons g (.cons acc (.cons (cs, rk) ρ₀))) = (if (match g.1 with | none => false | some pk => pk == rk) then some 0 else acc.1.map (· + 1), acc.2 + 1) := by
     rintro rk ⟨_ | pk, _⟩ ⟨a1, a2⟩ _ _
     · cases a1 <;> simp [stepE, eMapOpt, Expr.eval, Expr.v0, Expr.v1]
-    · cases a1 <;> by_cases h : (pk == rk) = true <;> simp [stepE, eMapOpt, Expr.eval, eval_sOpPure, AtomicPureOp.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, h]
+    · cases a1 <;> by_cases h : (pk == rk) = true <;>
+        (dsimp only [stepE, eMapOpt, Expr.eval, eval_sOpPure, AtomicPureOp.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get_cons_zero, Env.get_cons_succ]; simp [h])
   let bodyE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (tTop :: Γ) (.opt .nat) := .fst (.foldrB 5 (.fst .v0) (.pair .none (.nat 0)) stepE)
   have hbody : SessOK w (aEnc ℓ Pt) A (spqrSiteD1600 (w := w) hw0 qc) (fun ρ₁ => P (envTl ρ₁) ∧ True ∧ True)
       (liftSessReE C K Dh encPt encT decT lam I hw0 bodyE) (fun _ ci? => Sat (aEnc ℓ Pt) (.opt .nat) 5 ci?) 80000 := by
@@ -2155,7 +2156,7 @@ theorem fsReceiveAtomicE_poly_sessOK [Inhabited Pt]
     (pureOp_small_le hw64 qc (.bytesLit 1 [messageKeySeed]) () (B := 10000) (by dsimp only [atomicPureOps, Ops.ioW, AtomicPureOp.cost, AtomicPureOp.eval, Ty.io, AtomicSort.io]; norm_num))
     (poly_hmac1_xq_le hw64 hw192 A qc hSuite)
     (fun p => pureOp_small_le hw64 qc .bv256Eq p (B := 10000) (by dsimp only [atomicPureOps, Ops.ioW, AtomicPureOp.cost, Ty.io, AtomicSort.io]; norm_num))
-    (pureOp_small_le hw64 qc (.bytesLit 8 (List.replicate 8 0#8)) () (B := 40000) (by simp only [Ops.ioW, AtomicPureOp.cost, AtomicPureOp.eval, Ty.io, AtomicSort.io, List.length_replicate]; norm_num))
+    (pureOp_small_le hw64 qc (.bytesLit 8 (List.replicate 8 0#8)) () (B := 40000) (by dsimp only [atomicPureOps, Ops.ioW, AtomicPureOp.cost, AtomicPureOp.eval, Ty.io, AtomicSort.io]; simp only [List.length_replicate]; norm_num))
     (fun ser hs => hApp8 ser _ hs List.length_replicate)
     (fun ser hs => poly_signalMsgParse_work_le hw64 qc ser hs)
     (pureOp_small_le hw64 qc (.u32Lit 0#32) () (B := 10000) (by dsimp only [atomicPureOps, Ops.ioW, AtomicPureOp.cost, AtomicPureOp.eval, Ty.io, AtomicSort.io]; norm_num))

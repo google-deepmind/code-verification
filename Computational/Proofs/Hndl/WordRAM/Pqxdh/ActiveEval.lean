@@ -338,6 +338,25 @@ theorem dhTupleToPrfQuery_inj {a b : DhTuple}
 
 /-! ## §2. Pure `Expr.eval` & List Mapping Lemmas -/
 
+private theorem pqEval_pbytesLit (w : ℕ+) (v : Bytes) (u : Unit) :
+    AtomicPureOp.eval 0 Empty (.pbytesLit w v) u = v := rfl
+private theorem pqEval_pbytesCat (m n : ℕ+) (p : Bytes × Bytes) :
+    AtomicPureOp.eval 0 Empty (.pbytesCat m n) p = p.1 ++ p.2 := rfl
+private theorem pqEval_pbytesLen (w : ℕ+) (x : Bytes) :
+    AtomicPureOp.eval 0 Empty (.pbytesLen w) x = x.length := rfl
+private theorem pqEval_pbytesEq (m n : ℕ+) (p : Bytes × Bytes) :
+    AtomicPureOp.eval 0 Empty (.pbytesEq m n) p = (p.1 == p.2) := rfl
+private theorem pqEval_pu32OfNat (n : ℕ) :
+    AtomicPureOp.eval 0 Empty .pu32OfNat n = UInt32.ofNat n := rfl
+private theorem pqEval_pu32Eq (p : UInt32 × UInt32) :
+    AtomicPureOp.eval 0 Empty .pu32Eq p = (p.1 == p.2) := rfl
+private theorem pqEval_finVal (n : ℕ) (k : Fin n) :
+    AtomicPureOp.eval 0 Empty (.finVal n) k = k.val := rfl
+private theorem pqEval_finEq (n : ℕ) (p : Fin n × Fin n) :
+    AtomicPureOp.eval 0 Empty (.finEq n) p = (p.1 == p.2) := rfl
+private theorem pqEval_bv256ToPbytes32 (v : BitVec 256) :
+    AtomicPureOp.eval 0 Empty .bv256ToPbytes32 v = SignalPqxdh.word256ToBytes v := rfl
+
 private theorem wkE_eval {Γ : List (Ty pqAtomicSig)} {σ τ : Ty pqAtomicSig}
     (e : Expr pqAtomicOps Γ τ) (x : σ.denote) (ρ : Env Γ) :
     (wkE e).eval (.cons x ρ) = e.eval ρ :=
@@ -404,7 +423,7 @@ private theorem eSidEq_eval {S : Setup} {Γ : List (Ty pqAtomicSig)}
     (simp only [Env.get, wkE_eval];
      rcases b.eval ρ with ⟨_, _⟩ | (⟨_, _⟩ | (⟨_, _, _⟩ | ⟨_, _, _⟩)) <;>
      first | rfl | (
-       simp only [sidOfV, pqOp, Expr.eval, Env.get, pqAtomicOps, AtomicPureOp.eval, BEq.beq]
+       simp only [sidOfV, pqOp, Expr.eval, Env.get, pqEval_finEq, BEq.beq]
        apply Bool.eq_iff_iff.mpr; simp))
 
 private theorem sidOfV_sidV {S : Setup} (s : SessionId S) :
@@ -418,7 +437,7 @@ private theorem ePartnerKeysEq_eval {Γ : List (Ty pqAtomicSig)}
     (ha : a.eval ρ = pa.toV) (hb : b.eval ρ = pb.toV) :
     (ePartnerKeysEq a b).eval ρ = (pa == pb) := by
   simp only [ePartnerKeysEq, ePbEq, pqOp, pkIkAP8, pkPeerIkP8, pkSpkP8, pkOpkP8?, pkEkA, pkPqspk,
-    pkKemCt, Expr.eval, eOptPb32Eq_eval, ha, hb, ActivePKeys.toV, pqAtomicOps, AtomicPureOp.eval]
+    pkKemCt, Expr.eval, eOptPb32Eq_eval, ha, hb, ActivePKeys.toV, pqEval_pbytesEq]
   rcases pa with ⟨_, _, _, _, _, _, _⟩; rcases pb with ⟨_, _, _, _, _, _, _⟩
   apply Bool.eq_iff_iff.mpr; simp [beq_iff_eq]
 
@@ -481,7 +500,7 @@ private theorem eFirstSlotBelow_eval {Γ : List (Ty pqAtomicSig)} (M_send : Nat)
       cases acc with
       | some _ => rfl
       | none => simp only [foldrFirstStep, ePbEq, pqOp, ksSIdx, ksCt, Expr.eval, Env.get,
-          wkE_eval, pqAtomicOps, AtomicPureOp.eval, Nat.mul_comm M_send]
+          wkE_eval, pqEval_pbytesEq, Nat.mul_comm M_send]
 
 private theorem eFirstSlot_eval {Γ : List (Ty pqAtomicSig)} (M_send : Nat)
     (revSlotsE : Expr pqAtomicOps Γ (.list kemSlotT)) (ctE : Expr pqAtomicOps Γ (PB 1568))
@@ -494,7 +513,7 @@ private theorem eFirstSlot_eval {Γ : List (Ty pqAtomicSig)} (M_send : Nat)
     cases acc with
     | some _ => rfl
     | none => simp only [foldrFirstStep, ePbEq, pqOp, ksCt, Expr.eval, Env.get,
-        wkE_eval, pqAtomicOps, AtomicPureOp.eval]
+        wkE_eval, pqEval_pbytesEq]
 
 private theorem eFindHonestPrin_eval {Γ : List (Ty pqAtomicSig)} (M_id : Nat)
     (prinsE : Expr pqAtomicOps Γ (.list (.prod .nat prinEntryT)))
@@ -633,7 +652,7 @@ private theorem eFindPrfCache_eval {Γ : List (Ty pqAtomicSig)} (M_sess : Nat)
   refine congrArg (List.find? · cache) (funext fun ⟨⟨_, _⟩, ⟨_, _, _, _⟩, _⟩ => ?_)
   apply Bool.eq_iff_iff.mpr
   simp only [Bool.and_eq_true, Expr.eval, Env.get, eNat2Eq_eval, eOptPb32Eq_eval, ePbEq, pqOp,
-    wkE_eval, activePrfEntryToV, pqAtomicOps, AtomicPureOp.eval, beq_iff_eq, Prod.mk.injEq]
+    wkE_eval, activePrfEntryToV, pqEval_pbytesEq, beq_iff_eq, Prod.mk.injEq]
   exact ⟨fun ⟨⟨h1, h2⟩, h3, h4, h5, h6⟩ => ⟨⟨h1, h2⟩, h3.symm, h4.symm, h5.symm, h6.symm⟩,
     fun ⟨⟨h1, h2⟩, h3, h4, h5, h6⟩ => ⟨⟨h1, h2⟩, h3.symm, h4.symm, h5.symm, h6.symm⟩⟩
 
@@ -738,7 +757,7 @@ private theorem eAllTestedClean_eval {S : Setup} {b : QueryBudget} {Γ : List (T
 
 private theorem sim_unif_stateT {C : ChallengerOracle} {σ α : Type} (P : Primitives)
     (cImpl : QueryImpl C.spec (StateT σ ProbComp)) (mx : ProbComp α) (s : σ) :
-    (simulateQ (chalFullImpl P cImpl) (simulateQ (fun n => (pqAuthChalIface C).fwdU n) mx)).run s =
+    (simulateQ (chalFullImpl P cImpl) (simulateQ (QueryImpl.mk fun n => (pqAuthChalIface C).fwdU n) mx)).run s =
     (mx >>= fun a => pure (a, s)) := by
   induction mx using OracleComp.inductionOn with
   | pure _ => simp [StateT.run_pure]
@@ -746,7 +765,7 @@ private theorem sim_unif_stateT {C : ChallengerOracle} {σ α : Type} (P : Primi
       simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
         id_map, StateT.run_bind]
       change (((chalFullImpl P cImpl) (.inl (.inl n))).run s >>= fun p =>
-        (simulateQ (chalFullImpl P cImpl) (simulateQ (fun n => (pqAuthChalIface C).fwdU n) (k p.1))).run p.2) = _
+        (simulateQ (chalFullImpl P cImpl) (simulateQ (QueryImpl.mk fun n => (pqAuthChalIface C).fwdU n) (k p.1))).run p.2) = _
       have hq : ((chalFullImpl P cImpl) (.inl (.inl n))).run s =
           ((liftM (OracleSpec.query (spec := unifSpec) n) : ProbComp _) >>= fun u => pure (u, s)) := rfl
       rw [hq, bind_assoc, bind_assoc]
@@ -767,14 +786,14 @@ private theorem sim_sampBytes32 {C : ChallengerOracle} {σ : Type} {Γ : List (T
     (P : Primitives) (cImpl : QueryImpl C.spec (StateT σ ProbComp)) (ρ : Env Γ) (s : σ) :
     (simulateQ (chalFullImpl P cImpl) (sampBytes32.eval ρ)).run s = (sampleBytes32 >>= fun bs => pure (bs, s)) := by
   simp only [sampBytes32, bindV, hv, pqOp, Comp.eval, Expr.eval, simulateQ_bind,
-    StateT.run_bind, simulateQ_pure, StateT.run_pure, pqAtomicOps, AtomicPureOp.eval, Iface.liftP]
+    StateT.run_bind, simulateQ_pure, StateT.run_pure, pqEval_bv256ToPbytes32, Iface.liftP]
   rw [sim_unif_stateT P cImpl]; simp only [sampleBytes32, bind_map_left, bind_assoc, pure_bind]; rfl
 
 private theorem sim_sampRandom64 {C : ChallengerOracle} {σ : Type} {Γ : List (Ty pqAtomicSig)}
     (P : Primitives) (cImpl : QueryImpl C.spec (StateT σ ProbComp)) (ρ : Env Γ) (s : σ) :
     (simulateQ (chalFullImpl P cImpl) (sampRandom64.eval ρ)).run s = (sampleRandom64 >>= fun bs => pure (bs, s)) := by
   simp only [sampRandom64, bindV, hv, pqOp, Comp.eval, Expr.eval, simulateQ_bind,
-    StateT.run_bind, simulateQ_pure, StateT.run_pure, pqAtomicOps, AtomicPureOp.eval, Env.get, HExt.wk]
+    StateT.run_bind, simulateQ_pure, StateT.run_pure, pqEval_pbytesCat, Env.get, HExt.wk]
   rw [sim_sampBytes32 P cImpl]; simp only [sampleRandom64, bind_assoc, pure_bind]
   refine congrArg (sampleBytes32 >>= ·) (funext fun _ => ?_)
   rw [sim_sampBytes32 P cImpl]; simp only [bind_assoc, pure_bind]
@@ -1268,7 +1287,7 @@ abbrev kemDecPlugLean (S : Setup) (P : Primitives) (M_send bStar sStar : Nat)
     (roMode allowRevealDh : Bool) (bStar sStar : Nat) (pkStar skStar ctStar ssStar : Bytes) :
     QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S) ProbComp) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S) ProbComp) +
-    ((fun q => StateT.mk fun st =>
+    (QueryImpl.mk (fun q => StateT.mk fun st =>
         activeKemChalStep P M_send roMode allowRevealDh bStar sStar pkStar skStar ctStar ssStar q st) :
       QueryImpl (keyIndSpec S) (StateT (ActiveCoreState S) ProbComp))
 
@@ -1407,7 +1426,7 @@ private abbrev prfDecPlugLean (S : Setup) (P : Primitives) (M_send bStar sStar :
     (roMode allowRevealDh : Bool) (bStar sStar : Nat) (bBit : Bool) (ssChal : Bytes) :
     QueryImpl (unifSpec + keyIndSpec S) (StateT (ActiveCoreState S × List (HkdfPrfQuery × DRKey)) ProbComp) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (ActiveCoreState S × List (HkdfPrfQuery × DRKey)) ProbComp) +
-    ((fun q => StateT.mk fun (st, cCache) => do
+    (QueryImpl.mk (fun q => StateT.mk fun (st, cCache) => do
         let ((resp, st'), cCache') ←
           (activePrfChalStep P M_send roMode allowRevealDh bStar sStar bBit ssChal q st).run cCache
         return (resp, (st', cCache'))) :
@@ -2083,7 +2102,7 @@ private theorem sim_initiateCoreC {C : ChallengerOracle} {σ α : Type}
   refine sim_ite_guard X _ (by
     simp only [expr_eval_ite_bool, hv, HExt.wk, Expr.eval, Env.get, stSendCnt, stCtrs, stCtrl,
       stInitSess, stSess, ActiveCoreState.toV, hSend, decide_true, buOpkB?, buIkB, buSpkB, buPqspkB,
-      ePbLen, pqOp, pqAtomicOps, AtomicPureOp.eval, bundleV, Bool.true_and,
+      ePbLen, pqOp, pqEval_pbytesLen, bundleV, Bool.true_and,
       list_take_map_len ActiveInitSess.toV hLenI, list_any_map]
     have hSidEq : ∀ (bV : bundleT.denote) (qV : (Fin X.S.N_id × Fin nI × bundleT.denote)) (stV : (hndlStateT X.S).denote),
         (fun s : ActiveInitSess X.S => (eSidEq X.S (isSid (.var .zero)) (wkE (.var (.succ .zero)))).eval
@@ -2094,7 +2113,7 @@ private theorem sim_initiateCoreC {C : ChallengerOracle} {σ α : Type}
     simp only [hSidEq, hD, Bool.and_assoc]; cases bu.opkB? <;> simp) (sim_rnone_ret X rfl hNone) fun _ => ?_
   refine sim_caseOpt_guard X (st.principals.find? fun p => p.1 == u.val) (fun p => (p.1, p.2.toV)) (by
     simp only [hv, HExt.wk, Expr.eval, Env.get, stPrins, stKeys, ActiveCoreState.toV,
-      list_take_map_len _ hLenP, list_find?_map, wkE_eval, eFinVal, pqOp, pqAtomicOps, AtomicPureOp.eval, hD])
+      list_take_map_len _ hLenP, list_find?_map, wkE_eval, eFinVal, pqOp, pqEval_finVal, hD])
     (fun h => by simp [h]) (sim_rnone_ret X rfl hNone) fun ⟨_, uEntry⟩ hU => ?_
   simp only [hU]
   refine sim_bind_qPrim X .pow8 bu.ikB rfl rfl (X.P.pow8 bu.ikB) rfl s₀ ?_
@@ -2223,8 +2242,8 @@ private theorem sim_acceptCoreC {C : ChallengerOracle} {σ α : Type}
   refine sim_ite_guard X _ (by
     simp only [expr_eval_ite_bool, eOptU32Eq_eval, eNat3Eq_eval, wkE_eval,
       hv, HExt.wk, Expr.eval, Env.get, stRecvCnt, stCtrs, stCtrl, stUsedOpk, stUsedNoOpk, stReplay,
-      ActiveCoreState.toV, hRecv, decide_true, eU32Eq, eU32OfNat, ePbLen, pqOp, pqAtomicOps,
-      AtomicPureOp.eval, hdSpkId, hdPqspkId, hdOpkId?, hdIkAPk, hdEkAPk, hdKemCt, hdrV,
+      ActiveCoreState.toV, hRecv, decide_true, eU32Eq, eU32OfNat, ePbLen, pqOp,
+      pqEval_pu32Eq, pqEval_pu32OfNat, pqEval_pbytesLen, hdSpkId, hdPqspkId, hdOpkId?, hdIkAPk, hdEkAPk, hdKemCt, hdrV,
       List.take_of_length_le hLenUO, List.take_of_length_le hLenUN, Bool.and_true]
     cases isOpk <;> simp [hD, Bool.and_assoc]) (sim_rnone_ret X rfl hNone) fun _ => ?_
   refine sim_bind_qPrim X .pow8 hdr.ikAPk rfl rfl (X.P.pow8 hdr.ikAPk) rfl s₀ ?_
@@ -2257,8 +2276,8 @@ private theorem sim_acceptCoreC {C : ChallengerOracle} {σ α : Type}
   rw [hO]; dsimp only
   refine sim_ite_guard X _ (by
     simp only [Expr.eval, hv, HExt.wk, Env.get, stSeenTriples, stReplay, ActiveCoreState.toV,
-      List.take_of_length_le hLenSeen, wkE_eval, eU32Eq, ePbEq, pqOp, pqAtomicOps,
-      AtomicPureOp.eval, hdPqspkId, hdSpkId, hdEkAPk, hdrV]
+      List.take_of_length_le hLenSeen, wkE_eval, eU32Eq, ePbEq, pqOp,
+      pqEval_pu32Eq, pqEval_pbytesEq, hdPqspkId, hdSpkId, hdEkAPk, hdrV]
     congr 1; congr 1; funext x; simp [hD, Bool.and_assoc]) (sim_rnone_ret X rfl hNone) fun _ => ?_
   refine sim_bind_qPrim X .isCanonical hdr.ekAPk rfl rfl (X.P.isCanonical hdr.ekAPk) rfl s₀ ?_
   refine sim_ite_guard X _ rfl (sim_rnone_ret X rfl hNone) fun _ => ?_
@@ -2276,7 +2295,7 @@ private theorem sim_acceptCoreC {C : ChallengerOracle} {σ α : Type}
             (by simp [hv, HExt.wk, Expr.eval, Env.get, simulateQ_pure, StateT.run_pure]))) ?_
   rw [pure_bind]
   refine sim_ite_guard X _ (by
-    simp only [Expr.eval, hv, HExt.wk, Env.get, ePbEq, eZero32, pqOp, pqAtomicOps, AtomicPureOp.eval]
+    simp only [Expr.eval, hv, HExt.wk, Env.get, ePbEq, eZero32, pqOp, pqEval_pbytesEq, pqEval_pbytesLit]
     cases isOpk <;> simp [bne, Bool.and_assoc]) (sim_rnone_ret X rfl hNone) fun _ => ?_
   simp only [eval_bindV, simulateQ_bind, StateT.run_bind, bind_assoc]
   refine hPlug _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl rfl rfl rfl hbSlots
@@ -2369,7 +2388,7 @@ private theorem sim_genSpkArm {C : ChallengerOracle} {σ α : Type}
   have hLenP := hInv.prins_le_MId; have hLenS := hInv.spks_le_MSpk
   have hInc := hInv.incOn hOn; have hRemLe : remChal - decAmt ≤ remChal := Nat.sub_le _ _
   arm_simp [genSpkArm, caseOptV, bindV, letV, stSpks, stSpkCnt, stPrins, stKeys, hOn, eOr_eval,
-    list_take_map_len _ hLenS, list_any_map, eNat2Eq_eval, wkE_eval, eFinVal, pqOp, pqAtomicOps, AtomicPureOp.eval]
+    list_take_map_len _ hLenS, list_any_map, eNat2Eq_eval, wkE_eval, eFinVal, pqOp, pqEval_finVal]
   cases hHasB : st.spkBundles.any fun p => p.1 == (u.val, j.val) with
   | true =>
       rnone_exit [Bool.true_or, ↓reduceIte]
@@ -2416,7 +2435,7 @@ private theorem sim_genSpkArm {C : ChallengerOracle} {σ α : Type}
                     hEqB, decide_true, ↓reduceIte, Comp.eval, simulateQ_bind, StateT.run_bind,
                     simulateQ_pure, StateT.run_pure, pure_bind]
                   rw [sim_genChalSlotsC X.P X.cImpl]
-                  simp [wkV, eEmptyPb, pqOp, pqAtomicOps, AtomicPureOp.eval, Expr.eval, Env.get, HExt.wk]
+                  simp [wkV, eEmptyPb, pqOp, pqEval_pbytesLit, Expr.eval, Env.get, HExt.wk]
                 · simp only [Expr.eval, Env.get, stBStar, stCtrl, hEqB, decide_false, Bool.false_eq_true, ↓reduceIte]
                   exact hNorm _
           simp only [bind_assoc, pure_bind]
@@ -2428,7 +2447,7 @@ private theorem sim_genSpkArm {C : ChallengerOracle} {σ α : Type}
           let bEntry : ActiveSpk :=
             { bIdx := st.spkCnt, spkSk, spkPk := X.P.x25519Base spkSk,
               spkPkP8 := X.P.pow8 (X.P.x25519Base spkSk), pqSk, pqPk, revealed := false, revSlots := slots }
-          st_simp [rBundle, bundleOfV, peIk, eU32OfNat, pqOp, pqAtomicOps, AtomicPureOp.eval, ActiveSpk.toV, bEntry]
+          st_simp [rBundle, bundleOfV, peIk, eU32OfNat, pqOp, pqEval_pu32OfNat, pqEval_finVal, ActiveSpk.toV, bEntry]
           exact hCont _ _ remChal s₁ (hInv.addSpk hOn u j hNotMem bEntry hSLen) le_rfl le_rfl hRemLe
 
 private theorem list_take_map_sidI {S : Setup} {K : Nat} {L : List (ActiveInitSess S)}
@@ -2584,7 +2603,7 @@ private theorem sim_active_dispatch_step {C : ChallengerOracle} {σ α : Type}
   | initPrin u =>
       have hOn := hOnLt trivial
       arm_simp [initPrinArm, bindV, stPrins, stKeys, hOn, eOr_eval, list_take_map_len _ hLenP,
-        list_any_map, wkE_eval, eFinVal, pqOp, pqAtomicOps, AtomicPureOp.eval, List.length_map]
+        list_any_map, wkE_eval, eFinVal, pqOp, pqEval_finVal, List.length_map]
       cases hHasU : st.principals.any fun p => p.1 == u.val with
       | true => rnone_exit [Bool.true_or, ↓reduceIte]; exact hCont .noneResp st remChal s₀ (hInv.incOn hOn) le_rfl le_rfl hRemLe
       | false =>
@@ -2594,12 +2613,12 @@ private theorem sim_active_dispatch_step {C : ChallengerOracle} {σ α : Type}
           rw [sim_sampBytes32 X.P X.cImpl]; simp only [bind_assoc, pure_bind]
           refine congrArg (sampleBytes32 >>= ·) (funext fun sk => ?_)
           qprim_step X, []; qprim_step X, []
-          st_simp [rInitPrin, pqAtomicOps, AtomicPureOp.eval, ActivePrin.toV]
+          st_simp [rInitPrin, pqEval_finVal, ActivePrin.toV]
           exact hCont _ _ remChal s₀ (hInv.addPrin hOn u hNotMem ⟨sk, X.P.x25519Base sk, X.P.pow8 (X.P.x25519Base sk), false⟩) le_rfl le_rfl hRemLe
   | corruptIK u =>
       have hOn := hOnLt trivial
       arm_simp [corruptIKArm, caseOptV, stPrins, stKeys, hOn, list_take_map_len _ hLenP,
-        list_find?_map, wkE_eval, eFinVal, pqOp, pqAtomicOps, AtomicPureOp.eval]
+        list_find?_map, wkE_eval, eFinVal, pqOp, pqEval_finVal]
       cases st.principals.find? fun p => p.1 == u.val with
       | none => rnone_exit [Option.map_none]; exact hCont .noneResp st remChal s₀ (hInv.incOn hOn) le_rfl le_rfl hRemLe
       | some p =>
@@ -2611,14 +2630,14 @@ private theorem sim_active_dispatch_step {C : ChallengerOracle} {σ α : Type}
                 fun p => (p.1, p.2.toV) := fun _ =>
             list_take_map_eq hLenP (fun p => (p.1, p.2.toV)) _ _ fun ⟨idx, _⟩ => by
               dsimp only [ActivePrin.toV]; by_cases hEq : idx = u.val <;> simp [hEq]
-          st_simp [Option.map_some, rCorr, peSec, peIk, peIkP8, wkE_eval, pqAtomicOps, AtomicPureOp.eval]
+          st_simp [Option.map_some, rCorr, peSec, peIk, peIkP8, wkE_eval, pqEval_finVal]
           rw [hMapP]; exact hCont _ _ remChal s₀ (hInv.mapPrins hOn u.val fun e => { e with corrupted := true }) le_rfl le_rfl hRemLe
   | genSPK u j =>
       exact sim_genSpkArm X embedChal genKemLean u j st onCnt remChal decAmt s₀ hInv (hOnLt trivial) hGenKem hGenSlotsLen contDSL contLean hCont
   | genOPK u j o =>
       have hOn := hOnLt trivial
       arm_simp [genOPKArm, bindV, stOpks, stKeys, hOn, eOr_eval, list_take_map_len _ hLenO,
-        list_any_map, eNat3Eq_eval, wkE_eval, eFinVal, pqOp, pqAtomicOps, AtomicPureOp.eval, List.length_map]
+        list_any_map, eNat3Eq_eval, wkE_eval, eFinVal, pqOp, pqEval_finVal, List.length_map]
       cases hHasO : st.opkEntries.any fun p => p.1 == (u.val, j.val, o.val) with
       | true => rnone_exit [Bool.true_or, ↓reduceIte]; exact hCont .noneResp st remChal s₀ (hInv.incOn hOn) le_rfl le_rfl hRemLe
       | false =>
@@ -2628,7 +2647,7 @@ private theorem sim_active_dispatch_step {C : ChallengerOracle} {σ α : Type}
           rw [sim_sampBytes32 X.P X.cImpl]; simp only [bind_assoc, pure_bind]
           refine congrArg (sampleBytes32 >>= ·) (funext fun sk => ?_)
           qprim_step X, []; qprim_step X, []
-          st_simp [rPk, pqAtomicOps, AtomicPureOp.eval, ActiveOpk.toV]
+          st_simp [rPk, pqEval_finVal, ActiveOpk.toV]
           exact hCont _ _ remChal s₀ (hInv.addOpk hOn u j o hNotMem ⟨sk, X.P.x25519Base sk, X.P.pow8 (X.P.x25519Base sk), false⟩) le_rfl le_rfl hRemLe
   | initiateOPK u i bu =>
       exact sim_initiateCoreC X true (.initiateOPK u i bu) i (.sendOPK u i) u bu _ (fun _ _ h => by simp [Expr.eval, h, sidV])
@@ -2669,7 +2688,7 @@ private theorem sim_active_dispatch_step {C : ChallengerOracle} {σ α : Type}
       exact sim_sess_arm X false sid st onCnt remChal decAmt s₀ hInv (hOnLt trivial) contDSL contLean hCont
   | registerKey sk =>
       have hOn := hOnLt trivial
-      arm_simp [registerKeyArm, bindV, hOn, ePbLen, pqOp, pqAtomicOps, AtomicPureOp.eval]
+      arm_simp [registerKeyArm, bindV, hOn, ePbLen, pqOp, pqEval_pbytesLen]
       by_cases hLen : sk.length = 32
       · simp only [hLen, decide_true, ↓reduceIte, simulateQ_bind, StateT.run_bind]
         qprim_step X, []; qprim_step X, []; st_simp [rPk]
@@ -2679,7 +2698,7 @@ private theorem sim_active_dispatch_step {C : ChallengerOracle} {σ α : Type}
   | revealSpkSk u j =>
       have hOn := hOnLt trivial
       arm_simp [revealSpkSkArm, caseOptV, stSpks, stKeys, hOn, list_take_map_len _ hLenS,
-        list_find?_map, eNat2Eq_eval, wkE_eval, eFinVal, pqOp, pqAtomicOps, AtomicPureOp.eval]
+        list_find?_map, eNat2Eq_eval, wkE_eval, eFinVal, pqOp, pqEval_finVal]
       cases st.spkBundles.find? fun p => p.1 == (u.val, j.val) with
       | none => rnone_exit [Option.map_none]; exact hCont .noneResp st remChal s₀ (hInv.incOn hOn) le_rfl le_rfl hRemLe
       | some p =>
@@ -2688,7 +2707,7 @@ private theorem sim_active_dispatch_step {C : ChallengerOracle} {σ α : Type}
             (fun x => if (x.1 == (u.val, j.val)) = true then (x.1, (x.2.1, (x.2.2.1, (x.2.2.2.1, (true, x.2.2.2.2.2))))) else x)
             (fun (idx, bE) => if idx == (u.val, j.val) then (idx, { bE with revealed := true }) else (idx, bE))
             fun ⟨idx, _⟩ => by dsimp only [ActiveSpk.toV]; cases idx == (u.val, j.val) <;> rfl
-          st_simp [Option.map_some, rSpkSk, seSpkSk, sePqSk, sePqPk, seSlots, eNat2Eq_eval, wkE_eval, pqAtomicOps, AtomicPureOp.eval]
+          st_simp [Option.map_some, rSpkSk, seSpkSk, sePqSk, sePqPk, seSlots, eNat2Eq_eval, wkE_eval, pqEval_finVal]
           rw [hMapS]; exact hCont _ _ remChal s₀ (hInv.mapSpks hOn (u.val, j.val) (fun bE => { bE with revealed := true }) fun _ => rfl) le_rfl le_rfl hRemLe
 
 /-! ## §6. Polymorphic Challenger Loop, Per-Plug Lemmas, & Exact `evalDist` Bridges -/
@@ -2696,7 +2715,7 @@ private theorem sim_active_dispatch_step {C : ChallengerOracle} {σ α : Type}
 private theorem simulateQ_sum_eq_stateT_unit {ιC : Type} {SC : OracleSpec ιC} {α : Type}
     (P : Primitives) (cImpl : QueryImpl SC ProbComp) (m : OracleComp (PrimBaseSpec + SC) α) :
     simulateQ (primBaseImpl P + cImpl) m =
-      Prod.fst <$> (simulateQ (chalFullImpl P (fun q => StateT.lift (cImpl q))) m).run () := by
+      Prod.fst <$> (simulateQ (chalFullImpl P (QueryImpl.mk fun q => StateT.lift (cImpl q))) m).run () := by
   induction m using OracleComp.inductionOn with
   | pure _ => simp [StateT.run_pure]
   | query_bind q k ih =>
@@ -2704,7 +2723,7 @@ private theorem simulateQ_sum_eq_stateT_unit {ιC : Type} {SC : OracleSpec ιC} 
       cases q <;> (
         change _ >>= (fun a => simulateQ (primBaseImpl P + cImpl) (k a)) =
           (_ >>= fun a => pure (a, ())) >>=
-            fun p => Prod.fst <$> (simulateQ (chalFullImpl P (fun q => StateT.lift (cImpl q))) (k p.1)).run p.2
+            fun p => Prod.fst <$> (simulateQ (chalFullImpl P (QueryImpl.mk fun q => StateT.lift (cImpl q))) (k p.1)).run p.2
         rw [bind_assoc]
         refine congrArg (_ >>= ·) (funext fun a => by rw [pure_bind]; exact ih a))
 
@@ -2987,7 +3006,7 @@ private theorem sim_initPlug_lookup {C : ChallengerOracle} {σ α : Type}
            | some slot => slotBodyLean bE slot : StateT σ ProbComp _).run s₀) >>= fL) := by
   have hLenS := hInv.spks_le_MSpk
   simp only [caseOptV, Comp.eval, Expr.eval, Env.get, hv, HExt.wk, hStv, hBuv, stSpks, stKeys,
-    ActiveCoreState.toV, buPqspkB, bundleV, ePbEq, pqOp, sePqPk, wkE_eval, pqAtomicOps, AtomicPureOp.eval]
+    ActiveCoreState.toV, buPqspkB, bundleV, ePbEq, pqOp, sePqPk, wkE_eval, pqEval_pbytesEq]
   rw [list_take_map_len _ hLenS, list_find?_map]
   rw [show (List.find? (fun p : (Nat × Nat) × ActiveSpk => bu.pqspkB == p.2.toV.2.2.1) st.spkBundles) =
       st.spkBundles.find? fun p => bu.pqspkB == p.2.pqPk from rfl]
@@ -3066,7 +3085,7 @@ private theorem sim_kemDecaps_hkdf {C : ChallengerOracle} {σ α : Type}
         remChal s₀ (Nat.sub_le _ _) (by simp) (fun _ _ => Nat.le_succ _)
 
 private abbrev kemDecImplS (P : Primitives) (skStar ctStar : Bytes) :
-    QueryImpl kemCcaOracle.spec (StateT Unit ProbComp) := fun q => StateT.lift
+    QueryImpl kemCcaOracle.spec (StateT Unit ProbComp) := QueryImpl.mk fun q => StateT.lift
   (if q.1 == ctStar || q.1.length != kyberCtLen then pure none else pure (P.kemDecaps skStar q.1))
 
 private theorem sim_kemCcaInitPlug {S : Setup} {α : Type}
@@ -3255,7 +3274,7 @@ theorem evalDist_kemIndCcaExp_dslKemCcaAdv {S : Setup} {P : Primitives} {b : Que
       (match P.kemEncaps pkStar rStar with
        | some (ss0, ctStar) => do
            let ss1 ← sampleBytes32
-           let decImpl : QueryImpl kemCcaSpec ProbComp := fun q =>
+           let decImpl : QueryImpl kemCcaSpec ProbComp := QueryImpl.mk fun q =>
              if q.1 == ctStar || q.1.length != kyberCtLen then pure none else pure (P.kemDecaps skStar q.1)
            let b' ← simulateQ (primBaseImpl P + decImpl)
              (do let initR ← R.init.eval (.cons (pkStar, ctStar, if bBit then ss0 else ss1) .nil)
@@ -3283,7 +3302,7 @@ theorem evalDist_kemIndCcaExp_dslKemCcaAdv {S : Setup} {P : Primitives} {b : Que
         refine (EvalDistEq.bind_right sampleBytes32 fun ss1 => ?_).trans
           (evalDistEq_bind_bind_swap sampleBytes32 (sampleFin M) _)
         let ssStar := if bBit then ss0 else ss1
-        let decImpl : QueryImpl kemCcaSpec ProbComp := fun q =>
+        let decImpl : QueryImpl kemCcaSpec ProbComp := QueryImpl.mk fun q =>
           if q.1 == ctStar || q.1.length != kyberCtLen then pure none else pure (P.kemDecaps skStar q.1)
         dsimp only; rw [simulateQ_sum_eq_stateT_unit P decImpl]
         simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
@@ -3345,7 +3364,7 @@ theorem evalDist_kemIndCcaExp_dslKemCcaAdv {S : Setup} {P : Primitives} {b : Que
         cases P.kemEncaps kp.1 rStar with | none => rfl | some _ => simp only [bind_assoc]; rfl))
 
 private abbrev prfChalImpl (P : Primitives) (bBit : Bool) (ssChal : Bytes) :
-    QueryImpl hkdfPrfSpec (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) := fun q => do
+    QueryImpl hkdfPrfSpec (StateT (List (HkdfPrfQuery × DRKey)) ProbComp) := QueryImpl.mk fun q => do
   if bBit then return P.hkdfDerive96 (q.buildIkm ssChal)
   else
     let cache ← get
@@ -3402,10 +3421,10 @@ private theorem sim_evalSlotKdfPrfC {S : Setup} {α : Type}
           rw [hD1, hD2, hD3]; rfl)))) ?_
       cases bBit with
       | true =>
-          simp only [prfChalImpl, ↓reduceIte, StateT.run_pure, pure_bind]
+          simp only [↓reduceIte, StateT.run_pure, pure_bind]
           exact hk (P.hkdfDerive96 (qPrf.buildIkm ssChal)) st.prfCache (remChal - 1) cCache le_rfl (Nat.le_succ _)
       | false =>
-          simp only [prfChalImpl, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind]
+          simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind]
           cases cCache.find? fun (q', _) => q' == qPrf with
           | some hit =>
               simp only [StateT.run_pure, pure_bind]; exact hk hit.2 st.prfCache (remChal - 1) cCache le_rfl (Nat.le_succ _)
@@ -3519,7 +3538,7 @@ theorem evalDist_hkdfPrfExp_dslHkdfPrfAdv {S : Setup} {P : Primitives} {b : Quer
   exact sim_active_red_run (C := hkdfPrfOracle) (prfChalImpl P bBit ssChal) hSpkPos hSendPos
     roMode allowRevealDh hybridCheck false bBit A
     (.pair (eEmptyPb 1568) (.pair (eEmptyPb 1568) (eEmptyPb 32))) ([], [], []) (hndlHkdfPrfQueryBudget S b)
-    (.cons (t := .unit) () .nil) [] (fun _ _ _ => by simp [eEmptyPb, pqOp, pqAtomicOps, AtomicPureOp.eval, Expr.eval])
+    (.cons (t := .unit) () .nil) [] (fun _ _ _ => by simp [eEmptyPb, pqOp, pqEval_pbytesLit, Expr.eval])
     (hkdfPrfInitPlug S b) (hkdfPrfDecPlug S b) L (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
     RS (by simp [RS, hndlHkdfPrfQueryBudget, Setup.N_sess_tot]) fun bStar sStar =>
     { hGenKem := fun _ _ => by simp [L, Ms, GenKemSim, StateT.run_bind, StateT.run_lift],

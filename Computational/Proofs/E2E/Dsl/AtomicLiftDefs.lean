@@ -387,7 +387,7 @@ private theorem foldML_map_hom {m : Type → Type} [Monad m] [LawfulMonad m] {α
 theorem mapComp_eval {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t) (ρ : Env Γ) :
     (mapComp H HI c).eval (mapEnv H.fSort H.toDen ρ) = toVal H.fSort H.toDen t <$> c.eval ρ := by
   have hLift : ∀ {α : Type} (p : ProbComp α), I₂.liftP p = I₁.liftP p := fun _ =>
-    congrArg (simulateQ · _) (funext HI.fwdU_eq)
+    congrArg (simulateQ · _) (QueryImpl.ext HI.fwdU_eq)
   induction c with
   | ret e => simp [mapComp, Comp.eval, mapExpr_eval]
   | bind _ _ ihc ihk =>
@@ -497,6 +497,18 @@ theorem mapCostedReduction_totalQueries (w₁ : I₁.Tag → ℕ) (ws₁ : I₁.
     (mapCostedReduction H HI HC R).totalQueries w₂ ws₂ q = R.totalQueries w₁ ws₁ q := by
   simp [mapCostedReduction, CostedReduction.totalQueries, mapComp_queries H HI w₁ ws₁ w₂ ws₂ hw hws]
 
+private theorem handlerImpl_inl_eq {S} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {κ : Type} {G : OracleSpec κ} {C : GameCodec S G} {σ : Ty S}
+    (h : Comp O I [σ, C.Q] (.prod C.R σ)) (n : ℕ) :
+    handlerImpl (C := C) h (.inl n) = StateT.lift (I.fwdU n) := rfl
+
+private theorem handlerImpl_inr_eq {S} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {κ : Type} {G : OracleSpec κ} {C : GameCodec S G} {σ : Ty S}
+    (h : Comp O I [σ, C.Q] (.prod C.R σ)) (t : κ) :
+    handlerImpl (C := C) h (.inr t) = StateT.mk fun s => do
+      let p ← h.eval (.cons s (.cons (C.qenc t) .nil))
+      return (C.rdec t p.1, p.2) := rfl
+
 theorem simulateQ_handlerImpl_map {σ : Ty S₁} (h : Comp O₁ I₁ [σ, C₁.Q] (.prod C₁.R σ))
     {α : Type} (oa : OracleComp (unifSpec + G) α) (s : σ.denote) :
     (simulateQ (handlerImpl (C := C₂) (castCompCtx (congrArg (fun q => [mapTy H.fSort σ, q]) HC.Q_eq)
@@ -512,13 +524,14 @@ theorem simulateQ_handlerImpl_map {σ : Ty S₁} (h : Comp O₁ I₁ [σ, C₁.Q
   | pure _ => simp [simulateQ_pure]
   | query_bind q _ ih =>
     cases q with
-    | inl _ =>
+    | inl n =>
       simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-        id_map, handlerImpl, HI.fwdU_eq, StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind, map_bind]
+        id_map, handlerImpl_inl_eq, HI.fwdU_eq, StateT.run_bind, StateT.run_lift, bind_assoc,
+        pure_bind, map_bind]
       exact bind_congr fun u => ih u s
     | inr t =>
       simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-        id_map, handlerImpl, StateT.run_bind, StateT.run_mk, hqenc t, map_bind]
+        id_map, handlerImpl_inr_eq, StateT.run_bind, StateT.run_mk, hqenc t, map_bind]
       have hStep := mapComp_eval H HI h (.cons s (.cons (C₁.qenc t) .nil))
       dsimp only [castCompCtx, mapEnv] at hStep ⊢
       rw [hStep]; simp only [bind_map_left, bind_assoc, pure_bind]

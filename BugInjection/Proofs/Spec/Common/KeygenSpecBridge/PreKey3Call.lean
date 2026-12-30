@@ -235,10 +235,8 @@ theorem cleanPrefix38EventsKg_of_check {ks : KeygenSetup} {w : PQXDHSpqrSetup}
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18⟩
 
 private theorem hmacSha256Fast_length (k m : HwBytes) :
-    (hmacSha256Fast k m).length = 32 := by
-  unfold hmacSha256Fast
-  simp only [forceListBV8_eq, id_eq]
-  exact Symbolic.Proofs.Tests.CliNonvacuity.WitnessBase.length_hmacWith_32 _ _ _
+    (hmacSha256Fast k m).length = 32 :=
+  Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_length k m
 
 private theorem hkdfBlock3Fast_len_ge16 (prk info : HwBytes) :
     16 ≤ (hkdfBlock3Fast prk info).length := by

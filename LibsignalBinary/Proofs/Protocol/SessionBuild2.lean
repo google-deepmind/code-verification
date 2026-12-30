@@ -9,66 +9,67 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsHkdf -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.SessionBuild1 -- proof-setup: allow-public-import
-import ProofLib.VDec
+import ProofLib.Arm64.V5
 import GeneratedLean.ProtocolAtoms
-import GeneratedLean.VDec.ProtoSessionLocalIkDecomp
+import GeneratedLean.VDec.ProtoV5SessionLocalIkDecomp
 import LibsignalBinary.Proofs.Protocol.CoreCurve
 import LibsignalBinary.Proofs.Protocol.SessionClone0
 
-/-! # `SessionState::local_identity_key` VDec Proof (`Protocol.SessionBuild2`, `P069`) -/
+/-! # `SessionState::local_identity_key` ProofLib V5 Proof (`Protocol.SessionBuild2`, `P069`) -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LibsignalBinary.Proofs.Protocol.SessionBuild2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk Reaches CodeAtomLoaded
+  SepProp SepPersistent Dfrac Entails AbiCallOk Reaches CodeAtomLoaded
   emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add sepExists_intro bupd_intro
 )
 open AtomSep.ObjLink (LinkPlacement)
-open CryptoGames.LibsignalSession (SignalProtocolError)
+open AtomSep.ABI.V2 (CallSig FnSpecAt fnSpecAt_of_abiCallOk atomVeneersLoaded_of_noVeneers)
+open CryptoGames.LibsignalSession (SignalProtocolError PublicKey)
 open LibsignalBinary.Proofs.Protocol.Placement (
   maxLogLevelFilterSym ProtocolPlacementCore ProtocolAllocDropCtx ProtocolCoreCtx ProtocolSessionCoreCtx
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
-  speTagBaseWord isSpeCopyTag RustVecU8Own PublicKeyAt IdentityKeyAt
-  ProtoSessionData SessionStructureOwn VecProtoChainOwn
-  OptProtoChainOwn OptPendingPreKeyOwn OptPendingKyberOwn
+  speTagBaseWord isSpeCopyTag RustVecU8Own PublicKeyAt IdentityKeyAt ProtoSessionData SessionStructureOwn
 )
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (MaxLogOffCtx)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsHkdf (decodeIdentityKey LocalIkResultOwn)
 open LibsignalBinary.Proofs.Protocol.CoreCurve (
-  CurvePubKeyResultOwn publicKeyDeserializeSpec public_key_try_from_sym_ok
+  publicKeyTryFromSym CurvePubKeyResultOwn publicKeyDeserializeSpec public_key_try_from_sym_ok
 )
 open LibsignalBinary.Proofs.Protocol.SessionClone0 (pure_eq_emp)
 open LibsignalBinary.Proofs.Protocol.SessionBuild1 (
   sessionLocalIkAtom sessionStateLocalIkSym sessionStateLocalIkSpec
   LocalIkExactResultOwn sessionStateLocalIkExactSpec
-  deser_cases vec_slice_borrow dropGlueSpeCopySpec drop_glue_spe_copy_le27_atom_ok
+  deser_cases vec_slice_borrow dropGlueSpeAtom dropGlueSpeCopySpec drop_glue_spe_copy_le27_atom_ok
 )
-open LibsignalBinary.Generated.Protocol (
-  lanon_c518ed943afc4d1f65a73b0e5cb56628_308Atom lanon_c518ed943afc4d1f65a73b0e5cb56628_308AtomId
+open LibsignalBinary.Generated.Protocol (lanon_c518ed943afc4d1f65a73b0e5cb56628_308Atom)
+open GeneratedLean.VDec.ProtoV5SessionLocalIkDecomp (
+  protoSessionLocalIk_cc protoSessionLocalIk_ccTable protoSessionLocalIk_hints
+  protoSessionLocalIk_l2 protoSessionLocalIk_lowerSoundWith
 )
-open GeneratedLean.VDec.ProtoSessionLocalIkDecomp (
-  protoSessionLocalIkMachCFG protoSessionLocalIkHints protoSessionLocalIkIR
-  protoSessionLocalIk_decompiled protoSessionLocalIk_all64
+open ProofLib.V4 (Val AllocaId SymId V4CallSpec wpOps wpTerm wpBlockTerm)
+open ProofLib.Arm64.V4 (
+  Arm64Loc Arm64EnvCtx arm64V4Arch aapcs64Sret aapcs64CallConv readCallConvArgs readCallConvRets
+  FrameChunksAbLayout allocaRes allocaResAux
 )
-open VDec.IR (IRReaches)
-open VDec.Lift (
-  abiCallSpec abiCallSpecSret calleeEnvOfList calleeAbiEnv_ofList
-  calleeEntryOk_abi_atom calleeEntryOk_abi_sret calleeEntryOk_data
-  liftFnAtom_abi_sret_sound_withMaxCalleeStack_alloca_bounds_mod16
+open ProofLib.Arm64.V4.Bridges (mkV4GprSpec matchGprList matchGprList_elim2)
+open ProofLib.Core.V5 (MidFn MidProg progArch wpProgCall wpProgCall_enter)
+open ProofLib.Arm64.V5 (
+  Arm64ExtSound arm64ExtSound_empty arm64ExtSound_withCall
+  Arm64ProgLinked arm64ProgLinked_empty arm64ProgLinked_add
+  abiCallOk_of_wpProgCall mkV4SretSpec wpProgOps_call_ext_gpr1
 )
 
 private theorem take1_drop_eq_getD {bs : List (BitVec 8)} {k : Nat} (hk : k < bs.length) :
@@ -81,34 +82,31 @@ private theorem take1_drop_eq_getD {bs : List (BitVec 8)} {k : Nat} (hk : k < bs
       simp only [Nat.add_zero, h0, List.getElem?_cons_zero] at this; exact this.symm
     simp [List.getD_eq_getElem?_getD, hget]
 
+private theorem ptsTo_join {a b : BitVec 64} {bs1 bs2 : List (BitVec 8)}
+    (h : a + BitVec.ofNat 64 bs1.length = b) (hbnd : bs1.length + bs2.length ≤ 2 ^ 64 := by simp_all) :
+    (ptsTo a .full bs1 ∗ ptsTo b .full bs2) = ptsTo a .full (bs1 ++ bs2) := by
+  subst h; exact (ptsTo_append hbnd).symm
+
 private theorem split32_pk (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 32) :
     ptsTo p .full bs =
-      (ptsToU64 p .full (word64OfBytesLE bs 0) ∗
-       ptsToU8 (p + 8#64) .full (bs.getD 8 0#8) ∗
-       ptsToU32 (p + 9#64) .full (word32OfBytesLE bs 9) ∗
-       ptsToU16 (p + 13#64) .full (word16OfBytesLE bs 13) ∗
-       ptsToU64 (p + 15#64) .full (word64OfBytesLE bs 15) ∗
-       ptsToU64 (p + 23#64) .full (word64OfBytesLE bs 23) ∗
+      (ptsToU64 p .full (word64OfBytesLE bs 0) ∗ ptsToU8 (p + 8#64) .full (bs.getD 8 0#8) ∗
+       ptsToU32 (p + 9#64) .full (word32OfBytesLE bs 9) ∗ ptsToU16 (p + 13#64) .full (word16OfBytesLE bs 13) ∗
+       ptsToU64 (p + 15#64) .full (word64OfBytesLE bs 15) ∗ ptsToU64 (p + 23#64) .full (word64OfBytesLE bs 23) ∗
        ptsToU8 (p + 31#64) .full (bs.getD 31 0#8)) := by
-  have h8 : bs.take 8 = leBytes64 (word64OfBytesLE bs 0) := by
-    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
-  have h1a : (bs.drop 8).take 1 = [bs.getD 8 0#8] := take1_drop_eq_getD (by omega)
-  have h4 : (bs.drop 9).take 4 = leBytes32 (word32OfBytesLE bs 9) :=
-    (AtomSep.Pure.leBytes32_word32OfBytesLE (by omega)).symm
-  have h2 : (bs.drop 13).take 2 = leBytes16 (word16OfBytesLE bs 13) :=
-    (AtomSep.Pure.leBytes16_word16OfBytesLE (by omega)).symm
-  have h8b : (bs.drop 15).take 8 = leBytes64 (word64OfBytesLE bs 15) :=
-    (AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)).symm
-  have h8c : (bs.drop 23).take 8 = leBytes64 (word64OfBytesLE bs 23) :=
-    (AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)).symm
-  have h1b : bs.drop 31 = [bs.getD 31 0#8] := by
-    rw [← List.take_of_length_le (show (bs.drop 31).length ≤ 1 by simp [h])]; exact take1_drop_eq_getD (by omega)
   have step : ∀ k m : Nat, bs.drop k = (bs.drop k).take m ++ bs.drop (k + m) := fun k m => by
     conv_lhs => rw [← List.take_append_drop m (bs.drop k), List.drop_drop]
   have hcat : bs = bs.take 8 ++ ((bs.drop 8).take 1 ++ ((bs.drop 9).take 4 ++
       ((bs.drop 13).take 2 ++ ((bs.drop 15).take 8 ++ ((bs.drop 23).take 8 ++ bs.drop 31))))) := by
     rw [← step 23 8, ← step 15 8, ← step 13 2, ← step 9 4, ← step 8 1, List.take_append_drop]
-  conv_lhs => rw [hcat, h8, h1a, h4, h2, h8b, h8c, h1b]
+  have h8 : bs.take 8 = leBytes64 (word64OfBytesLE bs 0) := by
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
+  have h4 : (bs.drop 9).take 4 = leBytes32 (word32OfBytesLE bs 9) := (AtomSep.Pure.leBytes32_word32OfBytesLE (by omega)).symm
+  have h2 : (bs.drop 13).take 2 = leBytes16 (word16OfBytesLE bs 13) := (AtomSep.Pure.leBytes16_word16OfBytesLE (by omega)).symm
+  have h8b : (bs.drop 15).take 8 = leBytes64 (word64OfBytesLE bs 15) := (AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)).symm
+  have h8c : (bs.drop 23).take 8 = leBytes64 (word64OfBytesLE bs 23) := (AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)).symm
+  have h1b : bs.drop 31 = [bs.getD 31 0#8] := by
+    rw [← List.take_of_length_le (show (bs.drop 31).length ≤ 1 by simp [h])]; exact take1_drop_eq_getD (by omega)
+  conv_lhs => rw [hcat, h8, take1_drop_eq_getD (k := 8) (by omega), h4, h2, h8b, h8c, h1b]
   rw [ptsTo_append (by simp), AtomSep.Pure.leBytes64_length,
       ptsTo_append (by simp), List.length_singleton,
       ptsTo_append (by simp), AtomSep.Pure.leBytes32_length,
@@ -117,20 +115,439 @@ private theorem split32_pk (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length
       ptsTo_append (by simp), AtomSep.Pure.leBytes64_length]
   simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU8, ptsToU16, ptsToU32, ptsToU64]
 
-private theorem clean_err_prefix16 (a : BitVec 64) (b0 b8 b9 : BitVec 8) (p7 p6 : List (BitVec 8))
-    (hp7 : p7.length = 7) (hp6 : p6.length = 6) :
-    (ptsToU8 a .full b0 ∗ ptsTo (a + 1#64) .full p7 ∗ ptsToU8 (a + 8#64) .full b8 ∗
-     ptsToU8 (a + 9#64) .full b9 ∗ ptsTo (a + 10#64) .full p6) ⊢ |==> ptsToUninit a 16 := by
-  dsimp only [ptsToU8]
-  sep_rw [AtomSep.ptsTo_uninit_of_full a [b0], AtomSep.ptsTo_uninit_of_full (a + 1#64) p7,
-    AtomSep.ptsTo_uninit_of_full (a + 8#64) [b8], AtomSep.ptsTo_uninit_of_full (a + 9#64) [b9],
-    AtomSep.ptsTo_uninit_of_full (a + 10#64) p6]
-  simp only [List.length_singleton, hp7, hp6]
-  rw [ptsToUninit_add (addr := a) (m := 1) (n := 15) (by decide), ptsToUninit_add (addr := a + 1#64) (m := 7) (n := 8) (by decide),
-    ptsToUninit_add (addr := a + 1#64 + 7#64) (m := 1) (n := 7) (by decide), ptsToUninit_add (addr := a + 1#64 + 7#64 + 1#64) (m := 1) (n := 6) (by decide)]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]; exact Entails.trans (by sep_perm) (bupd_intro _)
+private theorem ptsToU64_small_split (a : BitVec 64) (b : BitVec 8)
+    (hb : leBytes64 (BitVec.zeroExtend 64 b) = [b] ++ ([0#8] ++ [0#8, 0#8, 0#8, 0#8, 0#8, 0#8])) :
+    ptsToU64 a .full (BitVec.zeroExtend 64 b) =
+      (ptsToU8 a .full b ∗ ptsToU8 (a + 1#64) .full 0#8 ∗ ptsTo (a + 2#64) .full [0#8, 0#8, 0#8, 0#8, 0#8, 0#8]) := by
+  dsimp only [ptsToU64, ptsToU8]
+  rw [hb, ptsTo_append (by simp), List.length_singleton, ptsTo_append (by simp), List.length_singleton]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd]
 
-set_option maxHeartbeats 400000 in
+private theorem ab1_eq_ab0_add72 {ab : AllocaId → BitVec 64}
+    (h : FrameChunksAbLayout protoSessionLocalIk_hints.frameSize protoSessionLocalIk_hints.chunks ab) :
+    ab 1 = ab 0 + 72#64 := by
+  rcases h with ⟨entrySp, _, rfl⟩
+  change entrySp + (-8#64) = (entrySp + (-80#64)) + 72#64; bv_solve
+
+private def localIkSymAddr (pl : LinkPlacement) : SymId → BitVec 64
+  | 0 => pl.symAddr publicKeyTryFromSym | 1 => pl.atomAddr dropGlueSpeAtom.id
+  | 2 => pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_308Atom.id
+  | 3 => pl.atomAddr sessionLocalIkAtom.id | _ => 0#64
+
+private def localIkStackOf : SymId → Nat | 0 | 1 => 32 | 3 => 112 | _ => 0
+
+private def pkTryFromV4Spec (dq : Dfrac) (bs : List (BitVec 8)) : V4CallSpec SepProp :=
+  mkV4SretSpec 1 2
+    (fun sretPtr => fun
+      | [slicePtr, len] =>
+          ⌜len = BitVec.ofNat 64 bs.length ∧ bs.length < 2 ^ 63 ∧
+           sretPtr.toNat + 40 ≤ 2 ^ 64 ∧ slicePtr.toNat + bs.length ≤ 2 ^ 64⌝ ∗
+          ptsToUninit sretPtr 40 ∗ ptsTo slicePtr dq bs
+      | _ => ⌜False⌝)
+    (fun sretPtr => fun
+      | [slicePtr, _] => CurvePubKeyResultOwn sretPtr .full (PublicKey.deserialize bs) ∗ ptsTo slicePtr dq bs
+      | _ => ⌜False⌝)
+
+private def dropGlueSpeV4Spec : V4CallSpec SepProp :=
+  mkV4GprSpec 2 1 1
+    (fun
+      | [selfPtr] =>
+          ∃ₛ tag : Nat, ∃ₛ payload40 : List (BitVec 8),
+            ⌜selfPtr.toNat + 48 ≤ 2 ^ 64 ∧ tag ≤ 27 ∧ isSpeCopyTag tag = true ∧ payload40.length = 40⌝ ∗
+            ptsToU64 selfPtr .full (speTagBaseWord + BitVec.ofNat 64 tag) ∗ ptsTo (selfPtr + 8#64) .full payload40
+      | _ => ⌜False⌝)
+    (fun args _ => match args with | [selfPtr] => ptsToUninit selfPtr 48 | _ => ⌜False⌝)
+
+private def localIkExt (pl : LinkPlacement) (dq : Dfrac) (bs : List (BitVec 8)) : Arm64EnvCtx :=
+  ((Arm64EnvCtx.empty (localIkSymAddr pl) protoSessionLocalIk_ccTable)
+    |>.withCall 0 1 (pkTryFromV4Spec dq bs)) |>.withCall 1 2 dropGlueSpeV4Spec
+
+private def localIkMidFn : MidFn :=
+  { fn := protoSessionLocalIk_l2, cc := 0,
+    abPred := FrameChunksAbLayout protoSessionLocalIk_hints.frameSize protoSessionLocalIk_hints.chunks }
+
+private def localIkProg : MidProg := MidProg.empty.add 3 localIkMidFn
+
+private def localIkEntryV4Spec (pl : LinkPlacement) (block : BitVec 64 → Nat → SepProp)
+    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) : V4CallSpec SepProp :=
+  mkV4GprSpec 0 2 0
+    (fun
+      | [sret, self] =>
+          ⌜sret = sretPtr ∧ self = selfPtr ∧ sretPtr.toNat % 8 = 0 ∧
+           sretPtr.toNat + 56 ≤ 2 ^ 64 ∧ sd.localIdentityPublic.length < 2 ^ 63⌝ ∗
+          ptsToUninit sretPtr 56 ∗ SessionStructureOwn block selfPtr dq sd
+      | _ => ⌜False⌝)
+    (fun _ _ =>
+      LocalIkExactResultOwn pl sretPtr .full (decodeIdentityKey sd.localIdentityPublic) ∗
+      SessionStructureOwn block selfPtr dq sd)
+
+private theorem localIkExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (dq : Dfrac) (bs : List (BitVec 8))
+    (hpl : ProtocolPlacementCore pl) (hcore : ctx ⊢ ProtocolCoreCtx pl)
+    (hdrop : ctx ⊢ ProtocolAllocDropCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
+    (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0)
+    (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64) :
+    Arm64ExtSound onExit ctx (localIkExt pl dq bs) localIkStackOf .sysv := by
+  let sig0 : CallSig := { argLocs := [.x ⟨0, by decide⟩, .x ⟨1, by decide⟩, .sret], retLocs := [], stackNeed := 32, flavor := .sysv }
+  have hCall0 : Arm64ExtSound onExit ctx
+      ((Arm64EnvCtx.empty (localIkSymAddr pl) protoSessionLocalIk_ccTable).withCall 0 1 (pkTryFromV4Spec dq bs))
+      localIkStackOf .sysv := by
+    refine arm64ExtSound_withCall (arm64ExtSound_empty _ _ _) (cc := aapcs64Sret 2) (sig := sig0) rfl rfl ?_
+    apply fnSpecAt_of_abiCallOk
+    change AbiCallOk onExit (pl.symAddr publicKeyTryFromSym) ctx _ .sysv
+    rw [ProofLib.Arm64.V4.V4CallSpec.toCallSpec_toAbiSpec_eq (cc := aapcs64Sret 2) (stackNeed := 32) (flavor := .sysv) (sig := sig0) rfl]
+    intro rb cap hsp hcap
+    refine Reaches.mono_pre ?_ (Reaches.mono_post ?_
+      (public_key_try_from_sym_ok (onExit := onExit) rb.x8 rb.x0 dq bs hpl hcore hlog hlog_align hlog_bnd
+        rb cap hsp (by dsimp [publicKeyDeserializeSpec, ProofLib.Arm64.V4.V4CallSpec.toAbiSpec] at hcap ⊢; omega)))
+    · dsimp only [ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, publicKeyDeserializeSpec]
+      rw [show readCallConvArgs (aapcs64Sret 2) rb = [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x8] from rfl]
+      dsimp only [pkTryFromV4Spec, mkV4SretSpec, mkV4GprSpec, matchGprList, List.reverse, List.reverseAux]
+      sep_cancel
+    · intro pc'
+      dsimp only [ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, publicKeyDeserializeSpec]
+      rw [show readCallConvArgs (aapcs64Sret 2) rb = [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x8] from rfl]
+      refine AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
+      rw [show readCallConvRets (aapcs64Sret 2) rb' = [] from rfl]
+      dsimp only [pkTryFromV4Spec, mkV4SretSpec, mkV4GprSpec, matchGprList, List.reverse, List.reverseAux]
+      sep_perm
+  refine arm64ExtSound_withCall hCall0 (cc := aapcs64CallConv 1 1 0 0 false) (sig := CallSig.c 1 1 32 .sysv) rfl rfl ?_
+  apply fnSpecAt_of_abiCallOk
+  change AbiCallOk onExit (pl.atomAddr dropGlueSpeAtom.id) ctx _ .sysv
+  rw [ProofLib.Arm64.V4.V4CallSpec.toCallSpec_toAbiSpec_eq (cc := aapcs64CallConv 1 1 0 0 false) (stackNeed := 32) (flavor := .sysv) (sig := CallSig.c 1 1 32 .sysv) rfl]
+  intro rb cap hsp hcap
+  dsimp only [ProofLib.Arm64.V4.V4CallSpec.toAbiSpec]
+  rw [show readCallConvArgs (aapcs64CallConv 1 1 0 0 false) rb = [.int .w64 rb.x0] from rfl]
+  dsimp only [dropGlueSpeV4Spec, mkV4GprSpec, matchGprList]
+  rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]
+  refine AtomSep.Reaches.exists_left fun tag => ?_
+  rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]
+  refine AtomSep.Reaches.exists_left fun payload40 => ?_
+  refine Reaches.mono_pre ?_ (Reaches.mono_post ?_
+    (drop_glue_spe_copy_le27_atom_ok (onExit := onExit) rb.x0 tag payload40 hdrop
+      rb cap hsp (by dsimp [dropGlueSpeCopySpec, ProofLib.Arm64.V4.V4CallSpec.toAbiSpec] at hcap ⊢; omega)))
+  · dsimp only [dropGlueSpeCopySpec]; sep_cancel
+  · intro pc'; dsimp only [dropGlueSpeCopySpec]
+    refine AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
+    rw [show readCallConvRets (aapcs64CallConv 1 1 0 0 false) rb' = [.int .w64 rb'.x0] from rfl]
+    dsimp only [matchGprList]; exact Entails.rfl
+
+private theorem localIkProg_linked {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (dq : Dfrac) (bs : List (BitVec 8))
+    (hpl : ProtocolPlacementCore pl) (hcore : ctx ⊢ ProtocolCoreCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl) (hdrop : ctx ⊢ ProtocolAllocDropCtx pl)
+    (hlog : ctx ⊢ MaxLogOffCtx pl)
+    (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0)
+    (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64) :
+    Arm64ProgLinked onExit ctx localIkProg (localIkExt pl dq bs) localIkStackOf .sysv := by
+  refine arm64ProgLinked_add
+    (arm64ProgLinked_empty (localIkExt_sound (onExit := onExit) dq bs hpl hcore hdrop hlog hlog_align hlog_bnd))
+    (cc := protoSessionLocalIk_cc) rfl ?_
+  intro envCtx hSymAddr _ _ hCalls
+  have hCode : ctx ⊢ CodeAtomLoaded sessionLocalIkAtom pl :=
+    Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel)
+  have hVen : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded sessionLocalIkAtom pl :=
+    Entails.trans (AtomSep.affine_elim ctx) (atomVeneersLoaded_of_noVeneers (hpl.no_veneers sessionLocalIkAtom.id))
+  have hRes0 : ∀ t, pl.resolveTarget t 0 = pl.targetBase t := fun t => by
+    simp only [AtomSep.ObjLink.LinkPlacement.resolveTarget, show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero]
+  refine protoSessionLocalIk_lowerSoundWith onExit pl ctx envCtx 32 (fun _ => 32)
+    hCode hVen (fun _ _ => Nat.le_refl 32) ?_ ?_
+  · intro desc calleeCc sig spec hMem hLookup hSig hCall
+    simp only [protoSessionLocalIk_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+    rcases hMem with rfl | rfl
+    · refine ⟨rfl, ?_⟩
+      have hFn := hCalls 0 1 calleeCc sig spec hLookup hSig hCall
+      simpa only [hRes0, AtomSep.ObjLink.LinkPlacement.targetBase, BitVec.add_zero,
+        localIkExt, Arm64EnvCtx.withCall, Arm64EnvCtx.empty, localIkSymAddr, publicKeyTryFromSym] using hFn
+    · refine ⟨rfl, ?_⟩
+      have hFn := hCalls 1 2 calleeCc sig spec hLookup hSig hCall
+      change ctx ⊢ FnSpecAt onExit (pl.resolveTarget (.atom dropGlueSpeAtom.id 0) 0) _
+      simpa only [hRes0, AtomSep.ObjLink.LinkPlacement.targetBase, BitVec.add_zero,
+        localIkExt, Arm64EnvCtx.withCall, Arm64EnvCtx.empty, localIkSymAddr] using hFn
+  · intro desc hMem
+    simp only [protoSessionLocalIk_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+    subst hMem
+    change envCtx.symAddr 2 = pl.resolveTarget (.atom lanon_c518ed943afc4d1f65a73b0e5cb56628_308Atom.id 0) 0
+    simp only [hSymAddr, hRes0, localIkExt, Arm64EnvCtx.withCall, Arm64EnvCtx.empty,
+      localIkSymAddr, AtomSep.ObjLink.LinkPlacement.targetBase, BitVec.add_zero]
+
+private theorem session_borrow_local (block : BitVec 64 → Nat → SepProp) (self : BitVec 64)
+    (dq : Dfrac) (sd : ProtoSessionData) :
+    SessionStructureOwn block self dq sd ⊢
+      ∃ₛ bufL : BitVec 64, ⌜bufL.toNat + sd.localIdentityPublic.length ≤ 2 ^ 64⌝ ∗
+        ptsToU64 (self + 8#64) dq bufL ∗
+        ptsToU64 (self + 16#64) dq (BitVec.ofNat 64 sd.localIdentityPublic.length) ∗
+        ptsTo bufL dq sd.localIdentityPublic ∗
+        (ptsToU64 (self + 8#64) dq bufL -∗
+         ptsToU64 (self + 16#64) dq (BitVec.ofNat 64 sd.localIdentityPublic.length) -∗
+         ptsTo bufL dq sd.localIdentityPublic -∗
+         SessionStructureOwn block self dq sd) := by
+  conv_lhs => dsimp only [SessionStructureOwn]
+  ipm enter as [pure hself344, hLocalVec, hRest]
+  ipm have exists capL, exists bufL, [pure hVecP, hCap, hPtr, hLen, hBuf] consuming hLocalVec by
+    (Entails.rfl : RustVecU8Own block self dq sd.localIdentityPublic ⊢ _)
+  rcases hVecP with ⟨hh24, hleL, hc63L, hneL, hbndL⟩
+  obtain ⟨hbuf_eq, hslice_bnd⟩ := vec_slice_borrow (block := block) (dq := dq) hleL hbndL
+  ipm have [hSlice, hTail] consuming hBuf by hbuf_eq
+  ipm goal exists bufL
+  ipm goal split; · exact hslice_bnd
+  ipm frame [hPtr, hLen, hSlice]
+  ipm intro hPtr', hLen', hSlice'
+  dsimp only [SessionStructureOwn]
+  ipm goal split; · exact hself344
+  ipm frame [hRest]
+  dsimp only [RustVecU8Own]
+  ipm goal exists capL, bufL
+  ipm goal split; · exact ⟨hh24, hleL, hc63L, hneL, hbndL⟩
+  rw [hbuf_eq]
+  ipm frame!
+
+private abbrev localIkRetPost (pl : LinkPlacement) (block : BitVec 64 → Nat → SepProp)
+    (sret self : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (ab : AllocaId → BitVec 64) :
+    List Val → SepProp :=
+  fun rets => |==> ((⌜(ab 0).toNat + 48 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 48 ∗
+      ⌜(ab (0 + 1)).toNat + 8 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab (0 + 1)) 8 ∗ emp) ∗
+    (localIkEntryV4Spec pl block sret self dq sd).post [.int .w64 sret, .int .w64 self] rets)
+
+private theorem localIk_err9_wp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (block : BitVec 64 → Nat → SepProp) (sret self : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData)
+    (ab : AllocaId → BitVec 64) (pad23 : List (BitVec 8))
+    (hsret56 : sret.toNat + 56 ≤ 2 ^ 64) (hab0_48 : (ab 0).toNat + 48 ≤ 2 ^ 64)
+    (hab1_8 : (ab (0 + 1)).toNat + 8 ≤ 2 ^ 64) (hpad23 : pad23.length = 23)
+    (err : SignalProtocolError) (tag : Nat) (payloadW : BitVec 64) (mid24 : List (BitVec 8))
+    (v0 v1 v2 v3 v5 v6 v7 v8 v10 : Val)
+    (hdec : decodeIdentityKey sd.localIdentityPublic = .error err)
+    (hle : tag ≤ 27) (hcp : isSpeCopyTag tag = true) (hmid24 : mid24.length = 24) :
+    let onExit' : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop := fun o _ => onExit o
+    let ext := localIkExt pl dq sd.localIdentityPublic
+    let arch := progArch arm64V4Arch .erased localIkProg ext { tlsBase := 0#64 } onExit'
+    let post := localIkRetPost pl block sret self dq sd ab
+    (ptsTo (ab 0) .full (leBytes64 (speTagBaseWord + BitVec.ofNat 64 tag)) ∗
+     ptsTo (ab 0 + 8#64) .full (leBytes64 payloadW) ∗
+     ptsTo (ab 0 + 16#64) .full mid24 ∗ ptsToUninit (ab 0 + 40#64) 8 ∗
+     ptsToUninit (ab (0 + 1)) 8 ∗ ptsToUninit sret 33 ∗
+     ptsTo (sret + 33#64) .full pad23 ∗ SessionStructureOwn block self dq sd) ⊢
+    wpOps arch .erased ext { tlsBase := 0#64 } ab onExit'
+      [.call 1 2 [4], .pure (.symAddr 2 0) [], .pure (.const .w64 26#64) [],
+       .pure (.const .w64 8#64) [], .pure (.bin .add .w64) [13, 0], .store .w64 0 3,
+       .pure (.const .w64 8#64) [], .pure (.bin .add .w64) [1, 0], .store .w64 0 4,
+       .pure (.const .w8 1#8) [], .store .w8 17 0]
+      [v0, v1, v2, v3, .int .w64 (ab 0), v5, v6, v7, v8, .int .w64 sret, v10]
+      (fun env' => wpTerm arch .erased ext 9
+        (wpBlockTerm arch .erased ext { tlsBase := 0#64 } protoSessionLocalIk_l2 ab post post onExit')
+        post post (.ret []) env') := by
+  intro onExit' ext arch post
+  ipm enter as [hA0, hA8, hMid, hA40, hA1, hSr, hPad23, hSe]
+  have hsp_err : ptsToUninit sret 33 = (ptsToUninit sret 1 ∗ ptsToUninit (sret + 1#64) 7 ∗
+      ptsToUninit (sret + 8#64) 8 ∗ ptsToUninit (sret + 16#64) 8 ∗ ptsToUninit (sret + 24#64) 9) := by
+    rw [ptsToUninit_add (addr := sret) (m := 1) (n := 32) (by decide),
+      ptsToUninit_add (addr := sret + 1#64) (m := 7) (n := 25) (by decide),
+      ptsToUninit_add (addr := sret + 1#64 + 7#64) (m := 8) (n := 17) (by decide),
+      ptsToUninit_add (addr := sret + 1#64 + 7#64 + 8#64) (m := 8) (n := 9) (by decide)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  ipm have [hSr0, hSr1, hSr8, hSr16, hSr24] consuming hSr by hsp_err
+  ipm update exists tail8, [pure htail8, hTail8] from hyp hA40
+  ipm update exists outPad7, [pure houtPad7, hOutPad7] from hyp hSr1
+  ipm update exists outMid9, [pure houtMid9, hOutMid9] from hyp hSr24
+  ipm have hOutTail32 consuming [hOutMid9, hPad23] by
+    ptsTo_join (a := sret + 24#64) (b := sret + 33#64) (bs1 := outMid9) (bs2 := pad23)
+      (by rw [houtMid9]; bv_solve) (by simp [houtMid9, hpad23])
+  ipm have hTail32A consuming [hMid, hTail8] by
+    ptsTo_join (a := ab 0 + 16#64) (b := ab 0 + 40#64) (bs1 := mid24) (bs2 := tail8)
+      (by rw [hmid24]; bv_solve) (by simp [hmid24, htail8])
+  ipm have hPl40 consuming [hA8, hTail32A] by
+    ptsTo_join (a := ab 0 + 8#64) (b := ab 0 + 16#64) (bs1 := leBytes64 payloadW) (bs2 := mid24 ++ tail8)
+      (by rw [AtomSep.Pure.leBytes64_length]; bv_solve) (by simp [hmid24, htail8])
+  ipm have hDropPre consuming [hA0, hPl40] by
+    (show (ptsTo (ab 0) .full (leBytes64 (speTagBaseWord + BitVec.ofNat 64 tag)) ∗
+        ptsTo (ab 0 + 8#64) .full (leBytes64 payloadW ++ (mid24 ++ tail8))) ⊢
+        (∃ₛ tag' : Nat, ∃ₛ payload40 : List (BitVec 8),
+          ⌜(ab 0).toNat + 48 ≤ 2 ^ 64 ∧ tag' ≤ 27 ∧ isSpeCopyTag tag' = true ∧ payload40.length = 40⌝ ∗
+          ptsToU64 (ab 0) .full (speTagBaseWord + BitVec.ofNat 64 tag') ∗ ptsTo (ab 0 + 8#64) .full payload40) by
+      refine Entails.trans ?_ (sepExists_intro _ tag)
+      refine Entails.trans ?_ (sepExists_intro _ (leBytes64 payloadW ++ (mid24 ++ tail8)))
+      rw [pure_eq_emp ⟨hab0_48, hle, hcp, by simp [hmid24, htail8]⟩, AtomSep.emp_sepConj]
+      dsimp only [ptsToU64]; exact Entails.rfl)
+  ipm exit
+  refine wpProgOps_call_ext_gpr1 (xs := [ab 0])
+    (F := ptsToUninit (ab (0 + 1)) 8 ∗ SessionStructureOwn block self dq sd ∗
+      ptsToUninit sret 1 ∗ ptsToUninit (sret + 8#64) 8 ∗ ptsToUninit (sret + 16#64) 8 ∗
+      ptsTo (sret + 1#64) .full outPad7 ∗ ptsTo (sret + 24#64) .full (outMid9 ++ pad23))
+    rfl (ProofLib.Arm64.V5.Arm64EnvCtx.withCall_self _ _ _ _) rfl rfl
+    (by dsimp only []; rw [AtomSep.pers_emp, AtomSep.emp_sepConj]; sep_perm) fun _ => ?_
+  prog_steps
+  dsimp only [post, localIkRetPost, localIkEntryV4Spec, mkV4GprSpec, matchGprList,
+    ext, localIkExt, Arm64EnvCtx.withCall, Arm64EnvCtx.empty, localIkSymAddr]
+  rw [hdec]; dsimp only [LocalIkExactResultOwn, ptsToU8, ptsToU64]
+  ipm enter as [hSr0, hSr16, hSr8, hAb0, hA1, hSe, hOutPad7, hOutTail32]
+  ipm update intro
+  ipm goal split left [hAb0, hA1]
+  · ipm goal split; · exact hab0_48
+    ipm frame [hAb0]; ipm goal split; · exact hab1_8
+    ipm frame!
+  · ipm frame [hSe]; ipm goal exists outPad7, (outMid9 ++ pad23)
+    ipm goal split; · exact ⟨hsret56, houtPad7, by simp [houtMid9, hpad23]⟩
+    ipm frame!
+
+private theorem localIk_wp {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (block : BitVec 64 → Nat → SepProp)
+    (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (args : List Val) :
+    (localIkEntryV4Spec pl block sretPtr selfPtr dq sd).pre args ⊢
+      wpProgCall arm64V4Arch .erased localIkProg (localIkExt pl dq sd.localIdentityPublic)
+        { tlsBase := 0#64 } (fun o _ => onExit o) 3 0 args
+        ((localIkEntryV4Spec pl block sretPtr selfPtr dq sd).post args) := by
+  dsimp only [localIkEntryV4Spec, mkV4GprSpec]
+  refine matchGprList_elim2
+    (Q := fun a => wpProgCall arm64V4Arch .erased localIkProg (localIkExt pl dq sd.localIdentityPublic)
+      { tlsBase := 0#64 } (fun o _ => onExit o) 3 0 a
+      ((localIkEntryV4Spec pl block sretPtr selfPtr dq sd).post a)) fun sret self => ?_
+  refine wpProgCall_enter (A := arm64V4Arch) rfl rfl fun ab hab => ?_
+  have hab1 : ab 1 = ab 0 + 72#64 := ab1_eq_ab0_add72 hab
+  dsimp only [localIkMidFn]
+  rw [ProofLib.Arm64.V5.midAllocaRes_arm64_eq,
+    show protoSessionLocalIk_l2.allocas = [{ size := 48, align := 16 }, { size := 8, align := 8 }] from rfl]
+  dsimp only [allocaRes, allocaResAux]
+  ipm enter as [[pure hPre, hSret, hSess], [pure hab0_48, hAb0, pure hab1_8, hAb1, _]]
+  rcases hPre with ⟨rfl, rfl, hsretAl, hsret56, hlen63⟩
+  ipm have exists bufL, [pure hslice_bnd, hPtr, hLen, hSlice, hSessWand] consuming hSess by
+    session_borrow_local block self dq sd
+  ipm have [hAb0_40, hAb0_8] consuming hAb0 by ptsToUninit_add (addr := ab 0) (m := 40) (n := 8) (by decide)
+  ipm have [hSr33, hSrTail23] consuming hSret by ptsToUninit_add (addr := sret) (m := 33) (n := 23) (by decide)
+  v5_ipm_do (prog_enter; prog_steps)
+  ipm update exists pad23, [pure hpad23, hOutPad23] from hyp hSrTail23
+  v5_ipm_do (prog_ext_call! => _)
+  · exact ⟨rfl, hlen63, by omega, hslice_bnd⟩
+  ipm have hSess from hyp hSessWand with [hyp hPtr, hyp hLen, hyp hSlice]
+  rcases deser_cases sd.localIdentityPublic with ⟨pk, hdes⟩ | hdes | ⟨t, hdes⟩ | ⟨n, hdes⟩
+  · have hdec : decodeIdentityKey sd.localIdentityPublic = .ok ⟨pk⟩ := by simp [decodeIdentityKey, hdes]; rfl
+    ipm have [exists pad7, [pure hOkP, hTag0, hPk, hPad7]] consuming H by
+      (show CurvePubKeyResultOwn (ab 0) .full (PublicKey.deserialize sd.localIdentityPublic) ⊢ _ by
+        rw [hdes]; dsimp only [CurvePubKeyResultOwn, PublicKeyAt]; exact Entails.rfl)
+    rcases hOkP with ⟨_, hpad7⟩
+    ipm have [pure _, hPkBytes] from hyp hPk
+    have hPkSplit := split32_pk (ab 0 + 1#64) pk.bytes.toList pk.bytes.toList_length
+    simp only [BitVec.add_assoc, BitVec.reduceAdd] at hPkSplit
+    ipm have [hP0, hP8, hP9, hP13, hP15, hP23, hP31] consuming hPkBytes by hPkSplit
+    have hsp_ab1 : ptsToUninit (ab (0 + 1)) 8 =
+        (ptsToUninit (ab 0 + 72#64) 4 ∗ ptsToUninit (ab 0 + 76#64) 2 ∗ ptsToUninit (ab 0 + 78#64) 2) := by
+      change ptsToUninit (ab 1) 8 = _
+      rw [hab1, ptsToUninit_add (addr := ab 0 + 72#64) (m := 4) (n := 4) (by decide),
+        ptsToUninit_add (addr := ab 0 + 72#64 + 4#64) (m := 2) (n := 2) (by decide)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    have hsp_ok : ptsToUninit sret 33 = (ptsToUninit sret 1 ∗ ptsToUninit (sret + 1#64) 8 ∗
+        ptsToUninit (sret + 9#64) 1 ∗ ptsToUninit (sret + 10#64) 4 ∗ ptsToUninit (sret + 14#64) 2 ∗
+        ptsToUninit (sret + 16#64) 8 ∗ ptsToUninit (sret + 24#64) 8 ∗ ptsToUninit (sret + 32#64) 1) := by
+      rw [ptsToUninit_add (addr := sret) (m := 1) (n := 32) (by decide),
+        ptsToUninit_add (addr := sret + 1#64) (m := 8) (n := 24) (by decide),
+        ptsToUninit_add (addr := sret + 1#64 + 8#64) (m := 1) (n := 23) (by decide),
+        ptsToUninit_add (addr := sret + 1#64 + 8#64 + 1#64) (m := 4) (n := 19) (by decide),
+        ptsToUninit_add (addr := sret + 1#64 + 8#64 + 1#64 + 4#64) (m := 2) (n := 17) (by decide),
+        ptsToUninit_add (addr := sret + 1#64 + 8#64 + 1#64 + 4#64 + 2#64) (m := 8) (n := 9) (by decide),
+        ptsToUninit_add (addr := sret + 1#64 + 8#64 + 1#64 + 4#64 + 2#64 + 8#64) (m := 8) (n := 1) (by decide)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    ipm have [hAb1_0, hAb1_4, hAb1_6] consuming hAb1 by hsp_ab1
+    ipm have [hSr0, hSr1, hSr9, hSr10, hSr14, hSr16, hSr24, hSr32] consuming hSr33 by hsp_ok
+    v5_ipm_do prog_steps
+    have hOutSplit := (split32_pk (sret + 1#64) pk.bytes.toList pk.bytes.toList_length).symm
+    simp only [BitVec.add_assoc, BitVec.reduceAdd] at hOutSplit
+    ipm have hOutPk' consuming [H111, H111111111, H111111, H11, H1, H, H1111] by hOutSplit
+    ipm have hPkBytes' consuming [hP0, hP8, hP9, hP13, hP15, hP23, hP31] by hPkSplit.symm
+    ipm update hAb0' consuming [hTag0, hPkBytes', hPad7, hAb0_8] by
+      (show (ptsToU8 (ab 0) .full 0#8 ∗ ptsTo (ab 0 + 1#64) .full pk.bytes.toList ∗
+          ptsTo (ab 0 + 33#64) .full pad7 ∗ ptsToUninit (ab 0 + 40#64) 8) ⊢ |==> ptsToUninit (ab 0) 48 by
+        dsimp only [ptsToU8]
+        sep_rw [AtomSep.ptsTo_uninit_of_full (ab 0) [0#8],
+          AtomSep.ptsTo_uninit_of_full (ab 0 + 1#64) pk.bytes.toList, AtomSep.ptsTo_uninit_of_full (ab 0 + 33#64) pad7]
+        simp only [List.length_singleton, pk.bytes.toList_length, hpad7]
+        rw [ptsToUninit_add (addr := ab 0) (m := 1) (n := 47) (by decide),
+          ptsToUninit_add (addr := ab 0 + 1#64) (m := 32) (n := 15) (by decide),
+          ptsToUninit_add (addr := ab 0 + 1#64 + 32#64) (m := 7) (n := 8) (by decide)]
+        simp only [BitVec.add_assoc, BitVec.reduceAdd]; exact Entails.trans (by sep_perm) (bupd_intro _))
+    ipm update hAb1' consuming [H1111111, H11111, hAb1_6] by
+      (show (ptsTo (ab 0 + 72#64) .full (leBytes32 (word32OfBytesLE pk.bytes.toList 9)) ∗
+          ptsTo (ab 0 + 76#64) .full (Val.encodeLE .w16 (.int .w16 (word16OfBytesLE pk.bytes.toList 13))) ∗
+          ptsToUninit (ab 0 + 78#64) 2) ⊢ |==> ptsToUninit (ab (0 + 1)) 8 by
+        dsimp only [Val.encodeLE]
+        sep_rw [AtomSep.ptsTo_uninit_of_full (ab 0 + 72#64) (leBytes32 (word32OfBytesLE pk.bytes.toList 9)),
+          AtomSep.ptsTo_uninit_of_full (ab 0 + 76#64) (leBytes16 (word16OfBytesLE pk.bytes.toList 13))]
+        simp only [AtomSep.Pure.leBytes32_length, AtomSep.Pure.leBytes16_length]
+        rw [hsp_ab1]; exact Entails.trans (by sep_perm) (bupd_intro _))
+    dsimp only [localIkEntryV4Spec, mkV4GprSpec, matchGprList]
+    rw [hdec]; dsimp only [LocalIkExactResultOwn, IdentityKeyAt, PublicKeyAt, ptsToU8]
+    ipm update intro
+    ipm goal split left [hAb0', hAb1']
+    · ipm goal split; · exact hab0_48
+      ipm frame [hAb0']; ipm goal split; · exact hab1_8
+      ipm frame!
+    · ipm frame [hSess]; ipm goal exists pad23
+      ipm goal split; · exact ⟨hsret56, hpad23⟩
+      simp only [Val.encodeLE, Val.asInt, ↓reduceDIte]
+      ipm frame [H11111111, hOutPad23]
+      ipm goal split; · bv_solve
+      ipm frame!
+  · have hdec : decodeIdentityKey sd.localIdentityPublic = .error .noKeyTypeIdentifier := by simp [decodeIdentityKey, hdes]; rfl
+    ipm have [exists pad7, exists tail24, [pure hErrP, hTag1, hPad7, hW8, hTail24]] consuming H by
+      (show CurvePubKeyResultOwn (ab 0) .full (PublicKey.deserialize sd.localIdentityPublic) ⊢ _ by
+        rw [hdes]; dsimp only [CurvePubKeyResultOwn]; exact Entails.rfl)
+    rcases hErrP with ⟨_, _, htail24⟩
+    have h0s := ptsToU64_small_split (ab 0 + 8#64) 0#8 (by decide)
+    simp only [BitVec.add_assoc, BitVec.reduceAdd] at h0s
+    ipm have [hB8, hB9, hP6] consuming hW8 by h0s
+    v5_ipm_do prog_steps
+    ipm have hW8' consuming [hB8, hB9, hP6] by h0s.symm
+    v5_ipm_do prog_steps
+    ipm goal apply by (localIk_err9_wp block sret self dq sd ab pad23 hsret56 hab0_48 hab1_8 hpad23
+      .noKeyTypeIdentifier 7 0#64 tail24 _ _ _ _ _ _ _ _ _ hdec (by decide) (by decide) htail24)
+    ipm frame!
+  · have hdec : decodeIdentityKey sd.localIdentityPublic = .error (.badKeyType t) := by simp [decodeIdentityKey, hdes]; rfl
+    ipm have [exists pad7, exists tail30, [pure hErrP, hTag1, hPad7, hB89, hTail30]] consuming H by
+      (show CurvePubKeyResultOwn (ab 0) .full (PublicKey.deserialize sd.localIdentityPublic) ⊢ _ by
+        rw [hdes]; dsimp only [CurvePubKeyResultOwn]; exact Entails.rfl)
+    rcases hErrP with ⟨_, _, htail30⟩
+    have h89 : ptsTo (ab 0 + 8#64) .full [1#8, t] = (ptsToU8 (ab 0 + 8#64) .full 1#8 ∗ ptsToU8 (ab 0 + 9#64) .full t) := by
+      change ptsTo _ .full ([1#8] ++ [t]) = _; rw [ptsTo_append (by simp)]; simp only [BitVec.add_assoc]; rfl
+    have h30 : ptsTo (ab 0 + 10#64) .full tail30 =
+        (ptsTo (ab 0 + 10#64) .full (tail30.take 6) ∗ ptsTo (ab 0 + 16#64) .full (tail30.drop 6)) := by
+      conv_lhs => rw [← List.take_append_drop 6 tail30]
+      exact (ptsTo_join (a := ab 0 + 10#64) (b := ab 0 + 16#64) (bs1 := tail30.take 6) (bs2 := tail30.drop 6)
+        (by rw [show (tail30.take 6).length = 6 by simp [htail30]]; bv_solve) (by simp [htail30])).symm
+    have hJoin8 : (ptsToU8 (ab 0 + 8#64) .full 1#8 ∗ ptsToU8 (ab 0 + 9#64) .full t ∗
+        ptsTo (ab 0 + 10#64) .full (tail30.take 6)) =
+        ptsToU64 (ab 0 + 8#64) .full (word64OfBytesLE ([1#8, t] ++ tail30.take 6) 0) := by
+      rw [← AtomSep.sepConj_assoc, ← h89,
+        ptsTo_join (a := ab 0 + 8#64) (b := ab 0 + 10#64) (bs1 := [1#8, t]) (bs2 := tail30.take 6)
+          (by change (ab 0 + 8#64) + 2#64 = ab 0 + 10#64; bv_solve) (by simp [htail30])]
+      dsimp only [ptsToU64]
+      rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by simp [htail30]), List.drop_zero,
+        List.take_of_length_le (show ([1#8, t] ++ tail30.take 6).length ≤ 8 by simp [htail30])]
+    ipm have [hB8, hB9] consuming hB89 by h89
+    ipm have [hP6, hMid24] consuming hTail30 by h30
+    v5_ipm_do prog_steps
+    ipm have hW8' consuming [hB8, hB9, hP6] by hJoin8
+    v5_ipm_do prog_steps
+    ipm goal apply by (localIk_err9_wp block sret self dq sd ab pad23 hsret56 hab0_48 hab1_8 hpad23
+      (.badKeyType t) 8 _ (tail30.drop 6) _ _ _ _ _ _ _ _ _ hdec (by decide) (by decide) (by simp [htail30]))
+    ipm frame!
+  · have hdec : decodeIdentityKey sd.localIdentityPublic = .error (.badKeyLength n) := by simp [decodeIdentityKey, hdes]; rfl
+    ipm have [exists pad7, exists tail16, [pure hErrP, hTag1, hPad7, hW8, hN, hTail16]] consuming H by
+      (show CurvePubKeyResultOwn (ab 0) .full (PublicKey.deserialize sd.localIdentityPublic) ⊢ _ by
+        rw [hdes]; dsimp only [CurvePubKeyResultOwn]; exact Entails.rfl)
+    rcases hErrP with ⟨_, _, htail16⟩
+    have h2s := ptsToU64_small_split (ab 0 + 8#64) 2#8 (by decide)
+    simp only [BitVec.add_assoc, BitVec.reduceAdd] at h2s
+    ipm have [hB8, hB9, hP6] consuming hW8 by h2s
+    v5_ipm_do prog_steps
+    ipm have hW8' consuming [hB8, hB9, hP6] by h2s.symm
+    v5_ipm_do prog_steps
+    ipm have hMid24 consuming [hN, hTail16] by
+      ptsTo_join (a := ab 0 + 16#64) (b := ab 0 + 24#64) (bs1 := leBytes64 (BitVec.ofNat 64 n)) (bs2 := tail16)
+        (by rw [AtomSep.Pure.leBytes64_length]; bv_solve) (by simp [htail16])
+    ipm goal apply by (localIk_err9_wp block sret self dq sd ab pad23 hsret56 hab0_48 hab1_8 hpad23
+      (.badKeyLength n) 9 _ (leBytes64 (BitVec.ofNat 64 n) ++ tail16) _ _ _ _ _ _ _ _ _ hdec (by decide) (by decide) (by simp [htail16]))
+    ipm frame!
+
+public section
+
 theorem session_state_local_ik_exact_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (block : BitVec 64 → Nat → SepProp)
@@ -143,267 +560,21 @@ theorem session_state_local_ik_exact_atom_ok {onExit : ProcessOutcome → Prop} 
     (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64 := by decide) :
     AbiCallOk onExit (pl.atomAddr sessionLocalIkAtom.id) ctx
       (sessionStateLocalIkExactSpec pl block sretPtr selfPtr dq sd stackNeed) := by
-  let spec0 := sessionStateLocalIkExactSpec pl block sretPtr selfPtr dq sd 112
-  refine AbiCallOk.conseq (spec := spec0) hsn (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
-  have hcode : ctx ⊢ CodeAtomLoaded sessionLocalIkAtom pl :=
-    Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel)
-  let callees := calleeEnvOfList pl protoSessionLocalIkMachCFG.symSigs [
-    fun s => ∃ dst ptr, s = abiCallSpecSret 2 0 (publicKeyDeserializeSpec dst ptr dq sd.localIdentityPublic),
-    fun s => ∃ ptr tag pl40, tag ≤ 27 ∧ isSpeCopyTag tag = true ∧ s = abiCallSpec 1 1 (dropGlueSpeCopySpec ptr tag pl40),
-    fun _ => False ]
-  have hsym2 : callees.symAddr 2 = pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_308Atom.id := by
-    simp only [callees, calleeEnvOfList, protoSessionLocalIkMachCFG, VDec.Lift.symAddrOfSigs,
-      List.getElem?_cons_succ, List.getElem?_cons_zero, AtomSep.ObjLink.LinkPlacement.targetBase, BitVec.add_zero]; rfl
-  refine liftFnAtom_abi_sret_sound_withMaxCalleeStack_alloca_bounds_mod16
-    sessionLocalIkAtom protoSessionLocalIkMachCFG protoSessionLocalIkHints protoSessionLocalIkIR
-    callees spec0 1 0 32 hcode protoSessionLocalIk_decompiled protoSessionLocalIk_all64 rfl rfl rfl (hstack := rfl)
-    ⟨fun _ => rfl, fun _ _ => rfl⟩
-    (calleeAbiEnv_ofList fun i _ h => match i with
-      | 0 => by
-        cases h; exact calleeEntryOk_abi_sret rfl (fun r _ _ _ => hpl.no_veneers sessionLocalIkAtom.id r.offset)
-          fun _ ⟨dst, ptr, hs⟩ => ⟨_, hs, ⟨fun _ => rfl, fun _ _ => rfl⟩, by dsimp [publicKeyDeserializeSpec]; omega,
-            public_key_try_from_sym_ok dst ptr dq sd.localIdentityPublic hpl hcore hlog hlog_align hlog_bnd⟩
-      | 1 => by
-        cases h; exact calleeEntryOk_abi_atom rfl (fun r _ _ _ => hpl.no_veneers sessionLocalIkAtom.id r.offset)
-          fun _ ⟨ptr, tag, pl40, hle, hcp, hs⟩ => ⟨_, hs, ⟨fun _ => rfl, fun _ _ => rfl⟩, by dsimp [dropGlueSpeCopySpec]; omega,
-            drop_glue_spe_copy_le27_atom_ok ptr tag pl40 hdrop⟩
-      | 2 => by cases h; exact calleeEntryOk_data
-      | _ + 3 => by cases h)
-    ?_ (hnonnull := VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by decide))
-  intro ab args hab
-  have hmain : ∀ sret self : BitVec 64,
-      IRReaches protoSessionLocalIkIR callees ab
-        (fun rv => VDec.Lift.abiCallPostSret spec0 [.i64 sret, .i64 self] 0 rv ∗
-          VDec.IR.allocasUninit ab protoSessionLocalIkIR.allocas 0)
-        0 [.i64 sret, .i64 self]
-        (spec0.pre { x8 := sret, x0 := self } ∗ VDec.IR.allocasUninit ab protoSessionLocalIkIR.allocas 0)
-        (tailPost := VDec.Lift.abiCallPostSret spec0 [.i64 sret, .i64 self] 0) := by
-    intro sret self
-    rw [show protoSessionLocalIkIR.allocas = [48, 8] from rfl]
-    dsimp only [spec0, sessionStateLocalIkExactSpec, VDec.IR.allocasUninit, SessionStructureOwn]
-    have ⟨_, hab0_bnd⟩ := hab.1 0 48 rfl
-    have ⟨_, hab1_bnd⟩ := hab.1 1 8 rfl
-    have hUSER : USER_VA_LIMIT = 2 ^ 48 := rfl
-    have hab0_48 : (ab 0).toNat + 48 ≤ 2 ^ 64 := by omega
-    ir_pure_left ⟨hx8, hx0, hsretAl, hsret56, hlen63⟩; subst hx8 hx0
-    ir_pure_left hself344
-    conv in (RustVecU8Own block self dq sd.localIdentityPublic) => dsimp only [RustVecU8Own]
-    ir_exists capL; ir_exists bufL; ir_pure_left ⟨hh24, hleL, hc63L, hneL, hbndL⟩
-    obtain ⟨hbuf_eq, hslice_bnd⟩ := vec_slice_borrow (block := block) (dq := dq) hleL hbndL
-    rw [hbuf_eq]
-    have hrepack_self :
-        (ptsToU64 self dq (BitVec.ofNat 64 capL) ∗ ptsToU64 (self + 8#64) dq bufL ∗
-         ptsToU64 (self + 16#64) dq (BitVec.ofNat 64 sd.localIdentityPublic.length) ∗
-         ptsTo bufL dq sd.localIdentityPublic ∗
-         (if capL = 0 then emp else if dq = .full then
-            ptsToUninit (bufL + BitVec.ofNat 64 sd.localIdentityPublic.length) (capL - sd.localIdentityPublic.length) ∗ block bufL capL
-          else emp) ∗
-         RustVecU8Own block (self + 0x18#64) dq sd.remoteIdentityPublic ∗
-         RustVecU8Own block (self + 0x30#64) dq sd.rootKey ∗
-         VecProtoChainOwn block (self + 0x48#64) dq sd.receiverChains ∗
-         RustVecU8Own block (self + 0x60#64) dq sd.aliceBaseKey ∗
-         RustVecU8Own block (self + 0x78#64) dq sd.pqRatchetState ∗
-         OptProtoChainOwn block (self + 0x90#64) dq sd.senderChain ∗
-         OptPendingPreKeyOwn block (self + 0xf8#64) dq sd.pendingPreKey ∗
-         OptPendingKyberOwn block (self + 0x128#64) dq sd.pendingKyberPreKey ∗
-         ptsToU32 (self + 0x148#64) dq sd.sessionVersion ∗ ptsToU32 (self + 0x14c#64) dq sd.previousCounter ∗
-         ptsToU32 (self + 0x150#64) dq sd.remoteRegistrationId ∗ ptsToU32 (self + 0x154#64) dq sd.localRegistrationId) ⊢
-        SessionStructureOwn block self dq sd := by
-      dsimp only [SessionStructureOwn]; rw [pure_eq_emp hself344, AtomSep.emp_sepConj]
-      have hv : (ptsToU64 self dq (BitVec.ofNat 64 capL) ∗ ptsToU64 (self + 8#64) dq bufL ∗
-          ptsToU64 (self + 16#64) dq (BitVec.ofNat 64 sd.localIdentityPublic.length) ∗
-          ptsTo bufL dq sd.localIdentityPublic ∗
-          (if capL = 0 then emp else if dq = .full then
-            ptsToUninit (bufL + BitVec.ofNat 64 sd.localIdentityPublic.length) (capL - sd.localIdentityPublic.length) ∗ block bufL capL
-           else emp)) ⊢ RustVecU8Own block self dq sd.localIdentityPublic := by
-        dsimp only [RustVecU8Own]; refine Entails.trans ?_ (sepExists_intro _ capL)
-        refine Entails.trans ?_ (sepExists_intro _ bufL)
-        rw [hbuf_eq, pure_eq_emp ⟨hh24, hleL, hc63L, hneL, hbndL⟩, AtomSep.emp_sepConj]; sep_perm
-      sep_rw [hv]; sep_perm
-    ir_sep_apply (Entails.of_eq (ptsToUninit_add (addr := ab 0) (m := 40) (n := 8) (by decide)))
-    ir_enter; ir_steps
-    ir_call (abiCallSpecSret 2 0 (publicKeyDeserializeSpec (ab 0) bufL dq sd.localIdentityPublic))
-    · ir_sep_apply hrepack_self
-      let post := fun rv => VDec.Lift.abiCallPostSret spec0 [.i64 sret, .i64 self] 0 rv ∗
-        (ptsToUninit (ab 0) 48 ∗ ptsToUninit (ab 1) 8 ∗ emp)
-      have herr9 : ∀ (err : SignalProtocolError) (tag : Nat) (mid24 : List (BitVec 8)) (w0 w1 : BitVec 64),
-          decodeIdentityKey sd.localIdentityPublic = .error err →
-          tag ≤ 27 → isSpeCopyTag tag = true → mid24.length = 24 →
-          IRReaches protoSessionLocalIkIR callees ab post 9
-            [.i64 w0, .i64 w1, .i64 (speTagBaseWord + BitVec.ofNat 64 tag), .i64 sret]
-            (ptsToUninit (ab 0) 16 ∗ ptsTo (ab 0 + 16#64) .full mid24 ∗ ptsToUninit (ab 0 + 40#64) 8 ∗
-             ptsToUninit (ab 1) 8 ∗ ptsToUninit sret 56 ∗ SessionStructureOwn block self dq sd)
-            (tailPost := VDec.Lift.abiCallPostSret spec0 [.i64 sret, .i64 self] 0) := by
-        intro err tag mid24 w0 w1 hdec hle hcp hmid24
-        refine IRReaches.bupd_post ?_
-        ir_enter
-        ir_materialize_uninit (ab 0 + 40#64) tail8 htail8
-        ir_steps
-        have hpl40 : (ptsTo (ab 0 + 8#64) .full (leBytes64 (w1 ||| w0 &&& 255#64)) ∗
-            ptsTo (ab 0 + 16#64) .full mid24 ∗ ptsTo (ab 0 + 40#64) .full tail8) ⊢
-            ptsTo (ab 0 + 8#64) .full (leBytes64 (w1 ||| w0 &&& 255#64) ++ (mid24 ++ tail8)) := by
-          have h2 := (ptsTo_append (addr := ab 0 + 16#64) (dq := .full) (bs1 := mid24) (bs2 := tail8) (by simp [hmid24, htail8])).symm
-          rw [hmid24, show (ab 0 + 16#64) + BitVec.ofNat 64 24 = ab 0 + 40#64 by bv_omega] at h2
-          have h1 := (ptsTo_append (addr := ab 0 + 8#64) (dq := .full) (bs1 := leBytes64 (w1 ||| w0 &&& 255#64))
-            (bs2 := mid24 ++ tail8) (by simp [hmid24, htail8])).symm
-          rw [AtomSep.Pure.leBytes64_length, show (ab 0 + 8#64) + BitVec.ofNat 64 8 = ab 0 + 16#64 by bv_omega] at h1
-          rw [← h1, ← h2]; sep_perm
-        ir_sep_apply hpl40
-        ir_call (abiCallSpec 1 1 (dropGlueSpeCopySpec (ab 0) tag (leBytes64 (w1 ||| w0 &&& 255#64) ++ (mid24 ++ tail8))))
-        · have hsp_err : ptsToUninit sret 56 = (ptsToUninit sret 1 ∗ ptsToUninit (sret + 1#64) 7 ∗
-              ptsToUninit (sret + 8#64) 16 ∗ ptsToUninit (sret + 24#64) 32) := by
-            rw [ptsToUninit_add (addr := sret) (m := 1) (n := 55) (by decide),
-              ptsToUninit_add (addr := sret + 1#64) (m := 7) (n := 48) (by decide),
-              ptsToUninit_add (addr := sret + 1#64 + 7#64) (m := 16) (n := 32) (by decide)]
-            simp only [BitVec.add_assoc, BitVec.reduceAdd]
-          ir_sep_apply (Entails.of_eq hsp_err)
-          ir_materialize_uninit (sret + 1#64) outPad7 houtPad7
-          ir_materialize_uninit (sret + 24#64) outTail32 houtTail32
-          ir_steps; rw [hsym2]
-          simp only [post, VDec.Lift.abiCallPostSret, spec0, sessionStateLocalIkExactSpec, hdec, LocalIkExactResultOwn]
-          refine Entails.trans ?_ (bupd_intro _)
-          refine Entails.trans ?_ (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_mono_left _ (sepExists_intro (fun p7 => ∃ₛ t32, _) outPad7)))
-          refine Entails.trans ?_ (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_mono_left _ (sepExists_intro _ outTail32)))
-          rw [pure_eq_emp ⟨hsret56, houtPad7, houtTail32⟩, AtomSep.emp_sepConj]
-          simp only [BitVec.add_assoc, ptsToU8, ptsToU64]; sep_perm
-        · exact ⟨ab 0, tag, _, hle, hcp, rfl⟩
-        · exact ⟨rfl, hab0_48, hle, hcp, by simp [hmid24, htail8]⟩
-      rcases deser_cases sd.localIdentityPublic with ⟨pk, hdes⟩ | hdes | ⟨t, hdes⟩ | ⟨n, hdes⟩
-      · have hdec : decodeIdentityKey sd.localIdentityPublic = .ok ⟨pk⟩ := by simp [decodeIdentityKey, hdes]; rfl
-        rw [hdes]; dsimp only [CurvePubKeyResultOwn, PublicKeyAt]
-        ir_exists pad7; ir_pure_left ⟨_, hpad7⟩; ir_pure_left _
-        rw [split32_pk (ab 0 + 1#64) pk.bytes.toList pk.bytes.toList_length]
-        simp only [BitVec.add_assoc, BitVec.reduceAdd]
-        ir_steps
-        ir_branch htag
-        · refine IRReaches.bupd_post ?_
-          ir_enter
-          have hsp_ab1 : ptsToUninit (ab 1) 8 = (ptsToUninit (ab 1) 4 ∗ ptsToUninit (ab 1 + 4#64) 2 ∗ ptsToUninit (ab 1 + 6#64) 2) := by
-            rw [ptsToUninit_add (addr := ab 1) (m := 4) (n := 4) (by decide),
-              ptsToUninit_add (addr := ab 1 + 4#64) (m := 2) (n := 2) (by decide)]
-            simp only [BitVec.add_assoc, BitVec.reduceAdd]
-          have hsp_ok : ptsToUninit sret 56 = (ptsToUninit sret 1 ∗ ptsToUninit (sret + 1#64) 8 ∗
-              ptsToUninit (sret + 9#64) 1 ∗ ptsToUninit (sret + 10#64) 4 ∗ ptsToUninit (sret + 14#64) 2 ∗
-              ptsToUninit (sret + 16#64) 16 ∗ ptsToUninit (sret + 32#64) 1 ∗ ptsToUninit (sret + 33#64) 23) := by
-            rw [ptsToUninit_add (addr := sret) (m := 1) (n := 55) (by decide),
-              ptsToUninit_add (addr := sret + 1#64) (m := 8) (n := 47) (by decide),
-              ptsToUninit_add (addr := sret + 1#64 + 8#64) (m := 1) (n := 46) (by decide),
-              ptsToUninit_add (addr := sret + 1#64 + 8#64 + 1#64) (m := 4) (n := 42) (by decide),
-              ptsToUninit_add (addr := sret + 1#64 + 8#64 + 1#64 + 4#64) (m := 2) (n := 40) (by decide),
-              ptsToUninit_add (addr := sret + 1#64 + 8#64 + 1#64 + 4#64 + 2#64) (m := 16) (n := 24) (by decide),
-              ptsToUninit_add (addr := sret + 1#64 + 8#64 + 1#64 + 4#64 + 2#64 + 16#64) (m := 1) (n := 23) (by decide)]
-            simp only [BitVec.add_assoc, BitVec.reduceAdd]
-          ir_sep_apply (Entails.of_eq hsp_ab1)
-          ir_sep_apply (Entails.of_eq hsp_ok)
-          ir_materialize_uninit (sret + 33#64) pad23 hpad23
-          ir_steps
-          simp only [VDec.Lift.abiCallPostSret, hdec, LocalIkExactResultOwn, IdentityKeyAt, PublicKeyAt,
-            BitVec.add_assoc,
-            show ∀ x : BitVec 16, BitVec.truncate 16 (BitVec.zeroExtend 32 x) = x by intro; bv_solve,
-            show ∀ b : BitVec 8, BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b)) = b by intro; bv_solve,
-            show ∀ b : BitVec 8, BitVec.truncate 8 (BitVec.zeroExtend 32 b) = b by intro; bv_solve,
-            show BitVec.truncate 8 0#32 = 0#8 from rfl]
-          have hout_pk :
-              (ptsToU64 (sret + 1#64) .full (word64OfBytesLE pk.bytes.toList 0) ∗
-               ptsToU8 (sret + 9#64) .full (pk.bytes.toList.getD 8 0#8) ∗
-               ptsToU32 (sret + 10#64) .full (word32OfBytesLE pk.bytes.toList 9) ∗
-               ptsToU16 (sret + 14#64) .full (word16OfBytesLE pk.bytes.toList 13) ∗
-               ptsToU64 (sret + 16#64) .full (word64OfBytesLE pk.bytes.toList 15) ∗
-               ptsToU64 (sret + 24#64) .full (word64OfBytesLE pk.bytes.toList 23) ∗
-               ptsToU8 (sret + 32#64) .full (pk.bytes.toList.getD 31 0#8)) ⊢
-              ptsTo (sret + 1#64) .full pk.bytes.toList := by
-            rw [split32_pk (sret + 1#64) pk.bytes.toList pk.bytes.toList_length]
-            simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_perm
-          have hcl_ab0 : (ptsToU8 (ab 0) .full 0#8 ∗ ptsToU64 (ab 0 + 1#64) .full (word64OfBytesLE pk.bytes.toList 0) ∗
-              ptsToU8 (ab 0 + 9#64) .full (pk.bytes.toList.getD 8 0#8) ∗ ptsToU32 (ab 0 + 10#64) .full (word32OfBytesLE pk.bytes.toList 9) ∗
-              ptsToU16 (ab 0 + 14#64) .full (word16OfBytesLE pk.bytes.toList 13) ∗ ptsToU64 (ab 0 + 16#64) .full (word64OfBytesLE pk.bytes.toList 15) ∗
-              ptsToU64 (ab 0 + 24#64) .full (word64OfBytesLE pk.bytes.toList 23) ∗ ptsToU8 (ab 0 + 32#64) .full (pk.bytes.toList.getD 31 0#8) ∗
-              ptsTo (ab 0 + 33#64) .full pad7 ∗ ptsToUninit (ab 0 + 40#64) 8) ⊢ |==> ptsToUninit (ab 0) 48 := by
-            have hp32 := (split32_pk (ab 0 + 1#64) pk.bytes.toList pk.bytes.toList_length).symm
-            simp only [BitVec.add_assoc, BitVec.reduceAdd] at hp32
-            dsimp only [ptsToU8]
-            sep_rw [Entails.of_eq hp32, AtomSep.ptsTo_uninit_of_full (ab 0) [0#8],
-              AtomSep.ptsTo_uninit_of_full (ab 0 + 1#64) pk.bytes.toList, AtomSep.ptsTo_uninit_of_full (ab 0 + 33#64) pad7]
-            simp only [List.length_singleton, pk.bytes.toList_length, hpad7]
-            rw [ptsToUninit_add (addr := ab 0) (m := 1) (n := 47) (by decide),
-              ptsToUninit_add (addr := ab 0 + 1#64) (m := 32) (n := 15) (by decide),
-              ptsToUninit_add (addr := ab 0 + 1#64 + 32#64) (m := 7) (n := 8) (by decide)]
-            simp only [BitVec.add_assoc, BitVec.reduceAdd]; exact Entails.trans (by sep_perm) (bupd_intro _)
-          have hcl_ab1 : (ptsToU32 (ab 1) .full (word32OfBytesLE pk.bytes.toList 9) ∗
-              ptsToU16 (ab 1 + 4#64) .full (word16OfBytesLE pk.bytes.toList 13) ∗ ptsToUninit (ab 1 + 6#64) 2) ⊢
-              |==> ptsToUninit (ab 1) 8 := by
-            dsimp only [ptsToU32, ptsToU16]
-            sep_rw [AtomSep.ptsTo_uninit_of_full (ab 1) (leBytes32 (word32OfBytesLE pk.bytes.toList 9)),
-              AtomSep.ptsTo_uninit_of_full (ab 1 + 4#64) (leBytes16 (word16OfBytesLE pk.bytes.toList 13))]
-            simp only [AtomSep.Pure.leBytes32_length, AtomSep.Pure.leBytes16_length]
-            rw [ptsToUninit_add (addr := ab 1) (m := 4) (n := 4) (by decide),
-              ptsToUninit_add (addr := ab 1 + 4#64) (m := 2) (n := 2) (by decide)]
-            simp only [BitVec.add_assoc, BitVec.reduceAdd]; exact Entails.trans (by sep_perm) (bupd_intro _)
-          sep_rw [hout_pk, hcl_ab0, hcl_ab1]
-          refine Entails.trans ?_ (bupd_intro _)
-          refine Entails.trans ?_ (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_mono_left _ (sepExists_intro _ pad23)))
-          rw [pure_eq_emp ⟨hsret56, hpad23⟩, pure_eq_emp (by bv_omega : (sret + 1#64).toNat + 32 ≤ 2 ^ 64), AtomSep.emp_sepConj]
-          dsimp only [SessionStructureOwn]; sep_perm
-        · exfalso; revert htag; decide
-      · have hdec : decodeIdentityKey sd.localIdentityPublic = .error .noKeyTypeIdentifier := by simp [decodeIdentityKey, hdes]; rfl
-        rw [hdes]; dsimp only [CurvePubKeyResultOwn]; ir_exists pad7; ir_exists tail24; ir_pure_left ⟨_, hpad7, htail24⟩
-        have h0s : ptsToU64 (ab 0 + 8#64) .full 0#64 = (ptsToU8 (ab 0 + 8#64) .full 0#8 ∗ ptsToU8 (ab 0 + 9#64) .full 0#8 ∗ ptsTo (ab 0 + 10#64) .full [0#8, 0#8, 0#8, 0#8, 0#8, 0#8]) := by
-          have h0 : leBytes64 0#64 = [0#8] ++ ([0#8] ++ [0#8, 0#8, 0#8, 0#8, 0#8, 0#8]) := by decide
-          dsimp only [ptsToU64, ptsToU8]; rw [h0, ptsTo_append (by simp), List.length_singleton, ptsTo_append (by simp), List.length_singleton]; simp [BitVec.add_assoc, BitVec.reduceAdd]
-        rw [h0s]; ir_steps
-        ir_branch h1; · exfalso; revert h1; decide
-        ir_enter; ir_steps; ir_branch h2; · exfalso; revert h2; decide
-        ir_enter; ir_branch h3; · exfalso; revert h3; decide
-        ir_enter
-        ir_sep_rw [clean_err_prefix16 (ab 0) 1#8 0#8 0#8 pad7 [0#8, 0#8, 0#8, 0#8, 0#8, 0#8] hpad7 rfl]
-        exact IRReaches.conseq (by sep_perm) (herr9 .noKeyTypeIdentifier 7 tail24 _ _ hdec (by decide) (by decide) htail24)
-      · have hdec : decodeIdentityKey sd.localIdentityPublic = .error (.badKeyType t) := by simp [decodeIdentityKey, hdes]; rfl
-        rw [hdes]; dsimp only [CurvePubKeyResultOwn]; ir_exists pad7; ir_exists tail30; ir_pure_left ⟨_, hpad7, htail30⟩
-        have h89 : ptsTo (ab 0 + 8#64) .full [1#8, t] = (ptsToU8 (ab 0 + 8#64) .full 1#8 ∗ ptsToU8 (ab 0 + 9#64) .full t) := by
-          change ptsTo _ .full ([1#8] ++ [t]) = _; rw [ptsTo_append (by simp)]; simp [BitVec.add_assoc, BitVec.reduceAdd]; rfl
-        have h30 : ptsTo (ab 0 + 10#64) .full tail30 = (ptsTo (ab 0 + 10#64) .full (tail30.take 6) ∗ ptsTo (ab 0 + 16#64) .full (tail30.drop 6)) := by
-          conv_lhs => rw [← List.take_append_drop 6 tail30]
-          have h := ptsTo_append (addr := ab 0 + 10#64) (dq := .full) (bs1 := tail30.take 6) (bs2 := tail30.drop 6) (by simp [htail30])
-          rwa [show (tail30.take 6).length = 6 by simp [htail30], show (ab 0 + 10#64) + 6#64 = ab 0 + 16#64 by bv_omega] at h
-        rw [h89, h30]; ir_steps
-        ir_branch h1; · exfalso; revert h1; decide
-        ir_enter; ir_steps; ir_branch h2; · exfalso; revert h2; decide
-        ir_enter; ir_branch h3
-        · ir_enter
-          ir_sep_rw [clean_err_prefix16 (ab 0) 1#8 1#8 t pad7 (tail30.take 6) hpad7 (by simp [htail30])]
-          exact IRReaches.conseq (by sep_perm) (herr9 (.badKeyType t) 8 (tail30.drop 6) _ _ hdec (by decide) (by decide) (by simp [htail30]))
-        · exfalso; revert h3; decide
-      · have hdec : decodeIdentityKey sd.localIdentityPublic = .error (.badKeyLength n) := by simp [decodeIdentityKey, hdes]; rfl
-        rw [hdes]; dsimp only [CurvePubKeyResultOwn]; ir_exists pad7; ir_exists tail16; ir_pure_left ⟨_, hpad7, htail16⟩
-        have h2s : ptsToU64 (ab 0 + 8#64) .full 2#64 = (ptsToU8 (ab 0 + 8#64) .full 2#8 ∗ ptsToU8 (ab 0 + 9#64) .full 0#8 ∗ ptsTo (ab 0 + 10#64) .full [0#8, 0#8, 0#8, 0#8, 0#8, 0#8]) := by
-          have h2 : leBytes64 2#64 = [2#8] ++ ([0#8] ++ [0#8, 0#8, 0#8, 0#8, 0#8, 0#8]) := by decide
-          dsimp only [ptsToU64, ptsToU8]; rw [h2, ptsTo_append (by simp), List.length_singleton, ptsTo_append (by simp), List.length_singleton]; simp [BitVec.add_assoc, BitVec.reduceAdd]
-        rw [h2s]; ir_steps
-        ir_branch h1; · exfalso; revert h1; decide
-        ir_enter; ir_steps; ir_branch h2
-        · ir_enter; ir_branch h3; · exfalso; revert h3; decide
-          ir_enter; ir_steps
-          have hm24 : (ptsToU64 (ab 0 + 16#64) .full (BitVec.ofNat 64 n) ∗ ptsTo (ab 0 + 24#64) .full tail16) ⊢
-              ptsTo (ab 0 + 16#64) .full (leBytes64 (BitVec.ofNat 64 n) ++ tail16) := by
-            have h := (ptsTo_append (addr := ab 0 + 16#64) (dq := .full) (bs1 := leBytes64 (BitVec.ofNat 64 n)) (bs2 := tail16) (by simp [htail16])).symm
-            rw [AtomSep.Pure.leBytes64_length, show (ab 0 + 16#64) + 8#64 = ab 0 + 24#64 by bv_omega] at h; exact Entails.of_eq h
-          ir_sep_apply hm24
-          ir_sep_rw [clean_err_prefix16 (ab 0) 1#8 2#8 0#8 pad7 [0#8, 0#8, 0#8, 0#8, 0#8, 0#8] hpad7 rfl]
-          exact IRReaches.conseq (by sep_perm) (herr9 (.badKeyLength n) 9 (leBytes64 (BitVec.ofNat 64 n) ++ tail16) _ _ hdec (by decide) (by decide) (by simp [htail16]))
-        · exfalso; revert h2; decide
-    · exact ⟨ab 0, bufL, rfl⟩
-    · exact ⟨rfl, rfl, rfl, hlen63, by omega, hslice_bnd⟩
-  cases hpack : VDec.Lift.packArgsSret 1 args with
-  | none =>
-    change IRReaches _ _ _ _ _ _ (Option.elim (VDec.Lift.packArgsSret 1 args) ⌜False⌝ _ ∗ _) _
-    rw [hpack]; dsimp only [Option.elim]; ir_pure_left h; exact h.elim
-  | some _ =>
-    rcases args with _ | ⟨v0, r0⟩; · simp [VDec.Lift.packArgsSret] at hpack
-    cases v0 <;> try simp [VDec.Lift.packArgsSret] at hpack
-    rcases r0 with _ | ⟨v1, r1⟩; · simp [VDec.Lift.packArgsAux] at hpack
-    cases v1 <;> try simp [VDec.Lift.packArgsAux] at hpack
-    rcases r1 with _ | _ <;> try simp [VDec.Lift.packArgsAux] at hpack
-    exact hmain _ _
+  have hV4Ok := abiCallOk_of_wpProgCall
+    (localIkProg_linked (onExit := onExit) dq sd.localIdentityPublic hpl hcore hsess hdrop hlog hlog_align hlog_bnd)
+    (sym := 3) (ccId := 0) (cc := protoSessionLocalIk_cc) (sig := CallSig.sret 1 112 .sysv)
+    (spec := localIkEntryV4Spec pl block sretPtr selfPtr dq sd) rfl rfl (localIk_wp block sretPtr selfPtr dq sd)
+  refine AbiCallOk.conseq (spec := ProofLib.Arm64.V4.V4CallSpec.toAbiSpec protoSessionLocalIk_cc 112
+      (localIkEntryV4Spec pl block sretPtr selfPtr dq sd)) hsn ?_ ?_ hV4Ok
+  · intro rb
+    dsimp only [sessionStateLocalIkExactSpec, ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, localIkEntryV4Spec,
+      mkV4GprSpec, matchGprList, readCallConvArgs, protoSessionLocalIk_cc, List.map, Arm64Loc.readMachineRegs]
+    exact Entails.rfl
+  · intro rb rb'
+    dsimp only [sessionStateLocalIkExactSpec, ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, localIkEntryV4Spec,
+      mkV4GprSpec, matchGprList, readCallConvArgs, readCallConvRets, protoSessionLocalIk_cc, List.map,
+      Arm64Loc.readMachineRegs]
+    exact Entails.rfl
 
 theorem session_state_local_ik_exact_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -462,5 +633,7 @@ theorem session_state_local_ik_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
   rw [show pl.symAddr sessionStateLocalIkSym = _ from hpl.sym_08]
   exact session_state_local_ik_atom_ok block sretPtr selfPtr dq sd stackNeed
     hok hsretAl hpl hcore hsess hdrop hlog hsn hlog_align hlog_bnd
+
+end
 
 end LibsignalBinary.Proofs.Protocol.SessionBuild2

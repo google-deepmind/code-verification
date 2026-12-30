@@ -43,10 +43,10 @@ local notation "GameM" => StateT (GameState St Msg C) ProbComp
 local notation "BadM" => StateT (GameState St Msg C × Bool) ProbComp
 
 def liftBad {ι : Type} {spec' : OracleSpec.{0, 0} ι} (impl : QueryImpl spec' GameM) :
-    QueryImpl spec' BadM := fun q sb =>
+    QueryImpl spec' BadM := QueryImpl.mk fun q sb =>
   (fun p => (p.1, (p.2, sb.2))) <$> impl q sb.1
 
-def corrImplPaper : QueryImpl (Party →ₒ Option St) BadM := fun P => do
+def corrImplPaper : QueryImpl (Party →ₒ Option St) BadM := QueryImpl.mk fun P => do
   let (s, bad) ← get
   if s.win || !(corrAllowedPaper s P) then return none
   set (s.afterCorr P, bad || !(s.corrAllowed P))
@@ -127,7 +127,7 @@ theorem gameImplPaper_inr_inl_run (cfg : Config Msg)
     (gameImplPaper sm Δ qep cfg (.inr (.inl q))).run sb =
       (implBaseFour sm Δ qep cfg q).run sb.1 >>= fun p => pure (p.1, (p.2, sb.2)) := by
   change (liftBad (implBaseFour sm Δ qep cfg) q).run sb = _
-  simp only [liftBad, StateT.run, map_eq_bind_pure_comp]
+  simp only [liftBad, QueryImpl.mk_apply, StateT.run, map_eq_bind_pure_comp]
   rfl
 
 theorem mem_support_liftM_run {σ α : Type} {p : ProbComp α} {s s' : σ} {a : α}
@@ -163,7 +163,7 @@ theorem bad_true_of_mem_support_runPaperCfg (cfg : Config Msg) {α : Type}
       rcases hp with ⟨_, _, rfl⟩
       exact ih u h₂
     · change (u, (s₁, b₁)) ∈ support ((corrImplPaper P).run (s, true)) at h₁
-      simp only [corrImplPaper, StateT.run_bind, StateT.run_get, pure_bind] at h₁
+      simp only [corrImplPaper, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get, pure_bind] at h₁
       split at h₁
       · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.ext_iff] at h₁
         rcases h₁ with ⟨_, _, rfl⟩
@@ -267,26 +267,26 @@ theorem closeBy_runPaperCfg (cfg : Config Msg) {α : Type}
         ((corrImplPaper P).run (s, false) >>= _)
       cases hwin : s.win with
       | true =>
-        simp only [corrImplPaper, corrImpl, StateT.run_bind, StateT.run_get, pure_bind,
-          hwin, Bool.true_or, ↓reduceIte, StateT.run_pure]
+        simp only [corrImplPaper, corrImpl, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get,
+          pure_bind, hwin, Bool.true_or, ↓reduceIte, StateT.run_pure]
         exact ih none s
       | false =>
         cases hca : s.corrAllowed P with
         | true =>
           have hcap : corrAllowedPaper s P = true := corrAllowedPaper_of_corrAllowed hca
-          simp only [corrImplPaper, corrImpl, StateT.run_bind, StateT.run_get, pure_bind,
-            hwin, hca, hcap, Bool.not_true, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_set, StateT.run_pure]
+          simp only [corrImplPaper, corrImpl, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get,
+            pure_bind, hwin, hca, hcap, Bool.not_true, Bool.or_false, Bool.false_eq_true,
+            ↓reduceIte, StateT.run_set, StateT.run_pure]
           exact ih (some (s.st P)) (s.afterCorr P)
         | false =>
           cases hcap : corrAllowedPaper s P with
           | false =>
-            simp only [corrImplPaper, corrImpl, StateT.run_bind, StateT.run_get, pure_bind,
-              hwin, hca, hcap, Bool.not_false, Bool.or_true, ↓reduceIte, StateT.run_pure]
+            simp only [corrImplPaper, corrImpl, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get,
+              pure_bind, hwin, hca, hcap, Bool.not_false, Bool.or_true, ↓reduceIte, StateT.run_pure]
             exact ih none s
           | true =>
-            simp only [corrImplPaper, StateT.run_bind, StateT.run_get, pure_bind,
-              hwin, hca, hcap, Bool.not_true, Bool.not_false, Bool.or_false, Bool.or_true,
+            simp only [corrImplPaper, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get,
+              pure_bind, hwin, hca, hcap, Bool.not_true, Bool.not_false, Bool.or_false, Bool.or_true,
               Bool.false_eq_true, ↓reduceIte, StateT.run_set, StateT.run_pure]
             exact closeBy_of_evalDist_eq_one
               (evalDist_runPaperCfg_bad_eq_one sm Δ qep cfg (k (some (s.st P))) (s.afterCorr P))

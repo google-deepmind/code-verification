@@ -13,7 +13,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
 public import LibsignalBinary.Specifications.CryptoGames.CKA.LibsignalCKA
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.ChainDefs
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSMInstance
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Epoch trace for session correctness

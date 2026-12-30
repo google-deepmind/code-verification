@@ -78,7 +78,7 @@ def idealEnc [SampleableType C] [SampleableType T] (ae : WireAEAD K AD H M M' C 
 /-- `encrypt(a, h, m)`: one-time; `b = false` real, `b = true` the ideal ciphertext for `h`. -/
 def wireEncrypt [SampleableType C] [SampleableType T] (ae : WireAEAD K AD H M M' C T) :
     QueryImpl ((AD × H × M) →ₒ Option (List (BitVec 8) × T))
-      (StateT (WireState K AD T) ProbComp) := fun ⟨a, h, m⟩ => do
+      (StateT (WireState K AD T) ProbComp) := QueryImpl.mk fun ⟨a, h, m⟩ => do
   let st ← get
   if st.chal.isSome then return none
   let e ← if st.b then liftM (ae.idealEnc h) else pure (ae.enc st.key a h m)
@@ -90,7 +90,7 @@ rejects when `b = true`. A different `w` that parses to the challenge's header a
 the challenge (this is what a raw-bytes MAC must reject). -/
 def wireDecrypt [DecidableEq AD] [DecidableEq T] (ae : WireAEAD K AD H M M' C T) :
     QueryImpl ((AD × (List (BitVec 8) × T)) →ₒ Option (H × M'))
-      (StateT (WireState K AD T) ProbComp) := fun ⟨a, e⟩ => do
+      (StateT (WireState K AD T) ProbComp) := QueryImpl.mk fun ⟨a, e⟩ => do
   let st ← get
   if st.b || st.chal == some (a, e) then return none
   return ae.dec st.key a e

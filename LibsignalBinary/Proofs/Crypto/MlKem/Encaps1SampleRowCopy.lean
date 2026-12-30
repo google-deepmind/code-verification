@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul -- proof-setup: allow-public-import
@@ -26,7 +26,7 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNttBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta
 public meta import Lean
-public meta import ProofLib
+public meta import ProofLib.Arm64
 public meta import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdMoves -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step -- proof-setup: allow-public-import

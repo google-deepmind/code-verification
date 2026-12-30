@@ -32,30 +32,31 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.E2E.Dsl.SpqrSimHist
 
-open List Option Prod BitVec OracleSpec OracleComp
-open ReductionDsl (Ty Ops Var Expr Comp Iface Env bits iterM)
-open CryptoGames.HMAC (toBEBytes keyToBytes32)
+open Computational.Proofs.E2E.Dsl.ClampsLossless (joinSpqrPrev_splitSpqrPrev
+  spqrChainNextKeyEval_take32_lossless spqrChainNextKeyRaw toBEBytes4_e2eReadU32BE)
+open Computational.Proofs.E2E.Dsl.SpqrSimChain (cost_listGetExpr cost_listSetExpr
+  cost_spqrChainNextKeyC cost_spqrEpochIdxExpr eval_listGetExpr eval_listSetExpr
+  eval_spqrChainNextKeyC eval_spqrEpochIdxExpr except_bind_eq_ok foldrIdx foldrIdx_cons_ext
+  foldr_idx_snd listGetExpr listSetExpr nextKeyInternal_spqrHkdf_props spqrChainNextKeyC
+  spqrChainToV_links_eq spqrEpochIdxExpr)
+open Computational.Proofs.E2E.Dsl.TablesHonest (cost_e2ePureOp e2ePureOp eval_e2ePureOp)
 open CryptoGames.HKDF (bytesToKey32)
-open CryptoGames.LibsignalSession (Crypto ShaCompress PublicKey)
-open CryptoVerification.E2E (Bytes keyToBytes32_bytesToKey32 bytesToKey32_keyToBytes32)
-open CryptoVerification.E2E.Costed (B U8 U32 U64 BV256 E2EPureOp
-  e2eSig e2ePureOps e2eOps spqrParamsT spqrPrevEntryT spqrDirT spqrEpochLinkT spqrChainT
-  e2eReadU32BE splitSpqrPrev joinSpqrPrev spqrParamsToV spqrDirToV spqrChainToV)
-open Computational.Proofs.E2E.Dsl.TablesHonest (e2ePureOp eval_e2ePureOp cost_e2ePureOp)
-open Computational.Proofs.E2E.Dsl.ClampsLossless (toBEBytes4_e2eReadU32BE
-  joinSpqrPrev_splitSpqrPrev spqrChainNextKeyEval_take32_lossless spqrChainNextKeyRaw)
-open Computational.Proofs.E2E.Dsl.SpqrSimChain (spqrChainNextKeyC cost_spqrChainNextKeyC
-  queries_spqrChainNextKeyC eval_spqrChainNextKeyC
-  listGetExpr eval_listGetExpr cost_listGetExpr
-  listSetExpr eval_listSetExpr cost_listSetExpr
-  spqrEpochIdxExpr eval_spqrEpochIdxExpr cost_spqrEpochIdxExpr)
-open CryptoVerification.LibsignalSpqrV1 (MlKem Direction ChainParamsPB EpochDirectionPB Chain
-  KeyHistory ChainEpoch ChainEpochDirection spqrHkdfWith ChainResult bytesLt)
-open CryptoVerification.SpqrV1Sync.ChainSync (ChainOk RecvDirOk dparams seedAt)
+open CryptoGames.HMAC (keyToBytes32 toBEBytes)
+open CryptoGames.LibsignalSession (Crypto PublicKey ShaCompress)
+open CryptoVerification.E2E (Bytes bytesToKey32_keyToBytes32 keyToBytes32_bytesToKey32)
+open CryptoVerification.E2E.Costed (B BV256 E2EPureOp U32 U64 e2eOps e2eReadU32BE e2eSig
+  joinSpqrPrev splitSpqrPrev spqrChainT spqrChainToV spqrDirT spqrDirToV spqrEpochLinkT
+  spqrParamsT spqrParamsToV spqrPrevEntryT)
+open CryptoVerification.LibsignalSpqrV1 (Chain ChainEpoch ChainEpochDirection ChainParamsPB
+  ChainResult Direction EpochDirectionPB HkdfFn KeyHistory MlKem bytesLt chainNextInfo
+  spqrHkdfWith)
+open CryptoVerification.SpqrV1Sync.ChainSync (ChainOk RecvDirOk histEntry keyAt nextAt seedAt
+  stepGen)
 open CryptoVerification.SpqrV1Sync.SendTotal (RecvSmallTight)
-open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (dparams_maxOoo dparams_maxJump
-  dparams_trimSize length_nextAt length_seedAt bytesLt_toBEBytes4 toBEBytes4_injective)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (bytesLt_toBEBytes4 dparams_maxJump
+  dparams_maxOoo length_nextAt length_seedAt toBEBytes4_injective)
 open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (crcv_epochIdx_eq st_recvPrev_tight)
+open ReductionDsl (Comp Env Expr Iface Ops Ty bits iterM)
 
 /-! ## `KeyHistory` entry encoding -/
 
@@ -65,30 +66,20 @@ open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (crcv_epochIdx_eq st_re
 def prevEntryBytes (e : BitVec 32 × BitVec 256) : Bytes :=
   toBEBytes 4 e.1 ++ keyToBytes32 e.2
 
-private theorem length_toBEBytes4 (x : BitVec 32) : (toBEBytes 4 x).length = 4 := rfl
-
-private theorem length_keyToBytes32 (k : BitVec 256) : (keyToBytes32 k).length = 32 := by
-  simp [keyToBytes32]
-
 theorem prevEntryBytes_length (e : BitVec 32 × BitVec 256) :
     (prevEntryBytes e).length = 36 := by
-  rw [prevEntryBytes, List.length_append, length_toBEBytes4, length_keyToBytes32]
-
-private theorem encodePrevEntries_eq_flatMap (es : List (BitVec 32 × BitVec 256)) :
-    encodePrevEntries es = es.flatMap prevEntryBytes := by
-  simp only [encodePrevEntries, joinSpqrPrev, List.take_nil, List.append_nil]
-  rfl
+  simp [prevEntryBytes, toBEBytes, keyToBytes32]
 
 @[simp] theorem encodePrevEntries_nil : encodePrevEntries [] = [] := rfl
 
 theorem encodePrevEntries_cons (e : BitVec 32 × BitVec 256)
     (es : List (BitVec 32 × BitVec 256)) :
     encodePrevEntries (e :: es) = prevEntryBytes e ++ encodePrevEntries es := by
-  simp [encodePrevEntries_eq_flatMap, List.flatMap_cons]
+  simp [encodePrevEntries, joinSpqrPrev, prevEntryBytes, List.flatMap_cons]
 
 theorem encodePrevEntries_append (xs ys : List (BitVec 32 × BitVec 256)) :
     encodePrevEntries (xs ++ ys) = encodePrevEntries xs ++ encodePrevEntries ys := by
-  simp [encodePrevEntries_eq_flatMap, List.flatMap_append]
+  simp [encodePrevEntries, joinSpqrPrev, List.flatMap_append]
 
 theorem length_encodePrevEntries :
     ∀ es : List (BitVec 32 × BitVec 256), (encodePrevEntries es).length = 36 * es.length
@@ -98,34 +89,6 @@ theorem length_encodePrevEntries :
       length_encodePrevEntries es, List.length_cons]
     omega
 
-private theorem take_prefix_eq {α : Type} :
-    ∀ (xs ys : List α), (xs ++ ys).take xs.length = xs
-  | [], _ => rfl
-  | _ :: xs, ys => by simp [take_prefix_eq xs ys]
-
-private theorem drop_prefix_eq {α : Type} :
-    ∀ (xs ys : List α), (xs ++ ys).drop xs.length = ys
-  | [], _ => rfl
-  | _ :: xs, ys => by simp [drop_prefix_eq xs ys]
-
-private theorem take_of_len_eq {α : Type} {xs ys : List α} {n : ℕ} (h : xs.length = n) :
-    (xs ++ ys).take n = xs := by
-  subst h
-  exact take_prefix_eq xs ys
-
-private theorem drop_of_len_eq {α : Type} {xs ys : List α} {n : ℕ} (h : xs.length = n) :
-    (xs ++ ys).drop n = ys := by
-  subst h
-  exact drop_prefix_eq xs ys
-
-private theorem drop_add_eq {α : Type} :
-    ∀ (a b : ℕ) (xs : List α), xs.drop (a + b) = (xs.drop a).drop b
-  | 0, _, _ => by simp
-  | a + 1, _, [] => by simp
-  | a + 1, b, _ :: xs => by
-    rw [Nat.succ_add]
-    exact drop_add_eq a b xs
-
 theorem encodePrevEntries_drop :
     ∀ (k : ℕ) (es : List (BitVec 32 × BitVec 256)),
       (encodePrevEntries es).drop (36 * k) = encodePrevEntries (es.drop k)
@@ -133,8 +96,10 @@ theorem encodePrevEntries_drop :
   | _ + 1, [] => rfl
   | k + 1, e :: es => by
     have hmul : 36 * (k + 1) = (prevEntryBytes e).length + 36 * k := by
-      rw [prevEntryBytes_length]; omega
-    rw [encodePrevEntries_cons, hmul, drop_add_eq, drop_prefix_eq, encodePrevEntries_drop k es]
+      rw [prevEntryBytes_length]
+      omega
+    rw [encodePrevEntries_cons, hmul, ← List.drop_drop, List.drop_left,
+      encodePrevEntries_drop k es]
     rfl
 
 theorem encodePrevEntries_take :
@@ -162,7 +127,9 @@ theorem splitSpqrPrev_encodePrevEntries :
     ∀ {fuel : ℕ} (es : List (BitVec 32 × BitVec 256)),
       es.length ≤ fuel → splitSpqrPrev fuel (encodePrevEntries es) = (es, [])
   | fuel, [], _ => by
-    cases fuel <;> simp [splitSpqrPrev]
+    cases fuel with
+    | zero => rfl
+    | succ _ => simp [splitSpqrPrev]
   | 0, _ :: _, h => by
     simp at h
   | fuel + 1, e :: rest, h => by
@@ -177,42 +144,15 @@ theorem splitSpqrPrev_encodePrevEntries :
     have hcons : encodePrevEntries (e :: rest) =
         toBEBytes 4 e.1 ++ (keyToBytes32 e.2 ++ encodePrevEntries rest) := by
       rw [encodePrevEntries_cons, prevEntryBytes, List.append_assoc]
+    have h4 : (toBEBytes 4 e.1).length = 4 := rfl
     have htake4 : (encodePrevEntries (e :: rest)).take 4 = toBEBytes 4 e.1 := by
-      rw [hcons, take_of_len_eq (length_toBEBytes4 e.1)]
+      rw [hcons, List.take_left' h4]
     have hdrop4_take32 : ((encodePrevEntries (e :: rest)).drop 4).take 32 = keyToBytes32 e.2 := by
-      rw [hcons, drop_of_len_eq (length_toBEBytes4 e.1), take_of_len_eq (length_keyToBytes32 e.2)]
+      rw [hcons, List.drop_left' h4, List.take_left' (by simp [keyToBytes32])]
     have hdrop36 : (encodePrevEntries (e :: rest)).drop 36 = encodePrevEntries rest := by
-      rw [encodePrevEntries_cons, drop_of_len_eq (prevEntryBytes_length e)]
+      rw [encodePrevEntries_cons, List.drop_left' (prevEntryBytes_length e)]
     rw [htake4, hdrop4_take32, hdrop36, e2eReadU32BE_toBEBytes4, bytesToKey32_keyToBytes32,
       splitSpqrPrev_encodePrevEntries rest hrest]
-
-private theorem splitSpqrPrev_mod36_aux :
-    ∀ (fuel : ℕ) (bs : Bytes),
-      bs.length ≤ 36 * fuel →
-      bs.length % 36 = 0 →
-      (splitSpqrPrev fuel bs).2 = [] ∧ (splitSpqrPrev fuel bs).1.length = bs.length / 36
-  | 0, bs, hlen, _ => by
-    have h0 : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
-    subst h0
-    simp [splitSpqrPrev]
-  | fuel + 1, bs, hlen, hmod => by
-    unfold splitSpqrPrev
-    by_cases hlt : bs.length < 36
-    · have h0 : bs.length = 0 := by omega
-      have hbs : bs = [] := List.eq_nil_of_length_eq_zero h0
-      subst hbs
-      simp
-    · simp only [hlt, ↓reduceIte]
-      have hdrop_len : (bs.drop 36).length ≤ 36 * fuel := by
-        simp only [List.length_drop]
-        omega
-      have hdrop_mod : (bs.drop 36).length % 36 = 0 := by
-        simp only [List.length_drop]
-        omega
-      obtain ⟨htail, hcnt⟩ := splitSpqrPrev_mod36_aux fuel (bs.drop 36) hdrop_len hdrop_mod
-      refine ⟨htail, ?_⟩
-      simp only [List.length_cons, hcnt, List.length_drop]
-      omega
 
 theorem splitSpqrPrev_of_mod36 {fuel : ℕ} {bs : Bytes}
     (hlen : bs.length ≤ 36 * fuel) (hmod : bs.length % 36 = 0) :
@@ -220,7 +160,27 @@ theorem splitSpqrPrev_of_mod36 {fuel : ℕ} {bs : Bytes}
       splitSpqrPrev fuel bs = (es, []) ∧
       es.length = bs.length / 36 ∧
       encodePrevEntries es = bs := by
-  obtain ⟨htail, hcnt⟩ := splitSpqrPrev_mod36_aux fuel bs hlen hmod
+  have haux : ∀ (n : ℕ) (xs : Bytes), xs.length ≤ 36 * n → xs.length % 36 = 0 →
+      (splitSpqrPrev n xs).2 = [] ∧ (splitSpqrPrev n xs).1.length = xs.length / 36 := by
+    intro n
+    induction n with
+    | zero =>
+      intro xs hx _
+      cases List.eq_nil_of_length_eq_zero (by omega : xs.length = 0)
+      simp [splitSpqrPrev]
+    | succ n ih =>
+      intro xs hx hxm
+      unfold splitSpqrPrev
+      by_cases hlt : xs.length < 36
+      · cases List.eq_nil_of_length_eq_zero (by omega : xs.length = 0)
+        simp
+      · simp only [hlt, ↓reduceIte]
+        have hdlen : (xs.drop 36).length = xs.length - 36 := List.length_drop
+        obtain ⟨ht, hc⟩ := ih (xs.drop 36) (by omega) (by omega)
+        refine ⟨ht, ?_⟩
+        simp only [List.length_cons, hc, hdlen]
+        omega
+  obtain ⟨htail, hcnt⟩ := haux fuel bs hlen hmod
   have hrt := joinSpqrPrev_splitSpqrPrev fuel bs (by omega)
   rw [htail] at hrt
   refine ⟨(splitSpqrPrev fuel bs).1, ?_, hcnt, hrt⟩
@@ -241,15 +201,17 @@ theorem spqrDirToV_eq {ℓ : ℕ} (d : EpochDirectionPB) {es : List (BitVec 32 �
 theorem encodePrevEntries_tag (es : List (BitVec 32 × BitVec 256)) (k : ℕ)
     (hk : k < es.length) :
     ((encodePrevEntries es).drop (36 * k)).take 4 = toBEBytes 4 es[k].1 := by
+  have h4 : (toBEBytes 4 es[k].1).length = 4 := rfl
   rw [encodePrevEntries_drop, List.drop_eq_getElem_cons hk, encodePrevEntries_cons,
-    prevEntryBytes, List.append_assoc, take_of_len_eq (length_toBEBytes4 es[k].1)]
+    prevEntryBytes, List.append_assoc, List.take_left' h4]
 
 theorem encodePrevEntries_key (es : List (BitVec 32 × BitVec 256)) (k : ℕ)
     (hk : k < es.length) :
     ((encodePrevEntries es).drop (36 * k + 4)).take 32 = keyToBytes32 es[k].2 := by
-  rw [drop_add_eq, encodePrevEntries_drop, List.drop_eq_getElem_cons hk, encodePrevEntries_cons,
-    prevEntryBytes, List.append_assoc, drop_of_len_eq (length_toBEBytes4 es[k].1),
-    take_of_len_eq (length_keyToBytes32 es[k].2)]
+  have h4 : (toBEBytes 4 es[k].1).length = 4 := rfl
+  rw [← List.drop_drop, encodePrevEntries_drop, List.drop_eq_getElem_cons hk,
+    encodePrevEntries_cons, prevEntryBytes, List.append_assoc,
+    List.drop_left' h4, List.take_left' (by simp [keyToBytes32])]
 
 private theorem swap_remove_list_eq {α : Type} (es : List α) (k : ℕ)
     (hk : k + 1 < es.length) :
@@ -322,97 +284,50 @@ theorem remove_encodePrevEntries (es : List (BitVec 32 × BitVec 256)) (k : ℕ)
 private def tblSet {α : Type} (m : ℕ → α) (i : ℕ) (v : α) : ℕ → α :=
   fun j => if j = i then v else m j
 
-private def sliceTbl {α : Type} (m : ℕ → α) : ℕ → ℕ → List α
-  | _, 0 => []
-  | off, len + 1 => m off :: sliceTbl m (off + 1) len
-
-private theorem sliceTbl_length {α : Type} (m : ℕ → α) :
-    ∀ (off len : ℕ), (sliceTbl m off len).length = len
-  | _, 0 => rfl
-  | off, len + 1 => by simp [sliceTbl, sliceTbl_length m (off + 1) len]
-
-private theorem sliceTbl_getElem {α : Type} (m : ℕ → α) :
-    ∀ (off len j : ℕ) (hj : j < (sliceTbl m off len).length),
-      (sliceTbl m off len)[j] = m (off + j)
-  | _, 0, _, hj => by simp [sliceTbl] at hj
-  | off, len + 1, 0, _ => by simp [sliceTbl]
-  | off, len + 1, j + 1, hj => by
-    have hj' : j < (sliceTbl m (off + 1) len).length := by
-      simp only [sliceTbl, List.length_cons] at hj
-      omega
-    simp only [sliceTbl, List.getElem_cons_succ, sliceTbl_getElem m (off + 1) len j hj']
-    congr 1
-    omega
-
-private theorem foldr_loadTbl_aux {α : Type} (m0 : ℕ → α) :
-    ∀ (ys : List α) (off : ℕ),
-      (ys.foldr (fun y (p : ℕ × (ℕ → α)) =>
-        (p.1 - 1, tblSet p.2 (p.1 - 1) y)) (off + ys.length, m0)).1 = off ∧
-      ∀ j : ℕ,
-        (ys.foldr (fun y (p : ℕ × (ℕ → α)) =>
-          (p.1 - 1, tblSet p.2 (p.1 - 1) y)) (off + ys.length, m0)).2 j =
-          if h : off ≤ j ∧ j < off + ys.length then ys[j - off]'(by omega) else m0 j
-  | [], off => ⟨by simp, fun j => by simp⟩
-  | y :: rest, off => by
-    have hlen : off + (y :: rest).length = (off + 1) + rest.length := by
-      simp only [List.length_cons]; omega
-    obtain ⟨ih1, ih2⟩ := foldr_loadTbl_aux m0 rest (off + 1)
-    simp only [List.foldr_cons, hlen]
-    refine ⟨by rw [ih1]; omega, fun j => ?_⟩
-    rw [ih1]
-    have hsub1 : (off + 1) - 1 = off := Nat.add_sub_cancel off 1
-    rw [hsub1]
-    dsimp only [tblSet]
+private theorem foldrIdx_loadTbl {α : Type} (m0 : ℕ → α) :
+    ∀ (ys : List α) (off j : ℕ),
+      foldrIdx (fun k y acc => tblSet acc k y) off ys m0 j =
+        if h : off ≤ j ∧ j < off + ys.length then ys[j - off]'(by omega) else m0 j
+  | [], _, _ => by simp [foldrIdx]
+  | y :: rest, off, j => by
+    simp only [foldrIdx, tblSet]
     by_cases hj : j = off
     · subst hj
-      have hcond : j ≤ j ∧ j < (j + 1) + rest.length := ⟨le_refl j, by omega⟩
-      simp [hcond]
-    · simp only [hj, ↓reduceIte, ih2 j]
-      by_cases hcond : off ≤ j ∧ j < (off + 1) + rest.length
-      · have hcond' : off + 1 ≤ j ∧ j < (off + 1) + rest.length := ⟨by omega, hcond.2⟩
+      simp
+    · simp only [hj, ↓reduceIte, foldrIdx_loadTbl m0 rest (off + 1) j]
+      by_cases hcond : off ≤ j ∧ j < off + (y :: rest).length
+      · have hcond' : off + 1 ≤ j ∧ j < (off + 1) + rest.length := by
+          simp only [List.length_cons] at hcond
+          omega
         have hidx : j - off = (j - (off + 1)) + 1 := by omega
         rw [dite_eq_left hcond', dite_eq_left hcond]
         simp [hidx]
-      · have hcond' : ¬ (off + 1 ≤ j ∧ j < (off + 1) + rest.length) := by omega
+      · have hcond' : ¬ (off + 1 ≤ j ∧ j < (off + 1) + rest.length) := by
+          simp only [List.length_cons] at hcond
+          omega
         rw [dite_eq_right hcond', dite_eq_right hcond]
 
-private theorem foldr_mapIdx_aux {α β : Type} (f : ℕ → α) :
-    ∀ (ys : List β) (off : ℕ),
-      ys.foldr (fun _ (p : ℕ × List α) => (p.1 - 1, f (p.1 - 1) :: p.2))
-        (off + ys.length, []) =
-        (off, sliceTbl f off ys.length)
-  | [], off => by simp [sliceTbl]
-  | y :: rest, off => by
-    have hlen : off + (y :: rest).length = (off + 1) + rest.length := by
-      simp only [List.length_cons]; omega
-    rw [List.foldr_cons, hlen, foldr_mapIdx_aux f rest (off + 1)]
-    simp [sliceTbl]
-
-private theorem foldr_sliceTbl_aux {α β : Type} (m : ℕ → α) (curLen : ℕ) :
+private theorem foldrIdx_rangeMap {α β : Type} (m : ℕ → α) (curLen : ℕ) :
     ∀ (ys : List β) (off : ℕ),
       curLen ≤ off + ys.length →
-      ys.foldr (fun _ (p : ℕ × List α) =>
-        (p.1 - 1, if p.1 - 1 < curLen then m (p.1 - 1) :: p.2 else p.2))
-        (off + ys.length, []) =
-        (off, sliceTbl m off (curLen - off))
+      foldrIdx (fun k _ acc => if k < curLen then m k :: acc else acc) off ys [] =
+        (List.range' off (curLen - off)).map m
   | [], off, hle => by
-    have h0 : curLen - off = 0 := by simp at hle; omega
-    simp [h0, sliceTbl]
-  | y :: rest, off, hle => by
-    have hlen : off + (y :: rest).length = (off + 1) + rest.length := by
-      simp only [List.length_cons]; omega
+    have h0 : curLen - off = 0 := by
+      simp only [List.length_nil] at hle
+      omega
+    simp [foldrIdx, h0]
+  | _ :: rest, off, hle => by
+    have hle' : curLen ≤ (off + 1) + rest.length := by
+      simp only [List.length_cons] at hle
+      omega
+    simp only [foldrIdx, foldrIdx_rangeMap m curLen rest (off + 1) hle']
     by_cases hlt : off < curLen
-    · have hle' : curLen ≤ (off + 1) + rest.length := by rw [← hlen]; exact hle
-      have ih := foldr_sliceTbl_aux m curLen rest (off + 1) hle'
-      have hsub : curLen - off = (curLen - (off + 1)) + 1 := by omega
-      rw [List.foldr_cons, hlen, ih, hsub]
-      simp [hlt, sliceTbl]
-    · have hle' : curLen ≤ (off + 1) + rest.length := by omega
-      have ih := foldr_sliceTbl_aux m curLen rest (off + 1) hle'
-      have h0 : curLen - off = 0 := by omega
+    · have hsub : curLen - off = (curLen - (off + 1)) + 1 := by omega
+      simp [hlt, hsub, List.range'_succ]
+    · have h0 : curLen - off = 0 := by omega
       have h0' : curLen - (off + 1) = 0 := by omega
-      rw [List.foldr_cons, hlen, ih, h0, h0']
-      simp [hlt, sliceTbl]
+      simp [hlt, h0, h0']
 
 /-- Table-backed `O(K)` list reversal on lists of length at most `K`. -/
 @[expose] def spqrListRevExpr {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
@@ -438,24 +353,16 @@ theorem eval_spqrListRevExpr {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (
     List.take_of_length_le hlen]
   generalize l.eval ρ = xs at hlen ⊢
   generalize dflt.eval ρ = d0
-  have hload := (foldr_loadTbl_aux (fun _ => d0) xs 0).2
-  simp only [Nat.zero_add, Nat.zero_le, true_and, Nat.sub_zero] at hload
-  let tbl := (xs.foldr (fun x acc => (acc.1 - 1, tblSet acc.2 (acc.1 - 1) x))
-    (xs.length, fun _ => d0)).2
-  have hread := foldr_mapIdx_aux (fun k => tbl (xs.length - 1 - k)) xs 0
-  simp only [Nat.zero_add] at hread
-  change (xs.foldr (fun _ acc => (acc.1 - 1, tbl (xs.length - 1 - (acc.1 - 1)) :: acc.2))
-    (xs.length, [])).2 = xs.reverse
-  rw [hread]
-  dsimp only
-  apply List.ext_getElem
-  · rw [sliceTbl_length, List.length_reverse]
-  · intro j hj1 hj2
-    rw [sliceTbl_length] at hj1
-    rw [sliceTbl_getElem, List.getElem_reverse]
-    simp only [Nat.zero_add]
-    have hlt : xs.length - 1 - j < xs.length := by omega
-    simpa [tbl, hlt] using hload (xs.length - 1 - j)
+  rw [show (xs.foldr (fun x (acc : ℕ × (ℕ → t.denote)) =>
+      (acc.1 - 1, fun j => if j = acc.1 - 1 then x else acc.2 j)) (xs.length, fun _ => d0)).2 =
+      foldrIdx (fun k y acc => tblSet acc k y) 0 xs (fun _ => d0) from
+    foldr_idx_snd (fun k y acc => tblSet acc k y) (fun _ => d0) xs]
+  set tbl := foldrIdx (fun k y acc => tblSet acc k y) 0 xs (fun _ => d0)
+  rw [foldr_idx_snd (step := fun k (_ : t.denote) acc => tbl (xs.length - 1 - k) :: acc)]
+  refine foldrIdx_cons_ext _ _ _ (by simp) fun j hj => ?_
+  rw [List.getElem_reverse]
+  simpa [tbl, show xs.length - 1 - j < xs.length by omega] using
+    foldrIdx_loadTbl (fun _ => d0) xs 0 (xs.length - 1 - j)
 
 theorem cost_spqrListRevExpr {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
     {t : Ty (e2eSig ℓ)} (K : ℕ) (dflt : Expr O Γ t) (l : Expr O Γ (.list t)) :
@@ -467,6 +374,20 @@ theorem cost_spqrListRevExpr {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (
 
 /-! ## `KeyHistory.get` -/
 
+private theorem u32_beq_max_false {ctr : BitVec 32} (h : ctr.toNat < 4294967295) :
+    (ctr == 0xffffffff#32) = false := by
+  rw [beq_eq_false_iff_ne]
+  intro heq
+  rw [heq] at h
+  simp only [BitVec.toNat_ofNat] at h
+  omega
+
+private theorem u32_pos_ite_eq (x d : BitVec 32) :
+    (if decide (0#32 < x) = true then x else d) = if x > 0#32 then x else d := by
+  by_cases hc : 0#32 < x
+  · simp [gt_iff_lt, hc]
+  · simp [gt_iff_lt, hc]
+
 private theorem u32_add_ovf_iff (a b : BitVec 32) :
     (0xffffffff#32 - b < a) ↔ a.toNat + b.toNat ≥ 2 ^ 32 := by
   have ha := a.isLt
@@ -477,24 +398,9 @@ private theorem u32_add_ovf_iff (a b : BitVec 32) :
   simp only [BitVec.lt_def, BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat]
   omega
 
-private def findPrevAt (atIdx : BitVec 32) :
-    List (BitVec 32 × BitVec 256) → ℕ → Option (ℕ × BitVec 256)
-  | [], _ => none
-  | (idx, kval) :: rest, off =>
-    if idx == atIdx then some (off, kval) else findPrevAt atIdx rest (off + 1)
-
-private theorem foldr_findPrev_aux (atIdx : BitVec 32) :
-    ∀ (ys : List (BitVec 32 × BitVec 256)) (off : ℕ),
-      ys.foldr (fun y (p : ℕ × Option (ℕ × BitVec 256)) =>
-        (p.1 - 1, if y.1 == atIdx then some (p.1 - 1, y.2) else p.2))
-        (off + ys.length, none) =
-        (off, findPrevAt atIdx ys off)
-  | [], off => by simp [findPrevAt]
-  | (idx, kval) :: rest, off => by
-    have hlen : off + ((idx, kval) :: rest).length = (off + 1) + rest.length := by
-      simp only [List.length_cons]; omega
-    simp only [List.foldr_cons, hlen, foldr_findPrev_aux atIdx rest (off + 1),
-      Nat.add_sub_cancel, findPrevAt]
+private def findPrevAt (atIdx : BitVec 32)
+    (ys : List (BitVec 32 × BitVec 256)) (off : ℕ) : Option (ℕ × BitVec 256) :=
+  foldrIdx (fun k y acc => if y.1 == atIdx then some (k, y.2) else acc) off ys none
 
 private theorem getLoop_encodePrevEntries (es : List (BitVec 32 × BitVec 256))
     (atIdx : BitVec 32) (params : ChainParamsPB) :
@@ -509,28 +415,31 @@ private theorem getLoop_encodePrevEntries (es : List (BitVec 32 × BitVec 256))
       ∀ p ∈ findPrevAt atIdx (es.drop k) k, p.1 < es.length
   | 0, k, hrem => by
     have hnlt : ¬ (36 * k < (encodePrevEntries es).length) := by
-      rw [length_encodePrevEntries]; omega
+      rw [length_encodePrevEntries]
+      omega
     have hdrop : es.drop k = [] := List.drop_eq_nil_of_le (by omega)
     refine ⟨?_, ?_⟩
-    · rw [KeyHistory.getLoop, dite_eq_right hnlt, hdrop, findPrevAt]
+    · rw [KeyHistory.getLoop, dite_eq_right hnlt, hdrop, findPrevAt, foldrIdx]
     · intro p hp
-      rw [hdrop, findPrevAt] at hp
+      rw [hdrop, findPrevAt, foldrIdx] at hp
       cases hp
   | rem + 1, k, hrem => by
     have hk : k < es.length := by omega
     have hk_bytes : 36 * k < (encodePrevEntries es).length := by
-      rw [length_encodePrevEntries]; omega
+      rw [length_encodePrevEntries]
+      omega
     have hdrop_cons : es.drop k = es[k] :: es.drop (k + 1) := List.drop_eq_getElem_cons hk
     have htag_beq : (toBEBytes 4 es[k].1 == toBEBytes 4 atIdx) = (es[k].1 == atIdx) := by
       by_cases heq : es[k].1 = atIdx
-      · subst heq; simp
+      · subst heq
+        simp
       · have hne_b : toBEBytes 4 es[k].1 ≠ toBEBytes 4 atIdx :=
           fun hb => heq (toBEBytes4_injective hb)
         simp [heq, hne_b]
     rw [KeyHistory.getLoop, dite_eq_left hk_bytes, encodePrevEntries_tag es k hk, htag_beq]
     rw [hdrop_cons]
     rcases hesk : es[k] with ⟨idxK, mkK⟩
-    dsimp only [findPrevAt]
+    dsimp only [findPrevAt, foldrIdx]
     by_cases hmatch : (idxK == atIdx) = true
     · simp only [hmatch, ↓reduceIte]
       refine ⟨?_, ?_⟩
@@ -544,7 +453,8 @@ private theorem getLoop_encodePrevEntries (es : List (BitVec 32 × BitVec 256))
         exact hk
     · simp only [hmatch, Bool.false_eq_true, ↓reduceIte]
       have hstep : 36 * k + KeyHistory.KEY_SIZE = 36 * (k + 1) := by
-        simp only [KeyHistory.KEY_SIZE]; omega
+        simp only [KeyHistory.KEY_SIZE]
+        omega
       rw [hstep]
       exact getLoop_encodePrevEntries es atIdx params rem (k + 1) (by omega)
 
@@ -594,111 +504,41 @@ private theorem getLoop_encodePrevEntries (es : List (BitVec 32 × BitVec 256))
     Expr (e2eOps ℓ P C K decT encT) Γ (.opt (.prod (.list spqrPrevEntryT) BV256)) :=
   spqrPrevGetFuelExpr 2201 entries tail atIdx curCtr maxOoo
 
-private theorem eval_spqrPrevGetFuelExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))} (cap : ℕ)
-    (entries : Expr (e2eOps ℓ P C K decT encT) Γ (.list spqrPrevEntryT))
-    (tail : Expr (e2eOps ℓ P C K decT encT) Γ (B 35))
-    (atIdx curCtr maxOoo : Expr (e2eOps ℓ P C K decT encT) Γ U32)
-    (ρ : Env Γ) (params : ChainParamsPB)
-    (hlen : (entries.eval ρ).length ≤ cap)
-    (htail : tail.eval ρ = [])
-    (hooo : maxOoo.eval ρ = params.maxOooKeysOrDefault) :
-    match ({ data := encodePrevEntries (entries.eval ρ) } : KeyHistory).get
-        (atIdx.eval ρ) (curCtr.eval ρ) params with
-    | .error _ => (spqrPrevGetFuelExpr cap entries tail atIdx curCtr maxOoo).eval ρ = none
-    | .ok (prev', out) =>
-      ∃ entries' : List (BitVec 32 × BitVec 256),
-        prev' = { data := encodePrevEntries entries' } ∧
-        entries'.length < (entries.eval ρ).length ∧
-        out.length = 32 ∧
-        (spqrPrevGetFuelExpr cap entries tail atIdx curCtr maxOoo).eval ρ =
-          some (entries', bytesToKey32 out) := by
-  generalize hEs : entries.eval ρ = es at hlen ⊢
-  generalize hAt : atIdx.eval ρ = atVal
-  generalize hCtr : curCtr.eval ρ = ctrVal
-  have hal : (({ data := encodePrevEntries es } : KeyHistory).data.length % KeyHistory.KEY_SIZE != 0) =
-      false := by
-    simp [KeyHistory.KEY_SIZE, length_encodePrevEntries]
-  unfold KeyHistory.get
-  rw [hal]
-  dsimp only [Bool.false_eq_true, ↓reduceIte]
-  simp only [spqrPrevGetFuelExpr, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Env.get, hEs, htail, hAt, hCtr, hooo,
-    beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-    List.take_of_length_le hlen]
-  have hovf_iff := u32_add_ovf_iff atVal params.maxOooKeysOrDefault
-  by_cases hovf : atVal.toNat + params.maxOooKeysOrDefault.toNat ≥ 2 ^ 32
-  · have hovf_bv : 0xffffffff#32 - params.maxOooKeysOrDefault < atVal := hovf_iff.mpr hovf
-    rw [ite_eq_left hovf]
-    simp [hovf_bv]
-  · have hovf_bv : ¬ (0xffffffff#32 - params.maxOooKeysOrDefault < atVal) :=
-      fun h => hovf (hovf_iff.mp h)
-    rw [ite_eq_right hovf]
-    simp only [hovf_bv, decide_false, Bool.false_eq_true, ↓reduceIte]
-    by_cases htrim : atVal + params.maxOooKeysOrDefault < ctrVal
-    · rw [ite_eq_left htrim]
-      simp [htrim]
-    · rw [ite_eq_right htrim]
-      simp only [htrim, decide_false, Bool.false_eq_true, ↓reduceIte]
-      obtain ⟨hgloop, hbound⟩ := getLoop_encodePrevEntries es atVal params es.length 0 (Nat.sub_zero _)
-      simp only [Nat.mul_zero, List.drop_zero] at hgloop hbound
-      have hfold := foldr_findPrev_aux atVal es 0
-      simp only [Nat.zero_add] at hfold
-      rw [hgloop, hfold]
-      dsimp only
-      cases hfind : findPrevAt atVal es 0 with
-      | none => rfl
-      | some p =>
-        rcases p with ⟨j, mkBv⟩
-        have hj : j < es.length := hbound (j, mkBv) hfind
-        have hlast_lt : es.length - 1 < es.length := by omega
-        dsimp only
-        let argsVal :
-            (List (BitVec 32 × BitVec 256) × Bytes) × (BitVec 32 × (BitVec 32 × BitVec 32)) :=
-          ((es, []), (atVal, (ctrVal, params.maxOooKeysOrDefault)))
-        let ρGet : Env (.nat :: .prod .nat BV256 :: .opt (.prod .nat BV256) ::
-            .prod (.prod (.list spqrPrevEntryT) (B 35))
-              (.prod U32 (.prod U32 U32)) :: Γ) :=
-          Env.cons (t := .nat) (es.length - 1)
-            (Env.cons (t := .prod .nat BV256) (j, mkBv)
-              (Env.cons (t := .opt (.prod .nat BV256)) (some (j, mkBv))
-                (Env.cons (t := .prod (.prod (.list spqrPrevEntryT) (B 35))
-                    (.prod U32 (.prod U32 U32))) argsVal ρ)))
-        have hget_last :
-            (listGetExpr (O := e2eOps ℓ P C K decT encT) cap
-              (Expr.var Var.zero)
-              (.fst (.fst (Expr.var Var.zero.succ.succ.succ)))).eval ρGet =
-              some es[es.length - 1] := by
-          rw [eval_listGetExpr (O := e2eOps ℓ P C K decT encT) cap _ _ ρGet
-            (by dsimp only [ρGet, argsVal]; simp only [Expr.eval, Env.get]; exact hlen)]
-          dsimp only [ρGet, argsVal]
-          simp [Expr.eval, Env.get, hlast_lt]
-        dsimp only [ρGet, argsVal] at hget_last
-        rw [hget_last]
-        dsimp only
-        let ρSet : Env (spqrPrevEntryT :: .nat :: .prod .nat BV256 ::
-            .opt (.prod .nat BV256) ::
-            .prod (.prod (.list spqrPrevEntryT) (B 35))
-              (.prod U32 (.prod U32 U32)) :: Γ) :=
-          Env.cons (t := spqrPrevEntryT) es[es.length - 1] ρGet
-        have hset_eval :
-            (listSetExpr (O := e2eOps ℓ P C K decT encT) cap
-              (.fst (Expr.var Var.zero.succ.succ))
-              (Expr.var Var.zero)
-              (.fst (.fst (Expr.var Var.zero.succ.succ.succ.succ)))).eval ρSet =
-              es.set j es[es.length - 1] := by
-          rw [eval_listSetExpr (O := e2eOps ℓ P C K decT encT) cap _ _ _ ρSet
-            (by dsimp only [ρSet, ρGet, argsVal]; simp only [Expr.eval, Env.get]; exact hlen)]
-          dsimp only [ρSet, ρGet, argsVal]
-          simp [Expr.eval, Env.get]
-        dsimp only [ρSet, ρGet, argsVal] at hset_eval
-        rw [hset_eval]
-        refine ⟨(es.set j es[es.length - 1]).take (es.length - 1),
-          remove_encodePrevEntries es j hj params, ?_, length_keyToBytes32 mkBv, ?_⟩
-        · simp only [List.length_take, List.length_set]
-          omega
-        · rw [bytesToKey32_keyToBytes32]
+private theorem e2ePureOp_eval_bytesLit {ℓ : ℕ} (w : ℕ+) (v : Bytes) (u : Unit) :
+    E2EPureOp.eval ℓ (.bytesLit w v) u = v := rfl
+
+private theorem e2ePureOp_eval_bytesLen {ℓ : ℕ} (w : ℕ+) (x : Bytes) :
+    E2EPureOp.eval ℓ (.bytesLen w) x = x.length := rfl
+
+private theorem e2ePureOp_eval_bytesEq {ℓ : ℕ} (m n : ℕ+) (x : Bytes × Bytes) :
+    E2EPureOp.eval ℓ (.bytesEq m n) x = (x.1 == x.2) := rfl
+
+private theorem e2ePureOp_eval_u32Lit {ℓ : ℕ} (v : BitVec 32) (u : Unit) :
+    E2EPureOp.eval ℓ (.u32Lit v) u = v := rfl
+
+private theorem e2ePureOp_eval_u32ToNat {ℓ : ℕ} (v : BitVec 32) :
+    E2EPureOp.eval ℓ .u32ToNat v = v.toNat := rfl
+
+private theorem e2ePureOp_eval_u32Eq {ℓ : ℕ} (x : BitVec 32 × BitVec 32) :
+    E2EPureOp.eval ℓ .u32Eq x = (x.1 == x.2) := rfl
+
+private theorem e2ePureOp_eval_u32Lt {ℓ : ℕ} (x : BitVec 32 × BitVec 32) :
+    E2EPureOp.eval ℓ .u32Lt x = decide (x.1 < x.2) := rfl
+
+private theorem e2ePureOp_eval_u32Add {ℓ : ℕ} (x : BitVec 32 × BitVec 32) :
+    E2EPureOp.eval ℓ .u32Add x = x.1 + x.2 := rfl
+
+private theorem e2ePureOp_eval_u32Sub {ℓ : ℕ} (x : BitVec 32 × BitVec 32) :
+    E2EPureOp.eval ℓ .u32Sub x = x.1 - x.2 := rfl
+
+private theorem e2ePureOp_eval_u64Lit {ℓ : ℕ} (v : BitVec 64) (u : Unit) :
+    E2EPureOp.eval ℓ (.u64Lit v) u = v := rfl
+
+private theorem e2ePureOp_eval_u64Eq {ℓ : ℕ} (x : BitVec 64 × BitVec 64) :
+    E2EPureOp.eval ℓ .u64Eq x = (x.1 == x.2) := rfl
+
+private theorem e2ePureOp_eval_bv256Lit {ℓ : ℕ} (v : BitVec 256) (u : Unit) :
+    E2EPureOp.eval ℓ (.bv256Lit v) u = v := rfl
 
 theorem eval_spqrPrevGetExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -719,8 +559,61 @@ theorem eval_spqrPrevGetExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives
         entries'.length < (entries.eval ρ).length ∧
         out.length = 32 ∧
         (spqrPrevGetExpr entries tail atIdx curCtr maxOoo).eval ρ =
-          some (entries', bytesToKey32 out) :=
-  eval_spqrPrevGetFuelExpr 2201 entries tail atIdx curCtr maxOoo ρ params hlen htail hooo
+          some (entries', bytesToKey32 out) := by
+  generalize hEs : entries.eval ρ = es at hlen ⊢
+  generalize hAt : atIdx.eval ρ = atVal
+  generalize hCtr : curCtr.eval ρ = ctrVal
+  have hal : (({ data := encodePrevEntries es } : KeyHistory).data.length % KeyHistory.KEY_SIZE != 0) =
+      false := by
+    simp [KeyHistory.KEY_SIZE, length_encodePrevEntries]
+  unfold KeyHistory.get
+  rw [hal]
+  dsimp only [Bool.false_eq_true, ↓reduceIte]
+  simp only [spqrPrevGetExpr, spqrPrevGetFuelExpr, Expr.eval, eval_e2ePureOp,
+    e2ePureOp_eval_bytesEq, e2ePureOp_eval_bytesLit, e2ePureOp_eval_u32Lt,
+    e2ePureOp_eval_u32Sub, e2ePureOp_eval_u32Lit, e2ePureOp_eval_u32Add, e2ePureOp_eval_u32Eq,
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Env.get, hEs, htail, hAt, hCtr, hooo,
+    beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+    List.take_of_length_le hlen]
+  have hovf_iff := u32_add_ovf_iff atVal params.maxOooKeysOrDefault
+  by_cases hovf : atVal.toNat + params.maxOooKeysOrDefault.toNat ≥ 2 ^ 32
+  · have hovf_bv : 0xffffffff#32 - params.maxOooKeysOrDefault < atVal := hovf_iff.mpr hovf
+    rw [ite_eq_left hovf]
+    simp [hovf_bv]
+  · have hovf_bv : ¬ (0xffffffff#32 - params.maxOooKeysOrDefault < atVal) :=
+      fun h => hovf (hovf_iff.mp h)
+    rw [ite_eq_right hovf]
+    simp only [hovf_bv, decide_false, Bool.false_eq_true, ↓reduceIte]
+    by_cases htrim : atVal + params.maxOooKeysOrDefault < ctrVal
+    · rw [ite_eq_left htrim]
+      simp [htrim]
+    · rw [ite_eq_right htrim]
+      simp only [htrim, decide_false, Bool.false_eq_true, ↓reduceIte]
+      obtain ⟨hgloop, hbound⟩ := getLoop_encodePrevEntries es atVal params es.length 0 (Nat.sub_zero _)
+      simp only [Nat.mul_zero, List.drop_zero] at hgloop hbound
+      have hfold :
+          (es.foldr (fun x (acc : ℕ × Option (ℕ × BitVec 256)) =>
+            (acc.1 - 1, if (x.1 == atVal) = true then some (acc.1 - 1, x.2) else acc.2))
+            (es.length, none)).2 = findPrevAt atVal es 0 :=
+        foldr_idx_snd (fun k y acc => if y.1 == atVal then some (k, y.2) else acc) none es
+      rw [hgloop, hfold]
+      cases hfind : findPrevAt atVal es 0 with
+      | none => rfl
+      | some p =>
+        rcases p with ⟨j, mkBv⟩
+        have hj : j < es.length := hbound (j, mkBv) hfind
+        have hlast_lt : es.length - 1 < es.length := by omega
+        dsimp only
+        rw [eval_listGetExpr (hlen := by simpa [Expr.eval, Env.get] using hlen)]
+        simp only [Expr.eval, Env.get, hlast_lt, getElem?_pos]
+        rw [eval_listSetExpr (hlen := by simpa [Expr.eval, Env.get] using hlen)]
+        simp only [Expr.eval, Env.get]
+        refine ⟨(es.set j es[es.length - 1]).take (es.length - 1),
+          remove_encodePrevEntries es j hj params, ?_, ?_, ?_⟩
+        · simp only [List.length_take, List.length_set]
+          omega
+        · simp [keyToBytes32]
+        · rw [bytesToKey32_keyToBytes32]
 
 /-! ## `KeyHistory.gc` -/
 
@@ -736,21 +629,22 @@ private def gcStepPure (horizon : BitVec 32)
   else
     s
 
-private theorem sliceTbl_tblSet_swap {α : Type} (tbl : ℕ → α) (curLen i : ℕ) (hi : i < curLen) :
-    sliceTbl (tblSet tbl i (tbl (curLen - 1))) 0 (curLen - 1) =
-      ((sliceTbl tbl 0 curLen).set i
-        ((sliceTbl tbl 0 curLen)[curLen - 1]'(by rw [sliceTbl_length]; omega))).take (curLen - 1) := by
+private theorem rangeMap_tblSet_swap {α : Type} (tbl : ℕ → α) (curLen i : ℕ) (hi : i < curLen) :
+    (List.range' 0 (curLen - 1)).map (tblSet tbl i (tbl (curLen - 1))) =
+      (((List.range' 0 curLen).map tbl).set i
+        (((List.range' 0 curLen).map tbl)[curLen - 1]'(by
+          simp only [List.length_map, List.length_range']
+          omega))).take (curLen - 1) := by
   apply List.ext_getElem
-  · simp [sliceTbl_length]
-  · intro j hj1 hj2
-    rw [sliceTbl_length] at hj1
-    rw [sliceTbl_getElem, List.getElem_take, List.getElem_set]
+  · simp
+  · intro j hj1 _
+    simp only [List.length_map, List.length_range'] at hj1
+    rw [List.getElem_map, List.getElem_range', List.getElem_take, List.getElem_set]
     simp only [Nat.zero_add, tblSet]
     by_cases hji : j = i
     · cases hji
-      simp [sliceTbl_getElem]
-    · have hne : i ≠ j := fun h => hji h.symm
-      simp [hji, hne, sliceTbl_getElem]
+      simp
+    · simp [hji, Ne.symm hji]
 
 private theorem foldr_gcSteps_eq {β : Type} (horizon : BitVec 32) :
     ∀ (ys : List β) (s : ℕ × (ℕ × (ℕ → BitVec 32 × BitVec 256))),
@@ -765,15 +659,15 @@ private theorem gcLoop_iterate_gcStepPure (horizon : BitVec 32) (params : ChainP
     ∀ (steps : ℕ) (s : ℕ × (ℕ × (ℕ → BitVec 32 × BitVec 256))),
       s.2.1 - s.1 ≤ steps →
       ((gcStepPure horizon)^[steps] s).2.1 ≤ s.2.1 ∧
-      KeyHistory.gcLoop { data := encodePrevEntries (sliceTbl s.2.2 0 s.2.1) }
+      KeyHistory.gcLoop { data := encodePrevEntries ((List.range' 0 s.2.1).map s.2.2) }
         (toBEBytes 4 horizon) params (36 * s.1) =
         .ok { data := encodePrevEntries
-                (sliceTbl ((gcStepPure horizon)^[steps] s).2.2 0
-                  ((gcStepPure horizon)^[steps] s).2.1) }
+                ((List.range' 0 ((gcStepPure horizon)^[steps] s).2.1).map
+                  ((gcStepPure horizon)^[steps] s).2.2) }
   | 0, ⟨i, curLen, tbl⟩, hrem => by
     dsimp only at hrem ⊢
-    have hnlt : ¬ (36 * i < (encodePrevEntries (sliceTbl tbl 0 curLen)).length) := by
-      rw [length_encodePrevEntries, sliceTbl_length]
+    have hnlt : ¬ (36 * i < (encodePrevEntries ((List.range' 0 curLen).map tbl)).length) := by
+      simp only [length_encodePrevEntries, List.length_map, List.length_range']
       omega
     refine ⟨le_refl _, ?_⟩
     rw [KeyHistory.gcLoop, dite_eq_right hnlt]
@@ -781,17 +675,18 @@ private theorem gcLoop_iterate_gcStepPure (horizon : BitVec 32) (params : ChainP
   | steps + 1, ⟨i, curLen, tbl⟩, hrem => by
     dsimp only at hrem ⊢
     by_cases hlt : i < curLen
-    · have hlt_bytes : 36 * i < (encodePrevEntries (sliceTbl tbl 0 curLen)).length := by
-        rw [length_encodePrevEntries, sliceTbl_length]
+    · have hlt_bytes : 36 * i < (encodePrevEntries ((List.range' 0 curLen).map tbl)).length := by
+        simp only [length_encodePrevEntries, List.length_map, List.length_range']
         omega
-      have hnbounds : ¬ ((encodePrevEntries (sliceTbl tbl 0 curLen)).length < 36 * i + 4) := by
-        rw [length_encodePrevEntries, sliceTbl_length]
+      have hnbounds : ¬ ((encodePrevEntries ((List.range' 0 curLen).map tbl)).length < 36 * i + 4) := by
+        simp only [length_encodePrevEntries, List.length_map, List.length_range']
         omega
-      have hslice_len : i < (sliceTbl tbl 0 curLen).length := by
-        rw [sliceTbl_length]; exact hlt
-      have htag : ((encodePrevEntries (sliceTbl tbl 0 curLen)).drop (36 * i)).take 4 =
+      have hslice_len : i < ((List.range' 0 curLen).map tbl).length := by
+        simp only [List.length_map, List.length_range']
+        exact hlt
+      have htag : ((encodePrevEntries ((List.range' 0 curLen).map tbl)).drop (36 * i)).take 4 =
           toBEBytes 4 (tbl i).1 := by
-        rw [encodePrevEntries_tag _ i hslice_len, sliceTbl_getElem]
+        rw [encodePrevEntries_tag _ i hslice_len]
         simp
       have hblt : bytesLt (toBEBytes 4 (tbl i).1) (toBEBytes 4 horizon) =
           decide ((tbl i).1 < horizon) := by
@@ -803,22 +698,25 @@ private theorem gcLoop_iterate_gcStepPure (horizon : BitVec 32) (params : ChainP
       simp only [hlt, ↓reduceIte, htag, hblt]
       by_cases hkey_lt : (tbl i).1 < horizon
       · simp only [hkey_lt, decide_true, ↓reduceIte]
-        have hrem_eq := remove_encodePrevEntries (sliceTbl tbl 0 curLen) i hslice_len params
-        simp only [sliceTbl_length] at hrem_eq
-        rw [hrem_eq, ← sliceTbl_tblSet_swap tbl curLen i hlt]
+        have hrem_eq := remove_encodePrevEntries ((List.range' 0 curLen).map tbl) i hslice_len params
+        simp only [List.length_map, List.length_range'] at hrem_eq
+        rw [hrem_eq, ← rangeMap_tblSet_swap tbl curLen i hlt]
         obtain ⟨ih_le, ih_eq⟩ := gcLoop_iterate_gcStepPure horizon params steps
-          (i, (curLen - 1, tblSet tbl i (tbl (curLen - 1)))) (by dsimp only; omega)
+          (i, (curLen - 1, tblSet tbl i (tbl (curLen - 1))))
+          (show curLen - 1 - i ≤ steps by omega)
         exact ⟨Nat.le_trans ih_le (Nat.sub_le _ _), ih_eq⟩
       · simp only [hkey_lt, decide_false, Bool.false_eq_true, ↓reduceIte]
         have hstep : 36 * i + KeyHistory.KEY_SIZE = 36 * (i + 1) := by
-          simp only [KeyHistory.KEY_SIZE]; omega
+          simp only [KeyHistory.KEY_SIZE]
+          omega
         rw [hstep]
-        exact gcLoop_iterate_gcStepPure horizon params steps
-          (i + 1, (curLen, tbl)) (by dsimp only; omega)
+        exact gcLoop_iterate_gcStepPure horizon params steps (i + 1, (curLen, tbl))
+          (show curLen - (i + 1) ≤ steps by omega)
     · have hfix : gcStepPure horizon (i, (curLen, tbl)) = (i, (curLen, tbl)) := by
         simp [gcStepPure, hlt]
       rw [Function.iterate_succ_apply, hfix]
-      exact gcLoop_iterate_gcStepPure horizon params steps (i, (curLen, tbl)) (by dsimp only; omega)
+      exact gcLoop_iterate_gcStepPure horizon params steps (i, (curLen, tbl))
+        (show curLen - i ≤ steps by omega)
 
 @[expose] def spqrPrevGcFuelExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -869,101 +767,6 @@ private theorem gcLoop_iterate_gcStepPure (horizon : BitVec 32) (params : ChainP
     Expr (e2eOps ℓ P C K decT encT) Γ (.opt (.list spqrPrevEntryT)) :=
   spqrPrevGcFuelExpr 4201 entries curKey maxOoo trimSize
 
-private theorem eval_spqrPrevGcFuelExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))} (cap : ℕ)
-    (entries : Expr (e2eOps ℓ P C K decT encT) Γ (.list spqrPrevEntryT))
-    (curKey maxOoo : Expr (e2eOps ℓ P C K decT encT) Γ U32)
-    (trimSize : Expr (e2eOps ℓ P C K decT encT) Γ .nat)
-    (ρ : Env Γ) (params : ChainParamsPB)
-    (hlen : (entries.eval ρ).length ≤ cap)
-    (hooo : maxOoo.eval ρ = params.maxOooKeysOrDefault)
-    (htrim : trimSize.eval ρ = params.trimSize) :
-    match ({ data := encodePrevEntries (entries.eval ρ) } : KeyHistory).gc
-        (curKey.eval ρ) params with
-    | .error _ => (spqrPrevGcFuelExpr cap entries curKey maxOoo trimSize).eval ρ = none
-    | .ok prevGc =>
-      ∃ entriesGc : List (BitVec 32 × BitVec 256),
-        prevGc = { data := encodePrevEntries entriesGc } ∧
-        entriesGc.length ≤ (entries.eval ρ).length ∧
-        (spqrPrevGcFuelExpr cap entries curKey maxOoo trimSize).eval ρ = some entriesGc := by
-  generalize hEs : entries.eval ρ = es at hlen ⊢
-  generalize hCur : curKey.eval ρ = curVal
-  unfold KeyHistory.gc
-  simp only [KeyHistory.KEY_SIZE, length_encodePrevEntries, spqrPrevGcFuelExpr, Expr.eval,
-    eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Env.get,
-    hEs, hCur, hooo, htrim, List.take_of_length_le hlen]
-  by_cases hlt_trim : es.length < params.trimSize
-  · have hnge : ¬ (36 * es.length ≥ params.trimSize * (4 + 32)) := by omega
-    simp only [hnge, hlt_trim, decide_true, ↓reduceIte]
-    exact ⟨es, rfl, le_refl _, rfl⟩
-  · have hge : 36 * es.length ≥ params.trimSize * (4 + 32) := by omega
-    simp only [hge, hlt_trim, decide_false, Bool.false_eq_true, ↓reduceIte]
-    by_cases hlt_cur : curVal < params.maxOooKeysOrDefault
-    · simp [hlt_cur]
-    · simp only [hlt_cur, decide_false, Bool.false_eq_true, ↓reduceIte]
-      let horizon := curVal - params.maxOooKeysOrDefault
-      let d0 : BitVec 32 × BitVec 256 := (0#32, 0#256)
-      let tbl0 := (es.foldr (fun x acc => (acc.1 - 1, tblSet acc.2 (acc.1 - 1) x))
-        (es.length, fun _ => d0)).2
-      have hload := (foldr_loadTbl_aux (fun _ => d0) es 0).2
-      simp only [Nat.zero_add, Nat.zero_le, true_and, Nat.sub_zero] at hload
-      have hslice0 : sliceTbl tbl0 0 es.length = es := by
-        apply List.ext_getElem
-        · rw [sliceTbl_length]
-        · intro j hj1 hj2
-          rw [sliceTbl_getElem]
-          simp only [Nat.zero_add]
-          simpa [tbl0, hj2] using hload j
-      have hstep_congr :
-          es.foldr
-            (fun _ acc =>
-              if decide (acc.1 < acc.2.1) = true then
-                if decide ((acc.2.2 acc.1).1 < horizon) = true then
-                  (acc.1, (acc.2.1 - 1, tblSet acc.2.2 acc.1 (acc.2.2 (acc.2.1 - 1))))
-                else (acc.1 + 1, acc.2)
-              else acc)
-            (0, (es.length, tbl0)) =
-          (gcStepPure horizon)^[es.length] (0, (es.length, tbl0)) := by
-        rw [← foldr_gcSteps_eq horizon es (0, (es.length, tbl0))]
-        congr 1
-        funext _ s
-        rcases s with ⟨i, curLen, tbl⟩
-        dsimp only [gcStepPure]
-        by_cases h1 : i < curLen
-        · by_cases h2 : (tbl i).1 < horizon <;> simp [h1, h2]
-        · simp [h1]
-      obtain ⟨hfin_le, hgc_ok⟩ := gcLoop_iterate_gcStepPure horizon params es.length
-        (0, (es.length, tbl0)) (by dsimp only; omega)
-      dsimp only at hfin_le hgc_ok
-      rw [Nat.mul_zero, hslice0] at hgc_ok
-      rw [hgc_ok]
-      let sFin := (gcStepPure horizon)^[es.length] (0, (es.length, tbl0))
-      have hread_congr :
-          es.foldr
-            (fun _ acc =>
-              (acc.1 - 1,
-                if decide (acc.1 - 1 < sFin.2.1) = true then sFin.2.2 (acc.1 - 1) :: acc.2
-                else acc.2))
-            (es.length, []) =
-          (0, sliceTbl sFin.2.2 0 sFin.2.1) := by
-        have hr := foldr_sliceTbl_aux sFin.2.2 sFin.2.1 es 0 (by simpa using hfin_le)
-        simp only [Nat.zero_add, Nat.sub_zero] at hr
-        refine Eq.trans ?_ hr
-        congr 1
-        funext _ p
-        by_cases hc : p.1 - 1 < sFin.2.1 <;> simp [hc]
-      refine ⟨sliceTbl sFin.2.2 0 sFin.2.1, rfl, ?_, ?_⟩
-      · rw [sliceTbl_length]
-        exact hfin_le
-      · change some (es.foldr _ (es.length, [])).2 = some (sliceTbl sFin.2.2 0 sFin.2.1)
-        have htblSet : ∀ {α : Type} (m : ℕ → α) (k : ℕ) (v : α),
-            tblSet m k v = (fun j => if j = k then v else m j) := fun _ _ _ => rfl
-        dsimp only [tbl0, sFin, horizon, d0] at hstep_congr hread_congr ⊢
-        simp only [htblSet] at hstep_congr hread_congr ⊢
-        rw [hstep_congr]
-        exact congrArg (fun p => some p.2) hread_congr
-
 theorem eval_spqrPrevGcExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
     {Γ : List (Ty (e2eSig ℓ))}
@@ -981,12 +784,65 @@ theorem eval_spqrPrevGcExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
       ∃ entriesGc : List (BitVec 32 × BitVec 256),
         prevGc = { data := encodePrevEntries entriesGc } ∧
         entriesGc.length ≤ (entries.eval ρ).length ∧
-        (spqrPrevGcExpr entries curKey maxOoo trimSize).eval ρ = some entriesGc :=
-  eval_spqrPrevGcFuelExpr 4201 entries curKey maxOoo trimSize ρ params hlen hooo htrim
+        (spqrPrevGcExpr entries curKey maxOoo trimSize).eval ρ = some entriesGc := by
+  generalize hEs : entries.eval ρ = es at hlen ⊢
+  generalize hCur : curKey.eval ρ = curVal
+  unfold KeyHistory.gc
+  simp only [KeyHistory.KEY_SIZE, length_encodePrevEntries, spqrPrevGcExpr, spqrPrevGcFuelExpr,
+    Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Lt, e2ePureOp_eval_u32Sub, e2ePureOp_eval_u32Lit,
+    e2ePureOp_eval_bv256Lit, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4,
+    Env.get, hEs, hCur, hooo, htrim, List.take_of_length_le hlen]
+  by_cases hlt_trim : es.length < params.trimSize
+  · have hnge : ¬ (36 * es.length ≥ params.trimSize * (4 + 32)) := by omega
+    simp only [hnge, hlt_trim, decide_true, ↓reduceIte]
+    exact ⟨es, rfl, le_refl _, rfl⟩
+  · have hge : 36 * es.length ≥ params.trimSize * (4 + 32) := by omega
+    simp only [hge, hlt_trim, decide_false, Bool.false_eq_true, ↓reduceIte]
+    by_cases hlt_cur : curVal < params.maxOooKeysOrDefault
+    · simp [hlt_cur]
+    · simp only [hlt_cur, decide_false, Bool.false_eq_true, ↓reduceIte]
+      let horizon := curVal - params.maxOooKeysOrDefault
+      let d0 : BitVec 32 × BitVec 256 := (0#32, 0#256)
+      let tbl0 := foldrIdx (fun k y acc => tblSet acc k y) 0 es (fun _ => d0)
+      have hslice0 : (List.range' 0 es.length).map tbl0 = es := by
+        apply List.ext_getElem
+        · simp
+        · intro j _ hj2
+          simp only [List.getElem_map, List.getElem_range', Nat.zero_add]
+          simpa [tbl0, hj2] using foldrIdx_loadTbl (fun _ => d0) es 0 j
+      obtain ⟨hfin_le, hgc_ok⟩ := gcLoop_iterate_gcStepPure horizon params es.length
+        (0, (es.length, tbl0)) (Nat.le_of_eq (Nat.sub_zero _))
+      dsimp only at hfin_le hgc_ok
+      rw [Nat.mul_zero, hslice0] at hgc_ok
+      rw [hgc_ok]
+      let sFin := (gcStepPure horizon)^[es.length] (0, (es.length, tbl0))
+      refine ⟨(List.range' 0 sFin.2.1).map sFin.2.2, rfl, ?_, ?_⟩
+      · simpa using hfin_le
+      · simp only [decide_eq_true_eq]
+        rw [show (es.foldr (fun x (acc : ℕ × (ℕ → BitVec 32 × BitVec 256)) =>
+            (acc.1 - 1, fun j => if j = acc.1 - 1 then x else acc.2 j)) (es.length, fun _ => d0)).2 =
+            tbl0 from foldr_idx_snd (fun k y acc => tblSet acc k y) (fun _ => d0) es]
+        have hstep_eq :
+            es.foldr (fun _ (acc : ℕ × (ℕ × (ℕ → BitVec 32 × BitVec 256))) =>
+                gcStepPure horizon acc) (0, (es.length, tbl0)) = sFin :=
+          foldr_gcSteps_eq horizon es (0, (es.length, tbl0))
+        change some (es.foldr _ (es.length, [])).2 = some ((List.range' 0 sFin.2.1).map sFin.2.2)
+        rw [show es.foldr
+            (fun _ (acc : ℕ × (ℕ × (ℕ → BitVec 32 × BitVec 256))) =>
+              if acc.1 < acc.2.1 then
+                if (acc.2.2 acc.1).1 < curVal - params.maxOooKeysOrDefault then
+                  (acc.1, (acc.2.1 - 1,
+                    fun j => if j = acc.1 then acc.2.2 (acc.2.1 - 1) else acc.2.2 j))
+                else (acc.1 + 1, acc.2)
+              else acc)
+            (0, (es.length, tbl0)) = sFin from hstep_eq]
+        rw [foldr_idx_snd (step := fun k (_ : BitVec 32 × BitVec 256) acc =>
+            if k < sFin.2.1 then sFin.2.2 k :: acc else acc),
+          foldrIdx_rangeMap sFin.2.2 sFin.2.1 es 0 (by simpa using hfin_le), Nat.sub_zero]
 
 /-! ## `keyAdvanceLoop` and `Chain.recvKey` -/
 
-private theorem keyAdvanceLoop_err_of_last_ovf (hkdf : CryptoVerification.LibsignalSpqrV1.HkdfFn)
+private theorem keyAdvanceLoop_err_of_last_ovf (hkdf : HkdfFn)
     (atIdx : BitVec 32) (params : ChainParamsPB)
     (hovf : (atIdx.toNat - 1) + params.maxOooKeysOrDefault.toNat ≥ 2 ^ 32) :
     ∀ (rem : ℕ) (s : ChainEpochDirection),
@@ -1003,7 +859,8 @@ private theorem keyAdvanceLoop_err_of_last_ovf (hkdf : CryptoVerification.Libsig
         ChainEpochDirection.nextKeyInternal_ctr hkdf s.next next' s.ctr ctr' k hnk
       dsimp only at hok
       by_cases hc : ctr'.toNat + params.maxOooKeysOrDefault.toNat ≥ 2 ^ 32
-      · rw [ite_eq_left hc] at hok; cases hok
+      · rw [ite_eq_left hc] at hok
+        cases hok
       · rw [ite_eq_right hc] at hok
         have hlt' : ctr'.toNat + 1 < atIdx.toNat := by omega
         exact keyAdvanceLoop_err_of_last_ovf hkdf atIdx params hovf rem _
@@ -1018,16 +875,11 @@ private theorem nextKeyInternal_spqrHkdf_ok (F : ShaCompress) (next : Bytes) (ct
       mkBytes.length = 32 ∧
       (ctr + 1#32).toNat = ctr.toNat + 1 := by
   have hne32 : (next.length != 32) = false := by simp [hnext]
-  have hne_max : (ctr == 0xffffffff#32) = false := by
-    rw [beq_eq_false_iff_ne]
-    intro heq
-    rw [heq] at hctr
-    simp at hctr
   unfold ChainEpochDirection.nextKeyInternal
-  rw [hne32, hne_max]
+  rw [hne32, u32_beq_max_false hctr]
   dsimp only [Bool.false_eq_true, ↓reduceIte]
   let genr8r := spqrHkdfWith F (List.replicate 32 0#8) next
-    (toBEBytes 4 (ctr + 1#32) ++ CryptoVerification.LibsignalSpqrV1.chainNextInfo) 64
+    (toBEBytes 4 (ctr + 1#32) ++ chainNextInfo) 64
   have hgen64 : genr8r.length = 64 := by simp [genr8r, spqrHkdfWith]
   refine ⟨genr8r.take 32, (genr8r.drop 32).take 32, rfl, ?_, ?_, ?_⟩
   · simp [hgen64]
@@ -1111,30 +963,31 @@ abbrev spqrCatchAccT (ℓ : ℕ) : Ty (e2eSig ℓ) :=
       (.opt (.prod U32 (.prod (B 32) (.list spqrPrevEntryT)))) :=
   spqrKeyAdvanceFuelComp I 25000 2000 4201 ctr0 next0 entries0 atIdx maxOoo
 
+private def keyAdvanceStepFn {ℓ : ℕ} {ι : Type} {T : OracleSpec ι}
+    (F : ShaCompress) (maxOooNat : ℕ)
+    (acc : ℕ × (List (BitVec 32 × BitVec 256) × (Bytes × BitVec 32))) :
+    OracleComp T (ℕ × (List (BitVec 32 × BitVec 256) × (Bytes × BitVec 32))) :=
+  if decide (0 < acc.1) = true then
+    match (spqrChainNextKeyRaw (ℓ := ℓ) F acc.2.2.1 acc.2.2.2).2 with
+    | none => pure acc
+    | some out =>
+      pure (acc.1 - 1,
+        (if decide (acc.1 - 1 < maxOooNat) = true then out.2 :: acc.2.1 else acc.2.1,
+         (out.1, out.2.1)))
+  else pure acc
+
 private theorem iterM_keyAdvance_eq {ℓ : ℕ} {ι : Type} {T : OracleSpec ι}
     (F : ShaCompress) (atIdx : BitVec 32) (params : ChainParamsPB)
     (hovf : (atIdx.toNat - 1) + params.maxOooKeysOrDefault.toNat < 2 ^ 32) :
     let maxOooNat := params.maxOooKeysOrDefault.toNat
-    let stepF :
-        ℕ × (List (BitVec 32 × BitVec 256) × (Bytes × BitVec 32)) →
-        OracleComp T (ℕ × (List (BitVec 32 × BitVec 256) × (Bytes × BitVec 32))) :=
-      fun acc =>
-        if decide (0 < acc.1) = true then
-          match (spqrChainNextKeyRaw (ℓ := ℓ) F acc.2.2.1 acc.2.2.2).2 with
-          | none => pure acc
-          | some out =>
-            let rem' := acc.1 - 1
-            pure (rem',
-              (if decide (rem' < maxOooNat) = true then out.2 :: acc.2.1 else acc.2.1,
-               (out.1, out.2.1)))
-        else pure acc
     ∀ (n rem : ℕ) (rev : List (BitVec 32 × BitVec 256)) (next : Bytes) (ctr : BitVec 32),
       rem ≤ n →
       rem = (atIdx.toNat - 1) - ctr.toNat →
       ctr.toNat < atIdx.toNat →
       next.length = 32 →
       ∃ rev1 next1 ctr1,
-        ReductionDsl.iterM stepF n (rem, (rev, (next, ctr))) =
+        iterM (keyAdvanceStepFn (ℓ := ℓ) (T := T) F maxOooNat) n
+            (rem, (rev, (next, ctr))) =
           pure (0, (rev1, (next1, ctr1))) ∧
         rev1.length ≤ rev.length +
           ((atIdx.toNat - 1) - max ctr.toNat (atIdx.toNat - 1 - maxOooNat)) ∧
@@ -1145,23 +998,19 @@ private theorem iterM_keyAdvance_eq {ℓ : ℕ} {ι : Type} {T : OracleSpec ι}
             atIdx params =
           .ok { ctr := ctr1, next := next1,
                 prev := { data := initBytes ++ encodePrevEntries rev1.reverse } } := by
-  intro maxOooNat stepF n
+  intro maxOooNat n
   induction n with
   | zero =>
     intro rem rev next ctr hrem_le hrem_eq hctr_lt hnext
     have hrem0 : rem = 0 := by omega
     subst hrem0
     have hctr_end : ¬ (ctr.toNat + 1 < atIdx.toNat) := by omega
-    have hctr_ne_max : (ctr == 0xffffffff#32) = false := by
-      rw [beq_eq_false_iff_ne]
-      intro heq
-      rw [heq] at hctr_lt
+    have hctr_max : ctr.toNat < 4294967295 := by
       have := atIdx.isLt
-      simp only [BitVec.toNat_ofNat] at hctr_lt
       omega
     refine ⟨rev, next, ctr, rfl, by omega, hnext, fun initBytes => ?_⟩
     rw [ChainEpochDirection.keyAdvanceLoop, dite_eq_right hctr_end]
-    simp [hctr_ne_max]
+    simp [u32_beq_max_false hctr_max]
   | succ n ih =>
     intro rem rev next ctr hrem_le hrem_eq hctr_lt hnext
     by_cases hpos : 0 < rem
@@ -1177,11 +1026,10 @@ private theorem iterM_keyAdvance_eq {ℓ : ℕ} {ι : Type} {T : OracleSpec ι}
       let rev' :=
         if decide (rem' < maxOooNat) = true then (ctr', bytesToKey32 mkBytes) :: rev else rev
       have hstep :
-          stepF (rem, (rev, (next, ctr))) = pure (rem', (rev', (next', ctr'))) := by
-        dsimp only [stepF, spqrChainNextKeyRaw]
-        simp [hpos, hnk, ctr', rem', rev']
-      rw [ReductionDsl.iterM, hstep]
-      simp only [pure_bind]
+          keyAdvanceStepFn (ℓ := ℓ) (T := T) F maxOooNat (rem, (rev, (next, ctr))) =
+            pure (rem', (rev', (next', ctr'))) := by
+        simp [keyAdvanceStepFn, spqrChainNextKeyRaw, hpos, hnk, ctr', rem', rev']
+      rw [iterM, hstep, pure_bind]
       obtain ⟨rev1, next1, ctr1, ih_iter, ih_len, ih_next, ih_loop⟩ :=
         ih rem' rev' next' ctr' (by dsimp only [rem']; omega)
           (by dsimp only [rem']; omega) (by omega) hnext'32
@@ -1200,10 +1048,9 @@ private theorem iterM_keyAdvance_eq {ℓ : ℕ} {ι : Type} {T : OracleSpec ι}
         change (let maxOoo := params.maxOooKeysOrDefault
           if ctr'.toNat + maxOoo.toNat ≥ 2 ^ 32 then _ else _) = _
         dsimp only
-        have hno_ovf : ¬ (ctr'.toNat + params.maxOooKeysOrDefault.toNat ≥ 2 ^ 32) := by
+        rw [ite_eq_right (show ¬ (ctr'.toNat + params.maxOooKeysOrDefault.toNat ≥ 2 ^ 32) by
           change ¬ (ctr'.toNat + maxOooNat ≥ 2 ^ 32)
-          omega
-        rw [ite_eq_right hno_ovf]
+          omega)]
         have hwin_iff : (rem' < maxOooNat) ↔ (ctr' + params.maxOooKeysOrDefault ≥ atIdx) := by
           simp only [ge_iff_le, BitVec.le_def, BitVec.toNat_add, rem', maxOooNat, hctr'_eq]
           omega
@@ -1225,159 +1072,11 @@ private theorem iterM_keyAdvance_eq {ℓ : ℕ} {ι : Type} {T : OracleSpec ι}
           have hrev' : rev' = rev := by simp [rev', hwin]
           rw [ite_eq_right hnge, ← hrev']
           exact ih_loop initBytes
-    · have hstep : stepF (rem, (rev, (next, ctr))) = pure (rem, (rev, (next, ctr))) := by
-        dsimp only [stepF]
-        simp [hpos]
-      rw [ReductionDsl.iterM, hstep]
-      simp only [pure_bind]
+    · have hstep : keyAdvanceStepFn (ℓ := ℓ) (T := T) F maxOooNat (rem, (rev, (next, ctr))) =
+          pure (rem, (rev, (next, ctr))) := by
+        simp [keyAdvanceStepFn, hpos]
+      rw [iterM, hstep, pure_bind]
       exact ih rem rev next ctr (by omega) hrem_eq hctr_lt hnext
-
-private theorem eval_spqrKeyAdvanceFuelComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (e2eSig ℓ) T) {Γ : List (Ty (e2eSig ℓ))}
-    (fuel revCap outCap : ℕ)
-    (ctr0 : Expr (e2eOps ℓ P C K decT encT) Γ U32)
-    (next0 : Expr (e2eOps ℓ P C K decT encT) Γ (B 32))
-    (entries0 : Expr (e2eOps ℓ P C K decT encT) Γ (.list spqrPrevEntryT))
-    (atIdx maxOoo : Expr (e2eOps ℓ P C K decT encT) Γ U32)
-    (ρ : Env Γ) (params : ChainParamsPB)
-    (hctr_lt : (ctr0.eval ρ).toNat < (atIdx.eval ρ).toNat)
-    (hjump : (atIdx.eval ρ).toNat - (ctr0.eval ρ).toNat ≤ fuel)
-    (hooo_eq : maxOoo.eval ρ = params.maxOooKeysOrDefault)
-    (hooo_le : params.maxOooKeysOrDefault.toNat ≤ revCap)
-    (hout_cap : (entries0.eval ρ).length + revCap ≤ outCap) :
-    match ChainEpochDirection.keyAdvanceLoop (spqrHkdfWith C.F)
-        { ctr := ctr0.eval ρ, next := next0.eval ρ,
-          prev := { data := encodePrevEntries (entries0.eval ρ) } }
-        (atIdx.eval ρ) params with
-    | .error _ =>
-      (spqrKeyAdvanceFuelComp I fuel revCap outCap ctr0 next0 entries0 atIdx maxOoo).eval ρ =
-        pure none
-    | .ok s1 =>
-      ∃ entries1 : List (BitVec 32 × BitVec 256),
-        s1.prev = { data := encodePrevEntries entries1 } ∧
-        entries1.length ≤ outCap ∧
-        (spqrKeyAdvanceFuelComp I fuel revCap outCap ctr0 next0 entries0 atIdx maxOoo).eval ρ =
-          pure (some (s1.ctr, (s1.next, entries1))) := by
-  generalize hCtr0 : ctr0.eval ρ = ctrVal at hctr_lt hjump ⊢
-  generalize hNext0 : next0.eval ρ = nextVal
-  generalize hEs0 : entries0.eval ρ = es0 at hout_cap ⊢
-  generalize hAt : atIdx.eval ρ = atVal at hctr_lt hjump ⊢
-  simp only [spqrKeyAdvanceFuelComp, Comp.eval, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
-    Expr.v0, Expr.v1, Expr.v2, Env.get, hCtr0, hNext0, hEs0, hAt, hooo_eq, pure_bind]
-  by_cases hpos : 0 < atVal.toNat - ctrVal.toNat - 1
-  · have hlt1 : ctrVal.toNat + 1 < atVal.toNat := by omega
-    have hat_sub1 : (atVal - 1#32).toNat = atVal.toNat - 1 := by
-      rw [BitVec.toNat_sub_of_le (show (1#32 : BitVec 32) ≤ atVal by
-        simp only [BitVec.le_def, BitVec.toNat_ofNat]; omega)]
-      rfl
-    simp only [hpos, decide_true, ↓reduceIte]
-    by_cases hlen32 : nextVal.length = 32
-    · have hovf_iff := u32_add_ovf_iff (atVal - 1#32) params.maxOooKeysOrDefault
-      rw [hat_sub1] at hovf_iff
-      by_cases hovf : (atVal.toNat - 1) + params.maxOooKeysOrDefault.toNat ≥ 2 ^ 32
-      · have hovf_bv : 0xffffffff#32 - params.maxOooKeysOrDefault < atVal - 1#32 :=
-          hovf_iff.mpr hovf
-        simp only [hlen32, hovf_bv, decide_true, Bool.not_true, Bool.and_false,
-          Bool.false_eq_true, ↓reduceIte]
-        cases hloop : ChainEpochDirection.keyAdvanceLoop (spqrHkdfWith C.F)
-            { ctr := ctrVal, next := nextVal, prev := { data := encodePrevEntries es0 } }
-            atVal params with
-        | error _ => trivial
-        | ok sOut =>
-          exfalso
-          exact keyAdvanceLoop_err_of_last_ovf (spqrHkdfWith C.F) atVal params hovf
-            (atVal.toNat - ctrVal.toNat) _ (by dsimp only; exact le_refl _)
-            (by dsimp only; exact hlt1) sOut hloop
-      · have hovf_bv : ¬ (0xffffffff#32 - params.maxOooKeysOrDefault < atVal - 1#32) :=
-          fun h => hovf (hovf_iff.mp h)
-        have hovf_lt : (atVal.toNat - 1) + params.maxOooKeysOrDefault.toNat < 2 ^ 32 := by omega
-        simp only [hlen32, hovf_bv, decide_true, decide_false, Bool.not_false, Bool.and_self,
-          ↓reduceIte]
-        obtain ⟨rev1, next1, ctr1, hiter_eq, hrev_len, _, hloop_ok⟩ :=
-          iterM_keyAdvance_eq (ℓ := ℓ) (T := T) C.F atVal params hovf_lt
-            fuel (atVal.toNat - ctrVal.toNat - 1) [] nextVal ctrVal
-            (by omega) (by omega) hctr_lt hlen32
-        let argsVal :
-            (BitVec 32 × Bytes) × (List (BitVec 32 × BitVec 256) × (BitVec 32 × BitVec 32)) :=
-          ((ctrVal, nextVal), (es0, (atVal, params.maxOooKeysOrDefault)))
-        let ρIter : Env (.prod .nat .nat ::
-            .prod (.prod U32 (B 32)) (.prod (.list spqrPrevEntryT) (.prod U32 U32)) :: Γ) :=
-          Env.cons (t := .prod .nat .nat)
-            (atVal.toNat - ctrVal.toNat - 1, params.maxOooKeysOrDefault.toNat)
-            (Env.cons (t := .prod (.prod U32 (B 32))
-                (.prod (.list spqrPrevEntryT) (.prod U32 U32))) argsVal ρ)
-        have hstep_congr :
-            (fun acc : (spqrCatchAccT ℓ).denote =>
-              (spqrKeyAdvanceStep (Pt := Pt) (P := P) (C := C) (K := K)
-                (decT := decT) (encT := encT) I).eval
-                (Env.cons (t := spqrCatchAccT ℓ) acc ρIter)) =
-            (fun acc : ℕ × (List (BitVec 32 × BitVec 256) × (Bytes × BitVec 32)) =>
-              if decide (0 < acc.1) = true then
-                match (spqrChainNextKeyRaw (ℓ := ℓ) C.F acc.2.2.1 acc.2.2.2).2 with
-                | none => pure acc
-                | some out =>
-                  pure (acc.1 - 1,
-                    (if decide (acc.1 - 1 < params.maxOooKeysOrDefault.toNat) = true then
-                       out.2 :: acc.2.1
-                     else acc.2.1,
-                     (out.1, out.2.1)))
-              else pure acc) := by
-          funext acc
-          dsimp only [ρIter, argsVal, spqrKeyAdvanceStep]
-          by_cases ha : 0 < acc.1
-          · simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Env.get,
-              ha, decide_true, ↓reduceIte, eval_spqrChainNextKeyC,
-              spqrChainNextKeyEval_take32_lossless, pure_bind]
-            cases (spqrChainNextKeyRaw (ℓ := ℓ) C.F acc.2.2.1 acc.2.2.2).2 <;> rfl
-          · simp [Comp.eval, Expr.eval, Expr.v0, Env.get, ha]
-        dsimp only [ρIter, argsVal] at hstep_congr
-        have hloop_inst := hloop_ok (encodePrevEntries es0)
-        simp only [List.reverse_nil, encodePrevEntries_nil, List.append_nil,
-          ← encodePrevEntries_append] at hloop_inst
-        rw [hloop_inst, hstep_congr, hiter_eq]
-        simp only [pure_bind]
-        have hrev_cap : rev1.length ≤ revCap := by
-          simp only [List.length_nil, Nat.zero_add] at hrev_len
-          omega
-        let ρRev : Env (spqrCatchAccT ℓ ::
-            .prod .nat .nat ::
-            .prod (.prod U32 (B 32)) (.prod (.list spqrPrevEntryT) (.prod U32 U32)) :: Γ) :=
-          Env.cons (t := spqrCatchAccT ℓ) (0, (rev1, (next1, ctr1))) ρIter
-        have hrev_eval :
-            (spqrListRevExpr (O := e2eOps ℓ P C K decT encT) revCap
-              (.pair (e2ePureOp (.u32Lit 0#32) .unit) (e2ePureOp (.bv256Lit 0#256) .unit))
-              (.fst (.snd (Expr.var Var.zero)))).eval ρRev = rev1.reverse := by
-          rw [eval_spqrListRevExpr (O := e2eOps ℓ P C K decT encT) revCap _ _ ρRev
-            (by dsimp only [ρRev]; simp only [Expr.eval, Env.get]; exact hrev_cap)]
-          rfl
-        dsimp only [ρRev, ρIter, argsVal] at hrev_eval
-        have happ_len : (es0 ++ rev1.reverse).length ≤ outCap := by
-          rw [List.length_append, List.length_reverse]
-          omega
-        refine ⟨es0 ++ rev1.reverse, rfl, happ_len, ?_⟩
-        rw [hrev_eval, List.take_of_length_le happ_len]
-    · simp only [hlen32, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-      have hnk_err : ChainEpochDirection.nextKeyInternal (spqrHkdfWith C.F) nextVal ctrVal =
-          .error .nextKeyBadLen := by
-        unfold ChainEpochDirection.nextKeyInternal
-        simp [bne_iff_ne.mpr hlen32]
-      rw [ChainEpochDirection.keyAdvanceLoop, dite_eq_left hlt1]
-      dsimp only
-      rw [hnk_err]
-      trivial
-  · simp only [hpos, decide_false, Bool.false_eq_true, ↓reduceIte]
-    have hnlt1 : ¬ (ctrVal.toNat + 1 < atVal.toNat) := by omega
-    have hne_max : (ctrVal == 0xffffffff#32) = false := by
-      rw [beq_eq_false_iff_ne]
-      intro heq
-      rw [heq] at hctr_lt
-      have := atVal.isLt
-      simp only [BitVec.toNat_ofNat] at hctr_lt
-      omega
-    rw [ChainEpochDirection.keyAdvanceLoop, dite_eq_right hnlt1]
-    simp only [hne_max, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨es0, rfl, by omega, rfl⟩
 
 theorem eval_spqrKeyAdvanceComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -1402,9 +1101,95 @@ theorem eval_spqrKeyAdvanceComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primiti
         s1.prev = { data := encodePrevEntries entries1 } ∧
         entries1.length ≤ 4201 ∧
         (spqrKeyAdvanceComp I ctr0 next0 entries0 atIdx maxOoo).eval ρ =
-          pure (some (s1.ctr, (s1.next, entries1))) :=
-  eval_spqrKeyAdvanceFuelComp I 25000 2000 4201 ctr0 next0 entries0 atIdx maxOoo ρ params
-    hctr_lt hjump hooo_eq hooo_le (by omega)
+          pure (some (s1.ctr, (s1.next, entries1))) := by
+  generalize hCtr0 : ctr0.eval ρ = ctrVal at hctr_lt hjump ⊢
+  generalize hNext0 : next0.eval ρ = nextVal
+  generalize hEs0 : entries0.eval ρ = es0 at hent ⊢
+  generalize hAt : atIdx.eval ρ = atVal at hctr_lt hjump ⊢
+  simp only [spqrKeyAdvanceComp, spqrKeyAdvanceFuelComp, Comp.eval, Expr.eval, eval_e2ePureOp,
+    e2ePureOp_eval_u32ToNat, e2ePureOp_eval_bytesLen, e2ePureOp_eval_u32Lt,
+    e2ePureOp_eval_u32Sub, e2ePureOp_eval_u32Lit, Expr.v0, Expr.v1, Expr.v2, Env.get, hCtr0, hNext0,
+    hEs0, hAt, hooo_eq, pure_bind]
+  by_cases hpos : 0 < atVal.toNat - ctrVal.toNat - 1
+  · have hlt1 : ctrVal.toNat + 1 < atVal.toNat := by omega
+    have hat_sub1 : (atVal - 1#32).toNat = atVal.toNat - 1 := by
+      rw [BitVec.toNat_sub_of_le (show (1#32 : BitVec 32) ≤ atVal by
+        simp only [BitVec.le_def, BitVec.toNat_ofNat]
+        omega)]
+      rfl
+    simp only [hpos, decide_true, ↓reduceIte]
+    by_cases hlen32 : nextVal.length = 32
+    · have hovf_iff := u32_add_ovf_iff (atVal - 1#32) params.maxOooKeysOrDefault
+      rw [hat_sub1] at hovf_iff
+      by_cases hovf : (atVal.toNat - 1) + params.maxOooKeysOrDefault.toNat ≥ 2 ^ 32
+      · simp only [hlen32, hovf_iff.mpr hovf, decide_true, Bool.not_true, Bool.and_false,
+          Bool.false_eq_true, ↓reduceIte]
+        cases hloop : ChainEpochDirection.keyAdvanceLoop (spqrHkdfWith C.F)
+            { ctr := ctrVal, next := nextVal, prev := { data := encodePrevEntries es0 } }
+            atVal params with
+        | error _ => trivial
+        | ok sOut =>
+          exact absurd hloop (keyAdvanceLoop_err_of_last_ovf (spqrHkdfWith C.F) atVal params hovf
+            (atVal.toNat - ctrVal.toNat) _ (le_refl _) hlt1 sOut)
+      · have hovf_bv : ¬ (0xffffffff#32 - params.maxOooKeysOrDefault < atVal - 1#32) :=
+          fun h => hovf (hovf_iff.mp h)
+        simp only [hlen32, hovf_bv, decide_true, decide_false, Bool.not_false, Bool.and_self,
+          ↓reduceIte]
+        obtain ⟨rev1, next1, ctr1, hiter_eq, hrev_len, _, hloop_ok⟩ :=
+          iterM_keyAdvance_eq (ℓ := ℓ) (T := T) C.F atVal params (by omega)
+            25000 (atVal.toNat - ctrVal.toNat - 1) [] nextVal ctrVal
+            (by omega) (by omega) hctr_lt hlen32
+        have hstep_congr :
+            (fun acc : (spqrCatchAccT ℓ).denote =>
+              (spqrKeyAdvanceStep (Pt := Pt) (P := P) (C := C) (K := K)
+                (decT := decT) (encT := encT) I).eval
+                (Env.cons (t := spqrCatchAccT ℓ) acc
+                  (Env.cons (t := .prod .nat .nat)
+                    (atVal.toNat - ctrVal.toNat - 1, params.maxOooKeysOrDefault.toNat)
+                    (Env.cons (t := .prod (.prod U32 (B 32))
+                        (.prod (.list spqrPrevEntryT) (.prod U32 U32)))
+                      ((ctrVal, nextVal), (es0, (atVal, params.maxOooKeysOrDefault))) ρ)))) =
+            keyAdvanceStepFn (ℓ := ℓ) (T := T) C.F params.maxOooKeysOrDefault.toNat := by
+          funext acc
+          dsimp only [spqrKeyAdvanceStep, keyAdvanceStepFn]
+          by_cases ha : 0 < acc.1
+          · simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Env.get,
+              ha, decide_true, ↓reduceIte, eval_spqrChainNextKeyC,
+              spqrChainNextKeyEval_take32_lossless, pure_bind]
+            cases (spqrChainNextKeyRaw (ℓ := ℓ) C.F acc.2.2.1 acc.2.2.2).2 with
+            | none => rfl
+            | some _ => rfl
+          · simp [Comp.eval, Expr.eval, Expr.v0, Env.get, ha]
+        have hloop_inst := hloop_ok (encodePrevEntries es0)
+        simp only [List.reverse_nil, encodePrevEntries_nil, List.append_nil,
+          ← encodePrevEntries_append] at hloop_inst
+        rw [hloop_inst, hstep_congr, hiter_eq, pure_bind]
+        have hrev_cap : rev1.length ≤ 2000 := by
+          simp only [List.length_nil, Nat.zero_add] at hrev_len
+          omega
+        have happ_len : (es0 ++ rev1.reverse).length ≤ 4201 := by
+          rw [List.length_append, List.length_reverse]
+          omega
+        refine ⟨es0 ++ rev1.reverse, rfl, happ_len, ?_⟩
+        rw [eval_spqrListRevExpr (hlen := by simpa [Expr.eval, Env.get] using hrev_cap)]
+        simp only [Expr.eval, Env.get, List.take_of_length_le happ_len]
+    · simp only [hlen32, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      have hnk_err : ChainEpochDirection.nextKeyInternal (spqrHkdfWith C.F) nextVal ctrVal =
+          .error .nextKeyBadLen := by
+        unfold ChainEpochDirection.nextKeyInternal
+        simp [bne_iff_ne.mpr hlen32]
+      rw [ChainEpochDirection.keyAdvanceLoop, dite_eq_left hlt1]
+      dsimp only
+      rw [hnk_err]
+      trivial
+  · simp only [hpos, decide_false, Bool.false_eq_true, ↓reduceIte]
+    have hctr_max : ctrVal.toNat < 4294967295 := by
+      have := atVal.isLt
+      omega
+    have hnlt1 : ¬ (ctrVal.toNat + 1 < atVal.toNat) := by omega
+    rw [ChainEpochDirection.keyAdvanceLoop, dite_eq_right hnlt1]
+    simp only [u32_beq_max_false hctr_max, Bool.false_eq_true, ↓reduceIte]
+    exact ⟨es0, rfl, by omega, rfl⟩
 
 @[expose] def spqrDirKeyFwdComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -1505,218 +1290,6 @@ theorem comp_eval_caseOpt_some {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {ι : Type} {T
     (Comp.caseOpt e n s).eval ρ = s.eval (Env.cons v ρ) := by
   simp only [Comp.eval, he]
 
-private theorem eval_spqrDirKeyFwdComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (e2eSig ℓ) T) {Γ : List (Ty (e2eSig ℓ))}
-    (ctr0 : Expr (e2eOps ℓ P C K decT encT) Γ U32)
-    (next0 : Expr (e2eOps ℓ P C K decT encT) Γ (B 32))
-    (entriesInit : Expr (e2eOps ℓ P C K decT encT) Γ (.list spqrPrevEntryT))
-    (atIdx maxOoo : Expr (e2eOps ℓ P C K decT encT) Γ U32)
-    (trimSize : Expr (e2eOps ℓ P C K decT encT) Γ .nat)
-    (ρ : Env Γ) (params : ChainParamsPB)
-    (hent : (entriesInit.eval ρ).length ≤ 2201)
-    (hctr_lt : (ctr0.eval ρ).toNat < (atIdx.eval ρ).toNat)
-    (hjump : (atIdx.eval ρ).toNat - (ctr0.eval ρ).toNat ≤ 25000)
-    (hooo : maxOoo.eval ρ = params.maxOooKeysOrDefault)
-    (hooo_le : params.maxOooKeysOrDefault.toNat ≤ 2000)
-    (htrim : trimSize.eval ρ = params.trimSize) :
-    match (do
-      let s1 ← ChainEpochDirection.keyAdvanceLoop (spqrHkdfWith C.F)
-        { ctr := ctr0.eval ρ, next := next0.eval ρ,
-          prev := { data := encodePrevEntries (entriesInit.eval ρ) } }
-        (atIdx.eval ρ) params
-      let prevGc ← ChainResult.ofPanic (s1.prev.gc s1.ctr params)
-      let s2 : ChainEpochDirection := { s1 with prev := prevGc }
-      let (next2, ctr2, _, outKey) ←
-        ChainResult.ofPanic
-          (ChainEpochDirection.nextKeyInternal (spqrHkdfWith C.F) s2.next s2.ctr)
-      pure ({ s2 with next := next2, ctr := ctr2 }, outKey)) with
-    | .error _ =>
-      (spqrDirKeyFwdComp I ctr0 next0 entriesInit atIdx maxOoo trimSize).eval ρ = pure none
-    | .ok (d', out) =>
-      ∃ entriesOut : List (BitVec 32 × BitVec 256),
-        d'.prev = { data := encodePrevEntries entriesOut } ∧
-        d'.next.length ≤ 64 ∧
-        out.length = 32 ∧
-        (spqrDirKeyFwdComp I ctr0 next0 entriesInit atIdx maxOoo trimSize).eval ρ =
-          pure (some ((d'.ctr, (d'.next, (entriesOut, []))), bytesToKey32 out)) := by
-  generalize hCtr0 : ctr0.eval ρ = ctrVal at hctr_lt hjump ⊢
-  generalize hNext0 : next0.eval ρ = nextVal
-  generalize hEsInit : entriesInit.eval ρ = esInit at hent ⊢
-  generalize hAt : atIdx.eval ρ = idxVal at hctr_lt hjump ⊢
-  let argsT : Ty (e2eSig ℓ) :=
-    .prod (.prod U32 (B 32)) (.prod (.list spqrPrevEntryT) (.prod U32 (.prod U32 .nat)))
-  let argsVal : argsT.denote :=
-    ((ctrVal, nextVal), (esInit, (idxVal, (params.maxOooKeysOrDefault, params.trimSize))))
-  let ρArgs : Env (argsT :: Γ) := Env.cons argsVal ρ
-  have hargs_eval :
-      (Expr.pair (O := e2eOps ℓ P C K decT encT)
-        (.pair ctr0 next0)
-        (.pair entriesInit (.pair atIdx (.pair maxOoo trimSize)))).eval ρ = argsVal := by
-    dsimp only [argsVal]
-    simp only [Expr.eval, hCtr0, hNext0, hEsInit, hAt, hooo, htrim]
-  have hlhs0 :
-      (spqrDirKeyFwdComp I ctr0 next0 entriesInit atIdx maxOoo trimSize).eval ρ =
-      (Comp.bind (O := e2eOps ℓ P C K decT encT)
-        (spqrKeyAdvanceComp (Pt := Pt) (P := P) (C := C) (K := K)
-          (decT := decT) (encT := encT) I
-          (.fst (.fst .v0)) (.snd (.fst .v0)) (.fst (.snd .v0))
-          (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0)))))
-        (.caseOpt .v0
-          (.ret .none)
-          (.caseOpt
-            (spqrPrevGcExpr
-              (.snd (.snd .v0))
-              (.fst .v0)
-              (.fst (.snd (.snd (.snd .v2))))
-              (.snd (.snd (.snd (.snd .v2)))))
-            (.ret .none)
-            (.bind (spqrChainNextKeyC I (.pair (.fst (.snd .v1)) (.fst .v1)))
-              (.caseOpt (.snd .v0)
-                (.ret .none)
-                (.ret (.some (.pair
-                  (.pair (.fst (.snd .v0))
-                    (.pair (.fst .v0)
-                      (.pair .v2 (e2ePureOp (.bytesLit 35 []) .unit))))
-                  (.snd (.snd .v0)))))))))).eval ρArgs := by
-    unfold spqrDirKeyFwdComp
-    rw [comp_eval_bind_ret, hargs_eval]
-  have hadv := eval_spqrKeyAdvanceComp (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) I
-    (.fst (.fst .v0))
-    (.snd (.fst .v0))
-    (.fst (.snd .v0))
-    (.fst (.snd (.snd .v0)))
-    (.fst (.snd (.snd (.snd .v0))))
-    ρArgs params
-    (by dsimp only [ρArgs, argsVal]; simp only [Expr.eval, Expr.v0, Env.get]; exact hent)
-    (by dsimp only [ρArgs, argsVal]; simp only [Expr.eval, Expr.v0, Env.get]; exact hctr_lt)
-    (by dsimp only [ρArgs, argsVal]; simp only [Expr.eval, Expr.v0, Env.get]; exact hjump)
-    (by dsimp only [ρArgs, argsVal]; simp [Expr.eval, Expr.v0, Env.get])
-    hooo_le
-  have hc_arg : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.fst .v0)).eval ρArgs =
-      ctrVal := rfl
-  have hn_arg : (Expr.snd (O := e2eOps ℓ P C K decT encT) (.fst .v0)).eval ρArgs =
-      nextVal := rfl
-  have he_arg : (Expr.fst (O := e2eOps ℓ P C K decT encT) (.snd .v0)).eval ρArgs =
-      esInit := rfl
-  have hi_arg :
-      (Expr.fst (O := e2eOps ℓ P C K decT encT) (.snd (.snd .v0))).eval ρArgs =
-        idxVal := rfl
-  rw [hc_arg, hn_arg, he_arg, hi_arg] at hadv
-  cases hloop : ChainEpochDirection.keyAdvanceLoop (spqrHkdfWith C.F)
-      { ctr := ctrVal, next := nextVal, prev := { data := encodePrevEntries esInit } }
-      idxVal params with
-  | error _ =>
-    rw [hloop] at hadv
-    dsimp only [Bind.bind, Except.bind]
-    rw [hlhs0, comp_eval_bind_pure _ _ _ _ hadv, comp_eval_caseOpt_none _ _ _ _ rfl, comp_eval_ret]
-    rfl
-  | ok s1 =>
-    rw [hloop] at hadv
-    obtain ⟨entries1, hs1_prev, hent1_le, hadv_eval⟩ := hadv
-    dsimp only [Bind.bind, Except.bind]
-    rw [hs1_prev]
-    let advT : Ty (e2eSig ℓ) := .prod U32 (.prod (B 32) (.list spqrPrevEntryT))
-    let ρAdv : Env (advT :: .opt advT :: argsT :: Γ) :=
-      Env.cons (s1.ctr, (s1.next, entries1))
-        (Env.cons (some (s1.ctr, (s1.next, entries1))) ρArgs)
-    have hlhs1 :
-        (spqrDirKeyFwdComp I ctr0 next0 entriesInit atIdx maxOoo trimSize).eval ρ =
-        (Comp.caseOpt (O := e2eOps ℓ P C K decT encT)
-          (spqrPrevGcExpr
-            (.snd (.snd .v0))
-            (.fst .v0)
-            (.fst (.snd (.snd (.snd .v2))))
-            (.snd (.snd (.snd (.snd .v2)))))
-          (.ret .none)
-          (.bind (spqrChainNextKeyC I (.pair (.fst (.snd .v1)) (.fst .v1)))
-            (.caseOpt (.snd .v0)
-              (.ret .none)
-              (.ret (.some (.pair
-                (.pair (.fst (.snd .v0))
-                  (.pair (.fst .v0)
-                    (.pair .v2 (e2ePureOp (.bytesLit 35 []) .unit))))
-                (.snd (.snd .v0)))))))).eval ρAdv := by
-      rw [hlhs0, comp_eval_bind_pure _ _ _ _ hadv_eval, comp_eval_caseOpt_some _ _ _ _ rfl]
-    have hgc := eval_spqrPrevGcExpr (Pt := Pt) (P := P) (C := C) (K := K)
-      (decT := decT) (encT := encT)
-      (.snd (.snd .v0))
-      (.fst .v0)
-      (.fst (.snd (.snd (.snd .v2))))
-      (.snd (.snd (.snd (.snd .v2))))
-      ρAdv params
-      (by dsimp only [ρAdv]; simp only [Expr.eval, Expr.v0, Env.get]; exact hent1_le)
-      (by dsimp only [ρAdv, ρArgs, argsVal]; simp [Expr.eval, Expr.v2, Env.get])
-      (by dsimp only [ρAdv, ρArgs, argsVal]; simp [Expr.eval, Expr.v2, Env.get])
-    have hgc_e :
-        (Expr.snd (O := e2eOps ℓ P C K decT encT) (.snd .v0)).eval ρAdv =
-          entries1 := rfl
-    have hgc_c :
-        (Expr.fst (O := e2eOps ℓ P C K decT encT) .v0).eval ρAdv = s1.ctr := rfl
-    rw [hgc_e, hgc_c] at hgc
-    cases hgc_res : ({ data := encodePrevEntries entries1 } : KeyHistory).gc s1.ctr params with
-    | error _ =>
-      rw [hgc_res] at hgc
-      dsimp only [ChainResult.ofPanic, Bind.bind, Except.bind]
-      rw [hlhs1, comp_eval_caseOpt_none _ _ _ _ hgc, comp_eval_ret]
-      rfl
-    | ok prevGc =>
-      rw [hgc_res] at hgc
-      obtain ⟨entriesGc, hgc_eq, _, hgc_eval⟩ := hgc
-      dsimp only [ChainResult.ofPanic, Bind.bind, Except.bind]
-      let ρGc : Env (.list spqrPrevEntryT :: advT :: .opt advT :: argsT :: Γ) :=
-        Env.cons (t := .list spqrPrevEntryT) entriesGc ρAdv
-      have hlhs2 :
-          (spqrDirKeyFwdComp I ctr0 next0 entriesInit atIdx maxOoo trimSize).eval ρ =
-          (Comp.bind (O := e2eOps ℓ P C K decT encT)
-            (spqrChainNextKeyC I (.pair (.fst (.snd .v1)) (.fst .v1)))
-            (.caseOpt (.snd .v0)
-              (.ret .none)
-              (.ret (.some (.pair
-                (.pair (.fst (.snd .v0))
-                  (.pair (.fst .v0)
-                    (.pair .v2 (e2ePureOp (.bytesLit 35 []) .unit))))
-                (.snd (.snd .v0))))))).eval ρGc := by
-        rw [hlhs1, comp_eval_caseOpt_some _ _ _ _ hgc_eval]
-      cases hnk : ChainEpochDirection.nextKeyInternal (spqrHkdfWith C.F) s1.next s1.ctr with
-      | error _ =>
-        dsimp only
-        rw [hlhs2, comp_eval_bind, eval_spqrChainNextKeyC]
-        have hnk_arg :
-            (Expr.pair (O := e2eOps ℓ P C K decT encT) (.fst (.snd .v1)) (.fst .v1)).eval
-              ρGc = (s1.next, s1.ctr) := rfl
-        rw [hnk_arg, spqrChainNextKeyEval_take32_lossless]
-        dsimp only [spqrChainNextKeyRaw]
-        rw [hnk, pure_bind, comp_eval_caseOpt]
-        rfl
-      | ok nkOut =>
-        rcases nkOut with ⟨next2, ctr2, kIdx, outKey⟩
-        have hctr2_eq : kIdx = ctr2 ∧ next2.length ≤ 64 ∧ outKey.length = 32 := by
-          unfold ChainEpochDirection.nextKeyInternal at hnk
-          split_ifs at hnk with hb1 hb2
-          injection hnk with hnk'
-          rcases Prod.mk.inj hnk' with ⟨rfl, h2⟩
-          rcases Prod.mk.inj h2 with ⟨rfl, h3⟩
-          rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
-          have h64 : (spqrHkdfWith C.F (List.replicate 32 0#8) s1.next
-              (toBEBytes 4 (s1.ctr + 1#32) ++
-                CryptoVerification.LibsignalSpqrV1.chainNextInfo) 64).length = 64 := by
-            simp [spqrHkdfWith]
-          exact ⟨rfl, Nat.le_trans (List.length_take_le 32 _) (by decide),
-            by rw [List.length_take, List.length_drop, h64]; decide⟩
-        obtain ⟨rfl, hnext2_64, hout32⟩ := hctr2_eq
-        dsimp only [Pure.pure, Except.pure]
-        refine ⟨entriesGc, hgc_eq, hnext2_64, hout32, ?_⟩
-        rw [hlhs2, comp_eval_bind, eval_spqrChainNextKeyC]
-        have hnk_arg :
-            (Expr.pair (O := e2eOps ℓ P C K decT encT) (.fst (.snd .v1)) (.fst .v1)).eval
-              ρGc = (s1.next, s1.ctr) := rfl
-        rw [hnk_arg, spqrChainNextKeyEval_take32_lossless]
-        dsimp only [spqrChainNextKeyRaw]
-        rw [hnk, pure_bind, comp_eval_caseOpt]
-        rfl
-
 /-- Simulates `ChainEpochDirection.key` on `(recvDir, atIdx, params)`. -/
 @[expose] def spqrDirKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -1767,24 +1340,6 @@ private theorem eval_spqrDirKeyFwdComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.
               (.fst (.snd (.snd (.snd .v0))))
               (.snd (.snd (.snd (.snd .v0)))))))))
 
-private theorem spqrDirToV_of_prev_mod36 {ℓ : ℕ} (d : ChainEpochDirection)
-    (hnext64 : d.next.length ≤ 64)
-    (hprev_le : d.prev.data.length ≤ 79236)
-    (hprev_mod : d.prev.data.length % 36 = 0) :
-    ∃ es : List (BitVec 32 × BitVec 256),
-      es.length ≤ 2201 ∧
-      d.prev = { data := encodePrevEntries es } ∧
-      spqrDirToV (ℓ := ℓ) d.intoPb = (d.ctr, (d.next, (es, []))) := by
-  obtain ⟨es, hsplit, hent_div, henc_es⟩ :=
-    splitSpqrPrev_of_mod36 (fuel := 2201) (bs := d.prev.data) (by omega) hprev_mod
-  have hes_le : es.length ≤ 2201 := by
-    rw [hent_div]; omega
-  have hd_prev : d.prev = { data := encodePrevEntries es } := by
-    rcases hp : d.prev with ⟨pdata⟩
-    have hp_eq : encodePrevEntries es = pdata := by simpa [hp] using henc_es
-    rw [hp_eq]
-  exact ⟨es, hes_le, hd_prev, spqrDirToV_eq d.intoPb hnext64 hsplit⟩
-
 theorem eval_spqrDirKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
     {ι : Type} {T : OracleSpec ι} (I : Iface (e2eSig ℓ) T) {Γ : List (Ty (e2eSig ℓ))}
@@ -1810,192 +1365,63 @@ theorem eval_spqrDirKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
         out.length = 32 ∧
         (spqrDirKeyComp I recvDir atIdx maxJump maxOoo trimSize).eval ρ =
           pure (some ((d'.ctr, (d'.next, (entriesOut, []))), bytesToKey32 out)) := by
-  obtain ⟨es, hes_le, hd_prev, hd_val⟩ :=
-    spqrDirToV_of_prev_mod36 (ℓ := ℓ) d hnext64 hprev_le hprev_mod
+  obtain ⟨es, hsplit, hent_div, henc_es⟩ :=
+    splitSpqrPrev_of_mod36 (fuel := 2201) (bs := d.prev.data) (by omega) hprev_mod
+  have hes_le : es.length ≤ 2201 := by omega
+  have hd_prev : d.prev = { data := encodePrevEntries es } := by
+    rcases hp : d.prev with ⟨pdata⟩
+    rw [show encodePrevEntries es = pdata by simpa [hp] using henc_es]
+  have hd_val : spqrDirToV (ℓ := ℓ) d.intoPb = (d.ctr, (d.next, (es, []))) :=
+    spqrDirToV_eq d.intoPb hnext64 hsplit
   generalize hAt : atIdx.eval ρ = idxVal
-  let argsT : Ty (e2eSig ℓ) := .prod spqrDirT (.prod U32 (.prod U32 (.prod U32 .nat)))
-  let argsVal : argsT.denote :=
+  set lhs := (spqrDirKeyComp I recvDir atIdx maxJump maxOoo trimSize).eval ρ with hlhs
+  unfold spqrDirKeyComp at hlhs
+  rw [comp_eval_bind_ret] at hlhs
+  let argsVal : (spqrDirT.prod (U32.prod (U32.prod (U32.prod .nat)))).denote :=
     ((d.ctr, (d.next, (es, ([] : Bytes)))),
      (idxVal, (params.maxJumpOrDefault, (params.maxOooKeysOrDefault, params.trimSize))))
-  let ρArgs : Env (argsT :: Γ) := Env.cons (t := argsT) argsVal ρ
-  have hargs_eval :
-      (Expr.pair (O := e2eOps ℓ P C K decT encT) recvDir
-        (.pair atIdx (.pair maxJump (.pair maxOoo trimSize)))).eval ρ = argsVal := by
-    dsimp only [argsVal]
+  conv_rhs at hlhs =>
+    arg 2
+    arg 1
     simp only [Expr.eval, hd, hd_val, hAt, hmj, hooo, htrim]
-  have hlhs0 :
-      (spqrDirKeyComp I recvDir atIdx maxJump maxOoo trimSize).eval ρ =
-      (Comp.ite (O := e2eOps ℓ P C K decT encT)
-        (e2ePureOp .u32Lt (.pair (.fst (.snd .v0)) (.fst (.fst .v0))))
-        (.caseOpt
-          (spqrPrevGetExpr
-            (.fst (.snd (.snd (.fst .v0))))
-            (.snd (.snd (.snd (.fst .v0))))
-            (.fst (.snd .v0))
-            (.fst (.fst .v0))
-            (.fst (.snd (.snd (.snd .v0)))))
-          (.ret .none)
-          (.ret (.some (.pair
-            (.pair (.fst (.fst .v1))
-              (.pair (.fst (.snd (.fst .v1)))
-                (.pair (.fst .v0) (e2ePureOp (.bytesLit 35 []) .unit))))
-            (.snd .v0)))))
-        (.ite (e2ePureOp .u32Eq (.pair (.fst (.snd .v0)) (.fst (.fst .v0))))
-          (.ret .none)
-          (.ite (e2ePureOp .u32Lt
-              (.pair (.fst (.snd (.snd .v0)))
-                (e2ePureOp .u32Sub (.pair (.fst (.snd .v0)) (.fst (.fst .v0))))))
-            (.ret .none)
-            (.ite (e2ePureOp .u32Lt
-                (.pair
-                  (e2ePureOp .u32Sub
-                    (.pair (e2ePureOp (.u32Lit 0xffffffff#32) .unit)
-                      (.fst (.snd (.snd (.snd .v0))))))
-                  (.fst (.fst .v0))))
-              (.ret .none)
-              (spqrDirKeyFwdComp (Pt := Pt) (P := P) (C := C) (K := K)
-                (decT := decT) (encT := encT) I
-                (.fst (.fst .v0))
-                (.fst (.snd (.fst .v0)))
-                (.ite (e2ePureOp .u32Lt
-                    (.pair
-                      (e2ePureOp .u32Add
-                        (.pair (.fst (.fst .v0)) (.fst (.snd (.snd (.snd .v0))))))
-                      (.fst (.snd .v0))))
-                  .nil
-                  (.fst (.snd (.snd (.fst .v0)))))
-                (.fst (.snd .v0))
-                (.fst (.snd (.snd (.snd .v0))))
-                (.snd (.snd (.snd (.snd .v0))))))))).eval ρArgs := by
-    unfold spqrDirKeyComp
-    rw [comp_eval_bind_ret, hargs_eval]
   unfold ChainEpochDirection.key
   by_cases hlt : idxVal < d.ctr
   · rw [ite_eq_left hlt, hd_prev]
-    have hc1 :
-        (e2ePureOp (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-          .u32Lt (.pair (.fst (.snd .v0)) (.fst (.fst .v0)))).eval ρArgs = true := by
-      dsimp only [ρArgs, argsVal]
-      simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get, hlt, decide_true]
+    rw [comp_eval_ite_true _ _ _ _ (by
+      simp [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Lt, Expr.v0, Env.get, hlt])] at hlhs
     have hget := eval_spqrPrevGetExpr (Pt := Pt) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT)
-      (.fst (.snd (.snd (.fst .v0))))
-      (.snd (.snd (.snd (.fst .v0))))
-      (.fst (.snd .v0))
-      (.fst (.fst .v0))
-      (.fst (.snd (.snd (.snd .v0))))
-      ρArgs params
-      (by dsimp only [ρArgs, argsVal]; simp only [Expr.eval, Expr.v0, Env.get]; exact hes_le)
-      (by dsimp only [ρArgs, argsVal]; simp [Expr.eval, Expr.v0, Env.get])
-      (by dsimp only [ρArgs, argsVal]; simp [Expr.eval, Expr.v0, Env.get])
-    have hg_e :
-        (Expr.fst (O := e2eOps ℓ P C K decT encT)
-          (.snd (.snd (.fst .v0)))).eval ρArgs = es := rfl
-    have hg_i :
-        (Expr.fst (O := e2eOps ℓ P C K decT encT) (.snd .v0)).eval ρArgs =
-          idxVal := rfl
-    have hg_c :
-        (Expr.fst (O := e2eOps ℓ P C K decT encT) (.fst .v0)).eval ρArgs =
-          d.ctr := rfl
-    rw [hg_e, hg_i, hg_c] at hget
+      (.fst (.snd (.snd (.fst .v0)))) (.snd (.snd (.snd (.fst .v0))))
+      (.fst (.snd .v0)) (.fst (.fst .v0)) (.fst (.snd (.snd (.snd .v0))))
+      (Env.cons (t := .prod spqrDirT (.prod U32 (.prod U32 (.prod U32 .nat)))) argsVal ρ) params
+      (by simpa [argsVal, Expr.eval, Expr.v0, Env.get] using hes_le) rfl rfl
+    dsimp only [argsVal, Expr.eval, Expr.v0] at hget
+    simp only [Env.get] at hget
+    dsimp only [Expr.v0] at hlhs
     cases hg : ({ data := encodePrevEntries es } : KeyHistory).get idxVal d.ctr params with
     | error _ =>
       rw [hg] at hget
-      dsimp only [Bind.bind, Except.bind]
-      rw [hlhs0, comp_eval_ite_true _ _ _ _ hc1, comp_eval_caseOpt_none _ _ _ _ hget, comp_eval_ret]
-      rfl
+      rw [comp_eval_caseOpt_none _ _ _ _ hget, comp_eval_ret] at hlhs
+      exact hlhs
     | ok gOut =>
       rcases gOut with ⟨prev', out⟩
       rw [hg] at hget
       obtain ⟨entries', hprev'_eq, _, hout32, hget_eval⟩ := hget
-      dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
-      refine ⟨entries', hprev'_eq, hnext64, hout32, ?_⟩
-      rw [hlhs0, comp_eval_ite_true _ _ _ _ hc1, comp_eval_caseOpt_some _ _ _ _ hget_eval,
-        comp_eval_ret]
-      rfl
+      rw [comp_eval_caseOpt_some _ _ _ _ hget_eval, comp_eval_ret] at hlhs
+      exact ⟨entries', hprev'_eq, hnext64, hout32, hlhs⟩
   · rw [ite_eq_right hlt]
-    have hc1 :
-        (e2ePureOp (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-          .u32Lt (.pair (.fst (.snd .v0)) (.fst (.fst .v0)))).eval ρArgs = false := by
-      dsimp only [ρArgs, argsVal]
-      simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get, hlt, decide_false]
-    have hlhs1 :
-        (spqrDirKeyComp I recvDir atIdx maxJump maxOoo trimSize).eval ρ =
-        (Comp.ite (O := e2eOps ℓ P C K decT encT)
-          (e2ePureOp .u32Eq (.pair (.fst (.snd .v0)) (.fst (.fst .v0))))
-          (.ret .none)
-          (.ite (e2ePureOp .u32Lt
-              (.pair (.fst (.snd (.snd .v0)))
-                (e2ePureOp .u32Sub (.pair (.fst (.snd .v0)) (.fst (.fst .v0))))))
-            (.ret .none)
-            (.ite (e2ePureOp .u32Lt
-                (.pair
-                  (e2ePureOp .u32Sub
-                    (.pair (e2ePureOp (.u32Lit 0xffffffff#32) .unit)
-                      (.fst (.snd (.snd (.snd .v0))))))
-                  (.fst (.fst .v0))))
-              (.ret .none)
-              (spqrDirKeyFwdComp (Pt := Pt) (P := P) (C := C) (K := K)
-                (decT := decT) (encT := encT) I
-                (.fst (.fst .v0))
-                (.fst (.snd (.fst .v0)))
-                (.ite (e2ePureOp .u32Lt
-                    (.pair
-                      (e2ePureOp .u32Add
-                        (.pair (.fst (.fst .v0)) (.fst (.snd (.snd (.snd .v0))))))
-                      (.fst (.snd .v0))))
-                  .nil
-                  (.fst (.snd (.snd (.fst .v0)))))
-                (.fst (.snd .v0))
-                (.fst (.snd (.snd (.snd .v0))))
-                (.snd (.snd (.snd (.snd .v0)))))))).eval ρArgs := by
-      rw [hlhs0, comp_eval_ite_false _ _ _ _ hc1]
+    rw [comp_eval_ite_false _ _ _ _ (by
+      simp [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Lt, Expr.v0, Env.get, hlt])] at hlhs
     by_cases heq : (idxVal == d.ctr) = true
     · rw [ite_eq_left heq]
-      dsimp only
-      have hc2 :
-          (e2ePureOp (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-            .u32Eq (.pair (.fst (.snd .v0)) (.fst (.fst .v0)))).eval ρArgs = true := by
-        dsimp only [ρArgs, argsVal]
-        simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get, heq]
-      rw [hlhs1, comp_eval_ite_true _ _ _ _ hc2, comp_eval_ret]
-      rfl
+      rw [comp_eval_ite_true _ _ _ _ (by
+        simp [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Eq, Expr.v0, Env.get, heq]),
+        comp_eval_ret] at hlhs
+      exact hlhs
     · rw [ite_eq_right heq]
-      have hc2 :
-          (e2ePureOp (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-            .u32Eq (.pair (.fst (.snd .v0)) (.fst (.fst .v0)))).eval ρArgs = false := by
-        dsimp only [ρArgs, argsVal]
-        simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get,
-          Bool.eq_false_iff.mpr heq]
-      have hlhs2 :
-          (spqrDirKeyComp I recvDir atIdx maxJump maxOoo trimSize).eval ρ =
-          (Comp.ite (O := e2eOps ℓ P C K decT encT)
-            (e2ePureOp .u32Lt
-              (.pair (.fst (.snd (.snd .v0)))
-                (e2ePureOp .u32Sub (.pair (.fst (.snd .v0)) (.fst (.fst .v0))))))
-            (.ret .none)
-            (.ite (e2ePureOp .u32Lt
-                (.pair
-                  (e2ePureOp .u32Sub
-                    (.pair (e2ePureOp (.u32Lit 0xffffffff#32) .unit)
-                      (.fst (.snd (.snd (.snd .v0))))))
-                  (.fst (.fst .v0))))
-              (.ret .none)
-              (spqrDirKeyFwdComp (Pt := Pt) (P := P) (C := C) (K := K)
-                (decT := decT) (encT := encT) I
-                (.fst (.fst .v0))
-                (.fst (.snd (.fst .v0)))
-                (.ite (e2ePureOp .u32Lt
-                    (.pair
-                      (e2ePureOp .u32Add
-                        (.pair (.fst (.fst .v0)) (.fst (.snd (.snd (.snd .v0))))))
-                      (.fst (.snd .v0))))
-                  .nil
-                  (.fst (.snd (.snd (.fst .v0)))))
-                (.fst (.snd .v0))
-                (.fst (.snd (.snd (.snd .v0))))
-                (.snd (.snd (.snd (.snd .v0))))))).eval ρArgs := by
-        rw [hlhs1, comp_eval_ite_false _ _ _ _ hc2]
+      rw [comp_eval_ite_false _ _ _ _ (by
+        simp [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Eq, Expr.v0, Env.get,
+          Bool.eq_false_iff.mpr heq])] at hlhs
       have hne_ctr : idxVal ≠ d.ctr := beq_eq_false_iff_ne.mp (Bool.eq_false_iff.mpr heq)
       have hctr_lt_idx : d.ctr.toNat < idxVal.toNat := by
         have hnot : ¬ (idxVal.toNat < d.ctr.toNat) := fun h => hlt (BitVec.lt_def.mpr h)
@@ -2003,53 +1429,15 @@ theorem eval_spqrDirKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
         omega
       by_cases hjump : idxVal - d.ctr > params.maxJumpOrDefault
       · rw [ite_eq_left hjump]
-        dsimp only
-        have hjump' : params.maxJumpOrDefault < idxVal - d.ctr := hjump
-        have hc3 :
-            (e2ePureOp (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-              .u32Lt (.pair (.fst (.snd (.snd .v0)))
-                (e2ePureOp .u32Sub (.pair (.fst (.snd .v0)) (.fst (.fst .v0)))))).eval ρArgs =
-              true := by
-          dsimp only [ρArgs, argsVal]
-          simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get, hjump',
-            decide_true]
-        rw [hlhs2, comp_eval_ite_true _ _ _ _ hc3, comp_eval_ret]
-        rfl
+        rw [comp_eval_ite_true _ _ _ _ (by
+          simp [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Lt, e2ePureOp_eval_u32Sub,
+            Expr.v0, Env.get, gt_iff_lt.mp hjump]), comp_eval_ret] at hlhs
+        exact hlhs
       · rw [ite_eq_right hjump]
         have hjump' : ¬ (params.maxJumpOrDefault < idxVal - d.ctr) := hjump
-        have hc3 :
-            (e2ePureOp (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-              .u32Lt (.pair (.fst (.snd (.snd .v0)))
-                (e2ePureOp .u32Sub (.pair (.fst (.snd .v0)) (.fst (.fst .v0)))))).eval ρArgs =
-              false := by
-          dsimp only [ρArgs, argsVal]
-          simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get, hjump',
-            decide_false]
-        have hlhs3 :
-            (spqrDirKeyComp I recvDir atIdx maxJump maxOoo trimSize).eval ρ =
-            (Comp.ite (O := e2eOps ℓ P C K decT encT)
-              (e2ePureOp .u32Lt
-                (.pair
-                  (e2ePureOp .u32Sub
-                    (.pair (e2ePureOp (.u32Lit 0xffffffff#32) .unit)
-                      (.fst (.snd (.snd (.snd .v0))))))
-                  (.fst (.fst .v0))))
-              (.ret .none)
-              (spqrDirKeyFwdComp (Pt := Pt) (P := P) (C := C) (K := K)
-                (decT := decT) (encT := encT) I
-                (.fst (.fst .v0))
-                (.fst (.snd (.fst .v0)))
-                (.ite (e2ePureOp .u32Lt
-                    (.pair
-                      (e2ePureOp .u32Add
-                        (.pair (.fst (.fst .v0)) (.fst (.snd (.snd (.snd .v0))))))
-                      (.fst (.snd .v0))))
-                  .nil
-                  (.fst (.snd (.snd (.fst .v0)))))
-                (.fst (.snd .v0))
-                (.fst (.snd (.snd (.snd .v0))))
-                (.snd (.snd (.snd (.snd .v0)))))).eval ρArgs := by
-          rw [hlhs2, comp_eval_ite_false _ _ _ _ hc3]
+        rw [comp_eval_ite_false _ _ _ _ (by
+          simp [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Lt, e2ePureOp_eval_u32Sub,
+            Expr.v0, Env.get, hjump'])] at hlhs
         have hdiff_le : idxVal.toNat - d.ctr.toNat ≤ 25000 := by
           have hsub : (idxVal - d.ctr).toNat = idxVal.toNat - d.ctr.toNat :=
             BitVec.toNat_sub_of_le (by simp only [BitVec.le_def]; omega)
@@ -2058,33 +1446,16 @@ theorem eval_spqrDirKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
         have hovf_iff := u32_add_ovf_iff d.ctr params.maxOooKeysOrDefault
         by_cases hovf : d.ctr.toNat + params.maxOooKeysOrDefault.toNat ≥ 2 ^ 32
         · rw [ite_eq_left hovf]
-          dsimp only
-          have hovf_bv : 0xffffffff#32 - params.maxOooKeysOrDefault < d.ctr := hovf_iff.mpr hovf
-          have hc4 :
-              (e2ePureOp (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-                .u32Lt (.pair
-                  (e2ePureOp .u32Sub
-                    (.pair (e2ePureOp (.u32Lit 0xffffffff#32) .unit)
-                      (.fst (.snd (.snd (.snd .v0))))))
-                  (.fst (.fst .v0)))).eval ρArgs = true := by
-            dsimp only [ρArgs, argsVal]
-            simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get, hovf_bv,
-              decide_true]
-          rw [hlhs3, comp_eval_ite_true _ _ _ _ hc4, comp_eval_ret]
-          rfl
+          rw [comp_eval_ite_true _ _ _ _ (by
+            simp [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Lt, e2ePureOp_eval_u32Sub,
+              e2ePureOp_eval_u32Lit, Expr.v0, Env.get, hovf_iff.mpr hovf]), comp_eval_ret] at hlhs
+          exact hlhs
         · rw [ite_eq_right hovf]
           have hovf_bv : ¬ (0xffffffff#32 - params.maxOooKeysOrDefault < d.ctr) :=
             fun h => hovf (hovf_iff.mp h)
-          have hc4 :
-              (e2ePureOp (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-                .u32Lt (.pair
-                  (e2ePureOp .u32Sub
-                    (.pair (e2ePureOp (.u32Lit 0xffffffff#32) .unit)
-                      (.fst (.snd (.snd (.snd .v0))))))
-                  (.fst (.fst .v0)))).eval ρArgs = false := by
-            dsimp only [ρArgs, argsVal]
-            simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get, hovf_bv,
-              decide_false]
+          rw [comp_eval_ite_false _ _ _ _ (by
+            simp [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Lt, e2ePureOp_eval_u32Sub,
+              e2ePureOp_eval_u32Lit, Expr.v0, Env.get, hovf_bv])] at hlhs
           let esInit := if idxVal > d.ctr + params.maxOooKeysOrDefault then [] else es
           have hself0_eq :
               (if idxVal > d.ctr + params.maxOooKeysOrDefault then
@@ -2100,73 +1471,93 @@ theorem eval_spqrDirKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
               subst hd_prev
               rfl
           rw [hself0_eq]
-          have hlhs_eq :
-              (spqrDirKeyComp I recvDir atIdx maxJump maxOoo trimSize).eval ρ =
-              (spqrDirKeyFwdComp (Pt := Pt) (P := P) (C := C) (K := K)
-                (decT := decT) (encT := encT) I
-                (.fst (.fst .v0))
-                (.fst (.snd (.fst .v0)))
-                (.ite (e2ePureOp .u32Lt
-                    (.pair
-                      (e2ePureOp .u32Add
-                        (.pair (.fst (.fst .v0)) (.fst (.snd (.snd (.snd .v0))))))
-                      (.fst (.snd .v0))))
-                  .nil
-                  (.fst (.snd (.snd (.fst .v0)))))
-                (.fst (.snd .v0))
-                (.fst (.snd (.snd (.snd .v0))))
-                (.snd (.snd (.snd (.snd .v0))))).eval ρArgs := by
-            rw [hlhs3, comp_eval_ite_false _ _ _ _ hc4]
-          have hfwd := eval_spqrDirKeyFwdComp (Pt := Pt) (P := P) (C := C) (K := K)
+          dsimp +zetaHave only
+          unfold spqrDirKeyFwdComp at hlhs
+          rw [comp_eval_bind_ret] at hlhs
+          let fwdVal : ((U32.prod (B 32)).prod
+              ((Ty.list spqrPrevEntryT).prod (U32.prod (U32.prod .nat)))).denote :=
+            ((d.ctr, d.next),
+             (esInit, (idxVal, (params.maxOooKeysOrDefault, params.trimSize))))
+          conv_rhs at hlhs =>
+            arg 2
+            arg 1
+            simp only [esInit, gt_iff_lt, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Lt,
+              e2ePureOp_eval_u32Add, Expr.v0, Env.get, decide_eq_true_eq]
+          have hesInit_le : esInit.length ≤ 2201 := by
+            dsimp only [esInit]
+            split_ifs
+            · exact Nat.zero_le _
+            · exact hes_le
+          let ρFwd := Env.cons (t := .prod (.prod U32 (B 32))
+              (.prod (.list spqrPrevEntryT) (.prod U32 (.prod U32 .nat)))) fwdVal
+            (Env.cons (t := .prod spqrDirT (.prod U32 (.prod U32 (.prod U32 .nat)))) argsVal ρ)
+          have hadv := eval_spqrKeyAdvanceComp (Pt := Pt) (P := P) (C := C) (K := K)
             (decT := decT) (encT := encT) I
-            (.fst (.fst .v0))
-            (.fst (.snd (.fst .v0)))
-            (.ite (e2ePureOp .u32Lt
-                (.pair
-                  (e2ePureOp .u32Add
-                    (.pair (.fst (.fst .v0)) (.fst (.snd (.snd (.snd .v0))))))
-                  (.fst (.snd .v0))))
-              .nil
-              (.fst (.snd (.snd (.fst .v0)))))
-            (.fst (.snd .v0))
-            (.fst (.snd (.snd (.snd .v0))))
-            (.snd (.snd (.snd (.snd .v0))))
-            ρArgs params
-            (by
-              dsimp only [ρArgs, argsVal]
-              simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get]
-              by_cases hc : d.ctr + params.maxOooKeysOrDefault < idxVal <;> simp [hc, hes_le])
-            (by dsimp only [ρArgs, argsVal]; simp only [Expr.eval, Expr.v0, Env.get]; exact hctr_lt_idx)
-            (by dsimp only [ρArgs, argsVal]; simp only [Expr.eval, Expr.v0, Env.get]; exact hdiff_le)
-            (by dsimp only [ρArgs, argsVal]; simp [Expr.eval, Expr.v0, Env.get])
-            hooo_le
-            (by dsimp only [ρArgs, argsVal]; simp [Expr.eval, Expr.v0, Env.get])
-          have hadv_esInit :
-              (if decide (d.ctr + params.maxOooKeysOrDefault < idxVal) = true then [] else es) =
-                esInit := by
-            dsimp only [esInit, gt_iff_lt]
-            by_cases hc : d.ctr + params.maxOooKeysOrDefault < idxVal <;> simp [hc]
-          have hexpr_esInit :
-              (Expr.ite (O := e2eOps ℓ P C K decT encT) (e2ePureOp .u32Lt
-                  (.pair
-                    (e2ePureOp .u32Add
-                      (.pair (.fst (.fst .v0)) (.fst (.snd (.snd (.snd .v0))))))
-                    (.fst (.snd .v0))))
-                .nil
-                (.fst (.snd (.snd (.fst .v0))))).eval ρArgs = esInit := by
-            dsimp only [ρArgs, argsVal]
-            simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get, hadv_esInit]
-          have hctr_arg :
-              (Expr.fst (O := e2eOps ℓ P C K decT encT) (.fst .v0)).eval ρArgs =
-                d.ctr := rfl
-          have hnext_arg :
-              (Expr.fst (O := e2eOps ℓ P C K decT encT)
-                (.snd (.fst .v0))).eval ρArgs = d.next := rfl
-          have hat_arg :
-              (Expr.fst (O := e2eOps ℓ P C K decT encT) (.snd .v0)).eval ρArgs =
-                idxVal := rfl
-          rw [hctr_arg, hnext_arg, hexpr_esInit, hat_arg, ← hlhs_eq] at hfwd
-          exact hfwd
+            (.fst (.fst .v0)) (.snd (.fst .v0)) (.fst (.snd .v0))
+            (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0))))
+            ρFwd params
+            (by simpa [ρFwd, fwdVal, Expr.eval, Expr.v0, Env.get] using hesInit_le)
+            (by simpa [ρFwd, fwdVal, Expr.eval, Expr.v0, Env.get] using hctr_lt_idx)
+            (by simpa [ρFwd, fwdVal, Expr.eval, Expr.v0, Env.get] using hdiff_le)
+            rfl hooo_le
+          dsimp only [ρFwd, fwdVal, argsVal, esInit, gt_iff_lt, Expr.eval, Expr.v0] at hadv
+          simp only [Env.get] at hadv
+          dsimp only [Expr.v0] at hlhs
+          cases hloop : ChainEpochDirection.keyAdvanceLoop (spqrHkdfWith C.F)
+              { ctr := d.ctr
+                next := d.next
+                prev := { data := encodePrevEntries esInit } }
+              idxVal params with
+          | error _ =>
+            rw [hloop] at hadv
+            dsimp only [Bind.bind, Except.bind]
+            rw [comp_eval_bind_pure _ _ _ _ hadv, comp_eval_caseOpt_none _ _ _ _ rfl,
+              comp_eval_ret] at hlhs
+            exact hlhs
+          | ok s1 =>
+            rw [hloop] at hadv
+            obtain ⟨entries1, hs1_prev, hent1_le, hadv_eval⟩ := hadv
+            dsimp only [Bind.bind, Except.bind]
+            rw [hs1_prev]
+            rw [comp_eval_bind_pure _ _ _ _ hadv_eval, comp_eval_caseOpt_some _ _ _ _ rfl] at hlhs
+            let ρAdv := Env.cons (t := .prod U32 (.prod (B 32) (.list spqrPrevEntryT)))
+              (s1.ctr, (s1.next, entries1))
+              (Env.cons (t := .opt (.prod U32 (.prod (B 32) (.list spqrPrevEntryT))))
+                (some (s1.ctr, (s1.next, entries1))) ρFwd)
+            have hgc := eval_spqrPrevGcExpr (Pt := Pt) (P := P) (C := C) (K := K)
+              (decT := decT) (encT := encT)
+              (.snd (.snd .v0)) (.fst .v0)
+              (.fst (.snd (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2))))
+              ρAdv params
+              (by simpa [ρAdv, Expr.eval, Expr.v0, Env.get] using hent1_le) rfl rfl
+            dsimp only [ρAdv, ρFwd, fwdVal, argsVal, esInit, gt_iff_lt, Expr.eval, Expr.v0] at hgc
+            simp only [Env.get] at hgc
+            cases hgc_res : ({ data := encodePrevEntries entries1 } : KeyHistory).gc s1.ctr params with
+            | error _ =>
+              rw [hgc_res] at hgc
+              dsimp only [ChainResult.ofPanic, Bind.bind, Except.bind]
+              rw [comp_eval_caseOpt_none _ _ _ _ hgc, comp_eval_ret] at hlhs
+              exact hlhs
+            | ok prevGc =>
+              rw [hgc_res] at hgc
+              obtain ⟨entriesGc, hgc_eq, _, hgc_eval⟩ := hgc
+              dsimp only [ChainResult.ofPanic, Bind.bind, Except.bind]
+              rw [comp_eval_caseOpt_some _ _ _ _ hgc_eval, comp_eval_bind,
+                eval_spqrChainNextKeyC] at hlhs
+              dsimp only [Expr.eval, Expr.v1] at hlhs
+              simp only [Env.get] at hlhs
+              rw [spqrChainNextKeyEval_take32_lossless] at hlhs
+              dsimp only [spqrChainNextKeyRaw] at hlhs
+              cases hnk : ChainEpochDirection.nextKeyInternal (spqrHkdfWith C.F) s1.next s1.ctr with
+              | error _ =>
+                rw [hnk, pure_bind, comp_eval_caseOpt] at hlhs
+                exact hlhs
+              | ok nkOut =>
+                rcases nkOut with ⟨next2, ctr2, kIdx, outKey⟩
+                obtain ⟨_, rfl, hnext2_32, hout32⟩ := nextKeyInternal_spqrHkdf_props C.F hnk
+                rw [hnk, pure_bind, comp_eval_caseOpt] at hlhs
+                exact ⟨entriesGc, hgc_eq, Nat.le_trans (le_of_eq hnext2_32) (by decide),
+                  hout32, hlhs⟩
 
 /-- Simulates `Chain.recvKey` on `(ch, epoch, index)`. -/
 @[expose] def spqrChainRecvKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
@@ -2244,113 +1635,65 @@ theorem recvKey_out_empty_or_32 (F : ShaCompress) (ch ch' : Chain) (ep : BitVec 
   · simp only [hz, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
     exact Or.inl h.2.symm
   · simp only [hz, Bool.false_eq_true, ↓reduceIte] at h
-    cases hep : ch.epochIdx ep with
-    | error _ => rw [hep] at h; cases h
-    | ok ei =>
-      rw [hep] at h
-      dsimp only [ChainResult.ofError, Bind.bind, Except.bind] at h
-      cases hlk : ch.links[ei]? with
-      | none => rw [hlk] at h; cases h
-      | some lk =>
-        rw [hlk] at h
-        dsimp only at h
-        cases hk : lk.recv.key (spqrHkdfWith F) idx ch.params with
-        | error _ => rw [hk] at h; cases h
-        | ok dout =>
-          rcases dout with ⟨recv', out'⟩
-          rw [hk] at h
-          injection h with h'
-          rcases Prod.mk.inj h' with ⟨_, rfl⟩
-          right
-          unfold ChainEpochDirection.key at hk
-          by_cases hlt : idx < lk.recv.ctr
-          · rw [ite_eq_left hlt] at hk
-            cases hget : lk.recv.prev.get idx lk.recv.ctr ch.params with
-            | error _ => rw [hget] at hk; cases hk
-            | ok po =>
-              rcases po with ⟨prev', out0⟩
-              rw [hget] at hk
-              injection hk with hk'
-              rcases Prod.mk.inj hk' with ⟨_, rfl⟩
-              unfold KeyHistory.get at hget
-              by_cases hal : (lk.recv.prev.data.length % KeyHistory.KEY_SIZE != 0) = true
-              · rw [ite_eq_left hal] at hget; cases hget
-              · rw [ite_eq_right hal] at hget
-                have hmod : lk.recv.prev.data.length % 36 = 0 := by
-                  simp only [KeyHistory.KEY_SIZE, bne_iff_ne, Decidable.not_not] at hal
-                  exact hal
-                dsimp only at hget
-                split_ifs at hget
-                suffices ∀ (rem k : ℕ), lk.recv.prev.data.length - 36 * k ≤ rem →
-                    KeyHistory.getLoop lk.recv.prev idx (toBEBytes 4 idx) ch.params (36 * k) =
-                      .ok (prev', out0) → out0.length = 32 from
-                  this lk.recv.prev.data.length 0 (by omega) (by simpa using hget)
-                intro rem
-                induction rem with
-                | zero =>
-                  intro k hrem hg
-                  have hn : ¬ (36 * k < lk.recv.prev.data.length) := by omega
-                  rw [KeyHistory.getLoop, dite_eq_right hn] at hg
-                  cases hg
-                | succ rem ih =>
-                  intro k hrem hg
-                  by_cases hk36 : 36 * k < lk.recv.prev.data.length
-                  · rw [KeyHistory.getLoop, dite_eq_left hk36] at hg
-                    by_cases hm : ((lk.recv.prev.data.drop (36 * k)).take 4 == toBEBytes 4 idx) = true
-                    · rw [ite_eq_left hm] at hg
-                      injection hg with hg'
-                      rcases Prod.mk.inj hg' with ⟨_, rfl⟩
-                      simp only [List.length_take, List.length_drop]
-                      omega
-                    · rw [ite_eq_right hm] at hg
-                      have hstep : 36 * k + KeyHistory.KEY_SIZE = 36 * (k + 1) := by
-                        simp only [KeyHistory.KEY_SIZE]; omega
-                      rw [hstep] at hg
-                      exact ih (k + 1) (by omega) hg
-                  · rw [KeyHistory.getLoop, dite_eq_right hk36] at hg
-                    cases hg
-          · rw [ite_eq_right hlt] at hk
-            dsimp only at hk
-            by_cases h1 : (idx == lk.recv.ctr) = true
-            · rw [ite_eq_left h1] at hk; cases hk
-            · rw [ite_eq_right h1] at hk
-              by_cases h2 : idx - lk.recv.ctr > ch.params.maxJumpOrDefault
-              · rw [ite_eq_left h2] at hk; cases hk
-              · rw [ite_eq_right h2] at hk
-                by_cases h3 : lk.recv.ctr.toNat + ch.params.maxOooKeysOrDefault.toNat ≥ 2 ^ 32
-                · rw [ite_eq_left h3] at hk; cases hk
-                · rw [ite_eq_right h3] at hk
-                  dsimp only [Bind.bind, Except.bind, ChainResult.ofPanic, Pure.pure,
-                    Except.pure] at hk
-                  cases hl : ChainEpochDirection.keyAdvanceLoop (spqrHkdfWith F) _ idx ch.params with
-                  | error _ => rw [hl] at hk; cases hk
-                  | ok s1 =>
-                    rw [hl] at hk
-                    dsimp only at hk
-                    cases hgc : s1.prev.gc s1.ctr ch.params with
-                    | error _ => rw [hgc] at hk; cases hk
-                    | ok pg =>
-                      rw [hgc] at hk
-                      dsimp only at hk
-                      cases hnk : ChainEpochDirection.nextKeyInternal (spqrHkdfWith F) s1.next s1.ctr with
-                      | error _ => rw [hnk] at hk; cases hk
-                      | ok nko =>
-                        rcases nko with ⟨n2, c2, c2', okOut⟩
-                        rw [hnk] at hk
-                        injection hk with hk'
-                        rcases Prod.mk.inj hk' with ⟨_, rfl⟩
-                        unfold ChainEpochDirection.nextKeyInternal at hnk
-                        split_ifs at hnk
-                        injection hnk with hnk'
-                        rcases Prod.mk.inj hnk' with ⟨_, h2'⟩
-                        rcases Prod.mk.inj h2' with ⟨_, h3'⟩
-                        rcases Prod.mk.inj h3' with ⟨_, rfl⟩
-                        have h64 : (spqrHkdfWith F (List.replicate 32 0#8) s1.next
-                            (toBEBytes 4 (s1.ctr + 1#32) ++
-                              CryptoVerification.LibsignalSpqrV1.chainNextInfo) 64).length = 64 := by
-                          simp [spqrHkdfWith]
-                        rw [List.length_take, List.length_drop, h64]
-                        decide
+    obtain ⟨ei, _, h⟩ := except_bind_eq_ok.mp h
+    cases hlk : ch.links[ei]? with
+    | none =>
+      rw [hlk] at h
+      cases h
+    | some lk =>
+      rw [hlk] at h
+      dsimp only at h
+      obtain ⟨⟨recv', out'⟩, hk, h⟩ := except_bind_eq_ok.mp h
+      injection h with h'
+      rcases Prod.mk.inj h' with ⟨_, rfl⟩
+      right
+      unfold ChainEpochDirection.key at hk
+      by_cases hlt : idx < lk.recv.ctr
+      · rw [ite_eq_left hlt] at hk
+        obtain ⟨⟨prev', out0⟩, hget, hk⟩ := except_bind_eq_ok.mp hk
+        injection hk with hk'
+        rcases Prod.mk.inj hk' with ⟨_, rfl⟩
+        unfold KeyHistory.get at hget
+        dsimp +zetaHave only at hget
+        split_ifs at hget with hal
+        have hmod : lk.recv.prev.data.length % 36 = 0 := by
+          simp only [KeyHistory.KEY_SIZE, bne_iff_ne, Decidable.not_not] at hal
+          exact hal
+        obtain ⟨es, _, _, hes_eq⟩ :=
+          splitSpqrPrev_of_mod36 (fuel := lk.recv.prev.data.length) (by omega) hmod
+        have hprev_eq : lk.recv.prev = { data := encodePrevEntries es } := by
+          rcases hp : lk.recv.prev with ⟨pdata⟩
+          rw [show encodePrevEntries es = pdata by simpa [hp] using hes_eq]
+        obtain ⟨hgloop, _⟩ := getLoop_encodePrevEntries es idx ch.params es.length 0 (Nat.sub_zero _)
+        simp only [Nat.mul_zero, List.drop_zero] at hgloop
+        rw [hprev_eq, hgloop] at hget
+        cases hfind : findPrevAt idx es 0 with
+        | none =>
+          rw [hfind] at hget
+          cases hget
+        | some p =>
+          rw [hfind] at hget
+          injection hget with hget'
+          rcases Prod.mk.inj hget' with ⟨_, rfl⟩
+          simp [keyToBytes32]
+      · rw [ite_eq_right hlt] at hk
+        dsimp +zetaHave only at hk
+        split_ifs at hk
+        all_goals
+          obtain ⟨s1, _, hk⟩ := except_bind_eq_ok.mp hk
+          obtain ⟨_, _, hk⟩ := except_bind_eq_ok.mp hk
+          obtain ⟨⟨_, _, _, okOut⟩, hnk, hk⟩ := except_bind_eq_ok.mp hk
+          injection hk with hk'
+          rcases Prod.mk.inj hk' with ⟨_, rfl⟩
+          cases hnk' : ChainEpochDirection.nextKeyInternal (spqrHkdfWith F) s1.next s1.ctr with
+          | error _ =>
+            rw [hnk'] at hnk
+            cases hnk
+          | ok res =>
+            rw [hnk'] at hnk
+            injection hnk with hres
+            subst hres
+            exact (nextKeyInternal_spqrHkdf_props F hnk').2.2.2
 
 private theorem recvDirOk_prev_mod36 (F : ShaCompress) {seed : Bytes} {R : Finset ℕ}
     {d : ChainEpochDirection} (h : RecvDirOk F seed R d) :
@@ -2358,9 +1701,7 @@ private theorem recvDirOk_prev_mod36 (F : ShaCompress) {seed : Bytes} {R : Finse
   obtain ⟨S, ⟨L, _, _, hdata⟩, _, _⟩ := h.hprev
   rw [hdata]
   suffices ∀ M : List ℕ,
-      ((M.map fun j => CryptoVerification.SpqrV1Sync.ChainSync.histEntry j
-        (CryptoVerification.SpqrV1Sync.ChainSync.keyAt F seed (j - 1))).flatten).length =
-      36 * M.length by
+      ((M.map fun j => histEntry j (keyAt F seed (j - 1))).flatten).length = 36 * M.length by
     rw [this L]
     omega
   intro M
@@ -2368,12 +1709,10 @@ private theorem recvDirOk_prev_mod36 (F : ShaCompress) {seed : Bytes} {R : Finse
   | nil => rfl
   | cons x xs ih =>
     rw [List.map_cons, List.flatten_cons, List.length_append, ih, List.length_cons]
-    have h64 : (CryptoVerification.SpqrV1Sync.ChainSync.stepGen F
-        (CryptoVerification.SpqrV1Sync.ChainSync.nextAt F seed (x - 1)) (x - 1)).length = 64 := by
-      simp [CryptoVerification.SpqrV1Sync.ChainSync.stepGen, spqrHkdfWith]
-    simp only [CryptoVerification.SpqrV1Sync.ChainSync.histEntry, length_toBEBytes4,
-      CryptoVerification.SpqrV1Sync.ChainSync.keyAt, List.length_append, List.length_take,
-      List.length_drop, h64]
+    have h64 : (stepGen F (nextAt F seed (x - 1)) (x - 1)).length = 64 := by
+      simp [stepGen, spqrHkdfWith]
+    have h4 : (toBEBytes 4 (BitVec.ofNat 32 x)).length = 4 := rfl
+    simp only [histEntry, keyAt, h4, List.length_append, List.length_take, List.length_drop, h64]
     omega
 
 theorem eval_spqrChainRecvKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
@@ -2394,51 +1733,35 @@ theorem eval_spqrChainRecvKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primi
           some (spqrChainToV (ℓ := ℓ) ch'.intoPb,
             if out.isEmpty then none else some (bytesToKey32 out))
         | .error _ => none) := by
-  let fLink : ChainEpoch → (spqrEpochLinkT (ℓ := ℓ)).denote := fun lk =>
-    (some (spqrDirToV (ℓ := ℓ) lk.send.intoPb),
-     some (spqrDirToV (ℓ := ℓ) lk.recv.intoPb))
-  have hlks_eq : (spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.1 = ch.links.map fLink := by
-    dsimp only [spqrChainToV, Chain.intoPb, fLink]
-    rw [List.take_of_length_le (by simpa using hlen4), List.map_map]
-    rfl
+  have hlks_eq := spqrChainToV_links_eq (ℓ := ℓ) ch hlen4
   have hlks_len : ((spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.1).length = ch.links.length := by
     rw [hlks_eq, List.length_map]
-  have hcur_eq : (spqrChainToV (ℓ := ℓ) ch.intoPb).2.1 = ch.currentEpoch := rfl
-  have hpar_eq : (spqrChainToV (ℓ := ℓ) ch.intoPb).2.2.2.2.2 =
-      some (spqrParamsToV ch.params) := rfl
   generalize hep : epExpr.eval ρ = ep
   generalize hidx : idxExpr.eval ρ = idx
-  let ρBase : Env (.prod spqrChainT (.prod U64 U32) :: Γ) :=
-    Env.cons (t := .prod spqrChainT (.prod U64 U32))
-      (spqrChainToV (ℓ := ℓ) ch.intoPb, (ep, idx)) ρ
-  have hbase_eval :
-      (Expr.pair (O := e2eOps ℓ P C K decT encT) chExpr (.pair epExpr idxExpr)).eval ρ =
-        (spqrChainToV (ℓ := ℓ) ch.intoPb, (ep, idx)) := by
-    simp only [Expr.eval, hch, hep, hidx]
+  let ρBase := Env.cons (t := .prod spqrChainT (.prod U64 U32))
+    (spqrChainToV (ℓ := ℓ) ch.intoPb, (ep, idx)) ρ
   unfold spqrChainRecvKeyComp Chain.recvKey
-  rw [comp_eval_bind_ret, hbase_eval]
-  have hcond :
-      (Expr.and (O := e2eOps ℓ P C K decT encT)
-        (e2ePureOp .u64Eq (.pair (.fst (.snd .v0)) (e2ePureOp (.u64Lit 0#64) .unit)))
-        (e2ePureOp .u32Eq (.pair (.snd (.snd .v0)) (e2ePureOp (.u32Lit 0#32) .unit)))).eval
-        ρBase = (ep == 0#64 && idx == 0#32) := by
-    dsimp only [ρBase]
-    simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Env.get]
+  rw [comp_eval_bind_ret]
+  conv_lhs =>
+    arg 2
+    arg 1
+    simp only [Expr.eval, hch, hep, hidx]
   by_cases hzero : (ep == 0#64 && idx == 0#32) = true
-  · rw [comp_eval_ite_true _ _ _ _ (hcond.trans hzero), comp_eval_ret]
-    simp [ρBase, Expr.eval, Expr.v0, Env.get, hzero]
+  · rw [comp_eval_ite_true _ _ _ _ (by
+      simpa [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u64Eq, e2ePureOp_eval_u64Lit,
+        e2ePureOp_eval_u32Eq, e2ePureOp_eval_u32Lit, Expr.v0, Env.get] using hzero),
+      comp_eval_ret]
+    simp [Expr.eval, Expr.v0, Env.get, hzero]
   · have hzero_f : (ep == 0#64 && idx == 0#32) = false := Bool.eq_false_iff.mpr hzero
-    rw [comp_eval_ite_false _ _ _ _ (hcond.trans hzero_f)]
+    rw [comp_eval_ite_false _ _ _ _ (by
+      simpa [Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u64Eq, e2ePureOp_eval_u64Lit,
+        e2ePureOp_eval_u32Eq, e2ePureOp_eval_u32Lit, Expr.v0, Env.get] using hzero_f)]
     simp only [hzero_f, Bool.false_eq_true, ↓reduceIte]
     have heidx :
         (spqrEpochIdxExpr (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-          (.fst (.snd (.fst .v0)))
-          (.len (.fst (.snd (.snd (.fst .v0)))))
-          (.fst (.snd .v0))).eval ρBase =
-          (ch.epochIdx ep).toOption := by
-      apply eval_spqrEpochIdxExpr
-      · exact hcur_eq
-      · simpa [ρBase, Expr.eval, Expr.v0, Env.get] using hlks_len
+          (.fst (.snd (.fst .v0))) (.len (.fst (.snd (.snd (.fst .v0)))))
+          (.fst (.snd .v0))).eval ρBase = (ch.epochIdx ep).toOption :=
+      eval_spqrEpochIdxExpr _ _ _ ρBase ch rfl (by simpa [ρBase, Expr.eval, Expr.v0, Env.get] using hlks_len)
     cases hepIdx : ch.epochIdx ep with
     | error _ =>
       rw [hepIdx] at heidx
@@ -2451,100 +1774,63 @@ theorem eval_spqrChainRecvKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primi
       obtain ⟨hlo, hhi, heq_idx⟩ := crcv_epochIdx_eq hok.hsend_le hok.hlen hepIdx
       obtain ⟨link, hlink_get, hlink_ok⟩ := hok.hrecvDir ep.toNat hlo hhi
       rw [← heq_idx] at hlink_get
-      let ρEp : Env (.nat :: .prod spqrChainT (.prod U64 U32) :: Γ) :=
-        Env.cons (t := .nat) epochIndex ρBase
       have hget_lk :
           (listGetExpr (O := e2eOps ℓ P C K decT encT) 4 .v0
-            (.fst (.snd (.snd (.fst .v1))))).eval ρEp =
-            some (fLink link) := by
-        rw [eval_listGetExpr (O := e2eOps ℓ P C K decT encT) 4 _ _ ρEp
-          (by dsimp only [ρEp, ρBase]; simp only [Expr.eval, Expr.v1, Env.get, hlks_len]; exact hlen4)]
-        dsimp only [ρEp, ρBase]
-        simp [Expr.eval, Expr.v0, Expr.v1, Env.get, hlks_eq, List.getElem?_map, hlink_get]
-      rw [comp_eval_caseOpt_some _ _ _ _ hget_lk, hlink_get]
+            (.fst (.snd (.snd (.fst .v1))))).eval
+              (Env.cons (t := .nat) epochIndex ρBase) =
+            some (some (spqrDirToV (ℓ := ℓ) link.send.intoPb),
+              some (spqrDirToV (ℓ := ℓ) link.recv.intoPb)) := by
+        rw [eval_listGetExpr (hlen := by simpa [ρBase, Expr.eval, Expr.v1, Env.get, hlks_len] using hlen4)]
+        simp [ρBase, Expr.eval, Expr.v0, Expr.v1, Env.get, hlks_eq, List.getElem?_map, hlink_get]
+      rw [comp_eval_caseOpt_some _ _ _ _ hget_lk, hlink_get,
+        comp_eval_caseOpt_some _ _ _ _ rfl, comp_eval_caseOpt_some _ _ _ _ rfl,
+        comp_eval_bind_ret]
       dsimp only
-      let ρLk : Env (spqrEpochLinkT :: .nat :: .prod spqrChainT (.prod U64 U32) :: Γ) :=
-        Env.cons (t := spqrEpochLinkT) (fLink link) ρEp
-      have hrecv_opt :
-          (Expr.snd (O := e2eOps ℓ P C K decT encT) .v0).eval ρLk =
-            some (spqrDirToV (ℓ := ℓ) link.recv.intoPb) := rfl
-      rw [comp_eval_caseOpt_some _ _ _ _ hrecv_opt]
-      let ρRd : Env (spqrDirT :: spqrEpochLinkT :: .nat :: .prod spqrChainT (.prod U64 U32) :: Γ) :=
-        Env.cons (t := spqrDirT) (spqrDirToV (ℓ := ℓ) link.recv.intoPb) ρLk
-      have hpar_opt :
-          (Expr.snd (O := e2eOps ℓ P C K decT encT)
-            (.snd (.snd (.snd (.snd (.fst .v3)))))).eval ρRd =
-            some (spqrParamsToV ch.params) := by
-        dsimp only [ρRd, ρLk, ρEp, ρBase]
-        simp only [Expr.eval, Expr.v3, Env.get, hpar_eq]
-      rw [comp_eval_caseOpt_some _ _ _ _ hpar_opt]
-      let ρPar : Env (spqrParamsT :: spqrDirT :: spqrEpochLinkT :: .nat ::
-          .prod spqrChainT (.prod U64 U32) :: Γ) :=
-        Env.cons (t := spqrParamsT) (spqrParamsToV ch.params) ρRd
       have hmj_eval :
           (if decide (0#32 < ch.params.maxJump) = true then ch.params.maxJump else 25000#32) =
-            ch.params.maxJumpOrDefault := by
-        unfold ChainParamsPB.maxJumpOrDefault CryptoVerification.LibsignalSpqrV1.DEFAULT_CHAIN_PARAMS
-        by_cases hc : 0#32 < ch.params.maxJump <;> simp [gt_iff_lt, hc]
+            ch.params.maxJumpOrDefault := u32_pos_ite_eq ch.params.maxJump 25000#32
       have hmo_eval :
           (if decide (0#32 < ch.params.maxOooKeys) = true then ch.params.maxOooKeys else 2000#32) =
-            ch.params.maxOooKeysOrDefault := by
-        unfold ChainParamsPB.maxOooKeysOrDefault CryptoVerification.LibsignalSpqrV1.DEFAULT_CHAIN_PARAMS
-        by_cases hc : 0#32 < ch.params.maxOooKeys <;> simp [gt_iff_lt, hc]
+            ch.params.maxOooKeysOrDefault := u32_pos_ite_eq ch.params.maxOooKeys 2000#32
       have htrim_eval : 11 * ch.params.maxOooKeysOrDefault.toNat / 10 + 1 = ch.params.trimSize := by
         simp [ChainParamsPB.trimSize, Nat.mul_comm]
       let pCfg : BitVec 32 × (BitVec 32 × ℕ) :=
         (ch.params.maxJumpOrDefault, (ch.params.maxOooKeysOrDefault, ch.params.trimSize))
-      have hcfg_eval :
-          (Expr.letE (O := e2eOps ℓ P C K decT encT)
-            (.ite (e2ePureOp .u32Lt
-                (.pair (e2ePureOp (.u32Lit 0#32) .unit) (.snd .v0)))
-              (.snd .v0)
-              (e2ePureOp (.u32Lit 2000#32) .unit))
-            (.pair
-              (.ite (e2ePureOp .u32Lt
-                  (.pair (e2ePureOp (.u32Lit 0#32) .unit) (.fst .v1)))
-                (.fst .v1)
-                (e2ePureOp (.u32Lit 25000#32) .unit))
-              (.pair .v0
-                (.add (.divK 10 (.mulK 11 (e2ePureOp .u32ToNat .v0))) (.nat 1))))).eval ρPar =
-            pCfg := by
-        dsimp only [ρPar, pCfg, spqrParamsToV]
-        simp only [Expr.eval, eval_e2ePureOp, E2EPureOp.eval, Expr.v0, Expr.v1, Env.get,
-          hmj_eval, hmo_eval, htrim_eval]
-      rw [comp_eval_bind_ret, hcfg_eval]
-      let ρDir : Env (.prod U32 (.prod U32 .nat) :: spqrParamsT :: spqrDirT ::
-          spqrEpochLinkT :: .nat :: .prod spqrChainT (.prod U64 U32) :: Γ) :=
-        Env.cons (t := .prod U32 (.prod U32 .nat)) pCfg ρPar
+      let ρPar :=
+        Env.cons (t := spqrParamsT) (spqrParamsToV ch.params)
+          (Env.cons (t := spqrDirT) (spqrDirToV (ℓ := ℓ) link.recv.intoPb)
+            (Env.cons (t := spqrEpochLinkT)
+              (some (spqrDirToV (ℓ := ℓ) link.send.intoPb),
+               some (spqrDirToV (ℓ := ℓ) link.recv.intoPb))
+              (Env.cons (t := .nat) epochIndex ρBase)))
+      conv_lhs =>
+        arg 2
+        arg 1
+        simp only [spqrParamsToV, Expr.eval, eval_e2ePureOp, e2ePureOp_eval_u32Lt,
+          e2ePureOp_eval_u32Lit, e2ePureOp_eval_u32ToNat,
+          Expr.v0, Expr.v1, Env.get, hmj_eval, hmo_eval, htrim_eval]
       have hseed : (seedAt C.F authKey secret dir.switch ep.toNat).length = 32 :=
         length_seedAt C.F authKey secret dir.switch ep.toNat
       have hnext64 : link.recv.next.length ≤ 64 := by
         rw [hlink_ok.hnext, length_nextAt C.F _ hseed]
         decide
-      have hlink_mem : link ∈ ch.links := List.mem_of_getElem? hlink_get
-      have hprev_le : link.recv.prev.data.length ≤ 79236 := hsmall link hlink_mem
-      have hprev_mod : link.recv.prev.data.length % 36 = 0 := recvDirOk_prev_mod36 C.F hlink_ok
+      have hprev_le : link.recv.prev.data.length ≤ 79236 :=
+        hsmall link (List.mem_of_getElem? hlink_get)
       have hmj_le : ch.params.maxJumpOrDefault.toNat ≤ 25000 := by
-        rw [hok.hparams, dparams_maxJump]; decide
+        rw [hok.hparams, dparams_maxJump]
+        decide
       have hooo_le : ch.params.maxOooKeysOrDefault.toNat ≤ 2000 := by
-        rw [hok.hparams, dparams_maxOoo]; decide
+        rw [hok.hparams, dparams_maxOoo]
+        decide
       have hdir := eval_spqrDirKeyComp (Pt := Pt) (P := P) (C := C) (K := K)
         (decT := decT) (encT := encT) I
-        .v2
-        (.snd (.snd .v5))
-        (.fst .v0)
-        (.fst (.snd .v0))
-        (.snd (.snd .v0))
-        ρDir link.recv ch.params hnext64 hprev_le hprev_mod
-        (by dsimp only [ρDir, ρPar, ρRd]; simp [Expr.eval, Expr.v2, Env.get])
-        (by dsimp only [ρDir, pCfg]; simp [Expr.eval, Expr.v0, Env.get])
-        hmj_le
-        (by dsimp only [ρDir, pCfg]; simp [Expr.eval, Expr.v0, Env.get])
-        hooo_le
-        (by dsimp only [ρDir, pCfg]; simp [Expr.eval, Expr.v0, Env.get])
-      have hidx_dir :
-          (Expr.snd (O := e2eOps ℓ P C K decT encT) (.snd .v5)).eval ρDir = idx := rfl
-      rw [hidx_dir] at hdir
+        .v2 (.snd (.snd .v5)) (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0))
+        (Env.cons (t := .prod U32 (.prod U32 .nat)) pCfg ρPar)
+        link.recv ch.params hnext64 hprev_le (recvDirOk_prev_mod36 C.F hlink_ok)
+        rfl rfl hmj_le rfl hooo_le rfl
+      dsimp only [ρPar, ρBase, pCfg, Expr.eval, Expr.v5] at hdir
+      simp only [Env.get] at hdir
+      dsimp only [pCfg, ρBase, Expr.v5]
       cases hkey : link.recv.key (spqrHkdfWith C.F) idx ch.params with
       | error _ =>
         rw [hkey] at hdir
@@ -2554,18 +1840,16 @@ theorem eval_spqrChainRecvKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primi
         rcases dOut with ⟨recv', out⟩
         rw [hkey] at hdir
         obtain ⟨entriesOut, hprev'_eq, hnext'64, hout32, hdir_eval⟩ := hdir
-        rw [comp_eval_bind_pure _ _ _ _ hdir_eval, comp_eval_caseOpt_some _ _ _ _ rfl, comp_eval_ret]
+        rw [comp_eval_bind_pure _ _ _ _ hdir_eval, comp_eval_caseOpt_some _ _ _ _ rfl,
+          comp_eval_ret]
         dsimp only [Pure.pure, Except.pure]
         have hout_ne_empty : out.isEmpty = false := by
           cases out with
           | nil => cases hout32
           | cons _ _ => rfl
-        rw [hout_ne_empty]
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        have hkey_dp : link.recv.key (spqrHkdfWith C.F) idx dparams = .ok (recv', out) := by
-          simpa [hok.hparams] using hkey
+        simp only [hout_ne_empty, Bool.false_eq_true, ↓reduceIte]
         have hprev'_tight : recv'.prev.data.length ≤ 79236 :=
-          st_recvPrev_tight C.F hseed hlink_ok hprev_le hkey_dp
+          st_recvPrev_tight C.F hseed hlink_ok hprev_le (by simpa [hok.hparams] using hkey)
         have hentOut_le : entriesOut.length ≤ 2201 := by
           rw [hprev'_eq, length_encodePrevEntries] at hprev'_tight
           omega
@@ -2576,44 +1860,23 @@ theorem eval_spqrChainRecvKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primi
               dsimp only [ChainEpochDirection.intoPb]
               rw [hprev'_eq]
               exact splitSpqrPrev_encodePrevEntries entriesOut hentOut_le)
-        let ρSet : Env (.prod spqrDirT BV256 :: .opt (.prod spqrDirT BV256) ::
-            .prod U32 (.prod U32 .nat) :: spqrParamsT :: spqrDirT ::
-            spqrEpochLinkT :: .nat :: .prod spqrChainT (.prod U64 U32) :: Γ) :=
-          Env.cons (t := .prod spqrDirT BV256)
-            ((recv'.ctr, (recv'.next, (entriesOut, []))), bytesToKey32 out)
-            (Env.cons (t := .opt (.prod spqrDirT BV256))
-              (some ((recv'.ctr, (recv'.next, (entriesOut, []))), bytesToKey32 out)) ρDir)
-        have hset_eval :
-            (listSetExpr (O := e2eOps ℓ P C K decT encT) 4 .v6
-              (.pair (.fst .v5) (.some (.fst .v0)))
-              (.fst (.snd (.snd (.fst
-                (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))).eval ρSet =
-              (ch.links.set epochIndex { link with recv := recv' }).map fLink := by
-          rw [eval_listSetExpr (O := e2eOps ℓ P C K decT encT) 4 _ _ _ ρSet
-            (by
-              dsimp only [ρSet, ρDir, ρPar, ρRd, ρLk, ρEp, ρBase]
-              simp only [Expr.eval, Env.get, hlks_len]
-              exact hlen4)]
-          dsimp only [ρSet, ρDir, ρPar, ρRd, ρLk, ρEp, ρBase, fLink]
-          simp only [Expr.eval, Expr.v0, Expr.v5, Expr.v6, Env.get, hlks_eq, List.map_set,
-            ← hdir'_toV]
-          rfl
-        dsimp only [ρSet] at hset_eval
-        simp only [Expr.eval, hset_eval]
-        dsimp only [ρDir, ρPar, ρRd, ρLk, ρEp, ρBase, pCfg, fLink, Expr.v0, Env.get]
+        simp only [Expr.eval]
+        rw [eval_listSetExpr (hlen := by simpa [ρPar, ρBase, Expr.eval, Env.get, hlks_len] using hlen4)]
+        simp only [Expr.eval, Expr.v0, Expr.v6, Env.get, hlks_eq, ← hdir'_toV]
+        have hlk_upd :
+            (some (spqrDirToV (ℓ := ℓ) link.send.intoPb),
+             some (spqrDirToV (ℓ := ℓ) recv'.intoPb)) =
+            (fun lk : ChainEpoch =>
+              (some (spqrDirToV (ℓ := ℓ) lk.send.intoPb),
+               some (spqrDirToV (ℓ := ℓ) lk.recv.intoPb))) { link with recv := recv' } := rfl
+        rw [hlk_upd, ← List.map_set]
         apply congrArg PFunctor.FreeM.pure
         apply congrArg some
         refine Prod.ext ?_ rfl
-        have hlen_set : (ch.links.set epochIndex { link with recv := recv' }).length ≤ 4 := by
-          rw [List.length_set]; exact hlen4
-        have hlks_out :
-            (spqrChainToV (ℓ := ℓ)
-              ({ ch with links := ch.links.set epochIndex { link with recv := recv' } } : Chain).intoPb).2.2.1 =
-              (ch.links.set epochIndex { link with recv := recv' }).map fLink := by
-          dsimp only [spqrChainToV, Chain.intoPb, fLink]
-          rw [List.take_of_length_le (by simpa using hlen_set), List.map_map]
-          rfl
-        refine Prod.ext rfl (Prod.ext rfl (Prod.ext hlks_out.symm rfl))
+        have hlks_out := spqrChainToV_links_eq (ℓ := ℓ)
+          { ch with links := ch.links.set epochIndex { link with recv := recv' } }
+          (by simpa using hlen4)
+        exact Prod.ext rfl (Prod.ext rfl (Prod.ext hlks_out.symm rfl))
 
 /-! ## Cost bounds -/
 
@@ -2625,22 +1888,13 @@ theorem cost_spqrPrevGetExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives
     (atIdx curCtr maxOoo : Expr (e2eOps ℓ P C K decT encT) Γ U32) :
     (spqrPrevGetExpr entries tail atIdx curCtr maxOoo).cost ≤
       entries.cost + tail.cost + atIdx.cost + curCtr.cost + maxOoo.cost + 170000 := by
-  let argsT : Ty (e2eSig ℓ) :=
-    .prod (.prod (.list spqrPrevEntryT) (B 35)) (.prod U32 (.prod U32 U32))
-  let Γg : List (Ty (e2eSig ℓ)) :=
-    .nat :: .prod .nat BV256 :: .opt (.prod .nat BV256) :: argsT :: Γ
-  let Γs : List (Ty (e2eSig ℓ)) := spqrPrevEntryT :: Γg
-  have hcGet := cost_listGetExpr (ℓ := ℓ) (O := e2eOps ℓ P C K decT encT) (Γ := Γg)
-    (t := spqrPrevEntryT) 2201 .v0 (.fst (.fst .v3))
-  have hcSet := cost_listSetExpr (ℓ := ℓ) (O := e2eOps ℓ P C K decT encT) (Γ := Γs)
-    (t := spqrPrevEntryT) 2201 (.fst .v2) .v0 (.fst (.fst .v4))
   have hb1 : bits 1 = 1 := by decide
   have hb2201 : bits 2201 = 12 := by decide
   have hp35 : ((35 : ℕ+) : ℕ) = 35 := rfl
-  dsimp only [Γg, Γs, argsT] at hcGet hcSet
-  simp only [Expr.cost, Expr.v0, Expr.v2, Expr.v3, Expr.v4, hb2201] at hcGet hcSet
   simp only [spqrPrevGetExpr, spqrPrevGetFuelExpr, Expr.cost, cost_e2ePureOp, E2EPureOp.cost, hp35,
     List.length_nil, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, hb1, hb2201]
+  grw [cost_listGetExpr, cost_listSetExpr]
+  simp only [Expr.cost, hb2201]
   omega
 
 theorem cost_spqrPrevGcExpr {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
@@ -2667,61 +1921,16 @@ theorem cost_spqrKeyAdvanceComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primiti
     (atIdx maxOoo : Expr (e2eOps ℓ P C K decT encT) Γ U32) :
     (spqrKeyAdvanceComp I ctr0 next0 entries0 atIdx maxOoo).cost ≤
       ctr0.cost + next0.cost + entries0.cost + atIdx.cost + maxOoo.cost + 1775000 := by
-  let argsT : Ty (e2eSig ℓ) :=
-    .prod (.prod U32 (B 32)) (.prod (.list spqrPrevEntryT) (.prod U32 U32))
-  let accT : Ty (e2eSig ℓ) :=
-    .prod .nat (.prod (.list spqrPrevEntryT) (.prod (B 32) U32))
-  let Γr : List (Ty (e2eSig ℓ)) := accT :: .prod .nat .nat :: argsT :: Γ
-  have hcRev := cost_spqrListRevExpr (ℓ := ℓ) (O := e2eOps ℓ P C K decT encT) (Γ := Γr)
-    (t := spqrPrevEntryT) 2000
-    (.pair (e2ePureOp (.u32Lit 0#32) .unit) (e2ePureOp (.bv256Lit 0#256) .unit))
-    (.fst (.snd .v0))
   have hb0 : bits 0 = 1 := by decide
   have hb1 : bits 1 = 1 := by decide
   have hb32 : bits 32 = 6 := by decide
   have hb2000 : bits 2000 = 11 := by decide
   have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  dsimp only [Γr, accT, argsT] at hcRev
-  simp only [Expr.cost, cost_e2ePureOp, E2EPureOp.cost, Expr.v0, hb2000] at hcRev
   simp only [spqrKeyAdvanceComp, spqrKeyAdvanceFuelComp, spqrKeyAdvanceStep, Comp.cost,
     cost_spqrChainNextKeyC, Expr.cost, cost_e2ePureOp, E2EPureOp.cost, hp32,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, hb0, hb1, hb32]
-  omega
-
-private theorem cost_spqrDirKeyFwdComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I : Iface (e2eSig ℓ) T) {Γ : List (Ty (e2eSig ℓ))}
-    (ctr0 : Expr (e2eOps ℓ P C K decT encT) Γ U32)
-    (next0 : Expr (e2eOps ℓ P C K decT encT) Γ (B 32))
-    (entriesInit : Expr (e2eOps ℓ P C K decT encT) Γ (.list spqrPrevEntryT))
-    (atIdx maxOoo : Expr (e2eOps ℓ P C K decT encT) Γ U32)
-    (trimSize : Expr (e2eOps ℓ P C K decT encT) Γ .nat) :
-    (spqrDirKeyFwdComp I ctr0 next0 entriesInit atIdx maxOoo trimSize).cost ≤
-      ctr0.cost + next0.cost + entriesInit.cost + atIdx.cost + maxOoo.cost + trimSize.cost +
-        3966000 := by
-  let argsT : Ty (e2eSig ℓ) :=
-    .prod (.prod U32 (B 32)) (.prod (.list spqrPrevEntryT) (.prod U32 (.prod U32 .nat)))
-  let advT : Ty (e2eSig ℓ) := .prod U32 (.prod (B 32) (.list spqrPrevEntryT))
-  let Γ0 : List (Ty (e2eSig ℓ)) := argsT :: Γ
-  let Γ2 : List (Ty (e2eSig ℓ)) := advT :: .opt advT :: Γ0
-  have hcAdv := cost_spqrKeyAdvanceComp (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Γ0) I
-    (.fst (.fst .v0))
-    (.snd (.fst .v0))
-    (.fst (.snd .v0))
-    (.fst (.snd (.snd .v0)))
-    (.fst (.snd (.snd (.snd .v0))))
-  have hcGc := cost_spqrPrevGcExpr (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Γ2)
-    (.snd (.snd .v0))
-    (.fst .v0)
-    (.fst (.snd (.snd (.snd .v2))))
-    (.snd (.snd (.snd (.snd .v2))))
-  have hp35 : ((35 : ℕ+) : ℕ) = 35 := rfl
-  dsimp only [Γ0, Γ2, argsT, advT] at hcAdv hcGc
-  simp only [Expr.cost, Expr.v0, Expr.v2] at hcAdv hcGc
-  simp only [spqrDirKeyFwdComp, Comp.cost, cost_spqrChainNextKeyC, Expr.cost, cost_e2ePureOp,
-    E2EPureOp.cost, hp35, List.length_nil, Expr.v0, Expr.v1, Expr.v2]
+  grw [cost_spqrListRevExpr]
+  simp only [Expr.cost, cost_e2ePureOp, E2EPureOp.cost, hb2000]
   omega
 
 theorem cost_spqrDirKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
@@ -2732,32 +1941,11 @@ theorem cost_spqrDirKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
     (trimSize : Expr (e2eOps ℓ P C K decT encT) Γ .nat) :
     (spqrDirKeyComp I recvDir atIdx maxJump maxOoo trimSize).cost ≤
       recvDir.cost + atIdx.cost + maxJump.cost + maxOoo.cost + trimSize.cost + 3970000 := by
-  let argsT : Ty (e2eSig ℓ) := .prod spqrDirT (.prod U32 (.prod U32 (.prod U32 .nat)))
-  let Γ0 : List (Ty (e2eSig ℓ)) := argsT :: Γ
-  have hcGet := cost_spqrPrevGetExpr (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Γ0)
-    (.fst (.snd (.snd (.fst .v0))))
-    (.snd (.snd (.snd (.fst .v0))))
-    (.fst (.snd .v0))
-    (.fst (.fst .v0))
-    (.fst (.snd (.snd (.snd .v0))))
-  have hcFwd := cost_spqrDirKeyFwdComp (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Γ0) I
-    (.fst (.fst .v0))
-    (.fst (.snd (.fst .v0)))
-    (.ite (e2ePureOp .u32Lt
-        (.pair (e2ePureOp .u32Add (.pair (.fst (.fst .v0)) (.fst (.snd (.snd (.snd .v0))))))
-          (.fst (.snd .v0))))
-      .nil
-      (.fst (.snd (.snd (.fst .v0)))))
-    (.fst (.snd .v0))
-    (.fst (.snd (.snd (.snd .v0))))
-    (.snd (.snd (.snd (.snd .v0))))
   have hp35 : ((35 : ℕ+) : ℕ) = 35 := rfl
-  dsimp only [Γ0, argsT] at hcGet hcFwd
-  simp only [Expr.cost, cost_e2ePureOp, E2EPureOp.cost, Expr.v0] at hcGet hcFwd
-  simp only [spqrDirKeyComp, Comp.cost, Expr.cost, cost_e2ePureOp,
-    E2EPureOp.cost, hp35, List.length_nil, Expr.v0, Expr.v1]
+  simp only [spqrDirKeyComp, spqrDirKeyFwdComp, Comp.cost, cost_spqrChainNextKeyC, Expr.cost,
+    cost_e2ePureOp, E2EPureOp.cost, hp35, List.length_nil, Expr.v0, Expr.v1, Expr.v2]
+  grw [cost_spqrPrevGetExpr, cost_spqrKeyAdvanceComp, cost_spqrPrevGcExpr]
+  simp only [Expr.cost]
   omega
 
 theorem cost_spqrChainRecvKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto}
@@ -2768,32 +1956,14 @@ theorem cost_spqrChainRecvKeyComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primi
     (index : Expr (e2eOps ℓ P C K decT encT) Γ U32) :
     (spqrChainRecvKeyComp I ch epoch index).cost ≤
       ch.cost + epoch.cost + index.cost + 3980000 := by
-  let baseT : Ty (e2eSig ℓ) := .prod spqrChainT (.prod U64 U32)
-  let Γ0 : List (Ty (e2eSig ℓ)) := baseT :: Γ
-  let Γ1 : List (Ty (e2eSig ℓ)) := .nat :: Γ0
-  let Γ5 : List (Ty (e2eSig ℓ)) :=
-    .prod U32 (.prod U32 .nat) :: spqrParamsT :: spqrDirT :: spqrEpochLinkT :: Γ1
-  let Γ7 : List (Ty (e2eSig ℓ)) :=
-    .prod spqrDirT BV256 :: .opt (.prod spqrDirT BV256) :: Γ5
-  have hcEp := cost_spqrEpochIdxExpr (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Γ0)
-    (.fst (.snd (.fst .v0))) (.len (.fst (.snd (.snd (.fst .v0))))) (.fst (.snd .v0))
-  have hcGet := cost_listGetExpr (ℓ := ℓ) (O := e2eOps ℓ P C K decT encT) (Γ := Γ1)
-    (t := spqrEpochLinkT) 4 .v0 (.fst (.snd (.snd (.fst .v1))))
-  have hcDir := cost_spqrDirKeyComp (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Γ5) I
-    .v2 (.snd (.snd .v5)) (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0))
-  have hcSet := cost_listSetExpr (ℓ := ℓ) (O := e2eOps ℓ P C K decT encT) (Γ := Γ7)
-    (t := spqrEpochLinkT) 4 .v6 (.pair (.fst .v5) (.some (.fst .v0)))
-    (.fst (.snd (.snd (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))
   have hb1 : bits 1 = 1 := by decide
   have hb4 : bits 4 = 3 := by decide
   have hb10 : bits 10 = 4 := by decide
   have hb11 : bits 11 = 4 := by decide
-  dsimp only [Γ0, Γ1, Γ5, Γ7, baseT] at hcEp hcGet hcDir hcSet
-  simp only [Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v5, Expr.v6, hb4] at hcEp hcGet hcDir hcSet
   simp only [spqrChainRecvKeyComp, Comp.cost, Expr.cost, cost_e2ePureOp, E2EPureOp.cost,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v5, Expr.v6, hb1, hb10, hb11]
+  grw [cost_spqrEpochIdxExpr, cost_listGetExpr, cost_spqrDirKeyComp, cost_listSetExpr]
+  simp only [Expr.cost, hb4]
   omega
 
 end Computational.Proofs.E2E.Dsl.SpqrSimHist

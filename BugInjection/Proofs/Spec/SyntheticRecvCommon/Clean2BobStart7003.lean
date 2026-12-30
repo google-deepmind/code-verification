@@ -200,7 +200,7 @@ theorem range_filterMap_at?_append {E1 E2 α : Type}
       (f (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry))).toList := by
   rw [length_append_entry_eq, List.range_succ, List.filterMap_append, List.filterMap_cons,
     List.filterMap_nil, at?_append_self]
-  refine congrArg (· ++ _) (List.filterMap_congr fun i hi => ?_)
+  refine congrArg (· ++ _) (List.filterMap_congr rfl fun i hi => ?_)
   rw [at?_append_of_lt tr e (List.mem_range.mp hi)]
 
 theorem newIndices_filterMap_at?_append {E1 E2 α : Type}
@@ -214,7 +214,7 @@ theorem newIndices_filterMap_at?_append {E1 E2 α : Type}
   rw [length_append_entry_eq, show tr.length + 1 - tr₀.length = (tr.length - tr₀.length) + 1 by omega,
     List.range'_concat, show tr₀.length + 1 * (tr.length - tr₀.length) = tr.length by omega,
     List.filterMap_append, List.filterMap_cons, List.filterMap_nil, at?_append_self]
-  refine congrArg (· ++ _) (List.filterMap_congr fun i hi => ?_)
+  refine congrArg (· ++ _) (List.filterMap_congr rfl fun i hi => ?_)
   have hi' := List.mem_range'_1.mp hi
   rw [at?_append_of_lt tr e (by omega)]
 

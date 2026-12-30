@@ -1367,7 +1367,7 @@ private theorem initV1BraidSt_df_sessOK (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
         (fun _ y => SatE (B 32) pqShp y) (2 ^ 20) := fun {Δ Q0} =>
     pureOp_poly_sessOK hw64 hw192 A qc (.bytesLit 32 []) .unit rfl _ _ (fun _ _ _ => ⟨trivial, rfl⟩) fun _ _ _ =>
       ⟨by show (aEnc ℓ Pt (.bytes 32) ([] : Bytes)).length < 2 ^ w; rw [aEnc_bytes_length]; sess_work_arith,
-       by simp only [Ops.ioW, AtomicPureOp.eval, Ty.io, AtomicSort.io, List.length_nil]; norm_num,
+       by dsimp only [Ops.ioW, AtomicPureOp.eval, Ty.io, AtomicSort.io, List.length_nil]; norm_num,
        by dsimp only [atomicPureOps, AtomicPureOp.cost]; decide,
        ⟨by change (0 + 31) / 32 ≤ outerPrimCap ℓ / 9 + 1; bound_solve, by
          show (aEnc ℓ Pt (.bytes 32) ([] : Bytes)).length ≤ _

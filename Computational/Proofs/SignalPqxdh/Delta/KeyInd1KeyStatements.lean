@@ -39,7 +39,7 @@ theorem keyInd1KeyAdvG3_eq_keyIndAdvG3_1Key (S : Setup) (P : Primitives)
     (A : KeyIndAdversary S) :
     keyInd1KeyAdvG3 S P A = keyIndAdvG3_1Key S P A := by
   have hImpl : pqxdhKeyInd1KeyShCrImpl false S P = pqxdhKeyIndShCrImpl1Key false S P := by
-    funext q; cases q <;> rfl
+    apply QueryImpl.ext; intro q; cases q <;> rfl
   have hRun : runKeyInd1KeyShCrSim S P A = runKeyIndShCrSim1Key S P A := by
     unfold runKeyInd1KeyShCrSim runKeyIndShCrSim1Key
     rw [hImpl]

@@ -15,12 +15,13 @@ import LibsignalBinary.Proofs.Spqr.TopApiReloc
 import LibsignalBinary.Proofs.Spqr.TopApiVDecBase
 import LibsignalBinary.Proofs.Spqr.TopApiVDecPreamble
 import LibsignalBinary.Proofs.Spqr.TopApiVDecNegotiate
-import GeneratedLean.VDec.SpqrTopRecvDecomp
+import GeneratedLean.VDec.SpqrV5TopRecvDecomp
+import ProofLib.Arm64.V5
 
 /-!
 # SPQR v1.6.0 Machine-Code Proof of **Export 32** `spqr::recv` (`TopApi`)
 
-Top-level VDec assembly of `TopApiVDecBase`, `TopApiVDecPreamble`, `TopApiVDecNegotiate`,
+Top-level ProofLib V5 assembly of `TopApiVDecBase`, `TopApiVDecPreamble`, `TopApiVDecNegotiate`,
 `TopApiVDecV1`, `TopApiVDecCleanup`, and `TopApiReloc` proving **Export 32** `spqrRecvSym`
 (`spqrRecvAtom`, `spqr::recv`) against `spqrRecvSpec` in ([LibsignalBinary](../../../README.md)).
 -/
@@ -34,16 +35,16 @@ namespace LibsignalBinary.Proofs.Spqr.TopApi
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  AbiCallOk SepProp SepPersistent Dfrac Entails
-  sepConj_elim_left
+  AbiCallOk SepProp SepPersistent Dfrac Entails emp ptsToUninit
+  pure_sepConj_elim_left sepConj_comm sepConj_assoc
 )
-open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open LibsignalBinary.Proofs.Spqr.Defs (spqrRecvSym)
-open LibsignalBinary.Proofs.Spqr.StatesRecvDefs (spqrRecvAtom spqrRecvSpec)
+open LibsignalBinary.Proofs.Spqr.StatesRecvDefs (spqrRecvSpec)
 open LibsignalBinary.Proofs.Spqr.InitApiDefs (SpqrMaxLogOffCtx)
 open LibsignalBinary.Proofs.Spqr.TopApiSpecs (SpqrTopApiPlacement SpqrTopApiCodeCtx)
 open LibsignalBinary.Proofs.Spqr.TopApiDefs (
@@ -51,20 +52,13 @@ open LibsignalBinary.Proofs.Spqr.TopApiDefs (
 )
 open LibsignalBinary.Proofs.Spqr.TopApiReloc (recvRelocFacts_ok)
 open LibsignalBinary.Proofs.Spqr.TopApiVDecBase (
-  TopApiVDecEnv topApiMcs topApiMcs_pos topApi_stackNeed_eq
-  topApiCallees topApiCallees_ok
+  TopApiVDecEnv topApiEntrySym topApiProg topApiExt topApiStackOf
+  topApiProgLinked topApi_stackNeed_eq spqrTopRecv_l2_allocas
 )
 open LibsignalBinary.Proofs.Spqr.TopApiVDecPreamble (preamble_b0)
 open LibsignalBinary.Proofs.Spqr.TopApiVDecNegotiate (negotiate_b17)
-open GeneratedLean.VDec.SpqrTopRecvDecomp (
-  spqrTopRecvMachCFG spqrTopRecvHints spqrTopRecvIR
-  spqrTopRecv_decompiled spqrTopRecv_all64
-)
-open VDec.IR (IRReaches allocasUninit)
-open VDec.Lift (
-  abiCallSpecSret abiCallPreSret packArgsSret
-  liftFnAtom_abi_sret_sound_withMaxCalleeStack_alloca_ctx
-)
+open ProofLib.Arm64.V5 (abiCallOk_of_wpProgCall_sret_first)
+open ProofLib.Core.V5 (wpProgCall_enter midAllocaRes)
 
 /-- Verifies **Export 32** `spqrRecvSym` (`spqr::recv`) against `spqrRecvSpec`. -/
 theorem spqr_recv_sym_ok (F : ShaCompress) (K : MlKem)
@@ -86,75 +80,117 @@ theorem spqr_recv_sym_ok (F : ShaCompress) (K : MlKem)
         (recvPhysNeed d stateBs msgBs)
         (recvSlotsNeed d stateBs msgBs)
         (recvStackNeed d)) := by
-  have hcode_recv : ctx ⊢ CodeAtomLoaded spqrRecvAtom pl :=
-    Entails.trans hcode (sepConj_elim_left _ _)
-  rw [hpl.sym_recv]
-  refine liftFnAtom_abi_sret_sound_withMaxCalleeStack_alloca_ctx
-    spqrRecvAtom spqrTopRecvMachCFG spqrTopRecvHints spqrTopRecvIR
-    (topApiCallees F K pl m d) _ 2 0 (topApiMcs d)
-    hcode_recv spqrTopRecv_decompiled spqrTopRecv_all64
-    rfl rfl rfl (topApi_stackNeed_eq d) {}
-    (topApiCallees_ok F K m d hpl) ?_
-    (hnonnull := VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (topApiMcs_pos d))
-  intro ab args hab
-  rcases args with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, _ | ⟨v3, vs⟩⟩⟩⟩
-  · dsimp only [abiCallSpecSret, abiCallPreSret, packArgsSret, Option.elim]
-    ir_pure_left h; exact h.elim
-  · dsimp only [abiCallSpecSret, abiCallPreSret, packArgsSret, VDec.Lift.packArgsAux, Option.elim]
-    cases v0 <;> (dsimp only [packArgsSret, VDec.Lift.packArgsAux, Option.elim]; ir_pure_left h; exact h.elim)
-  · cases v0 <;> cases v1 <;> (dsimp only [abiCallSpecSret, abiCallPreSret, packArgsSret, VDec.Lift.packArgsAux, Option.elim]; ir_pure_left h; exact h.elim)
-  · cases v0 with
-    | i64 sret =>
-      cases v1 with
-      | i64 stVec =>
-        cases v2 with
-        | i64 msgVec =>
-          dsimp only [abiCallSpecSret, abiCallPreSret]
-          rw [VDec.Lift.packArgsSret_2]
-          dsimp only [Option.elim, spqrRecvSpec]
-          ir_pure_left ⟨hx0, hx1, hx8, hst_nz, hst_al, hst_bnd, hmsg_nz, hmsg_al, hmsg_bnd,
-            hsret_nz, hsret_al, hsret_bnd, _, hmsg_lt61, hno_panic, hphys, hslots⟩
-          subst stVec; subst msgVec; subst sret
-          let e : TopApiVDecEnv F K m d :=
-            { ab := ab
-              hab := hab
-              stateVecPtr := stateVecPtr
-              msgVecPtr := msgVecPtr
-              sretPtr := sretPtr
-              dqSt := dqSt
-              dqMsg := dqMsg
-              stateBs := stateBs
-              msgBs := msgBs
-              extraPre := extraPre
-              physAvail := physAvail
-              slotsAvail := slotsAvail
-              hpl := hpl
-              hcode := hcode
-              hlog := hlog
-              hst_nz := hst_nz
-              hst_al := hst_al
-              hst_bnd := hst_bnd
-              hmsg_nz := hmsg_nz
-              hmsg_al := hmsg_al
-              hmsg_bnd := hmsg_bnd
-              hsret_nz := hsret_nz
-              hsret_al := hsret_al
-              hsret_bnd := hsret_bnd
-              hstate_lt32 := hstate_lt
-              hmsg_lt61 := hmsg_lt61
-              hno_panic := hno_panic
-              hphys := hphys
-              hslots := hslots
-              hmax := hmax
-              hrel := recvRelocFacts_ok F m.Block }
-          exact IRReaches.conseq
-            (by dsimp only [e, TopApiVDecEnv.frame, spqrTopRecvIR, allocasUninit]; sep_frame)
-            (preamble_b0 e fun mp remPtr msgRest hmp hrem_lt hrem_ne hrepack =>
-              negotiate_b17 e hmp hrem_lt hrem_ne hrepack)
-        | _ => dsimp only [abiCallSpecSret, abiCallPreSret, packArgsSret, VDec.Lift.packArgsAux, Option.elim]; ir_pure_left h; exact h.elim
-      | _ => dsimp only [abiCallSpecSret, abiCallPreSret, packArgsSret, VDec.Lift.packArgsAux, Option.elim]; ir_pure_left h; exact h.elim
-    | _ => dsimp only [abiCallSpecSret, abiCallPreSret, packArgsSret, VDec.Lift.packArgsAux, Option.elim]; ir_pure_left h; exact h.elim
-  · cases v0 <;> cases v1 <;> cases v2 <;>
-      (dsimp only [abiCallSpecSret, abiCallPreSret, packArgsSret, VDec.Lift.packArgsAux, Option.elim]; ir_pure_left h; exact h.elim)
+  have hsym : (topApiExt F K pl m d).symAddr topApiEntrySym = pl.symAddr spqrRecvSym := by
+    dsimp only [topApiExt, topApiEntrySym, TopApiVDecBase.topApiSymAddr, TopApiVDecBase.topApiSymAddrHi]
+    exact hpl.sym_recv.symm
+  rw [← hsym]
+  let spec := spqrRecvSpec F K m.Heap m.Block stateVecPtr msgVecPtr sretPtr dqSt dqMsg stateBs msgBs
+    extraPre extraPre physAvail slotsAvail
+    (recvPhysNeed d stateBs msgBs)
+    (recvSlotsNeed d stateBs msgBs)
+    (recvStackNeed d)
+  let preFn : BitVec 64 → List (BitVec 64) → SepProp := fun x8 xs =>
+    spec.pre (TopApiVDecBase.topApiRegsOf xs x8)
+  let postFn : BitVec 64 → List (BitVec 64) → SepProp := fun x8 xs =>
+    spec.post (TopApiVDecBase.topApiRegsOf xs x8) (TopApiVDecBase.topApiRegsOf xs x8)
+  refine abiCallOk_of_wpProgCall_sret_first (sym := topApiEntrySym) (ccId := 0) (nArgs := 2) (tp := 0#64)
+    (topApiProgLinked F K m d hpl hcode) rfl
+    (by dsimp only [spec, spqrRecvSpec, topApiStackOf, topApiEntrySym]; rw [topApi_stackNeed_eq d]; exact le_rfl)
+    preFn postFn
+    (fun rb => by
+      dsimp only [preFn, spec, spqrRecvSpec, TopApiVDecBase.topApiRegsOf,
+        ProofLib.Arm64.V5.aapcs64GprVals, List.getD, List.getElem?_cons_zero,
+        List.getElem?_cons_succ, Option.getD_some]
+      exact Entails.rfl)
+    (fun rb rb' => by
+      dsimp only [postFn, spec, spqrRecvSpec]
+      exact Entails.rfl)
+    (fun sret xs hxs => ?_)
+  rcases xs with _ | ⟨stVec, _ | ⟨msgVec, _ | _⟩⟩
+  · simp at hxs
+  · simp at hxs
+  · dsimp only [preFn, postFn, spec, spqrRecvSpec, TopApiVDecBase.topApiRegsOf,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+      List.map]
+    rw [AtomSep.sepConj_comm ctx, AtomSep.sepConj_assoc]
+    refine pure_sepConj_elim_left fun ⟨hx0, hx1, hx8, hst_nz, hst_al, hst_bnd,
+        hmsg_nz, hmsg_al, hmsg_bnd, hsret_nz, hsret_al, hsret_bnd, _, hmsg_lt61,
+        hno_panic, hphys, hslots⟩ => ?_
+    subst stVec; subst msgVec; subst sret
+    change ProofLib.Arm64.V4.arm64V4Arch.logic.Entails _ _
+    refine wpProgCall_enter (A := ProofLib.Arm64.V4.arm64V4Arch) (P := topApiProg) (sym := topApiEntrySym)
+      (mf := ⟨GeneratedLean.VDec.SpqrV5TopRecvDecomp.spqrTopRecv_l2, 0, TopApiVDecBase.TopApiAbOk⟩)
+      rfl rfl (fun ab hab => ?_)
+    let e : TopApiVDecEnv F K m d :=
+      { ab := ab
+        hab := hab
+        stateVecPtr := stateVecPtr
+        msgVecPtr := msgVecPtr
+        sretPtr := sretPtr
+        dqSt := dqSt
+        dqMsg := dqMsg
+        stateBs := stateBs
+        msgBs := msgBs
+        extraPre := extraPre
+        physAvail := physAvail
+        slotsAvail := slotsAvail
+        hpl := hpl
+        hcode := hcode
+        hlog := hlog
+        hst_nz := hst_nz
+        hst_al := hst_al
+        hst_bnd := hst_bnd
+        hmsg_nz := hmsg_nz
+        hmsg_al := hmsg_al
+        hmsg_bnd := hmsg_bnd
+        hsret_nz := hsret_nz
+        hsret_al := hsret_al
+        hsret_bnd := hsret_bnd
+        hstate_lt32 := hstate_lt
+        hmsg_lt61 := hmsg_lt61
+        hno_panic := hno_panic
+        hphys := hphys
+        hslots := hslots
+        hmax := hmax
+        hrel := recvRelocFacts_ok F m.Block }
+    have hAlloc : midAllocaRes ProofLib.Arm64.V4.arm64V4Arch.logic
+        GeneratedLean.VDec.SpqrV5TopRecvDecomp.spqrTopRecv_l2.allocas ab =
+        (⌜(ab 0).toNat + 4896 ≤ 2 ^ 64⌝ ∗ ptsToUninit (e.ab 0) 4896 ∗ emp) := by
+      rw [ProofLib.Arm64.V5.midAllocaRes_arm64_eq, spqrTopRecv_l2_allocas]
+      rfl
+    have hEntry : GeneratedLean.VDec.SpqrV5TopRecvDecomp.spqrTopRecv_l2.entry = 0 := rfl
+    have hBody := preamble_b0 e fun mp remPtr msgRest hmp hrem_lt hrem_ne hrepack =>
+      negotiate_b17 e hmp hrem_lt hrem_ne hrepack
+    have hPostMono : ∀ vs, e.retPost vs ⊢
+        |==> (ProofLib.Arm64.V4.allocaRes GeneratedLean.VDec.SpqrV5TopRecvDecomp.spqrTopRecv_l2.allocas ab ∗
+          ProofLib.Arm64.V4.Bridges.matchGprList 0 vs fun _ =>
+            postFn sretPtr [stateVecPtr, msgVecPtr]) := fun vs => by
+      dsimp only [TopApiVDecEnv.retPost, TopApiVDecEnv.post, TopApiVDecEnv.spec,
+        postFn, spec, spqrRecvSpec, TopApiVDecEnv.ab0]
+      refine AtomSep.bupd_mono (AtomSep.sepConj_mono_right _ ?_)
+      cases vs with
+      | nil =>
+        dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList]
+        refine AtomSep.sepExists_elim fun pa' => AtomSep.sepExists_elim fun sa' => ?_
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ pa')
+        refine Entails.trans ?_ (AtomSep.sepExists_intro _ sa')
+        refine pure_sepConj_elim_left fun h => AtomSep.pure_sepConj_intro_left h ?_
+        dsimp only [e, TopApiVDecEnv.frame]
+        exact Entails.trans (by sep_perm : _ ⊢ ctx ∗ _) (AtomSep.sepConj_elim_right _ _)
+      | cons _ _ =>
+        dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList]
+        exact Entails.rfl
+    dsimp only [ProofLib.V4.wpFnTerm]
+    rw [hEntry]
+    change (_ ∗ midAllocaRes ProofLib.Arm64.V4.arm64V4Arch.logic
+      GeneratedLean.VDec.SpqrV5TopRecvDecomp.spqrTopRecv_l2.allocas ab) ⊢ _
+    rw [ProofLib.Arm64.V5.midAllocaRes_arm64_eq]
+    refine Entails.trans ?_ (Entails.trans hBody
+      (ProofLib.Arm64.V5.wpBlockTerm_mono_sep hPostMono hPostMono rfl))
+    rw [← ProofLib.Arm64.V5.midAllocaRes_arm64_eq, hAlloc]
+    refine Entails.trans (by sep_perm : _ ⊢ ⌜(ab 0).toNat + 4896 ≤ 2 ^ 64⌝ ∗ _) ?_
+    refine pure_sepConj_elim_left fun _ => ?_
+    dsimp only [e, TopApiVDecEnv.frame]; sep_frame
+  · simp at hxs
 
 end LibsignalBinary.Proofs.Spqr.TopApi

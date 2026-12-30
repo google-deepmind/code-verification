@@ -19,6 +19,8 @@ public import Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKBase -- proof-
 public import Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKRecvSame -- proof-setup: allow-public-import knownSeedBudget, semFwdHookAtomicC_sessOK, recvSameBranchAtomicC_sessOK appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.OuterDFSimHonestSerLe -- proof-setup: allow-public-import HonestSerLeF8, HonestSerLeDF appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.BankedSessionCanonQ -- proof-setup: allow-public-import sessChalQDom appears in exported signatures
+public import Computational.Proofs.WordRAM.Session.BankedSessionSpecs
+public import Computational.Proofs.WordRAM.Session.SessRestRegimeSimQPred -- proof-setup: allow-public-import sessChalQPred appears in exported simFig8HaltedRawStepC_qpred_gen signature
 public import Computational.Proofs.IntermediateSpecs.Session.HeadlineRAM -- proof-setup: allow-public-import sessionWireMin appears in exported signatures
 import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
 import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwd
@@ -31,7 +33,6 @@ import Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvNewCost
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSameCost
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSimSOKD
-import Computational.Proofs.WordRAM.Session.BankedSessionSpecs
 import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKRecv
 import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKRecvBase
 import Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKRecvNew
@@ -86,8 +87,8 @@ open Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept (sameWireFig8Atomi
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost (ghostChainT simBaseT
   simFullT)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8State (bits_le_of_lt_pow eLet eMapOpt
-  eraseFirstNatC findChainIdxE ghostAcceptC mEpoch modifyChainAcceptC sOpPure scBase ssChains
-  ssHonest ssMir ssPq)
+  eraseFirstNatC eval_listGetDConstE findChainIdxE getChainDE ghostAcceptC mEpoch
+  modifyChainAcceptC sOpPure scBase ssChains ssHonest ssMir ssPq)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvNew (simFig8RecvNewSpec_of_fwd)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvNewCost (callSub1C fwdHookInpT
   honestLookupE recvHookInpT recvHookOfBranchesC recvNewEvictedE recvNewInpT recvNewOfFwdC
@@ -121,7 +122,7 @@ open Computational.Proofs.WordRAM.Native.SessQuerySer (fig8SmChalPrefix fig8SmCh
 open Computational.Proofs.WordRAM.Session.AutoSessOuterdfSimPolyBase (exprFitsW_of_noGrowE
   liftSessReE_and_sessOK liftSessReE_findB_sessOK)
 open Computational.Proofs.WordRAM.Session.BankedSessionCanonQ (sessChalQDom)
-open Computational.Proofs.WordRAM.Session.BankedSessionSpecs (sessSendMaxF8)
+open Computational.Proofs.WordRAM.Session.BankedSessionSpecs (sessFig8QPred sessSendMaxF8)
 open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (fig8CapNat)
 open Computational.Proofs.WordRAM.Session.Fig8CkaOpLift (bv8List_encode_length valFitsW_bytes_of_le)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (sessBaseIface sessReSampFn withAtomicSmp)
@@ -419,7 +420,7 @@ private theorem mkWireCtPair_poly_sessOK {ιW : Type} {W : OracleSpec ιW}
 
 /-- Shared polymorphic `resync` `compQFit` walk (`semResyncAtomicC` & `fwdResyncC`). -/
 private theorem resyncCore_qpred {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain]
-    {I : Iface sSig (unifSpec + W)} (hI : WireBij W I) {hw0 : 0 < w} {N : ℕ}
+    {I : Iface sSig (unifSpec + W)} (hI : WireBij W I) {hw0 : 0 < w} {qP : W.Domain → Prop}
     (A : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
       (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)))
     {Γ : List (Ty sSig)} {tupT a t : Ty sSig} {gDl : I.Tag}
@@ -430,9 +431,9 @@ private theorem resyncCore_qpred {ιW : Type} {W : OracleSpec ιW} [BitCodec W.D
     (hqfOpt : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) optE = true)
     (hqfArg : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) qArgE = true)
     (hNoQ : QueriesIn (fun _ => False) onAccC) {ρ : Env Γ}
-    (hQ : ∀ r, (BitCodec.encode (hI.toQ gDl (qArgE.eval (.cons r (.cons (tupE.eval ρ) ρ))))).length ≤ N) :
+    (hQ : ∀ r, qP (hI.toQ gDl (qArgE.eval (.cons r (.cons (tupE.eval ρ) ρ))))) :
     compQFit A (sessChalQPred (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) hI (fun x => (BitCodec.encode x).length ≤ N))
+      (decT := decT) (lam := lam) hI qP)
       (liftSessReC C K Dh encPt encT decT lam I hw0
         (.bind (.ret tupE) (.caseOpt optE (.ret rejE)
           (.bind (.query (I := withAtomicSmp I) gDl qArgE) onAccC)))) ρ :=
@@ -445,7 +446,7 @@ private theorem resyncCore_qpred {ιW : Type} {W : OracleSpec ιW} [BitCodec W.D
 
 /-- Shared polymorphic `answer` `compQFit` walk (`semFwdAnswerAtomicC` & `fwdAnswerC`). -/
 private theorem answerCore_qpred {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain]
-    {I : Iface sSig (unifSpec + W)} (hI : WireBij W I) {hw0 : 0 < w} {N : ℕ}
+    {I : Iface sSig (unifSpec + W)} (hI : WireBij W I) {hw0 : 0 < w} {qP : W.Domain → Prop}
     (A : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
       (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)))
     {Γ : List (Ty sSig)} {tupT codT t : Ty sSig}
@@ -455,14 +456,14 @@ private theorem answerCore_qpred {ιW : Type} {W : OracleSpec ιW} [BitCodec W.D
     (hqfTup : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) tupE = true)
     {ρ : Env Γ}
     (hDl : compQFit A (sessChalQPred (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) hI (fun x => (BitCodec.encode x).length ≤ N))
+      (decT := decT) (lam := lam) hI qP)
       (liftSessReC C K Dh encPt encT decT lam I hw0 qDlC) (.cons (tupE.eval ρ) ρ))
     (hIj : compQFit A (sessChalQPred (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) hI (fun x => (BitCodec.encode x).length ≤ N))
+      (decT := decT) (lam := lam) hI qP)
       (liftSessReC C K Dh encPt encT decT lam I hw0 qIjC) (.cons (tupE.eval ρ) ρ))
     (hNoQ : QueriesIn (fun _ => False) onAnsC) :
     compQFit A (sessChalQPred (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) hI (fun x => (BitCodec.encode x).length ≤ N))
+      (decT := decT) (lam := lam) hI qP)
       (liftSessReC C K Dh encPt encT decT lam I hw0
         (.bind (.ret tupE) (.bind (.ite condE qDlC qIjC) onAnsC))) ρ :=
   liftSessReC_ret_bind_qFree_qpred hI hqfTup
@@ -472,7 +473,7 @@ private theorem answerCore_qpred {ιW : Type} {W : OracleSpec ιW} [BitCodec W.D
 
 /-- Shared polymorphic `parseRecv` prologue (`recvHookOfBranchesC` & `dfRecvHookC`). -/
 private theorem parseRecvGate_qpred {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain]
-    {I : Iface sSig (unifSpec + W)} (hI : WireBij W I) {W_cap j N : ℕ}
+    {I : Iface sSig (unifSpec + W)} (hI : WireBij W I) {W_cap j : ℕ} {qP : W.Domain → Prop}
     (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
     (hℓ : ℓ < 10 ^ 6) (idA idB : IdentityKey) {hw0 : 0 < w}
     (A : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
@@ -490,14 +491,15 @@ private theorem parseRecvGate_qpred {ιW : Type} {W : OracleSpec ιW} [BitCodec 
     (hWlen : (wE.eval (.cons inp0 .nil)).length ≤ W_cap)
     (hBody : ∀ (parseOpt : Option (parseOutT ℓ Pt).denote) (parsed : (parseOutT ℓ Pt).denote),
       parseOpt = some parsed → ValFitsW w sEnc (.opt (parseOutT ℓ Pt)) parseOpt →
-      ValFitsW w sEnc (parseOutT ℓ Pt) parsed → parsed.2.2.2.2.1 ≤ natCap (j + 1) →
+      ValFitsW w sEnc (parseOutT ℓ Pt) parsed →
+      parsed.2.2.2.2.1 ≤ natCap (j + 1) ∧ parsed.2.2.2.2.1 ≤ 2 ^ 32 →
       parsed.2.2.2.2.2.1.1.length ≤ (wE.eval (.cons inp0 .nil)).length →
       compQFit A (sessChalQPred (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hI (fun x => (BitCodec.encode x).length ≤ N))
+        (decT := decT) (lam := lam) hI qP)
         (liftSessReC C K Dh encPt encT decT lam I hw0 bodyC)
         (.cons parsed (.cons parseOpt (.cons inp0 .nil)))) :
     compQFit A (sessChalQPred (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) hI (fun x => (BitCodec.encode x).length ≤ N))
+      (decT := decT) (lam := lam) hI qP)
       (liftSessReC C K Dh encPt encT decT lam I hw0
         (.ite refE (.ret noneOutE')
           (.bind (parseRecvAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
@@ -520,7 +522,8 @@ private theorem parseRecvGate_qpred {ιW : Type} {W : OracleSpec ιW} [BitCodec 
     rw [show parseOpt = some parsed from hpOpt] at hparseFit; exact hparseFit
   have hpInfo := hparsePost parsed hpOpt
   rcases hpInfo.2.2.2.2.2 with ⟨w0, hwEq, hlen8, _⟩
-  exact hBody parseOpt parsed hpOpt hparseFit hparsedFit (hpInfo.2.2.2.2.1.trans h232nc)
+  exact hBody parseOpt parsed hpOpt hparseFit hparsedFit
+    ⟨hpInfo.2.2.2.2.1.trans h232nc, hpInfo.2.2.2.2.1⟩
     (by rw [show wE.eval ρ₀ = w0 from hwEq]; exact le_trans (Nat.le_add_right _ 8) hlen8)
 
 omit [DecidableEq Pt] in
@@ -630,9 +633,8 @@ local notation "f8BaseI" => sessBaseIface ℓ Pt (Fig8G Pt ℓ) C K Dh encPt enc
 local notation "f8ReFn" => sessReSampFn ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam (fig8SmIface ℓ Pt) w
 local notation "lF8E" => liftSessReE C K Dh encPt encT decT lam (fig8SmIface ℓ Pt)
 local notation "lF8C" => liftSessReC C K Dh encPt encT decT lam (fig8SmIface ℓ Pt)
-local notation "f8QP" N => sessChalQPred (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-  (encT := encT) (decT := decT) (lam := lam) (fig8SmWireBij ℓ Pt)
-  (fun x => List.length (BitCodec.encode x) ≤ N)
+local notation "f8QPred" qP => sessChalQPred (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  (encT := encT) (decT := decT) (lam := lam) (fig8SmWireBij ℓ Pt) qP
 local notation "SOKw" => SessOK w (aEnc ℓ Pt)
 local notation "WD16" => spqrSiteD1600 (w := w)
 local notation "aSessOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
@@ -640,77 +642,111 @@ local notation "SatE" => Sat (aEnc ℓ Pt)
 local notation "sSig" => atomicSig ℓ Pt
 local notation "sEnc" => aEnc ℓ Pt
 
+private def GoodCt (epOk : ℕ → Prop) (W_cap nc : ℕ)
+    (c : (fig8CtT (ℓ := ℓ) (Pt := Pt)).denote) : Prop :=
+  SatE (fig8CtT (ℓ := ℓ) (Pt := Pt)) (wireFig8CtShp W_cap nc) c ∧ epOk c.1.1 ∧ epOk c.2.1
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem GoodCt.mono_nc {epOk : ℕ → Prop} {W_cap nc₁ nc₂ : ℕ}
+    {c : (fig8CtT (ℓ := ℓ) (Pt := Pt)).denote} (h : GoodCt epOk W_cap nc₁ c) (hle : nc₁ ≤ nc₂) :
+    GoodCt epOk W_cap nc₂ c :=
+  ⟨⟨⟨h.1.1.1.trans hle, h.1.1.2⟩, h.1.2.1.trans hle, h.1.2.2⟩, h.2⟩
+
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem getD_chain_epOk (epOk : ℕ → Prop) (hEp0 : epOk 0) :
+    ∀ (cs : List (ghostChainT ℓ Pt).denote) (ci : ℕ),
+      (∀ g ∈ cs, epOk g.2.1) → epOk (cs.getD ci (none, (0, (0, [])))).2.1
+  | [], ci, _ => by cases ci <;> exact hEp0
+  | g :: _, 0, hcs => hcs g (List.mem_cons_self ..)
+  | _ :: rest, ci + 1, hcs =>
+      getD_chain_epOk epOk hEp0 rest ci (fun y hy => hcs y (List.mem_cons_of_mem _ hy))
+
 omit [BitCodec Pt] [SampleableType Pt] in
-private theorem honestLookupE_ser_le {Lq : ℕ} {Γ : List (Ty sSig)}
+private theorem honestLookupE_mem {Lq : ℕ} {Γ : List (Ty sSig)}
     {sCE : Expr aSessOps Γ (simFullT ℓ Pt)} {qBE : Expr aSessOps Γ .bool}
     {wE : Expr aSessOps Γ (B 32)} {ρ : Env Γ} {c0 : (fig8CtT (ℓ := ℓ) (Pt := Pt)).denote}
     (hc0 : (honestLookupE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) Lq sCE qBE wE).eval ρ = some c0)
-    {b : (simBaseT ℓ Pt).denote} (hb : (sCE.eval ρ).1 = b)
-    (hHon : HonestSerLeBase (ℓ := ℓ) (Pt := Pt) b) :
-    c0.2.2.1.1.length ≤ (wE.eval ρ).length := by
+    {b : (simBaseT ℓ Pt).denote} (hb : (sCE.eval ρ).1 = b) :
+    ∃ wc ∈ b.2.2.2.2.1, wc.1 = wE.eval ρ ∧ wc.2 = c0 := by
   dsimp only [honestLookupE, eLet, eMapOpt, ssHonest, scBase, Expr.v0, Expr.v1, Expr.eval, Env.get] at hc0
   rcases hf : List.find? _ (List.take Lq ((Env.cons (t := .prod (simFullT ℓ Pt) (.prod .bool (B 32)))
       (sCE.eval ρ, (qBE.eval ρ, wE.eval ρ)) ρ).get Var.zero).1.1.2.2.2.2.1) with _ | wc
   · rw [hf] at hc0; exact nomatch hc0
-  · rw [hf] at hc0; injection hc0 with hc0'; rw [← hc0']
+  · rw [hf] at hc0; injection hc0 with hc0'
     have hpred := List.find?_some hf
-    exact honestSerLe_mem hHon (hb ▸ List.mem_of_mem_take (List.mem_of_find?_eq_some hf))
-      (beq_iff_eq.mp (Bool.and_eq_true_iff.mp hpred).1)
+    exact ⟨wc, hb ▸ List.mem_of_mem_take (List.mem_of_find?_eq_some hf),
+      beq_iff_eq.mp (Bool.and_eq_true_iff.mp hpred).1, hc0'⟩
 
 private theorem semFwdAnswerAtomicC_qpred {W_cap j N : ℕ} {hw0 : 0 < w}
+    {epOk : ℕ → Prop} {qP : (Fig8G Pt ℓ).Domain → Prop}
     (A : AnsPred (reSampI f8BaseI (f8ReFn hw0))) (idA idB : IdentityKey) (L qep T : ℕ)
-    (hnc1 : natCap (j + 1) < 2 ^ 62) (hCap : 9 * W_cap + 1400 ≤ N) {Γ : List (Ty sSig)}
-    (inpE : Expr aSessOps Γ (fwdAnsInpT ℓ Pt))
+    (hnc1 : natCap (j + 1) < 2 ^ 62) (hCap : 9 * W_cap + 1400 ≤ N)
+    (hDlIj : ∀ (g₀ : SMTag), g₀ = .dl ∨ g₀ = .ij → ∀ x,
+      (BitCodec.encode ((fig8SmWireBij ℓ Pt).toQ g₀ x)).length ≤ N →
+      (match g₀, x with | .dl, (_, c) | .ij, (_, c) => epOk c.1.1 ∧ epOk c.2.1 | _, _ => False) →
+      qP ((fig8SmWireBij ℓ Pt).toQ g₀ x))
+    {Γ : List (Ty sSig)} (inpE : Expr aSessOps Γ (fwdAnsInpT ℓ Pt))
     (hqfInp : qFree (sessTblL ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam) inpE = true)
-    (ρ : Env Γ) (hc' : SatE (fig8CtT (ℓ := ℓ) (Pt := Pt))
-      (wireFig8CtShp W_cap (natCap (j + 1))) (inpE.eval ρ).2.2.2.2.2.2.2) :
-    compQFit A (f8QP N) (lF8C hw0 (semFwdAnswerAtomicC idA idB L qep T inpE)) ρ := by
+    (ρ : Env Γ) (hc' : GoodCt epOk W_cap (natCap (j + 1)) (inpE.eval ρ).2.2.2.2.2.2.2) :
+    compQFit A (f8QPred qP) (lF8C hw0 (semFwdAnswerAtomicC idA idB L qep T inpE)) ρ := by
   dsimp only [semFwdAnswerAtomicC]
   refine answerCore_qpred (fig8SmWireBij ℓ Pt) A inpE _ _ _ _ hqfInp
     (liftSessReC_query_qFree_qpred' (fig8SmWireBij ℓ Pt) rfl
-      (qd_dl_ij_f8 hnc1 hCap (Or.inl rfl) ((inpE.eval ρ).2.1, (inpE.eval ρ).2.2.2.2.2.2.2) hc'))
+      (hDlIj .dl (Or.inl rfl) ((inpE.eval ρ).2.1, (inpE.eval ρ).2.2.2.2.2.2.2)
+        (qd_dl_ij_f8 hnc1 hCap (Or.inl rfl) _ hc'.1) hc'.2))
     (liftSessReC_query_qFree_qpred' (fig8SmWireBij ℓ Pt) rfl
-      (qd_dl_ij_f8 hnc1 hCap (Or.inr rfl) ((inpE.eval ρ).2.1, (inpE.eval ρ).2.2.2.2.2.2.2) hc')) ?_
+      (hDlIj .ij (Or.inr rfl) ((inpE.eval ρ).2.1, (inpE.eval ρ).2.2.2.2.2.2.2)
+        (qd_dl_ij_f8 hnc1 hCap (Or.inr rfl) _ hc'.1) hc'.2)) ?_
   dsimp only [onAnswerPureAtomicC, onAcceptPureAtomicC, QueriesIn]
   exact ⟨⟨trivial, trivial, trivial,
     ⟨trivial, ⟨⟨queriesIn_false_ghostAcceptC (fig8SmIface ℓ Pt) _ _, trivial⟩,
       queriesIn_false_modifyChainAcceptC (fig8SmIface ℓ Pt) _ _ _⟩, trivial⟩⟩, trivial⟩
 
 private theorem semResyncAtomicC_qpred {W_cap j N : ℕ} {hw0 : 0 < w}
+    {epOk : ℕ → Prop} {qP : (Fig8G Pt ℓ).Domain → Prop}
     (A : AnsPred (reSampI f8BaseI (f8ReFn hw0))) (idA idB : IdentityKey) (L qep T : ℕ)
-    (hnc : natCap j < 2 ^ 62) (hCap : 9 * W_cap + 1400 ≤ N) {Γ : List (Ty sSig)}
-    (inpE : Expr aSessOps Γ (resyncInpT ℓ Pt))
+    (hnc : natCap j < 2 ^ 62) (hCap : 9 * W_cap + 1400 ≤ N)
+    (hDlIj : ∀ (g₀ : SMTag), g₀ = .dl ∨ g₀ = .ij → ∀ x,
+      (BitCodec.encode ((fig8SmWireBij ℓ Pt).toQ g₀ x)).length ≤ N →
+      (match g₀, x with | .dl, (_, c) | .ij, (_, c) => epOk c.1.1 ∧ epOk c.2.1 | _, _ => False) →
+      qP ((fig8SmWireBij ℓ Pt).toQ g₀ x))
+    {Γ : List (Ty sSig)} (inpE : Expr aSessOps Γ (resyncInpT ℓ Pt))
     (hqfInp : qFree (sessTblL ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam) inpE = true)
-    (ρ : Env Γ) (hc0 : SatE (fig8CtT (ℓ := ℓ) (Pt := Pt))
-      (wireFig8CtShp W_cap (natCap j)) (inpE.eval ρ).2.2.2.2.2.2.1) :
-    compQFit A (f8QP N) (lF8C hw0 (semResyncAtomicC idA idB L qep T inpE)) ρ := by
+    (ρ : Env Γ) (hc0 : GoodCt epOk W_cap (natCap j) (inpE.eval ρ).2.2.2.2.2.2.1) :
+    compQFit A (f8QPred qP) (lF8C hw0 (semResyncAtomicC idA idB L qep T inpE)) ρ := by
   dsimp only [semResyncAtomicC]
   refine resyncCore_qpred (fig8SmWireBij ℓ Pt) A inpE _ _ _ _ hqfInp rfl rfl ?_
-    (fun _ => qd_dl_ij_f8 hnc hCap (Or.inl rfl) ((inpE.eval ρ).2.1, (inpE.eval ρ).2.2.2.2.2.2.1) hc0)
+    (fun _ => hDlIj .dl (Or.inl rfl) ((inpE.eval ρ).2.1, (inpE.eval ρ).2.2.2.2.2.2.1)
+      (qd_dl_ij_f8 hnc hCap (Or.inl rfl) _ hc0.1) hc0.2)
   dsimp only [onAcceptPureAtomicC, QueriesIn]
   exact ⟨trivial, trivial,
     ⟨trivial, ⟨⟨queriesIn_false_ghostAcceptC (fig8SmIface ℓ Pt) _ _, trivial⟩,
       queriesIn_false_modifyChainAcceptC (fig8SmIface ℓ Pt) _ _ _⟩, trivial⟩, trivial⟩
 
 private theorem semFwdHookAtomicC_qpred {W_cap j N : ℕ} {hw0 : 0 < w}
+    {epOk : ℕ → Prop} {qP : (Fig8G Pt ℓ).Domain → Prop}
     (A : AnsPred (reSampI f8BaseI (f8ReFn hw0)))
     {WD : SiteD aSessOps (reSampI f8BaseI (f8ReFn hw0))}
     (idA idB : IdentityKey) (L qep B_cap T Kc : ℕ) (hnc1 : natCap (j + 1) < 2 ^ 62)
-    (hCap : 9 * W_cap + 1400 ≤ N) {Γ : List (Ty sSig)} {P : Env Γ → Prop} {Binp : ℕ}
+    (hCap : 9 * W_cap + 1400 ≤ N)
+    (hDlIj : ∀ (g₀ : SMTag), g₀ = .dl ∨ g₀ = .ij → ∀ x,
+      (BitCodec.encode ((fig8SmWireBij ℓ Pt).toQ g₀ x)).length ≤ N →
+      (match g₀, x with | .dl, (_, c) | .ij, (_, c) => epOk c.1.1 ∧ epOk c.2.1 | _, _ => False) →
+      qP ((fig8SmWireBij ℓ Pt).toQ g₀ x))
+    {Γ : List (Ty sSig)} {P : Env Γ → Prop} {Binp : ℕ}
     (inpE : Expr aSessOps Γ (fwdHookInpT ℓ Pt))
     (hinp : SOKw A WD P (lF8E hw0 inpE)
-      (fun _ x => (∀ c0, x.2.2.2.2.2.2.2.1 = some c0 →
-          SatE (fig8CtT (ℓ := ℓ) (Pt := Pt)) (wireFig8CtShp W_cap (natCap j)) c0) ∧
-        SatE (fig8CtT (ℓ := ℓ) (Pt := Pt)) (wireFig8CtShp W_cap (natCap (j + 1))) x.2.2.2.2.2.2.2.2) Binp)
+      (fun _ x => (∀ c0, x.2.2.2.2.2.2.2.1 = some c0 → GoodCt epOk W_cap (natCap j) c0) ∧
+        GoodCt epOk W_cap (natCap (j + 1)) x.2.2.2.2.2.2.2.2) Binp)
     {ρ : Env Γ} (hp : P ρ) (hρ : EnvFitsW w sEnc ρ) :
-    compQFit A (f8QP N) (lF8C hw0 (semFwdHookAtomicC idA idB L qep B_cap T Kc inpE)) ρ := by
+    compQFit A (f8QPred qP) (lF8C hw0 (semFwdHookAtomicC idA idB L qep B_cap T Kc inpE)) ρ := by
   have hnc : natCap j < 2 ^ 62 := lt_of_le_of_lt (natCap_mono (Nat.le_succ j)) hnc1
   dsimp only [semFwdHookAtomicC]
   refine liftSessReC_bind_sessOK_qpred (fig8SmWireBij ℓ Pt) hinp hp hρ
     (liftSessReE_qpred (fig8SmWireBij ℓ Pt) A inpE ρ) fun x ⟨hhon, hc'⟩ _ =>
     liftSessReC_caseOpt_qFree_qpred (fig8SmWireBij ℓ Pt) rfl
-      (fun _ => semFwdAnswerAtomicC_qpred A idA idB L qep T hnc1 hCap (fwhToAnsInp .v0) rfl
+      (fun _ => semFwdAnswerAtomicC_qpred A idA idB L qep T hnc1 hCap hDlIj (fwhToAnsInp .v0) rfl
         (.cons x ρ) hc')
       (fun c0 hopt => liftSessReC_ite_qpred_uncond (fig8SmWireBij ℓ Pt)
         (liftSessReC_bind_uncond_qpred (fig8SmWireBij ℓ Pt)
@@ -719,44 +755,84 @@ private theorem semFwdHookAtomicC_qpred {W_cap j N : ℕ} {hw0 : 0 < w}
                 exact ⟨trivial, queriesIn_false_knownSeedDecryptAtomicFastC idA idB _ _ _ _ _ _, trivial⟩) _)
           (fun r? => liftSessReC_caseOpt_qFree_qpred (fig8SmWireBij ℓ Pt) rfl
             (fun _ => liftSessReE_qpred (fig8SmWireBij ℓ Pt) A _ _)
-            (fun r0 _ => semResyncAtomicC_qpred A idA idB L qep T hnc hCap _ rfl
+            (fun r0 _ => semResyncAtomicC_qpred A idA idB L qep T hnc hCap hDlIj _ rfl
               (.cons r0 (.cons r? (.cons c0 (.cons x ρ)))) (hhon c0 hopt))))
-        (semFwdAnswerAtomicC_qpred A idA idB L qep T hnc1 hCap (fwhToAnsInp .v1) rfl
+        (semFwdAnswerAtomicC_qpred A idA idB L qep T hnc1 hCap hDlIj (fwhToAnsInp .v1) rfl
           (.cons c0 (.cons x ρ)) hc'))
 
-private theorem recvSameBranchAtomicC_qpred {W_cap j N : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
+section F8RecvIrred
+
+attribute [local irreducible] liftSessReC compQFit sessChalQPred
+
+private theorem recvSameBranchAtomicC_qpred {W_cap j N : ℕ}
+    {epOk : ℕ → Prop} {qP : (Fig8G Pt ℓ).Domain → Prop} (hEp0 : epOk 0)
+    (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
     (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (idA idB : IdentityKey)
     (L qep B_cap T Kc : ℕ) {hw0 : 0 < w}
     (A : AnsPred (reSampI f8BaseI (f8ReFn hw0))) (qc : QueryCode f8BaseI)
     (hnc1 : natCap (j + 1) < 2 ^ 62) (hCap : 9 * W_cap + 1400 ≤ N)
+    (hDlIj : ∀ (g₀ : SMTag), g₀ = .dl ∨ g₀ = .ij → ∀ x,
+      (BitCodec.encode ((fig8SmWireBij ℓ Pt).toQ g₀ x)).length ≤ N →
+      (match g₀, x with | .dl, (_, c) | .ij, (_, c) => epOk c.1.1 ∧ epOk c.2.1 | _, _ => False) →
+      qP ((fig8SmWireBij ℓ Pt).toQ g₀ x))
     {ρ₀ : Env [recvSameInpT ℓ Pt]}
     (hp₀ : let x := envHd ρ₀; SatE (simFullT ℓ Pt) (simFullShp ℓ q j) x.1 ∧
-      x.2.2.1.length ≤ W_cap ∧ x.2.2.2.2.1.2.2.2.2.1 ≤ natCap (j + 1) ∧
+      ((∀ g ∈ x.1.1.2.2.2.2.2.1.1, epOk g.2.1) ∧ (∀ g ∈ x.1.1.2.2.2.2.2.1.2, epOk g.2.1)) ∧
+      x.2.2.1.length ≤ W_cap ∧
+      (x.2.2.2.2.1.2.2.2.2.1 ≤ natCap (j + 1) ∧ epOk x.2.2.2.2.1.2.2.2.2.1) ∧
       x.2.2.2.2.1.2.2.2.2.2.1.1.length ≤ x.2.2.1.length ∧
-      (∀ c0, x.2.2.2.2.2.1 = some c0 → SatE (fig8CtT (ℓ := ℓ) (Pt := Pt)) (wireFig8CtShp W_cap (natCap j)) c0))
+      (∀ c0, x.2.2.2.2.2.1 = some c0 → GoodCt epOk W_cap (natCap j) c0))
     (hρ₀ : EnvFitsW w sEnc ρ₀) :
-    compQFit A (f8QP N) (lF8C hw0 (recvSameBranchAtomicC idA idB L qep B_cap T Kc .v0)) ρ₀ := by
+    compQFit A (f8QPred qP) (lF8C hw0 (recvSameBranchAtomicC idA idB L qep B_cap T Kc .v0)) ρ₀ := by
   have hncLe : natCap j ≤ natCap (j + 1) := natCap_mono (Nat.le_succ j)
-  rcases ρ₀ with (_ | ⟨x0, _ | _⟩); dsimp only [envHd] at hp₀; dsimp only [recvSameBranchAtomicC]
+  rcases ρ₀ with (_ | ⟨x0, _ | _⟩); dsimp only [envHd] at hp₀
+  obtain ⟨hSatFull, hChEp, hWlen, ⟨hPnLe, hPnEp⟩, hLctLen, hHonOpt⟩ := hp₀
+  dsimp only [recvSameBranchAtomicC]
   refine liftSessReC_ret_bind_qFree_qpred (fig8SmWireBij ℓ Pt) rfl
     (liftSessReC_ite_qpred_uncond (fig8SmWireBij ℓ Pt) (liftSessReE_qpred (fig8SmWireBij ℓ Pt) A _ _) ?_)
   let P1 : Env [recvSameInpT ℓ Pt, recvSameInpT ℓ Pt] → Prop := fun ρ' => envHd ρ' = x0
-  have hgT := getChainDE_pGet_poly_sessOK (W := Fig8G Pt ℓ) (I := fig8SmIface ℓ Pt) (j := j) (A := A) (qc := qc)
-    hw64 (P := P1) (scBase (rsmSC .v0)) (rsmQ .v0) (rsmCi .v0) rfl rfl rfl fun ρ' hp' => by
-      rcases ρ' with (_ | ⟨x, _⟩); dsimp only [P1, envHd] at hp'; subst hp'; exact hp₀.1.1.2.2.2.2.2.1
-  have hmkC := (mkCE_pred_sessOK hw64 hw192
-    (fun _ c' => SatE (fig8CtT (ℓ := ℓ) (Pt := Pt)) (wireFig8CtShp W_cap (natCap (j + 1))) c')
+  let csE : Expr aSessOps [recvSameInpT ℓ Pt, recvSameInpT ℓ Pt] (.list (ghostChainT ℓ Pt)) :=
+    pGet (ssChains (scBase (rsmSC .v0))) (rsmQ .v0)
+  have hgT0 := sessOK_qFree_with_eq (W := Fig8G Pt ℓ) rfl
+    (getChainDE_pGet_poly_sessOK (W := Fig8G Pt ℓ) (I := fig8SmIface ℓ Pt) (j := j) (A := A) (qc := qc)
+      hw64 (P := P1) (scBase (rsmSC .v0)) (rsmQ .v0) (rsmCi .v0) rfl rfl rfl fun ρ' hp' => by
+        rcases ρ' with (_ | ⟨x, _⟩); have hx : x = x0 := hp'; rw [hx]; exact hSatFull.1.2.2.2.2.2.1)
+  have hgT : SOKw A (WD16 hw0 qc) P1 (lF8E hw0 (.fst (.snd (getChainDE csE (rsmCi .v0)))))
+      (fun _ t => t ≤ natCap (j + 1) ∧ epOk t) 0 :=
+    hgT0.conseq (fun _ h => h) (fun ρ' _ hp' ⟨htLe, htEq⟩ => ⟨htLe, by
+      rw [htEq]; rcases ρ' with (_ | ⟨x, tl⟩); have hx : x = x0 := hp'; rw [hx]
+      let ρx : Env [recvSameInpT ℓ Pt, recvSameInpT ℓ Pt] := .cons x0 tl
+      have hcsLen : (csE.eval ρx).length ≤ 5 := by
+        change (if (x0.2.1 : Bool) = true then x0.1.1.2.2.2.2.2.1.2 else x0.1.1.2.2.2.2.2.1.1).length ≤ 5
+        cases x0.2.1 <;> [exact hSatFull.1.2.2.2.2.2.1.1.1; exact hSatFull.1.2.2.2.2.2.1.2.1]
+      have hcsEp : ∀ g ∈ csE.eval ρx, epOk g.2.1 := by
+        change ∀ g : (ghostChainT ℓ Pt).denote,
+          g ∈ (if (x0.2.1 : Bool) = true then x0.1.1.2.2.2.2.2.1.2 else x0.1.1.2.2.2.2.2.1.1) → epOk g.2.1
+        cases x0.2.1 <;> [exact hChEp.1; exact hChEp.2]
+      change ((getChainDE csE (rsmCi .v0)).eval ρx).2.1 |> epOk
+      rw [getChainDE, eval_listGetDConstE 5 csE (rsmCi .v0)
+        (.pair .none (.pair (.nat 0) (.pair (.nat 0) .nil))) ρx hcsLen]
+      exact getD_chain_epOk epOk hEp0 (csE.eval ρx) ((rsmCi .v0).eval ρx) hcsEp⟩) le_rfl
+  have hfb := (liftSessReE_pair_sessOK
+    (liftSessReE_pair_sessOK hgT
+      (noGrow_sessOK (P := P1) (poT? (rsmParsed .v0)) rfl fun _ _ _ => sat_optPt hPt _))
+    (noGrow_sessOK (P := P1)
+      (Q := fun _ (lct : (lctT (ℓ := ℓ) (Pt := Pt)).denote) =>
+        lct.1 ≤ natCap (j + 1) ∧ epOk lct.1 ∧ lct.2.1.1.length ≤ W_cap)
+      (poLct (rsmParsed .v0)) rfl fun ρ' hp' _ => by
+      rcases ρ' with (_ | ⟨x, _⟩); have hx : x = x0 := hp'; rw [hx]
+      exact ⟨hPnLe, hPnEp, hLctLen.trans hWlen⟩)).conseq
+    (Q' := fun _ c' => GoodCt epOk W_cap (natCap (j + 1)) c') (B' := 0) (fun _ h => h)
+    (fun _ _ _ ⟨⟨⟨htLe, htEp⟩, hT1⟩, hlLe, hlEp, hlLen⟩ =>
+      ⟨⟨⟨htLe, hT1⟩, hlLe, ⟨sat_bytes32_of_len_le hlLen, sat_u64 _⟩, sat_bv256 _⟩, htEp, hlEp⟩) le_rfl
+  have hmkC := (mkCE_pred_sessOK hw64 hw192 (fun _ c' => GoodCt epOk W_cap (natCap (j + 1)) c')
     (noGrow_sessOK (P := P1) (rsmHonest .v0) rfl fun ρ' hp' _ c0 hc0 => by
-      rcases ρ' with (_ | ⟨x, _⟩); dsimp only [P1, envHd] at hp'; subst hp'
-      have hs0 := hp₀.2.2.2.2 c0 hc0; exact ⟨⟨hs0.1.1.trans hncLe, hs0.1.2⟩, hs0.2.1.trans hncLe, hs0.2.2⟩)
-    (mkWireCtPair_poly_sessOK (W_cap := W_cap) (j := j) hgT
-      (noGrow_sessOK (P := P1) (poT? (rsmParsed .v0)) rfl fun _ _ _ => sat_optPt hPt _)
-      (noGrow_sessOK (P := P1) (poLct (rsmParsed .v0)) rfl fun ρ' hp' _ => by
-        rcases ρ' with (_ | ⟨x, _⟩); dsimp only [P1, envHd] at hp'; subst hp'
-        exact ⟨hp₀.2.2.1, hp₀.2.2.2.1.trans hp₀.2.1⟩))).conseq (B' := 16000) (fun _ h => h) (fun _ _ _ h => h) (by omega)
+      rcases ρ' with (_ | ⟨x, _⟩); have hx : x = x0 := hp'; rw [hx] at hc0
+      exact (hHonOpt c0 hc0).mono_nc hncLe)
+    hfb).conseq (B' := 16000) (fun _ h => h) (fun _ _ _ h => h) (by omega)
   have hz := fun {t : Ty sSig} (e : Expr aSessOps _ t) (hng : noGrowE e = true) =>
     noGrow_sessOK (A := A) (WD := WD16 hw0 qc) (P := P1) (Q := fun ρ' v => v = e.eval ρ') e hng (fun _ _ _ => rfl)
-  exact semFwdHookAtomicC_qpred A idA idB L qep B_cap T Kc hnc1 hCap _
+  exact semFwdHookAtomicC_qpred A idA idB L qep B_cap T Kc hnc1 hCap hDlIj _
     ((liftSessReE_pair_sessOK (hz (rsmSC .v0) rfl) (liftSessReE_pair_sessOK (hz (rsmQ .v0) rfl)
       (liftSessReE_pair_sessOK (hz (rsmW .v0) rfl) (liftSessReE_pair_sessOK (hz (rsmIsDel .v0) rfl)
         (liftSessReE_pair_sessOK (hz (.some (rsmCi .v0)) rfl) (liftSessReE_pair_sessOK (hz (poPk (rsmParsed .v0)) rfl)
@@ -764,28 +840,38 @@ private theorem recvSameBranchAtomicC_qpred {W_cap j N : ℕ} (hw64 : 64 ≤ w) 
             (liftSessReE_pair_sessOK (hz (rsmHonest .v0) rfl) hmkC)))))))).conseq
       (fun _ h => h) (fun ρ' _ hp' ⟨_, _, _, _, _, _, _, hhonEq, hcWire⟩ => by
         rcases ρ' with (_ | ⟨x, _⟩); rw [show x = x0 from hp'] at hhonEq
-        exact ⟨fun c0 hc0 => hp₀.2.2.2.2 c0 (hhonEq.symm.trans hc0), hcWire⟩) le_rfl) rfl ⟨hρ₀.1, hρ₀⟩
+        exact ⟨fun c0 hc0 => hHonOpt c0 (hhonEq.symm.trans hc0), hcWire⟩) le_rfl) rfl ⟨hρ₀.1, hρ₀⟩
 
-private theorem recvNewOfFwdC_qpred {W_cap j N : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
+private theorem recvNewOfFwdC_qpred {W_cap j N : ℕ}
+    {epOk : ℕ → Prop} {qP : (Fig8G Pt ℓ).Domain → Prop}
+    (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
     (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (idA idB : IdentityKey)
     (L qep B_cap T Kc : ℕ) {hw0 : 0 < w}
     (A : AnsPred (reSampI f8BaseI (f8ReFn hw0))) (qc : QueryCode f8BaseI)
     (hnc1 : natCap (j + 1) < 2 ^ 62) (hncFit : Fits w (natCap (j + 1)))
-    (hCap : 9 * W_cap + 1400 ≤ N) {ρ₀ : Env [recvNewInpT ℓ Pt]}
+    (hCap : 9 * W_cap + 1400 ≤ N)
+    (hDlIj : ∀ (g₀ : SMTag), g₀ = .dl ∨ g₀ = .ij → ∀ x,
+      (BitCodec.encode ((fig8SmWireBij ℓ Pt).toQ g₀ x)).length ≤ N →
+      (match g₀, x with | .dl, (_, c) | .ij, (_, c) => epOk c.1.1 ∧ epOk c.2.1 | _, _ => False) →
+      qP ((fig8SmWireBij ℓ Pt).toQ g₀ x))
+    {ρ₀ : Env [recvNewInpT ℓ Pt]}
     (hp₀ : let x := envHd ρ₀; SatE (simFullT ℓ Pt) (simFullShp ℓ q j) x.1 ∧ RawSnapsWF x.1.2.2.2 ∧
-      x.2.2.1.length ≤ W_cap ∧ x.2.2.2.2.1.2.2.2.2.1 ≤ natCap (j + 1) ∧
+      (epOk (x.1.1.1.2.2.1.1 + 1) ∧ epOk (x.1.1.1.2.2.1.2 + 1)) ∧
+      x.2.2.1.length ≤ W_cap ∧
+      (x.2.2.2.2.1.2.2.2.2.1 ≤ natCap (j + 1) ∧ epOk x.2.2.2.2.1.2.2.2.2.1) ∧
       x.2.2.2.2.1.2.2.2.2.2.1.1.length ≤ x.2.2.1.length ∧
-      (∀ c0, x.2.2.2.2.2 = some c0 → SatE (fig8CtT (ℓ := ℓ) (Pt := Pt)) (wireFig8CtShp W_cap (natCap j)) c0))
+      (∀ c0, x.2.2.2.2.2 = some c0 → GoodCt epOk W_cap (natCap j) c0))
     (hρ₀ : EnvFitsW w sEnc ρ₀) :
-    compQFit A (f8QP N) (lF8C hw0 (recvNewOfFwdC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    compQFit A (f8QPred qP) (lF8C hw0 (recvNewOfFwdC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam)
       (semFwdHookAtomicC idA idB L qep B_cap T Kc .v0))) ρ₀ := by
   have hncLe : natCap j ≤ natCap (j + 1) := natCap_mono (Nat.le_succ j)
   rcases ρ₀ with (_ | ⟨inp0, _ | _⟩); dsimp only [envHd] at hp₀
+  obtain ⟨hSatFull, hSnapsWF, hMirEp, hWlen, ⟨hPnLe, hPnEp⟩, hLctLen, hHonOpt⟩ := hp₀
   let ρ₀ : Env [recvNewInpT ℓ Pt] := .cons inp0 .nil; dsimp only [recvNewOfFwdC]
   refine liftSessReC_ite_qpred_uncond (fig8SmWireBij ℓ Pt) (liftSessReE_qpred (fig8SmWireBij ℓ Pt) A _ ρ₀) ?_
   have hambBind := recvNewSCAmbE_sessOK (A := A) (qc := qc) hw64 q j hncFit
-    (noGrow_sessOK (P := fun ρ' => ρ' = ρ₀) (.fst .v0) rfl fun ρ' hp' _ => by rw [hp']; exact ⟨hp₀.1, hp₀.2.1⟩)
+    (noGrow_sessOK (P := fun ρ' => ρ' = ρ₀) (.fst .v0) rfl fun ρ' hp' _ => by rw [hp']; exact ⟨hSatFull, hSnapsWF⟩)
     (noGrow_sessOK (P := fun ρ' => ρ' = ρ₀) (Q := fun _ _ => True) (.fst (.snd .v0)) rfl (fun _ _ _ => trivial))
   refine liftSessReC_bind_sessOK_qpred (fig8SmWireBij ℓ Pt) hambBind rfl hρ₀
     (liftSessReE_qpred (fig8SmWireBij ℓ Pt) A _ ρ₀) fun sAmb _ hsAmbFit => ?_
@@ -801,38 +887,50 @@ private theorem recvNewOfFwdC_qpred {W_cap j N : ℕ} (hw64 : 64 ≤ w) (hw192 :
   let P2 : Env [PtT, simFullT ℓ Pt, recvNewInpT ℓ Pt] → Prop := fun ρ' => envTl ρ' = ρ₁
   let epE : Expr aSessOps [PtT, simFullT ℓ Pt, recvNewInpT ℓ Pt] .nat :=
     pGet (mEpoch (ssMir (scBase (.fst .v2)))) (.fst (.snd .v2))
-  have hep1 := addOne_poly_sessOK (W := Fig8G Pt ℓ) (I := fig8SmIface ℓ Pt) (j := j) (A := A) (qc := qc)
-    hw64 hncFit (P := P2) epE rfl fun ρ' hp' => by
-      rcases ρ' with (_ | ⟨_, tl⟩); rw [show tl = ρ₁ from hp']
-      change (if (inp0.2.1 : Bool) = true then inp0.1.1.1.2.2.1.2 else inp0.1.1.1.2.2.1.1) ≤ natCap j
-      cases inp0.2.1 <;> [exact hp₀.1.1.1.2.2.1.1; exact hp₀.1.1.1.2.2.1.2]
+  have hep1_0 := sessOK_qFree_with_eq (W := Fig8G Pt ℓ) rfl
+    (addOne_poly_sessOK (W := Fig8G Pt ℓ) (I := fig8SmIface ℓ Pt) (j := j) (A := A) (qc := qc)
+      hw64 hncFit (P := P2) epE rfl fun ρ' hp' => by
+        rcases ρ' with (_ | ⟨_, tl⟩); rw [show tl = ρ₁ from hp']
+        change (if (inp0.2.1 : Bool) = true then inp0.1.1.1.2.2.1.2 else inp0.1.1.1.2.2.1.1) ≤ natCap j
+        cases inp0.2.1 <;> [exact hSatFull.1.1.2.2.1.1; exact hSatFull.1.1.2.2.1.2])
+  have hep1 : SOKw A (WD16 hw0 qc) P2 (lF8E hw0 (.add epE (.nat 1)))
+      (fun _ ep => ep ≤ natCap (j + 1) ∧ epOk ep) 0 :=
+    hep1_0.conseq (fun _ h => h) (fun ρ' _ hp' ⟨hLe, hEq⟩ => ⟨hLe, by
+      rw [hEq]; rcases ρ' with (_ | ⟨_, tl⟩); rw [show tl = ρ₁ from hp']
+      change epOk ((if (inp0.2.1 : Bool) = true then inp0.1.1.1.2.2.1.2 else inp0.1.1.1.2.2.1.1) + 1)
+      cases inp0.2.1 <;> [exact hMirEp.1; exact hMirEp.2]⟩) le_rfl
   have hev2 := recvNewEvictedE_sessOK
     (noGrow_sessOK (A := A) (WD := WD16 hw0 qc) (P := P2) (Q := fun _ _ => True)
       (.snd (.snd (.snd (.snd (.snd .v2))))) rfl (fun _ _ _ => trivial)) (hep1 <~T le_rfl)
   let Qc2 : Env [PtT, simFullT ℓ Pt, recvNewInpT ℓ Pt] → (fig8CtT (ℓ := ℓ) (Pt := Pt)).denote → Prop :=
-    fun _ c' => SatE (fig8CtT (ℓ := ℓ) (Pt := Pt)) (wireFig8CtShp W_cap (natCap (j + 1))) c'
-  have hfb2 := mkWireCtPair_poly_sessOK (W_cap := W_cap) (j := j) hep1
-    (noGrow_sessOK (A := A) (WD := WD16 hw0 qc) (P := P2) (.some .v0) rfl fun _ _ _ => sat_optPt hPt _)
+    fun _ c' => GoodCt epOk W_cap (natCap (j + 1)) c'
+  have hfb2 := (liftSessReE_pair_sessOK
+    (liftSessReE_pair_sessOK hep1
+      (noGrow_sessOK (A := A) (WD := WD16 hw0 qc) (P := P2) (.some .v0) rfl fun _ _ _ => sat_optPt hPt _))
     (noGrow_sessOK (A := A) (WD := WD16 hw0 qc) (P := P2)
+      (Q := fun _ (lct : (lctT (ℓ := ℓ) (Pt := Pt)).denote) =>
+        lct.1 ≤ natCap (j + 1) ∧ epOk lct.1 ∧ lct.2.1.1.length ≤ W_cap)
       (.snd (.snd (.snd (.snd (.fst (.snd (.snd (.snd (.snd .v2))))))))) rfl fun ρ' hp' _ => by
         rcases ρ' with (_ | ⟨_, tl⟩); rw [show tl = ρ₁ from hp']
-        exact ⟨hp₀.2.2.2.1, hp₀.2.2.2.2.1.trans hp₀.2.2.1⟩)
+        exact ⟨hPnLe, hPnEp, hLctLen.trans hWlen⟩)).conseq
+    (Q' := Qc2) (B' := 0) (fun _ h => h)
+    (fun _ _ _ ⟨⟨⟨htLe, htEp⟩, hT1⟩, hlLe, hlEp, hlLen⟩ =>
+      ⟨⟨⟨htLe, hT1⟩, hlLe, ⟨sat_bytes32_of_len_le hlLen, sat_u64 _⟩, sat_bv256 _⟩, htEp, hlEp⟩) le_rfl
   have hc'Arg2 := (liftSessReE_ite_sessOK (Q := Qc2) hev2 (hfb2 <~ (Nat.zero_le 16000))
     ((mkCE_pred_sessOK (A := A) (qc := qc) hw64 hw192 Qc2
       (noGrow_sessOK (.snd (.snd (.snd (.snd (.snd .v2))))) rfl fun ρ' hp' _ c0 hc0 => by
         rcases ρ' with (_ | ⟨_, tl⟩); rw [show tl = ρ₁ from hp'] at hc0
-        have hs0 := hp₀.2.2.2.2.2 c0 hc0
-        exact ⟨⟨hs0.1.1.trans hncLe, hs0.1.2⟩, hs0.2.1.trans hncLe, hs0.2.2⟩) hfb2).conseq
+        have h0 := hHonOpt c0 hc0
+        exact h0.mono_nc hncLe) hfb2).conseq
       (B' := 16000) (fun _ h => h) (fun _ _ _ h => h) (by omega))).conseq
     (B' := 16000) (fun _ h => h) (fun _ _ _ h => h) (by omega)
   have hhonArg2 : SOKw A (WD16 hw0 qc) P2 (lF8E hw0 (.ite
       (recvNewEvictedE (.snd (.snd (.snd (.snd (.snd .v2))))) (.add epE (.nat 1)))
       .none (.snd (.snd (.snd (.snd (.snd .v2)))))))
-      (fun _ opt => ∀ c0, opt = some c0 →
-        SatE (fig8CtT (ℓ := ℓ) (Pt := Pt)) (wireFig8CtShp W_cap (natCap j)) c0) 0 :=
+      (fun _ opt => ∀ c0, opt = some c0 → GoodCt epOk W_cap (natCap j) c0) 0 :=
     (liftSessReE_ite_sessOK hev2 (noGrow_sessOK .none rfl (fun _ _ _ _ h => nomatch h))
       (noGrow_sessOK (.snd (.snd (.snd (.snd (.snd .v2))))) rfl fun ρ' hp' _ c0 hc0 => by
-        rcases ρ' with (_ | ⟨_, tl⟩); rw [show tl = ρ₁ from hp'] at hc0; exact hp₀.2.2.2.2.2 c0 hc0))
+        rcases ρ' with (_ | ⟨_, tl⟩); rw [show tl = ρ₁ from hp'] at hc0; exact hHonOpt c0 hc0))
       <~ (by omega)
   have hz2 := fun {t : Ty sSig} (e : Expr aSessOps _ t) (hng : noGrowE e = true) =>
     noGrow_sessOK (A := A) (WD := WD16 hw0 qc) (P := P2) (Q := fun ρ' v => v = e.eval ρ') e hng (fun _ _ _ => rfl)
@@ -844,32 +942,45 @@ private theorem recvNewOfFwdC_qpred {W_cap j N : ℕ} (hw64 : 64 ≤ w) (hw192 :
             (liftSessReE_pair_sessOK (hz2 (.fst (.snd (.snd (.fst (.snd (.snd (.snd (.snd .v2)))))))) rfl)
               (liftSessReE_pair_sessOK (hz2 (.fst (.fst (.snd (.snd (.snd (.snd .v2)))))) rfl)
                 (liftSessReE_pair_sessOK hhonArg2 hc'Arg2)))))))).conseq
-      (Q' := fun _ (x : (fwdHookInpT ℓ Pt).denote) => (∀ c0, x.2.2.2.2.2.2.2.1 = some c0 →
-          SatE (fig8CtT (ℓ := ℓ) (Pt := Pt)) (wireFig8CtShp W_cap (natCap j)) c0) ∧
-        SatE (fig8CtT (ℓ := ℓ) (Pt := Pt)) (wireFig8CtShp W_cap (natCap (j + 1))) x.2.2.2.2.2.2.2.2)
+      (Q' := fun _ (x : (fwdHookInpT ℓ Pt).denote) =>
+        (∀ c0, x.2.2.2.2.2.2.2.1 = some c0 → GoodCt epOk W_cap (natCap j) c0) ∧
+        GoodCt epOk W_cap (natCap (j + 1)) x.2.2.2.2.2.2.2.2)
       (fun _ h => h) (fun _ _ _ ⟨_, _, _, _, _, _, _, hhonSat, hcWire⟩ => ⟨hhonSat, hcWire⟩) le_rfl)
-    (fun ρf hpf hρf => semFwdHookAtomicC_qpred A idA idB L qep B_cap T Kc hnc1 hCap .v0
+    (fun ρf hpf hρf => semFwdHookAtomicC_qpred A idA idB L qep B_cap T Kc hnc1 hCap hDlIj .v0
       (noGrow_sessOK (A := A) (WD := WD16 hw0 qc) (P := fun ρ' => ρ' = ρf) .v0 rfl fun ρ' hp' _ => by
         rw [hp']; rcases ρf with (_ | ⟨_, _⟩); exact hpf) rfl hρf)
     hp₂.1 hρ₂
 
-private theorem recvHookOfBranchesC_qpred {W_cap qep j N : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
+private theorem recvHookOfBranchesC_qpred {W_cap qep j N : ℕ}
+    {epOk : ℕ → Prop} {qP : (Fig8G Pt ℓ).Domain → Prop}
+    (hEp0 : epOk 0) (hEp32 : ∀ m ≤ 2 ^ 32, epOk m)
+    (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
     (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hℓ : ℓ < 10 ^ 6) (idA idB : IdentityKey)
     {hw0 : 0 < w} (A : AnsPred (reSampI f8BaseI (f8ReFn hw0))) (qc : QueryCode f8BaseI)
     (hCrypto : CryptoQuerySuite C K Dh encPt encT decT lam (fig8SmIface ℓ Pt) w hw0 A qc)
     (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32) (hj : j < q) (hWio : Fits w (400 * W_cap + 2 ^ 31))
-    (hCap : 9 * W_cap + 1400 ≤ N) {ρ₀ : Env [recvHookInpT ℓ Pt]}
-    (hp₀ : SatE (simFullT ℓ Pt) (simFullShp ℓ q j) (envHd ρ₀).1 ∧ RawSnapsWF (envHd ρ₀).1.2.2.2 ∧
-      HonestSerLeBase (ℓ := ℓ) (Pt := Pt) (envHd ρ₀).1.1 ∧ (envHd ρ₀).2.2.1.length ≤ W_cap)
+    (hCap : 9 * W_cap + 1400 ≤ N)
+    (hDlIj : ∀ (g₀ : SMTag), g₀ = .dl ∨ g₀ = .ij → ∀ x,
+      (BitCodec.encode ((fig8SmWireBij ℓ Pt).toQ g₀ x)).length ≤ N →
+      (match g₀, x with | .dl, (_, c) | .ij, (_, c) => epOk c.1.1 ∧ epOk c.2.1 | _, _ => False) →
+      qP ((fig8SmWireBij ℓ Pt).toQ g₀ x))
+    {ρ₀ : Env [recvHookInpT ℓ Pt]}
+    (hp₀ : let x := envHd ρ₀; SatE (simFullT ℓ Pt) (simFullShp ℓ q j) x.1 ∧ RawSnapsWF x.1.2.2.2 ∧
+      HonestSerLeBase (ℓ := ℓ) (Pt := Pt) x.1.1 ∧
+      (epOk (x.1.1.1.2.2.1.1 + 1) ∧ epOk (x.1.1.1.2.2.1.2 + 1)) ∧
+      ((∀ g ∈ x.1.1.2.2.2.2.2.1.1, epOk g.2.1) ∧ (∀ g ∈ x.1.1.2.2.2.2.2.1.2, epOk g.2.1)) ∧
+      (∀ wc ∈ x.1.1.2.2.2.2.1, epOk wc.2.1.1 ∧ epOk wc.2.2.1) ∧
+      x.2.2.1.length ≤ W_cap)
     (hρ₀ : EnvFitsW w sEnc ρ₀) :
     let fwdSpec := simFig8FwdHookSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
     let sameSpec := simFig8RecvSameSpec (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q
     let newSpec := simFig8RecvNewSpec_of_fwd C K Dh encPt encT decT lam idA idB qep q
       fwdSpec.comp fwdSpec.hq fwdSpec.hcost fwdSpec.hdesc fwdSpec.heval
-    compQFit A (f8QP N) (lF8C hw0 (recvHookOfBranchesC C K Dh encPt encT decT lam idA idB q
+    compQFit A (f8QPred qP) (lF8C hw0 (recvHookOfBranchesC C K Dh encPt encT decT lam idA idB q
       sameSpec.comp newSpec.comp)) ρ₀ := by
   intro fwdSpec sameSpec newSpec
   rcases ρ₀ with (_ | ⟨inp0, _ | _⟩); dsimp only [envHd] at hp₀
+  obtain ⟨hSatFull, hSnapsWF, hHonBase, hMirEp, hChEp, hHonEp, hWlen⟩ := hp₀
   have hnc1 : natCap (j + 1) < 2 ^ 62 := by dsimp only [natCap]; linarith
   have hncFit : Fits w (natCap (j + 1)) := fits64 hw64 (lt_trans hnc1 (by norm_num))
   have hqFit : Fits w q := fits64 hw64 (by clear * - hq32; omega)
@@ -881,35 +992,38 @@ private theorem recvHookOfBranchesC_qpred {W_cap qep j N : ℕ} (hw64 : 64 ≤ w
     (by
       change SatE (B 32) (outerPrimCap ℓ / 9 + 1, outerPrimCap ℓ)
         (if (inp0.2.1 : Bool) = true then inp0.1.1.2.1.2 else inp0.1.1.2.1.1)
-      cases inp0.2.1 <;> [exact hp₀.1.1.2.1.1; exact hp₀.1.1.2.1.2]) hp₀.2.2.2
-    fun parseOpt parsed _ hparseFit hparsedFit hpnLe hlctLen => ?_
+      cases inp0.2.1 <;> [exact hSatFull.1.2.1.1; exact hSatFull.1.2.1.2]) hWlen
+    fun parseOpt parsed _ hparseFit hparsedFit ⟨hpnLe, hpn32⟩ hlctLen => ?_
   let ρ₂ : Env [parseOutT ℓ Pt, .opt (parseOutT ℓ Pt), recvHookInpT ℓ Pt] := .cons parsed (.cons parseOpt (.cons inp0 .nil))
   have hhonLkp := sessOK_qFree_with_eq (W := Fig8G Pt ℓ) rfl
     ((honestFindE_sessOK (A := A) (qc := qc) hw64 hw192 hℓ q q j W_cap hqFit hW100
       (P := fun ρ' => ρ' = ρ₂) (sCE := .fst .v2) (qBE := .fst (.snd .v2)) (wE := .fst (.snd (.snd .v2)))
-      (noGrow_sessOK _ rfl fun ρ' hp' _ => by rw [hp']; exact hp₀.1)
+      (noGrow_sessOK _ rfl fun ρ' hp' _ => by rw [hp']; exact hSatFull)
       (noGrow_sessOK _ rfl (fun _ _ _ => trivial))
-      (noGrow_sessOK _ rfl fun ρ' hp' _ => by rw [hp']; exact hp₀.2.2.2)) <~
+      (noGrow_sessOK _ rfl fun ρ' hp' _ => by rw [hp']; exact hWlen)) <~
       (by omega : _ ≤ q * (150 * ℓ + 2 ^ 27) + 2 ^ 20))
   refine liftSessReC_bind_sessOK_qpred (fig8SmWireBij ℓ Pt) hhonLkp rfl
     ⟨hparsedFit, hparseFit, hρ₀⟩ (liftSessReE_qpred (fig8SmWireBij ℓ Pt) A _ ρ₂)
     fun honOpt ⟨hhonPost, hhonEq⟩ hhonFit => ?_
-  have hhonWire : ∀ c0, honOpt = some c0 → SatE (fig8CtT (ℓ := ℓ) (Pt := Pt)) (wireFig8CtShp W_cap (natCap j)) c0 :=
-    fun c0 hc0 => wireFig8CtShp_replace_ser (hhonPost c0 hc0)
-      ((honestLookupE_ser_le (hhonEq.symm.trans hc0) rfl hp₀.2.2.1).trans hp₀.2.2.2)
+  have hhonWire : ∀ c0, honOpt = some c0 → GoodCt epOk W_cap (natCap j) c0 := fun c0 hc0 => by
+    obtain ⟨wc, hmem, hwEq, hcEq⟩ := honestLookupE_mem (hhonEq.symm.trans hc0) rfl
+    exact ⟨wireFig8CtShp_replace_ser (hhonPost c0 hc0)
+      (hcEq ▸ (honestSerLe_mem hHonBase hmem hwEq).trans hWlen), hcEq ▸ hHonEp wc hmem⟩
   exact liftSessReC_caseOpt_qFree_qpred (fig8SmWireBij ℓ Pt) (by apply qFree_findChainIdxE <;> rfl)
     (ρ := .cons honOpt ρ₂)
     (fun _ => callSub1C_qFree_qpred (fig8SmWireBij ℓ Pt) rfl
       (v := (inp0.1, inp0.2.1, inp0.2.2.1, inp0.2.2.2, parsed, honOpt)) rfl
       (recvNewOfFwdC_qpred hw64 hw192 hPt idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000)
-        A qc hnc1 hncFit hCap ⟨hp₀.1, hp₀.2.1, hp₀.2.2.2, hpnLe, hlctLen, hhonWire⟩
+        A qc hnc1 hncFit hCap hDlIj ⟨hSatFull, hSnapsWF, hMirEp, hWlen, ⟨hpnLe, hEp32 _ hpn32⟩, hlctLen, hhonWire⟩
         ⟨⟨hρ₀.1.1, hρ₀.1.2.1, hρ₀.1.2.2.1, hρ₀.1.2.2.2, hparsedFit, hhonFit⟩, trivial⟩))
     (fun ci hci => callSub1C_qFree_qpred (fig8SmWireBij ℓ Pt) rfl
       (v := (inp0.1, inp0.2.1, inp0.2.2.1, inp0.2.2.2, parsed, honOpt, ci)) rfl
-      (recvSameBranchAtomicC_qpred hw64 hw192 hPt idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000)
-        A qc hnc1 hCap ⟨hp₀.1, hp₀.2.2.2, hpnLe, hlctLen, hhonWire⟩
+      (recvSameBranchAtomicC_qpred hEp0 hw64 hw192 hPt idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000)
+        A qc hnc1 hCap hDlIj ⟨hSatFull, hChEp, hWlen, ⟨hpnLe, hEp32 _ hpn32⟩, hlctLen, hhonWire⟩
         ⟨⟨hρ₀.1.1, hρ₀.1.2.1, hρ₀.1.2.2.1, hρ₀.1.2.2.2, hparsedFit, hhonFit,
           fits64 hw64 (lt_trans (findChainIdxE_eval_lt_five hci) (by norm_num))⟩, trivial⟩))
+
+end F8RecvIrred
 
 end F8RecvWalk
 
@@ -1458,7 +1572,7 @@ private theorem dfRecvHookC_qpred {W_cap j N : ℕ}
       cases inp0.2.1 <;> [exact hp₀.1.1.1.2.1.1; exact hp₀.1.1.1.2.1.2]) hp₀.2.2.2
     fun parseOpt parsed _ hparseFit hparsedFit hpnLe hlctLen =>
       dfRecvHookC_afterParse_qpred (qep := qep) hw64 hw192 hPt hℓ idA idB capTag A qc hSuite
-        hqFit hW100 hnc1 hncFit hCapDlIj hCapDf inp0 parseOpt parsed hp₀ hpnLe hlctLen
+        hqFit hW100 hnc1 hncFit hCapDlIj hCapDf inp0 parseOpt parsed hp₀ hpnLe.1 hlctLen
         ⟨hparsedFit, hparseFit, hρ₀⟩
 
 end DFPriv
@@ -1602,26 +1716,39 @@ theorem dfStepHaltedC_compQFit {ℓ w n qep q k : ℕ} {Pt : Type} [BitCodec Pt]
           exact dfStepHaltedC_corr_qfit (qep := qep) (q := q) (n := n) hWin C K idA idB Dh encPt
             encT decT lam (.cons b (.cons (Sum.inr b) ρ))
 
-/-- **#51: per-step `compQFit` for the F8 halted raw step `simFig8HaltedRawStepC`.** -/
-theorem simFig8HaltedRawStepC_compQFit {ℓ w n qep q k : ℕ} {Pt : Type} [BitCodec Pt]
+/-- Parametric `#51` per-step `sessChalQPred` discharger for `simFig8HaltedRawStepC`, unifying both
+`simFig8HaltedRawStepC_compQFit` (`sessChalQDom`) and `SimFig8QPred51.simFig8HaltedRawStepC_sessChalQPred`
+(`sessFig8QPred`) via an arbitrary epoch predicate `epOk` and output query predicate `qP`. -/
+theorem simFig8HaltedRawStepC_qpred_gen {ℓ w n qep qep_eff q k : ℕ} {Pt : Type} [BitCodec Pt]
     [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
     (hPtF : ∃ kPt ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = kPt)
     (hnMin : sessionWireMin ≤ n) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hk : k < q) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (hqep : Fits w (qep + 1))
+    (hk : k < q) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (hqepEff : Fits w (qep_eff + 1))
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
     (inp : (SessG ℓ).Domain) (hQ : Q_sess ℓ n inp)
-    (s : (simHaltedT ℓ Pt).denote) (hReach : F8Reach ℓ q (k + 1) s) (hHon : HonestSerLeF8 s) :
+    (s : (simHaltedT ℓ Pt).denote) (hReach : F8Reach ℓ q (k + 1) s) (hHon : HonestSerLeF8 s)
+    (epOk : ℕ → Prop) (qP : (Fig8G Pt ℓ).Domain → Prop)
+    (hEp0 : epOk 0) (hEp32 : ∀ m ≤ 2 ^ 32, epOk m)
+    (hMirEp : epOk (s.1.1.1.2.2.1.1 + 1) ∧ epOk (s.1.1.1.2.2.1.2 + 1))
+    (hChEp : (∀ g ∈ s.1.1.2.2.2.2.2.1.1, epOk g.2.1) ∧ (∀ g ∈ s.1.1.2.2.2.2.2.1.2, epOk g.2.1))
+    (hHonEp : ∀ wc ∈ s.1.1.2.2.2.2.1, epOk wc.2.1.1 ∧ epOk wc.2.2.1)
+    (hSendCorr : ∀ x, sessFig8QPred ℓ n x → qP x)
+    (hDlIj : ∀ (g₀ : SMTag), g₀ = .dl ∨ g₀ = .ij → ∀ x,
+      (BitCodec.encode ((fig8SmWireBij ℓ Pt).toQ g₀ x)).length ≤ sessQueryMaxF8 ℓ n →
+      (match g₀, x with | .dl, (_, c) | .ij, (_, c) => epOk c.1.1 ∧ epOk c.2.1 | _, _ => False) →
+      qP ((fig8SmWireBij ℓ Pt).toQ g₀ x)) :
     let hw0 := pos_of_ramWordWindow hWin
     let J := reSampI (sessBaseIface ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam (fig8SmIface ℓ Pt))
       (sessReSampFn ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam (fig8SmIface ℓ Pt) w hw0)
     compQFit (I := J) (fig8ChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fig8AnsCap ℓ q n) fig8CapNat)
-      (sessChalQDom (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) (fig8SmWireBij ℓ Pt) (sessQueryMaxF8 ℓ n))
+      (sessChalQPred (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) (fig8SmWireBij ℓ Pt) qP)
       (liftSessReC C K Dh encPt encT decT lam (fig8SmIface ℓ Pt) hw0
-        (simFig8HaltedRawStepC (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q))
+        (simFig8HaltedRawStepC (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep_eff q))
       (.cons s (.cons ((e2eSessionCodec ℓ Pt).qenc inp) .nil)) := by
   have _ := hLawfulPt; have _ := hnMin; intro hw0 J
   have hw64 : 64 ≤ w := hWin.1; have hw192 : w ≤ 192 := hWin.2
@@ -1629,34 +1756,26 @@ theorem simFig8HaltedRawStepC_compQFit {ℓ w n qep q k : ℕ} {Pt : Type} [BitC
   have hfit : EnvFitsW w (aEnc ℓ Pt) (.cons s (.cons ((e2eSessionCodec ℓ Pt).qenc inp) .nil) :
         Env [simHaltedT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]) :=
     ⟨f8Reach_valFitsW hw64 hℓ hq32 hkq hReach, valFitsW_smQenc hw64 hℓ hW inp hQ, trivial⟩
-  have hqpredToDom : ∀ (g : J.Tag) (x : (J.dom g).denote),
+  have hqpredLift : ∀ (g : J.Tag) (x : (J.dom g).denote),
       sessChalQPred (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-        (fig8SmWireBij ℓ Pt) (Computational.Proofs.WordRAM.Session.BankedSessionSpecs.sessFig8QPred ℓ n) g x →
-      sessChalQDom (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-        (fig8SmWireBij ℓ Pt) (sessQueryMaxF8 ℓ n) g x := by
+        (fig8SmWireBij ℓ Pt) (sessFig8QPred ℓ n) g x →
+      sessChalQPred (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+        (fig8SmWireBij ℓ Pt) qP g x := by
     rintro (_ | _ | g0) x h
-    · trivial
-    · trivial
-    · dsimp only [sessChalQPred, sessChalQDom, Computational.Proofs.WordRAM.Session.BankedSessionSpecs.sessFig8QPred,
-        Computational.Proofs.WordRAM.Session.BankedSessionSpecs.fig8QueryFit] at h ⊢
-      have hf := h.1
-      rcases hq0 : (fig8SmWireBij ℓ Pt).toQ g0 x with (((_ | _) | _) | _) | _ <;> rw [hq0] at hf
-      · exact hf.trans (by dsimp only [sessSendMaxF8, sessQueryMaxF8]; omega)
-      · exact hf.trans (by dsimp only [sessSendMaxF8, sessQueryMaxF8]; omega)
-      · exact hf
-      · exact hf
-      · exact hf
+    · exact h
+    · exact h
+    · exact hSendCorr _ h
   dsimp only [simFig8HaltedRawStepC, simHaltedStepDispatchC]
   rw [liftSessReC_caseOpt_qFree C K Dh encPt encT decT lam _ hw0 _ _ _ rfl,
     liftSessReC_ite_qFree C K Dh encPt encT decT lam _ hw0 _ _ _ rfl]
   dsimp only [compQFit]
   split
   · split
-    · exact compQFit_mono hqpredToDom _ _ (simFig8HaltedStepSendC_qpred (qep := qep) (qep_eff := qep) (k := k + 1)
-        hWin hPt hℓ hq32 (Nat.succ_pos k) hkq hW hqep C K idA idB Dh encPt encT decT lam inp hQ
-        (P := fun ρ => ρ = .cons s (.cons ((e2eSessionCodec ℓ Pt).qenc inp) .nil))
+    · exact compQFit_mono hqpredLift _ _ (simFig8HaltedStepSendC_qpred (qep := qep) (qep_eff := qep_eff)
+        (k := k + 1) hWin hPt hℓ hq32 (Nat.succ_pos k) hkq hW hqepEff C K idA idB Dh encPt encT decT
+        lam inp hQ (P := fun ρ => ρ = .cons s (.cons ((e2eSessionCodec ℓ Pt).qenc inp) .nil))
         (by rintro ρ rfl; exact ⟨hReach, rfl⟩) _ rfl hfit)
-    · refine compQFit_mono (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) hqpredToDom _ _ ?_
+    · refine compQFit_mono (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) hqpredLift _ _ ?_
       refine simFig8StepCorrC_qpred (q := q) hw0 C K Dh encPt encT decT lam _ ?_ _ _
       exact ⟨⟨trivial, trivial, (queriesIn_renameM _ _).mpr (by
         simp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8StepCorr.simFig8StepCorrC,
@@ -1685,20 +1804,63 @@ theorem simFig8HaltedRawStepC_compQFit {ℓ w n qep q k : ℕ} {Pt : Type} [BitC
           (honestE := ssHonest (scBase (.fst .v1))) (qBE := .fst .v0) (wE := .fst (.snd .v0))
           rfl rfl rfl fun ρ' hp' => by subst hp'; exact ⟨hReach.1.1.1.2.2.2.2.1, hLinj⟩)
         ((noGrow_sessOK .none rfl fun _ _ _ => trivial) <~ (Nat.zero_le _))) <~ (Nat.zero_add _).le
-    refine qfit_of_qpred (fig8SmWireBij ℓ Pt)
-      (liftSessReC_bind_sessOK_qpred (fig8SmWireBij ℓ Pt) hjOpt rfl hρ₁
-        (liftSessReE_qpred (fig8SmWireBij ℓ Pt) A _ ρ₁) fun jOpt _ hjOptFit =>
-        liftSessReC_bind_uncond_qpred (fig8SmWireBij ℓ Pt)
-          (callSub1C_qpred (fig8SmWireBij ℓ Pt)
-            (noGrow_sessOK (A := A) (WD := spqrSiteD1600 (w := w) hw0 qc) (P := fun ρ' => ρ' = .cons jOpt ρ₁)
-              (Q := fun _ (y : (recvHookInpT ℓ Pt).denote) =>
-                Sat (aEnc ℓ Pt) (simFullT ℓ Pt) (simFullShp ℓ q j) y.1 ∧ RawSnapsWF y.1.2.2.2 ∧
-                HonestSerLeBase (ℓ := ℓ) (Pt := Pt) y.1.1 ∧ y.2.2.1.length ≤ W_cap)
-              (.pair (.fst .v2) .v1) rfl fun ρ' hp' _ => by rw [hp']; exact ⟨hReach.1.1, hReach.2, hHon, le_rfl⟩)
-            (fun _ hph hρh => recvHookOfBranchesC_qpred hw64 hw192 hPt hℓ idA idB A qc
-              (f8CryptoQuerySuite_opCap C K Dh encPt encT decT lam hw0 (fig8AnsCap ℓ q n))
-              hq32 (by omega) (fits_mono (Nat.add_le_add_right (Nat.mul_le_mul_left 400 hLinj) _) hWioInj)
-              (by dsimp only [sessQueryMaxF8]; omega) hph hρh) rfl ⟨hjOptFit, hρ₁⟩)
-          (fun _ => liftSessReE_qpred (fig8SmWireBij ℓ Pt) A _ _))
+    refine liftSessReC_bind_sessOK_qpred (fig8SmWireBij ℓ Pt) hjOpt rfl hρ₁
+      (liftSessReE_qpred (fig8SmWireBij ℓ Pt) A _ ρ₁) fun jOpt _ hjOptFit =>
+      liftSessReC_bind_uncond_qpred (fig8SmWireBij ℓ Pt)
+        (callSub1C_qpred (fig8SmWireBij ℓ Pt)
+          (noGrow_sessOK (A := A) (WD := spqrSiteD1600 (w := w) hw0 qc) (P := fun ρ' => ρ' = .cons jOpt ρ₁)
+            (Q := fun _ (y : (recvHookInpT ℓ Pt).denote) =>
+              Sat (aEnc ℓ Pt) (simFullT ℓ Pt) (simFullShp ℓ q j) y.1 ∧ RawSnapsWF y.1.2.2.2 ∧
+              HonestSerLeBase (ℓ := ℓ) (Pt := Pt) y.1.1 ∧
+              (epOk (y.1.1.1.2.2.1.1 + 1) ∧ epOk (y.1.1.1.2.2.1.2 + 1)) ∧
+              ((∀ g ∈ y.1.1.2.2.2.2.2.1.1, epOk g.2.1) ∧ (∀ g ∈ y.1.1.2.2.2.2.2.1.2, epOk g.2.1)) ∧
+              (∀ wc ∈ y.1.1.2.2.2.2.1, epOk wc.2.1.1 ∧ epOk wc.2.2.1) ∧
+              y.2.2.1.length ≤ W_cap)
+            (.pair (.fst .v2) .v1) rfl fun ρ' hp' _ => by
+              rw [hp']; exact ⟨hReach.1.1, hReach.2, hHon, hMirEp, hChEp, hHonEp, le_rfl⟩)
+          (fun _ hph hρh => recvHookOfBranchesC_qpred (qep := qep_eff) hEp0 hEp32 hw64 hw192 hPt hℓ
+            idA idB A qc (f8CryptoQuerySuite_opCap C K Dh encPt encT decT lam hw0 (fig8AnsCap ℓ q n))
+            hq32 (by omega) (fits_mono (Nat.add_le_add_right (Nat.mul_le_mul_left 400 hLinj) _) hWioInj)
+            (by dsimp only [sessQueryMaxF8]; omega) hDlIj hph hρh) rfl ⟨hjOptFit, hρ₁⟩)
+        (fun _ => liftSessReE_qpred (fig8SmWireBij ℓ Pt) A _ _)
+
+/-- **#51: per-step `compQFit` for the F8 halted raw step `simFig8HaltedRawStepC`.** -/
+theorem simFig8HaltedRawStepC_compQFit {ℓ w n qep q k : ℕ} {Pt : Type} [BitCodec Pt]
+    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
+    (hPtF : ∃ kPt ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = kPt)
+    (hnMin : sessionWireMin ≤ n) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hk : k < q) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (hqep : Fits w (qep + 1))
+    (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+    (inp : (SessG ℓ).Domain) (hQ : Q_sess ℓ n inp)
+    (s : (simHaltedT ℓ Pt).denote) (hReach : F8Reach ℓ q (k + 1) s) (hHon : HonestSerLeF8 s) :
+    let hw0 := pos_of_ramWordWindow hWin
+    let J := reSampI (sessBaseIface ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam (fig8SmIface ℓ Pt))
+      (sessReSampFn ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam (fig8SmIface ℓ Pt) w hw0)
+    compQFit (I := J) (fig8ChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) w (sessOpAnsCap ℓ) (fig8AnsCap ℓ q n) fig8CapNat)
+      (sessChalQDom (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) (fig8SmWireBij ℓ Pt) (sessQueryMaxF8 ℓ n))
+      (liftSessReC C K Dh encPt encT decT lam (fig8SmIface ℓ Pt) hw0
+        (simFig8HaltedRawStepC (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q))
+      (.cons s (.cons ((e2eSessionCodec ℓ Pt).qenc inp) .nil)) :=
+  qfit_of_qpred (fig8SmWireBij ℓ Pt)
+    (simFig8HaltedRawStepC_qpred_gen hWin hLawfulPt hPtF hnMin hℓ hq32 hk hW hqep
+      C K idA idB Dh encPt encT decT lam inp hQ s hReach hHon
+      (fun _ => True) (fun x => (BitCodec.encode x).length ≤ sessQueryMaxF8 ℓ n)
+      trivial (fun _ _ => trivial) ⟨trivial, trivial⟩
+      ⟨fun _ _ => trivial, fun _ _ => trivial⟩ (fun _ _ => ⟨trivial, trivial⟩)
+      (fun x h => by
+        dsimp only [sessFig8QPred,
+          Computational.Proofs.WordRAM.Session.BankedSessionSpecs.fig8QueryFit] at h
+        have hf := h.1
+        rcases x with (((_ | _) | _) | _) | _
+        · exact hf.trans (by dsimp only [sessSendMaxF8, sessQueryMaxF8]; omega)
+        · exact hf.trans (by dsimp only [sessSendMaxF8, sessQueryMaxF8]; omega)
+        · exact hf
+        · exact hf
+        · exact hf)
+      (fun _ _ _ hlen _ => hlen))
 
 end Computational.Proofs.WordRAM.Session.OuterDFSimQFitAssemble

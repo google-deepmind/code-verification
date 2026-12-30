@@ -99,7 +99,7 @@ variable {ι : Type} {T : OracleSpec ι} {k : ℕ}
 @[expose] def capChalS (ps : Fin k → ι → Bool) (d : (i : ι) → T i) {σ : Type}
     (impl : QueryImpl T (StateT σ ProbComp)) :
     QueryImpl T (StateT ((Fin k → ℕ) × σ) ProbComp) :=
-  fun i bs =>
+  QueryImpl.mk fun i bs =>
     if ∃ j, ps j i = true ∧ bs.1 j = 0 then pure (d i, bs)
     else (fun p => (p.1, (capDec ps i bs.1, p.2))) <$> (impl i).run bs.2
 
@@ -205,10 +205,10 @@ private theorem bytes_encode_len : ∀ l : Bytes, (BitCodec.encode l).length = 9
 /-- The real `GapDhWithSign` challenger at scalar `u`. -/
 @[expose] def gdhReal (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (u : Bytes) :
     QueryImpl (PrimBaseSpec + sigAndDdhSpec) ProbComp :=
-  primBaseImpl P + ((fun (.sign m) => do
+  primBaseImpl P + ((QueryImpl.mk fun (.sign m) => do
       let r ← sampleRandom64
       return P.sigSign u m r : QueryImpl sigOracleSpec ProbComp) +
-    (fun (X, Y, Z) => pure (isValidDhTriple X Y Z) : QueryImpl gapDhOracleSpec ProbComp))
+    (QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z) : QueryImpl gapDhOracleSpec ProbComp))
 
 theorem gapDhWithSign_eq_of_runEqD_base {Good : ImplClass (PrimBaseSpec + sigAndDdhSpec)}
     (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (pow8 : Bytes → Bytes)
@@ -259,12 +259,12 @@ theorem prfChainKey_eq_of_runEqD {Good : ImplClass PrimBaseSpec}
 @[expose] def sigReal (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (sk : Bytes) :
     QueryImpl (PrimBaseSpec + sigAndDdhSpec) (StateT (List Bytes) ProbComp) :=
   (primBaseImpl P).liftTarget (StateT (List Bytes) ProbComp) +
-    ((fun (.sign m) => do
+    ((QueryImpl.mk fun (.sign m) => do
         let r ← liftM sampleRandom64
         let sig := P.sigSign sk m r
         modify (m :: ·)
         return sig : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp)) +
-      (fun (X, Y, Z) => pure (isValidDhTriple X Y Z) :
+      (QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z) :
         QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp)))
 
 theorem gapSigEufCma_eq_of_runEqD_base {Good : ImplClass (PrimBaseSpec + sigAndDdhSpec)}
@@ -293,7 +293,7 @@ theorem gapSigEufCma_eq_of_runEqD {Good : ImplClass (PrimBaseSpec + sigAndDdhSpe
     QueryImpl (PrimBaseSpec + prfMsgKeysSpec)
       (StateT (List (List.Vector UInt8 32 × MessageKeys)) ProbComp) :=
   (primBaseImpl P).liftTarget (StateT (List (List.Vector UInt8 32 × MessageKeys)) ProbComp) +
-    (fun (.derive salt) => do
+    (QueryImpl.mk fun (.derive salt) => do
       if b then return P.deriveMsgKeys mkSeed (some salt.toList)
       else
         let cache ← get
@@ -318,7 +318,7 @@ theorem prfMsgKeys_eq_of_runEqD {Good : ImplClass (PrimBaseSpec + prfMsgKeysSpec
 @[expose] def intReal (b : Bool) (k : Bytes) :
     QueryImpl (PrimBaseSpec + prfHmacSpec) (StateT (List (Bytes × Bytes)) ProbComp) :=
   (primBaseImpl P).liftTarget (StateT (List (Bytes × Bytes)) ProbComp) +
-    (fun (.eval msg) => do
+    (QueryImpl.mk fun (.eval msg) => do
       if b then return hmacSha256Ref P k msg
       else
         let cache ← get

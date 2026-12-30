@@ -860,7 +860,9 @@ private theorem vecU8_length32 (v : List.Vector (BitVec 8) 32) : (vecU8 v).lengt
 
 @[simp] theorem pkLitExpr_eval {Γ : List (Ty S)} (pk : PublicKey) (ρ : Env Γ) :
     (pkLitExpr ℓ Pt C Dh encPt encT lam pk).eval ρ = pk := by
-  rcases pk with ⟨bytes⟩; simp [pkLitExpr, AtomicPureOp.eval, u8Vec32_vecU8]
+  rcases pk with ⟨bytes⟩
+  dsimp only [pkLitExpr, opPure_eval, Expr.eval, AtomicPureOp.eval]
+  simp [u8Vec32_vecU8]
 
 theorem pkLitExpr_cost {Γ : List (Ty S)} (pk : PublicKey) :
     (pkLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) pk).cost = 98 := by
@@ -875,7 +877,9 @@ theorem pkLitExpr_cost {Γ : List (Ty S)} (pk : PublicKey) :
 
 @[simp] theorem idKeyLitExpr_eval {Γ : List (Ty S)} (ik : IdentityKey) (ρ : Env Γ) :
     (idKeyLitExpr ℓ Pt C Dh encPt encT lam ik).eval ρ = ik := by
-  rcases ik with ⟨⟨bytes⟩⟩; simp [idKeyLitExpr, AtomicPureOp.eval, u8Vec32_vecU8]
+  rcases ik with ⟨⟨bytes⟩⟩
+  dsimp only [idKeyLitExpr, opPure_eval, Expr.eval, AtomicPureOp.eval]
+  simp [u8Vec32_vecU8]
 
 theorem idKeyLitExpr_cost {Γ : List (Ty S)} (ik : IdentityKey) :
     (idKeyLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) ik).cost = 98 := by
@@ -901,7 +905,9 @@ theorem optBytesEqExpr_eval {Γ : List (Ty S)} (x y : Expr O Γ (.opt (B 32))) (
   | some a =>
     cases hy : y.eval ρ with
     | none => simp [hr, hy]
-    | some b => simp only [hr, hy, opPure_eval, AtomicPureOp.eval, Expr.eval, env_get_zero, env_get_succ]; rfl
+    | some b =>
+      simp only [hr, hy, opPure_eval, Expr.eval, env_get_zero, env_get_succ]
+      dsimp only [AtomicPureOp.eval]; rfl
 
 theorem optBytesEqExpr_cost {Γ : List (Ty S)} (x y : Expr O Γ (.opt (B 32))) :
     (optBytesEqExpr ℓ Pt C Dh encPt encT lam x y).cost ≤ x.cost + y.cost + 70 := by
@@ -959,7 +965,7 @@ theorem lPubOfExpr_eval {Γ : List (Ty S)} (cV : Expr O Γ wireSaltCtT) (ρ : En
   have happ : (pOp .bytesAppend8 (.pair (.fst (.fst (.var .zero)))
       (pOp (.bytesLit 8 (List.replicate 8 0#8)) .unit))).eval (.cons ((ser, tag), saltBv) ρ) =
       ser ++ List.replicate 8 0#8 := by
-    simp [opPure_eval, AtomicPureOp.eval, Expr.eval]
+    dsimp only [opPure_eval, AtomicPureOp.eval, Expr.eval]; simp
   dsimp only [lPubOfExpr, Expr.eval]; rw [hcv, opPure_eval, happ, hparse]
   dsimp only [wireSaltCtOfV, lPubOf, signalWireCodec, macLength]
   rcases SignalMessage.tryFrom protoSignalCodec (ser ++ List.replicate 8 0#8) with _ | m
@@ -1192,7 +1198,7 @@ theorem aeadDecExpr_eval (idOf : Party → IdentityKey) (seed : BitVec 256)
         (pOp (.bytesLit 8 (List.replicate 8 0#8)) .unit))) :
         Expr O [argT, .prod IdKey IdKey] _).eval ρ₀ =
         ser ++ List.replicate 8 0#8 := by
-      simp [opPure_eval, AtomicPureOp.eval, Expr.eval, ρ₀]
+      dsimp only [opPure_eval, AtomicPureOp.eval, Expr.eval, ρ₀]; simp
     change (aeadDecExpr ℓ Pt C Dh encPt encT lam).eval ρ₀ = _
     dsimp only [aeadDecExpr]
     rw [eval_ite]
@@ -1226,7 +1232,8 @@ theorem aeadDecExpr_eval (idOf : Party → IdentityKey) (seed : BitVec 256)
         fun _ _ => rfl
       have happTag : AtomicPureOp.bytesAppend8.eval ℓ Pt
           (ser, AtomicPureOp.u64LeBytes.eval ℓ Pt tag) = ser ++ toLEBytes 8 tag := by
-        simp [AtomicPureOp.eval, List.take_of_length_le (Nat.le_of_eq (toLEBytes8_length tag))]
+        dsimp only [AtomicPureOp.eval]
+        simp [List.take_of_length_le (Nat.le_of_eq (toLEBytes8_length tag))]
       have htfTag := tryFrom_append_sfx8 protoSignalCodec ser (toLEBytes 8 tag)
         (List.replicate 8 0#8) (toLEBytes8_length tag) (by simp [macLength])
       rw [htf] at htfTag; dsimp only [Except.map] at htfTag
@@ -1918,7 +1925,8 @@ theorem lctEqBody_eval {Γ : List (Ty S)} (c1 c2 : Expr O Γ lctT) (ρ : Env Γ)
     (lctEqBody ℓ Pt C Dh encPt encT lam c1 c2).eval ρ = decide (e1 = e2) := by
   rcases e1 with ⟨_, ⟨_, _⟩, b1⟩; rcases e2 with ⟨_, ⟨_, _⟩, b2⟩
   have hb_iff : salt32V b1 = salt32V b2 ↔ b1 = b2 := ⟨salt32V_inj, fun h => h ▸ rfl⟩
-  simp only [lctEqBody, Expr.eval, opPure_eval, AtomicPureOp.eval, h1, h2, lctV, wireSaltCtV]
+  simp only [lctEqBody, Expr.eval, opPure_eval, h1, h2, lctV, wireSaltCtV]
+  dsimp only [AtomicPureOp.eval]
   apply Bool.eq_iff_iff.mpr
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Prod.mk.injEq, hb_iff]; tauto
 

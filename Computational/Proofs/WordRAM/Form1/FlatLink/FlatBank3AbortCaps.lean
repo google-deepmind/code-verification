@@ -12,14 +12,14 @@ module
 public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatBank3AbortCore -- proof-setup: allow-public-import FB3AParams, FB3ACapCls, MPrimBlock, fb3aCapPred, kiCapHubCore, mprimGuardQueryCode, relocR2Unit, relocR2BodyLen, r2MPrimBlocksAux appear in public signatures
 public import Computational.Proofs.WordRAM.Link.NativeRelocCap -- proof-setup: allow-public-import CfgQueryBudget, ProgAt, liftPred appear in public signatures
 public import Computational.Proofs.WordRAM.Link.TransducerLink2 -- proof-setup: allow-public-import InstrAllowed, ProgAllowed appear in public signatures
+import Computational.Proofs.WordRAM.Compile.PmOmega
 import Computational.Proofs.WordRAM.Form1.Cli.KindAdvFit
 import Computational.Proofs.WordRAM.Link.BankedChainExec
 import Computational.Proofs.WordRAM.Link.BankedChainStages
 import Computational.Proofs.WordRAM.Link.NativePhaseReloc
 import Computational.Proofs.WordRAM.Link.RelocCallUnit2
 import Computational.Proofs.WordRAM.Link.TransducerCompose
-import ProofLib.Solvers
-meta import Lean
+import ProofLib.Arm64.Solvers
 
 /-!
 # Parametric Unconditional 6-Cap `QueryBounded` & `AllGameQueriesFit` (`FlatBank3AbortCaps`)
@@ -38,169 +38,63 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.FlatLink.FlatBank3AbortCaps
 
-private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
-  let h := ty.cleanupAnnotations.getAppFn
-  h.isConstOf ``Nat || h.isConstOf ``Int
-
-private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
-  let ty := ty.cleanupAnnotations
-  let h := ty.getAppFn
-  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
-     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
-    let args := ty.getAppArgs
-    args.size >= 1 && isNatLikeType args[0]!
-  else if h.isConstOf ``Not then
-    let args := ty.getAppArgs
-    args.size == 1 && isArithProp args[0]!
-  else if h.isConstOf ``And || h.isConstOf ``Or then
-    let args := ty.getAppArgs
-    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
-  else false
-
-private meta def hasRamAccess (e : Lean.Expr) : Bool :=
-  (e.find? fun t => match t with
-    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
-    | _ => false).isSome
-
-private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
-  a.any fun fv => b.contains fv
-
-private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
-  if (← Lean.Meta.withReducibleAndInstances do
-      let saved ← Lean.saveState
-      try g.assumption; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  if (← Lean.Meta.withReducible do
-      let saved ← Lean.saveState
-      try g.refl; return true
-      catch _ => Lean.restoreState saved; return false) then
-    return
-  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
-  let g ← if isFalseGoal then pure g else do
-    let some g' ← g.falseOrByContra | return
-    pure g'
-  g.withContext do
-    let type ← g.getType
-    let lctx ← Lean.getLCtx
-    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
-      let saved ← Lean.saveState
-      try
-        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
-        let prf ← Lean.instantiateMVars g'
-        g.assign prf
-        return true
-      catch _ =>
-        Lean.restoreState saved
-        return false
-    let mut negFVar? : Option Lean.FVarId := none
-    if !isFalseGoal then
-      for decl in lctx do
-        if decl.isImplementationDetail then continue
-        negFVar? := some decl.fvarId
-    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
-    for decl in lctx do
-      if decl.isImplementationDetail then continue
-      if some decl.fvarId == negFVar? then continue
-      let ty ← Lean.instantiateMVars decl.type
-      if !isArithProp ty then continue
-      if !(← Lean.Meta.isProp ty) then continue
-      let fvs := (Lean.collectFVars {} ty).fvarSet
-      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
-      let isRam := hasRamAccess ty
-      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
-    if let some negFVar := negFVar? then
-      let negExpr := Lean.mkFVar negFVar
-      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
-      if (← tryFacts [negExpr]) then return
-      let goalRam := hasRamAccess negTy
-      let seed0 := (Lean.collectFVars {} negTy).fvarSet
-      let mut t1a : Array Lean.Expr := #[negExpr]
-      let mut t1b : Array Lean.Expr := #[negExpr]
-      let mut fvs1 := seed0
-      for (e, fvs, nonAnd, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
-          t1b := t1b.push e
-          if nonAnd then t1a := t1a.push e
-          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
-      if t1a.size > 1 && (← tryFacts t1a.toList) then return
-      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
-      let mut t2 : Array Lean.Expr := #[negExpr]
-      for (e, fvs, _, nonRam) in cands do
-        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
-          t2 := t2.push e
-      if t2.size > t1b.size && (← tryFacts t2.toList) then return
-      let mut t3 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > t2.size && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[negExpr]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if (← tryFacts t4.toList) then return
-    else
-      let mut t3 : Array Lean.Expr := #[]
-      for (e, _, _, nonRam) in cands do
-        if nonRam then t3 := t3.push e
-      if t3.size > 0 && (← tryFacts t3.toList) then return
-      let mut t4 : Array Lean.Expr := #[]
-      for (e, _, _, _) in cands do
-        t4 := t4.push e
-      if t4.size > 0 && (← tryFacts t4.toList) then return
-    let allHyps := (← Lean.getLocalHyps).toList
-    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
-    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
-    let prf ← Lean.instantiateMVars g'
-    g.assign prf
-
-local syntax (name := pmOmegaTac) "pm_omega" : tactic
-
-@[local tactic pmOmegaTac]
-private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
-  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
-  | _ => Lean.Elab.throwUnsupportedSyntax
-
-
-open OracleComp OracleSpec
-open _root_.MainSecurity (AllGameQueriesFit BitCodec Fits OracleRAMTransducer RAMBinOp RAMCfg
-  RAMCond RAMData RAMInstr RAMMacros RAMProgram RAMSnapshot RAMStep evalOracleRAM ramLoad
-  ramRunPhase ramRunWithin ramStep ramStepWithin unpackWords)
-open _root_.SignalPqxdh (KeyIndAdversary KeyIndQuery QueryBounded QueryBudget Setup isGameQuery
-  isKeyIndOnlineQuery isKeyIndRecvQuery isKeyIndRoQuery isKeyIndSendQuery keyIndSpec primImpl)
-open CryptoVerification.E2E.Abstract (AllMPrimKeyIndQueriesFit KeyIndMPrimProgQueryBounded MPrimGA
-  ModelPrimBundle isMPrimKeyIndQuery simMPrimAdv)
-open Computational.Proofs.WordRAM.Form1.Cli.KindAdvFit (AllQ allQ_bind allQ_liftM_probComp
-  allQ_query allQ_query_bind_iff allQ_simulateQ)
-open Computational.Proofs.WordRAM.Link.NativeRelocCap (CfgQueryBudget ProgAt ProgAt.split_append
-  binTreeAux isQueryBoundP_evalOracleRAM_of_cfgBudget isQueryBoundP_mono_nat liftPred)
-open Computational.Proofs.WordRAM.Link.NativePhaseReloc (concatPackToACode fA fR linkRegs
-  queryAddrPre queryAddrPre_length ramLoadAtBankCode regALen regAOut regAPtr regBank regBankSz
-  regCur regOne regOutLen regOutPtr regPaused regRetIdx regSrcB regStage regTmp1 regTmp2 regTmp3
-  regW regZero relocHaltCode streamAppendCode sysReg sysReg_ne sysReg_ne_fR unpackWords_getElem
-  unpackWords_length)
-open Computational.Proofs.WordRAM.Link.TransducerLink2 (InstrAllowed ProgAllowed advDispBasePC
-  binTreeAux_progAllowed compileAdvUnit_progAllowed concatPackToACode_progAllowed
-  progAllowed_append ramLoadAtBankCode_progAllowed streamAppendCode_progAllowed)
-open Computational.Proofs.WordRAM.Link.TransducerCompose (compileCallHStub compileCallHStubsAux
-  compileCallQStub compileCallQStubsAux extractBoolBitCode idxTableCode idxTableCode_progAllowed
-  loadBoolAtBankCode qRouter2Code regHubCaller wordShiftLeft1Code wordShiftRight1PackCode)
-open Computational.Proofs.WordRAM.Link.BankedChainExec (bankSz embStage hrChain rChain
-  regAdvSaveOut regAdvSaveQLen regAdvSaveRet sBit sFuel1 sSaveOut sSavePh sSaveQLen sSaveRet)
-open Computational.Proofs.WordRAM.Link.RelocCallUnit2 (callDispLeaves2 callOff2
-  compileCallBodyAux2 compileCallInstr2 relocCallDispPC2 relocCallUnit2)
+open Computational.Proofs.WordRAM.Form1.Cli.KindAdvFit (
+  AllQ allQ_bind allQ_liftM_probComp allQ_query allQ_query_bind_iff allQ_simulateQ
+)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatBank3AbortCore (
+  FB3ACapCls FB3AParams MPrimBlock decodeEncodeLenLe_keyIndQuery fb3aCapPred fb3aJ0 fb3aJ1 fbBhTot
+  fbCapOn fbCapR1Mp fbCapR2Mp fbCapRecv fbCapRo fbCapSend fbCapTot fbKindCnt0 fbKindCnt1
+  fbKindGuardCode fbMaxKiLen isAnyProtectedReg isAnyProtectedReg_fA isAnyProtectedReg_fR_of_range
+  isAnyProtectedReg_sys_of_ge3 isCapGuardReg isGuardConstReg kiCapHubCore kiSubCls ki_mask_classify
+  mprimGuardQueryCode mprimGuardQueryCode_length r2MPrimBlock r2MPrimBlock_core_ok r2MPrimBlocksAux
+  r2MPrimBlocksAux_disjoint r2MPrimBlocksAux_gap r2MPrimBlocksAux_mem_bounds r2MPrimBlocksAux_ne_off
+  r2ThreeBlocks r2ThreeBlocks_gap_eq r2ThreeBlocks_mem_cases r2ThreeBlocks_split relocR2BodyAux
+  relocR2BodyLen relocR2BodyLen_le_unitLen relocR2Body_length relocR2Disp relocR2DispLeaves
+  relocR2DispPC relocR2Instr relocR2InstrLen relocR2Instr_length relocR2Off_le_bodyLen
+  relocR2QueryCode relocR2Target relocR2Unit
+)
+open Computational.Proofs.WordRAM.Link.BankedChainExec (
+  bankSz embStage hrChain rChain regAdvSaveOut regAdvSaveQLen regAdvSaveRet sBit sFuel1 sSaveOut
+  sSavePh sSaveQLen sSaveRet
+)
 open Computational.Proofs.WordRAM.Link.BankedChainStages (sBank stagePhaseRouterCode)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatBank3AbortCore (FB3ACapCls FB3AParams
-  MPrimBlock decodeEncodeLenLe_keyIndQuery fb3aCapPred fb3aJ0 fb3aJ1 fbBhTot fbCapOn fbCapR1Mp
-  fbCapR2Mp fbCapRecv fbCapRo fbCapSend fbCapTot fbKindCnt0 fbKindCnt1 fbKindGuardCode fbMaxKiLen
-  isAnyProtectedReg isAnyProtectedReg_fA isAnyProtectedReg_fR_of_range isAnyProtectedReg_sys_of_ge3
-  isCapGuardReg isGuardConstReg kiCapHubCore kiSubCls ki_mask_classify mprimGuardQueryCode
-  mprimGuardQueryCode_length r2MPrimBlock r2MPrimBlock_core_ok r2MPrimBlocksAux
-  r2MPrimBlocksAux_disjoint r2MPrimBlocksAux_gap r2MPrimBlocksAux_mem_bounds
-  r2MPrimBlocksAux_ne_off r2ThreeBlocks r2ThreeBlocks_gap_eq r2ThreeBlocks_mem_cases
-  r2ThreeBlocks_split relocR2BodyAux relocR2BodyLen relocR2BodyLen_le_unitLen relocR2Body_length
-  relocR2Disp relocR2DispLeaves relocR2DispPC relocR2Instr relocR2InstrLen relocR2Instr_length
-  relocR2Off_le_bodyLen relocR2QueryCode relocR2Target relocR2Unit)
+open Computational.Proofs.WordRAM.Link.NativePhaseReloc (
+  concatPackToACode fA fR linkRegs queryAddrPre queryAddrPre_length ramLoadAtBankCode regALen
+  regAOut regAPtr regBank regBankSz regCur regOne regOutLen regOutPtr regPaused regRetIdx regSrcB
+  regStage regTmp1 regTmp2 regTmp3 regW regZero relocHaltCode streamAppendCode sysReg sysReg_ne
+  sysReg_ne_fR unpackWords_getElem unpackWords_length
+)
+open Computational.Proofs.WordRAM.Link.NativeRelocCap (
+  CfgQueryBudget ProgAt ProgAt.split_append binTreeAux isQueryBoundP_evalOracleRAM_of_cfgBudget
+  isQueryBoundP_mono_nat liftPred
+)
+open Computational.Proofs.WordRAM.Link.RelocCallUnit2 (
+  callDispLeaves2 callOff2 compileCallBodyAux2 compileCallInstr2 relocCallDispPC2 relocCallUnit2
+)
+open Computational.Proofs.WordRAM.Link.TransducerCompose (
+  compileCallHStub compileCallHStubsAux compileCallQStub compileCallQStubsAux extractBoolBitCode
+  idxTableCode idxTableCode_progAllowed loadBoolAtBankCode qRouter2Code regHubCaller
+  wordShiftLeft1Code wordShiftRight1PackCode
+)
+open Computational.Proofs.WordRAM.Link.TransducerLink2 (
+  InstrAllowed ProgAllowed advDispBasePC binTreeAux_progAllowed compileAdvUnit_progAllowed
+  concatPackToACode_progAllowed progAllowed_append ramLoadAtBankCode_progAllowed
+  streamAppendCode_progAllowed
+)
+open CryptoVerification.E2E.Abstract (
+  AllMPrimKeyIndQueriesFit KeyIndMPrimProgQueryBounded MPrimGA ModelPrimBundle isMPrimKeyIndQuery
+  simMPrimAdv
+)
+open OracleComp (IsQueryBoundP isQueryBoundP_bind isQueryBoundP_query_bind_iff)
+open _root_.MainSecurity (
+  AllGameQueriesFit BitCodec Fits OracleRAMTransducer RAMBinOp RAMCfg RAMCond RAMData RAMInstr
+  RAMMacros RAMProgram RAMSnapshot RAMStep evalOracleRAM ramLoad ramRunPhase ramRunWithin ramStep
+  ramStepWithin unpackWords
+)
+open _root_.SignalPqxdh (
+  KeyIndAdversary KeyIndQuery QueryBounded QueryBudget Setup isGameQuery isKeyIndOnlineQuery
+  isKeyIndRecvQuery isKeyIndRoQuery isKeyIndSendQuery keyIndSpec primImpl
+)
 
 local notation:max "CReg " rA:arg => Fin (linkRegs rChain rA)
 local notation:max "CProg " rA:arg => RAMProgram (linkRegs rChain rA)
@@ -949,33 +843,51 @@ theorem r2ThreePhases_classify_inert (L : Bank3CapLayout) {r₂ : ℕ} (hr₂ : 
       (b0 + u0 + 7 ≤ b.startPC ∧ b.startPC + 14 ≤ b0 + u0 + relocR2BodyLen p1) ∨
       (b0 + u0 + u1 + 7 ≤ b.startPC ∧ b.startPC + 14 ≤ b0 + u0 + u1 + relocR2BodyLen p2) :=
     fun b hb => (hOther b hb).imp_right (r2ThreeBlocks_mem_cases hr₂)
+  have hGo : ∀ (phIdx bPC ePC uLen : ℕ) (p : RAMProgram r₂),
+      b0 ≤ bPC → L.SafeJumpTarget ePC →
+      (∀ b ∈ r2ThreeBlocks (r_A := L.r_A) hr₂ b0 (b0 + u0) (b0 + u0 + u1) p0 p1 p2,
+        b.startPC + 6 < bPC ∨ bPC + relocR2BodyLen p ≤ b.startPC ∨
+        ∃ x ∈ r2MPrimBlocksAux bPC p, b.startPC = x.1) →
+      (∀ y ∈ r2MPrimBlocksAux bPC p,
+        r2MPrimBlock (r_A := L.r_A) hr₂ y ∈
+          r2ThreeBlocks (r_A := L.r_A) hr₂ b0 (b0 + u0) (b0 + u0 + u1) p0 p1 p2) →
+      (∀ b ∈ L.allMPrimBlocks,
+        b.startPC + 6 < bPC + relocR2BodyLen p ∨ bPC + uLen ≤ b.startPC) →
+      ProgAt L.prog bPC (relocR2Unit hr₂ phIdx bPC ePC L.kiHubPC L.abortPC p) →
+      (relocR2Unit (r_A := L.r_A) hr₂ phIdx bPC ePC L.kiHubPC L.abortPC p).length = uLen →
+      bPC ≤ pc → pc < bPC + uLen →
+      ∃ ins, L.prog[pc]? = some ins ∧
+        InstrAllowed (fun rg => !isAnyProtectedReg rg) L.SafeJumpTarget ins :=
+    fun phIdx bPC ePC uLen p hB hE hSp hMem hNo hU hLen h1 h2 =>
+      relocR2Unit_classify_inert L hr₂ phIdx bPC ePC uLen p (by pm_omega) (by pm_omega) hSKi hSAb hE
+        hFind (fun b hb => (hOther b hb).elim (fun h => Or.inl (by pm_omega)) (hSp b))
+        (fun y hy => ⟨r2MPrimBlock hr₂ y, hSub _ (hMem y hy), rfl⟩) hNo hU hLen h1 h2 hMp
   by_cases c0 : pc < b0 + u0
-  · exact relocR2Unit_classify_inert L hr₂ 0 b0 e0 u0 p0 hBoot hKi hSKi hSAb hSE0 hFind
-      (fun b hb => (hOther b hb).elim Or.inl (hSp0 b))
-      (fun y hy => ⟨r2MPrimBlock hr₂ y, hSub _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem hy))), rfl⟩)
+  · exact hGo 0 b0 e0 u0 p0 le_rfl hSE0 hSp0
+      (fun _ hy => List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem hy)))
       (fun b hb => by
         rcases hMemB b hb with h | h | h | h
         · exact Or.inl (by pm_omega)
         · exact Or.inl (by pm_omega)
         · exact Or.inr (by pm_omega)
         · exact Or.inr (by pm_omega))
-      hU0 hLen0 hlo c0 hMp
+      hU0 hLen0 hlo c0
   · by_cases c1 : pc < b0 + u0 + u1
-    · exact relocR2Unit_classify_inert L hr₂ 1 (b0 + u0) e1 u1 p1 (by pm_omega) (by pm_omega) hSKi hSAb hSE1 hFind
-        (fun b hb => (hOther b hb).elim (fun h => Or.inl (by pm_omega)) (hSp1 b))
-        (fun y hy => ⟨r2MPrimBlock hr₂ y, hSub _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem hy))), rfl⟩)
+    · exact hGo 1 (b0 + u0) e1 u1 p1 (by pm_omega) hSE1 hSp1
+        (fun _ hy => List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem hy)))
         (fun b hb => by
           rcases hMemB b hb with h | h | h | h
           · exact Or.inl (by pm_omega)
           · exact Or.inl (by pm_omega)
           · exact Or.inl (by pm_omega)
           · exact Or.inr (by pm_omega))
-        hU1 hLen1 (by pm_omega) c1 hMp
-    · exact relocR2Unit_classify_inert L hr₂ 2 (b0 + u0 + u1) e2 u2 p2 (by pm_omega) (by pm_omega) hSKi hSAb hSE2 hFind
-        (fun b hb => (hOther b hb).elim (fun h => Or.inl (by pm_omega)) (hSp2 b))
-        (fun y hy => ⟨r2MPrimBlock hr₂ y, hSub _ (List.mem_append_right _ (List.mem_map_of_mem hy)), rfl⟩)
-        (fun b hb => by rcases hMemB b hb with h | h | h | h <;> exact Or.inl (by pm_omega))
-        hU2 hLen2 (by pm_omega) hhi hMp
+        hU1 hLen1 (by pm_omega) c1
+    · exact hGo 2 (b0 + u0 + u1) e2 u2 p2 (by pm_omega) hSE2 hSp2
+        (fun _ hy => List.mem_append_right _ (List.mem_map_of_mem hy))
+        (fun b hb => by
+          rcases hMemB b hb with h | h | h | h
+          all_goals exact Or.inl (by pm_omega))
+        hU2 hLen2 (by pm_omega) hhi
 
 /-- Shared inert-instruction classifier for the 7-instruction `idxTableCode` tail of `kiCapHubSeg`. -/
 theorem kiCapHubSeg_idx_inert (L : Bank3CapLayout) {d0 d1 d2 : ℕ}
@@ -1107,7 +1019,31 @@ private theorem capInv_of_eq_pc_data (L : Bank3CapLayout) {c₁ c₂ : RAMCfg L.
 private theorem cfgCapB_ge_boot (L : Bank3CapLayout) (cls : FB3ACapCls) {c : RAMCfg L.regs}
     (h : L.bootLen ≤ c.pc) :
     L.cfgCapB cls c = capLiveReg cls c.data.regs + L.pendingAt cls c.pc c.data.regs := by
-  unfold Bank3CapLayout.cfgCapB; simp [show ¬ c.pc < L.bootLen by pm_omega]
+  unfold Bank3CapLayout.cfgCapB
+  simp [show ¬ c.pc < L.bootLen by pm_omega]
+
+private theorem step_to_safeTarget {L : Bank3CapLayout} {c' : RAMCfg L.regs} {t : ℕ}
+    (hST : L.SafeJumpTarget t) (hpc' : c'.pc = t)
+    (hZ : c'.data.regs regZero = 0) (h1 : c'.data.regs regOne = 1)
+    (hW : c'.data.regs regW = L.w)
+    (hM : c'.data.regs fbMaxKiLen = min (L.n_ki + 1) (2 ^ L.w - 1)) :
+    L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' = capLiveReg cls c'.data.regs := by
+  obtain ⟨hCI, hP0⟩ := postBoot_at_safeTarget hST c'.data hZ h1 hW hM
+  refine ⟨capInv_of_eq_pc_data L hCI hpc'.symm rfl, fun cls => ?_⟩
+  rw [cfgCapB_ge_boot L cls (hpc' ▸ hST.1), hpc', hP0 cls, Nat.add_zero]
+
+private theorem upd_consts_of_ge63 {w n_ki r_A : ℕ} {regs : CReg r_A → ℕ} {d : CReg r_A} {v : ℕ}
+    (h63 : 63 ≤ d.val) (hZ : regs regZero = 0) (h1 : regs regOne = 1) (hW : regs regW = w)
+    (hM : regs fbMaxKiLen = min (n_ki + 1) (2 ^ w - 1)) :
+    Function.update regs d v regZero = 0 ∧ Function.update regs d v regOne = 1 ∧
+    Function.update regs d v regW = w ∧
+    Function.update regs d v fbMaxKiLen = min (n_ki + 1) (2 ^ w - 1) := by
+  have hNe : ∀ a : CReg r_A, a.val < 63 → Function.update regs d v a = regs a :=
+    fun _ ha => upd_ne_val (by pm_omega)
+  exact ⟨(hNe regZero (by simp [regZero, sysReg])).trans hZ,
+    (hNe regOne (by simp [regOne, sysReg])).trans h1,
+    (hNe regW (by simp [regW, sysReg])).trans hW,
+    (hNe fbMaxKiLen (by simp [fbMaxKiLen, fR])).trans hM⟩
 
 /-- Universal step preservation inside `bootSeg` (`c.pc < L.bootLen`), with zero case-splitting! -/
 private theorem boot_step_capInv {ι : Type} {spec : OracleSpec ι}
@@ -1239,12 +1175,11 @@ private theorem mprimBlk_step_capInv {ι : Type} {spec : OracleSpec ι}
       if cls = .mp ∧ c.pc = b.startPC + 6 then 1 else 0 := fun cls => by
     unfold Bank3CapLayout.pendingAt; simp [hNotKiC, hFM]
   have mkSafe : ∀ {c' : RAMCfg L.regs} {t : ℕ}, c'.pc = t → c'.data = c.data → L.SafeJumpTarget t →
-      L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' ≤ L.cfgCapB cls c := by
-    intro c' t hpc' hd' hST
-    obtain ⟨hCI, hP0⟩ := postBoot_at_safeTarget hST c.data hZ h1 hW hM
-    refine ⟨capInv_of_eq_pc_data L hCI hpc'.symm hd'.symm, fun cls => ?_⟩
-    rw [cfgCapB_ge_boot L cls (by rw [hpc']; exact hST.1), cfgCapB_ge_boot L cls (by pm_omega),
-      hpc', hd', hP0 cls, hPendC cls]; pm_omega
+      L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' ≤ L.cfgCapB cls c := fun hpc' hd' hST => by
+    obtain ⟨hCI, hEq⟩ := step_to_safeTarget hST hpc' (hd' ▸ hZ) (hd' ▸ h1) (hd' ▸ hW) (hd' ▸ hM)
+    refine ⟨hCI, fun cls => ?_⟩
+    rw [hEq cls, hd', cfgCapB_ge_boot L cls (by pm_omega)]
+    pm_omega
   have stepMp : ∀ {c' : RAMCfg L.regs} (u : ℕ) (_ : u ≤ 6), c'.pc = b.startPC + u →
       c'.data.regs regZero = 0 → c'.data.regs regOne = 1 → c'.data.regs regW = L.w →
       c'.data.regs fbMaxKiLen = min (L.n_ki + 1) (2 ^ L.w - 1) → MPrimBlkInv b u c'.data →
@@ -1361,11 +1296,11 @@ private theorem mprimBlk_step_capInv {ι : Type} {spec : OracleSpec ι}
         rcases hCapDisj with h | h <;> (rw [h]; simp [fbCapR1Mp, fbCapR2Mp, fR])
       have hLenNeCap : b.rLen ≠ b.capR := by rcases hCapDisj with h | h <;> rw [h] <;> assumption
       have hPtrNeCap : b.rPtr ≠ b.capR := by rcases hCapDisj with h | h <;> rw [h] <;> assumption
-      exact stepMp 6 (by decide) (by pm_omega)
-        (by rw [hd', set_regs_eq, upd_ne_val (by simp [regZero, sysReg]; pm_omega)]; exact hZ)
-        (by rw [hd', set_regs_eq, upd_ne_val (by simp [regOne, sysReg]; pm_omega)]; exact h1)
-        (by rw [hd', set_regs_eq, upd_ne_val (by simp [regW, sysReg]; pm_omega)]; exact hW)
-        (by rw [hd', set_regs_eq, upd_ne_val (by simp [fbMaxKiLen, fR]; pm_omega)]; exact hM)
+      obtain ⟨hZ', h1', hW', hM'⟩ :=
+        upd_consts_of_ge63 (d := b.capR) (v := c.data.regs b.capR - 1) (by pm_omega) hZ h1 hW hM
+      have hUpd : c'.data.regs = Function.update c.data.regs b.capR (c.data.regs b.capR - 1) := by
+        rw [hd', set_regs_eq, RAMBinOp.eval, h1]
+      exact stepMp 6 (by decide) (by pm_omega) (hUpd ▸ hZ') (hUpd ▸ h1') (hUpd ▸ hW') (hUpd ▸ hM')
         (by simp only [MPrimBlkInv]; rw [hd', set_regs_eq, set_mem_eq,
               Function.update_of_ne hLenNeCap, Function.update_of_ne hPtrNeCap,
               upd_ne_val (by simp [regCur, sysReg]; pm_omega)]
@@ -1382,18 +1317,13 @@ private theorem mprimBlk_step_capInv {ι : Type} {spec : OracleSpec ι}
       simp only [MPrimBlkInv] at hBInv
       have hStep6 : ∀ {c' : RAMCfg L.regs},
           RAMStep.next c' ∈ support (ramStepWithin (spec := spec) L.w RAMMacros.none maxTime L.prog c) →
-          L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' = capLiveReg cls c.data.regs := by
-        intro c' hst
-        obtain ⟨_, _, _, _, _, hpc', hd'⟩ := next_of_ramStepWithin hst hp
-        obtain ⟨hCI, hP0⟩ := postBoot_at_safeTarget hSafe7 c'.data
-          (by rw [hd']; exact (Function.update_of_ne hOLZ.symm _ _).trans hZ)
-          (by rw [hd']; exact (Function.update_of_ne hOL1.symm _ _).trans h1)
-          (by rw [hd']; exact (Function.update_of_ne hOLW.symm _ _).trans hW)
-          (by rw [hd']; exact (Function.update_of_ne hOLM.symm _ _).trans hM)
-        have hpc7 : c'.pc = b.startPC + 7 := by pm_omega
-        refine ⟨capInv_of_eq_pc_data L hCI hpc7.symm rfl, fun cls => ?_⟩
-        rw [cfgCapB_ge_boot L cls (by pm_omega), hpc7, hP0 cls, Nat.add_zero, hd']
-        exact capLive_update_not_prot cls _ _ _ hOLNP
+          L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' = capLiveReg cls c.data.regs := fun {c'} hst => by
+        obtain ⟨_, _, nBits, _, _, hpc', hd'⟩ := next_of_ramStepWithin hst hp
+        obtain ⟨hZ', h1', hW', hM'⟩ := upd_consts_of_not_prot (v := nBits) hOLNP hZ h1 hW hM
+        have hRegs : c'.data.regs = Function.update c.data.regs b.rOutLen nBits := by rw [hd']
+        obtain ⟨hCI, hEq⟩ := step_to_safeTarget hSafe7 (by pm_omega)
+          (hRegs ▸ hZ') (hRegs ▸ h1') (hRegs ▸ hW') (hRegs ▸ hM')
+        exact ⟨hCI, fun cls => (hEq cls).trans (hRegs ▸ capLive_update_not_prot cls _ _ _ hOLNP)⟩
       refine ⟨fun {c'} hst => ⟨(hStep6 hst).1, fun cls => by
           rw [(hStep6 hst).2 cls, cfgCapB_ge_boot L cls (by pm_omega), hPendC cls]; pm_omega⟩,
         fun {qPtr qLen qOut qOutLen} hpQ => by
@@ -1501,6 +1431,14 @@ private theorem kiHub_step_capInv {ι : Type} {spec : OracleSpec ι}
     rcases hKind with rfl | ⟨j, rfl, rfl⟩
     · obtain ⟨_, hpc', hd'⟩ := next_of_ramStepWithin hst hp; exact ⟨by pm_omega, hd'⟩
     · obtain ⟨_, hpc', hd'⟩ := next_of_ramStepWithin hst hp; exact ⟨by pm_omega, hd'⟩
+  have stepKH_eq : ∀ {c' : RAMCfg L.regs} (u : ℕ) (_ : u < 37), c'.pc = L.kiHubPC + u →
+      c'.data = c.data → KiHubBlkInv L.w L.n_ki u c.data →
+      (∀ cls, pendingKiHub cls u (c.data.regs regCur) ≤ pendingKiHub cls off (c.data.regs regCur)) →
+      L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' ≤ L.cfgCapB cls c :=
+    fun u hu hpc' hd' hKI' hPend => stepKH u hu hpc' (hd' ▸ hZ) (hd' ▸ h1) (hd' ▸ hW) (hd' ▸ hM)
+      (hd' ▸ hKI') (fun cls => by
+        rw [hd']
+        exact Nat.add_le_add_left (hPend cls) _)
   have stepBranchAb : ∀ (k : ℕ) (hk : k + 1 < 37) (heq : off = k) (cnd : RAMCond L.regs),
       (kiCapHubCore L.abortPC L.kiHubPC)[k]'(by rw [hCoreLen]; pm_omega) = .branch cnd L.abortPC →
       (k < 13 ∨ k = 18 ∨ k = 27 ∨ k = 30 ∨ k = 33) →
@@ -1511,14 +1449,13 @@ private theorem kiHub_step_capInv {ι : Type} {spec : OracleSpec ι}
     obtain ⟨hpc', hd'⟩ := next_of_ramStepWithin hst hp
     by_cases hC : evalCond cnd c.data.regs = true
     · simp only [hC, ↓reduceIte] at hpc'
-      obtain ⟨hCI, hP0⟩ := postBoot_at_safeTarget V.abort_safe c.data hZ h1 hW hM
-      refine ⟨capInv_of_eq_pc_data L hCI hpc'.symm hd'.symm, fun cls => ?_⟩
-      rw [cfgCapB_ge_boot L cls (by rw [hpc']; exact V.abort_safe.1),
-        cfgCapB_ge_boot L cls (by pm_omega), hpc', hd', hP0 cls, hPendC cls]; pm_omega
+      obtain ⟨hCI, hEq⟩ := step_to_safeTarget V.abort_safe hpc' (hd' ▸ hZ) (hd' ▸ h1) (hd' ▸ hW) (hd' ▸ hM)
+      refine ⟨hCI, fun cls => ?_⟩
+      rw [hEq cls, hd', cfgCapB_ge_boot L cls (by pm_omega)]
+      pm_omega
     · simp only [hC, Bool.false_eq_true, ↓reduceIte] at hpc'
-      exact stepKH (k + 1) hk (by pm_omega) (by rw [hd']; exact hZ) (by rw [hd']; exact h1)
-        (by rw [hd']; exact hW) (by rw [hd']; exact hM) (hd' ▸ hKI' (Bool.eq_false_iff.mpr hC))
-        (fun cls => by rw [hd', heq]; exact Nat.add_le_add_left (hPendStep k _ (by pm_omega) cls) _)
+      exact stepKH_eq (k + 1) hk (by pm_omega) hd' (hKI' (Bool.eq_false_iff.mpr hC))
+        (fun cls => heq ▸ hPendStep k _ (by pm_omega) cls)
   have stepBranchInt : ∀ (k tgt : ℕ) (hk : k + 1 < 37) (htgt : tgt < 37) (heq : off = k),
       (kiCapHubCore L.abortPC L.kiHubPC)[k]'(by rw [hCoreLen]; pm_omega) = .branch (.eq regSrcB regTmp3) (L.kiHubPC + tgt) →
       (c.data.regs regSrcB = c.data.regs regTmp3 → KiHubBlkInv L.w L.n_ki tgt c.data) →
@@ -1532,18 +1469,18 @@ private theorem kiHub_step_capInv {ι : Type} {spec : OracleSpec ι}
     obtain ⟨hpc', hd'⟩ := next_of_ramStepWithin hst hp
     by_cases hC : evalCond (.eq regSrcB regTmp3) c.data.regs = true
     · simp only [hC, ↓reduceIte] at hpc'
-      exact stepKH tgt htgt hpc' (by rw [hd']; exact hZ) (by rw [hd']; exact h1)
-        (by rw [hd']; exact hW) (by rw [hd']; exact hM) (hd' ▸ hT (by simpa [evalCond] using hC))
-        (fun cls => by rw [hd', heq]; exact Nat.add_le_add_left (hPT cls) _)
+      exact stepKH_eq tgt htgt hpc' hd' (hT (by simpa [evalCond] using hC)) (fun cls => heq ▸ hPT cls)
     · simp only [hC, Bool.false_eq_true, ↓reduceIte] at hpc'
-      exact stepKH (k + 1) hk (by pm_omega) (by rw [hd']; exact hZ) (by rw [hd']; exact h1)
-        (by rw [hd']; exact hW) (by rw [hd']; exact hM) (hd' ▸ hF (by simpa [evalCond] using hC))
-        (fun cls => by rw [hd', heq]; exact Nat.add_le_add_left (hPF cls) _)
+      exact stepKH_eq (k + 1) hk (by pm_omega) hd' (hF (by simpa [evalCond] using hC)) (fun cls => heq ▸ hPF cls)
   have stepCapDec : ∀ (k : ℕ) (hk : k + 1 < 37) (heq : off = k) (capCls : FB3ACapCls) (capR : Fin L.regs) (st : ℕ),
       (kiCapHubCore L.abortPC L.kiHubPC)[k]'(by rw [hCoreLen]; pm_omega) = .bin .sub capR capR regOne →
       KiCore L.w L.n_ki st c.data → 1 ≤ c.data.regs capR → (match capCls with
-        | .mp => capR = fbCapR1Mp ∨ capR = fbCapR2Mp | .tot => capR = fbCapTot | .ro => capR = fbCapRo
-        | .send => capR = fbCapSend | .recv => capR = fbCapRecv | .on => capR = fbCapOn) →
+        | .mp => capR = fbCapR1Mp ∨ capR = fbCapR2Mp
+        | .tot => capR = fbCapTot
+        | .ro => capR = fbCapRo
+        | .send => capR = fbCapSend
+        | .recv => capR = fbCapRecv
+        | .on => capR = fbCapOn) →
       63 ≤ capR.val ∧ capR.val ≤ 69 →
       (KiCore L.w L.n_ki st (c.data.set capR (c.data.regs capR - 1)) →
         KiHubBlkInv L.w L.n_ki (k + 1) (c.data.set capR (c.data.regs capR - 1))) →
@@ -1553,15 +1490,18 @@ private theorem kiHub_step_capInv {ι : Type} {spec : OracleSpec ι}
     have hp : L.prog[c.pc]? = some (.bin .sub capR capR regOne) := (hAt k (by pm_omega) heq).trans (congrArg some hIns)
     refine ⟨fun {c'} hst => ?_, noQ hp (by simp)⟩
     obtain ⟨_, hpc', hd'⟩ := next_of_ramStepWithin hst hp
-    exact stepKH (k + 1) hk (by pm_omega)
-      (by rw [hd', set_regs_eq, upd_ne_val (by simp [regZero, sysReg]; pm_omega)]; exact hZ)
-      (by rw [hd', set_regs_eq, upd_ne_val (by simp [regOne, sysReg]; pm_omega)]; exact h1)
-      (by rw [hd', set_regs_eq, upd_ne_val (by simp [regW, sysReg]; pm_omega)]; exact hW)
-      (by rw [hd', set_regs_eq, upd_ne_val (by simp [fbMaxKiLen, fR]; pm_omega)]; exact hM)
-      (by rw [hd', RAMBinOp.eval, h1]; exact hKI' (kiCore_set hCoreSt (by pm_omega) (by pm_omega) (by pm_omega)))
+    obtain ⟨hZ', h1', hW', hM'⟩ := upd_consts_of_ge63 (v := c.data.regs capR - 1) hVal.1 hZ h1 hW hM
+    have hUpd : c'.data.regs = Function.update c.data.regs capR (c.data.regs capR - 1) := by
+      rw [hd', set_regs_eq, RAMBinOp.eval, h1]
+    exact stepKH (k + 1) hk (by pm_omega) (hUpd ▸ hZ') (hUpd ▸ h1') (hUpd ▸ hW') (hUpd ▸ hM')
+      (by
+        rw [hd', RAMBinOp.eval, h1]
+        exact hKI' (kiCore_set hCoreSt (by pm_omega) (by pm_omega) (by pm_omega)))
       (fun cls => by
         rw [hd', set_regs_eq, RAMBinOp.eval, h1, upd_ne_val (by simp [regCur, sysReg]; pm_omega), heq]
-        have hSub := capLive_update_sub1 c.data.regs capCls capR hPos hCap cls; have hP := hPend cls; pm_omega)
+        have hSub := capLive_update_sub1 c.data.regs capCls capR hPos hCap cls
+        have hP := hPend cls
+        pm_omega)
   have stepJump36 : ∀ (k : ℕ) (hk : k < 37) (heq : off = k),
       (kiCapHubCore (r_A := L.r_A) L.abortPC L.kiHubPC)[k]'hk = .jump (L.kiHubPC + 36) → KiCore L.w L.n_ki 6 c.data →
       (∀ cls, pendingKiHub cls 36 (c.data.regs regCur) ≤ pendingKiHub cls k (c.data.regs regCur)) → FullGoal := by
@@ -1569,21 +1509,17 @@ private theorem kiHub_step_capInv {ι : Type} {spec : OracleSpec ι}
     have hp : L.prog[c.pc]? = some (.jump (L.kiHubPC + 36)) := (hAt k hk heq).trans (congrArg some hIns)
     refine ⟨fun {c'} hst => ?_, noQ hp (by simp)⟩
     obtain ⟨hpc', hd'⟩ := next_of_ramStepWithin hst hp
-    exact stepKH 36 (by decide) hpc' (by rw [hd']; exact hZ) (by rw [hd']; exact h1)
-      (by rw [hd']; exact hW) (by rw [hd']; exact hM) (by rw [hd']; exact hBase)
-      (fun cls => by rw [hd', heq]; exact Nat.add_le_add_left (hPend cls) _)
+    exact stepKH_eq 36 (by decide) hpc' hd' hBase (fun cls => heq ▸ hPend cls)
   have hKC_T3 : ∀ {st v}, KiCore L.w L.n_ki st c.data → KiCore L.w L.n_ki st (c.data.set regTmp3 v) :=
     fun h => kiCore_set h (by simp [regTmp3, sysReg]) (by simp [regTmp3, sysReg]) (by simp [regTmp3, sysReg])
   have hKC_SB : ∀ {st v}, KiCore L.w L.n_ki st c.data → KiCore L.w L.n_ki st (c.data.set regSrcB v) :=
     fun h => kiCore_set h (by simp [regSrcB, sysReg]) (by simp [regSrcB, sysReg]) (by simp [regSrcB, sysReg])
-  have hT3_SB : ∀ {v}, (c.data.set regSrcB v).regs regTmp3 = c.data.regs regTmp3 :=
-    fun {_} => by rw [set_regs_eq, upd_ne_val (by simp [regTmp3, regSrcB, sysReg])]
-  have hSB_T3 : ∀ {v}, (c.data.set regTmp3 v).regs regSrcB = c.data.regs regSrcB :=
-    fun {_} => by rw [set_regs_eq, upd_ne_val (by simp [regTmp3, regSrcB, sysReg])]
-  have hCur_T3 : ∀ {v}, (c.data.set regTmp3 v).regs regCur = c.data.regs regCur :=
-    fun {_} => by rw [set_regs_eq, upd_ne_val (by simp [regTmp3, regCur, sysReg])]
-  have hCur_SB : ∀ {v}, (c.data.set regSrcB v).regs regCur = c.data.regs regCur :=
-    fun {_} => by rw [set_regs_eq, upd_ne_val (by simp [regSrcB, regCur, sysReg])]
+  have hT3_SB : ∀ {v}, (c.data.set regSrcB v).regs regTmp3 = c.data.regs regTmp3 := fun {v} =>
+    show Function.update c.data.regs regSrcB v regTmp3 = _ from upd_ne_val (by simp [regTmp3, regSrcB, sysReg])
+  have hSB_T3 : ∀ {v}, (c.data.set regTmp3 v).regs regSrcB = c.data.regs regSrcB := fun {v} =>
+    show Function.update c.data.regs regTmp3 v regSrcB = _ from upd_ne_val (by simp [regTmp3, regSrcB, sysReg])
+  have hCur_T3 : ∀ {v}, (c.data.set regTmp3 v).regs regCur = c.data.regs regCur := fun {v} =>
+    show Function.update c.data.regs regTmp3 v regCur = _ from upd_ne_val (by simp [regTmp3, regCur, sysReg])
   have stepConst : ∀ (k : ℕ) (hk : k + 1 < 37) (heq : off = k) (v : ℕ),
       (kiCapHubCore (r_A := L.r_A) L.abortPC L.kiHubPC)[k]'(by rw [hCoreLen]; pm_omega) = .const regTmp3 v →
       (k < 13 ∨ (14 ≤ k ∧ k ≤ 18) ∨ (20 ≤ k ∧ k ≤ 25)) →
@@ -1681,16 +1617,13 @@ private theorem kiHub_step_capInv {ι : Type} {spec : OracleSpec ι}
         isAnyProtectedReg_sys_of_ge3 15 (by decide) (by decide)
       have hStep36 : ∀ {c' : RAMCfg L.regs},
           RAMStep.next c' ∈ support (ramStepWithin (spec := spec) L.w RAMMacros.none maxTime L.prog c) →
-          L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' = capLiveReg cls c.data.regs := by
-        intro c' hst
+          L.CapInv c' ∧ ∀ cls, L.cfgCapB cls c' = capLiveReg cls c.data.regs := fun {c'} hst => by
         obtain ⟨_, _, nBits, _, _, hpc', hd'⟩ := next_of_ramStepWithin hst hp
         obtain ⟨hZ', h1', hW', hM'⟩ := upd_consts_of_not_prot (v := nBits) hNPOL hZ h1 hW hM
-        obtain ⟨hCI, hP0⟩ := postBoot_at_safeTarget V.kiHubExit_safe c'.data
-          (by rw [hd']; exact hZ') (by rw [hd']; exact h1') (by rw [hd']; exact hW') (by rw [hd']; exact hM')
-        have hpcExit : c'.pc = L.kiHubPC + 37 := by pm_omega
-        refine ⟨capInv_of_eq_pc_data L hCI hpcExit.symm rfl, fun cls => ?_⟩
-        rw [cfgCapB_ge_boot L cls (by pm_omega), hpcExit, hP0 cls, Nat.add_zero, hd']
-        exact capLive_update_not_prot cls _ _ _ hNPOL
+        have hRegs : c'.data.regs = Function.update c.data.regs regOutLen nBits := by rw [hd']
+        obtain ⟨hCI, hEq⟩ := step_to_safeTarget V.kiHubExit_safe (by pm_omega)
+          (hRegs ▸ hZ') (hRegs ▸ h1') (hRegs ▸ hW') (hRegs ▸ hM')
+        exact ⟨hCI, fun cls => (hEq cls).trans (hRegs ▸ capLive_update_not_prot cls _ _ _ hNPOL)⟩
       refine ⟨fun {c'} hst => ⟨(hStep36 hst).1, fun cls => by
           rw [(hStep36 hst).2 cls, cfgCapB_ge_boot L cls (by pm_omega)]; pm_omega⟩,
         fun {qPtr qLen qOut qOutLen} hpQ => by
@@ -2103,75 +2036,6 @@ end MasterCerts
 
 section FB3AInstance
 
-private theorem compileCallBodyAux2_progAllowed_gen {r₀ r_R r_A : ℕ}
-    {regOK : Fin (linkRegs r_R r_A) → Bool} {tgtOK : ℕ → Prop}
-    (emb : Fin r₀ → Fin r_R) (bankReg : Fin (linkRegs r_R r_A))
-    (basePC qStubsBase hStubsBase faultPC : ℕ) (p₀ : RAMProgram r₀)
-    (hEmb : ∀ i, regOK (fR (emb i)) = true) (hT1 : regOK regTmp1 = true)
-    (hFault : tgtOK faultPC) (hQGe : basePC ≤ qStubsBase) (hHGe : basePC ≤ hStubsBase)
-    (hGe : ∀ t, basePC ≤ t → tgtOK t) :
-    ∀ (qIdx hIdx : ℕ) (rem : RAMProgram r₀), ProgAllowed regOK tgtOK
-        (compileCallBodyAux2 (r_A := r_A) emb bankReg basePC qStubsBase hStubsBase faultPC
-          p₀ qIdx hIdx rem)
-  | _, _, [] => by simp [compileCallBodyAux2, InstrAllowed, hFault]
-  | qIdx, hIdx, instr :: rest => by
-      have recCall := fun q' h' =>
-        compileCallBodyAux2_progAllowed_gen emb bankReg basePC qStubsBase hStubsBase faultPC p₀
-          hEmb hT1 hFault hQGe hHGe hGe q' h' rest
-      cases instr with
-      | const d _ | copy d _ | bin _ d _ _ | rand d _ =>
-          exact progAllowed_append (by simp [compileCallInstr2, InstrAllowed, hEmb d]) (recCall qIdx hIdx)
-      | load d _ =>
-          exact progAllowed_append (by simp [compileCallInstr2, InstrAllowed, hT1, hEmb d]) (recCall qIdx hIdx)
-      | store _ _ =>
-          exact progAllowed_append (by simp [compileCallInstr2, InstrAllowed, hT1]) (recCall qIdx hIdx)
-      | «macro» _ _ _ _ _ =>
-          exact progAllowed_append (by simp [compileCallInstr2, InstrAllowed, hFault]) (recCall qIdx hIdx)
-      | jump t | branch _ t =>
-          have hT : tgtOK (if t < p₀.length then basePC + callOff2 p₀ t else faultPC) := by
-            split_ifs with ht <;> [exact hGe _ (by pm_omega); exact hFault]
-          exact progAllowed_append (by simp [compileCallInstr2, InstrAllowed, hT]) (recCall qIdx hIdx)
-      | query _ _ _ _ =>
-          exact progAllowed_append
-            (by simp [compileCallInstr2, InstrAllowed, hGe (qStubsBase + 11 * qIdx) (by pm_omega)])
-            (recCall (qIdx + 1) hIdx)
-      | halt _ _ =>
-          exact progAllowed_append
-            (by simp [compileCallInstr2, InstrAllowed, hGe (hStubsBase + 5 * hIdx) (by pm_omega)])
-            (recCall qIdx (hIdx + 1))
-
-private theorem compileCallQStubsAux_progAllowed_gen {r₀ r_R r_A : ℕ}
-    {regOK : Fin (linkRegs r_R r_A) → Bool} {tgtOK : ℕ → Prop}
-    (emb : Fin r₀ → Fin r_R) (bankBase bankSize qCallPC : ℕ)
-    (hAP : regOK regAPtr = true) (hAL : regOK regALen = true)
-    (hAO : regOK regAOut = true) (hRI : regOK regRetIdx = true) (hT1 : regOK regTmp1 = true)
-    (hQCall : tgtOK qCallPC) :
-    ∀ (stubPC k : ℕ) (sites : List (ℕ × Fin r₀ × Fin r₀ × Fin r₀ × Fin r₀)),
-      (∀ t, stubPC ≤ t → tgtOK t) → ProgAllowed regOK tgtOK
-        (compileCallQStubsAux (r_A := r_A) emb bankBase bankSize qCallPC stubPC k sites)
-  | _, _, [], _ => by simp [compileCallQStubsAux]
-  | stubPC, k, (_, _, _, _, _) :: rest, hGe => by
-      simp only [compileCallQStubsAux]
-      refine progAllowed_append ?_
-        (compileCallQStubsAux_progAllowed_gen emb bankBase bankSize qCallPC hAP hAL hAO hRI hT1 hQCall
-          (stubPC + 11) (k + 1) rest fun t ht => hGe t (by pm_omega))
-      simp [compileCallQStub, InstrAllowed, hAP, hAL, hAO, hRI, hT1, hQCall,
-        hGe (stubPC + 4) (by pm_omega), hGe (stubPC + 8) (by pm_omega), hGe (stubPC + 9) (by pm_omega)]
-
-private theorem compileCallHStubsAux_progAllowed_gen {r₀ r_R r_A : ℕ}
-    {regOK : Fin (linkRegs r_R r_A) → Bool} {tgtOK : ℕ → Prop}
-    (emb : Fin r₀ → Fin r_R) (bankBase exitPC : ℕ)
-    (hAP : regOK regAPtr = true) (hAL : regOK regALen = true) (hExit : tgtOK exitPC) :
-    ∀ (stubPC : ℕ) (sites : List (ℕ × Fin r₀ × Fin r₀)), (∀ t, stubPC ≤ t → tgtOK t) →
-      ProgAllowed regOK tgtOK (compileCallHStubsAux (r_A := r_A) emb bankBase exitPC stubPC sites)
-  | _, [], _ => by simp [compileCallHStubsAux]
-  | stubPC, (_, _, _) :: rest, hGe => by
-      simp only [compileCallHStubsAux]
-      refine progAllowed_append ?_
-        (compileCallHStubsAux_progAllowed_gen emb bankBase exitPC hAP hAL hExit (stubPC + 5) rest
-          fun t ht => hGe t (by pm_omega))
-      simp [compileCallHStub, InstrAllowed, hAP, hAL, hExit, hGe (stubPC + 4) (by pm_omega)]
-
 private theorem relocCallUnit2_progAllowed_gen {r₀ r_R r_A : ℕ}
     {regOK : Fin (linkRegs r_R r_A) → Bool} {tgtOK : ℕ → Prop}
     (emb : Fin r₀ → Fin r_R) (bankReg : Fin (linkRegs r_R r_A))
@@ -2183,19 +2047,61 @@ private theorem relocCallUnit2_progAllowed_gen {r₀ r_R r_A : ℕ}
     (hGe : ∀ t, basePC ≤ t → tgtOK t) :
     ProgAllowed regOK tgtOK
       (relocCallUnit2 (r_A := r_A) emb bankReg bankBase bankSize basePC qCallPC exitPC faultPC p₀) := by
+  have hBody : ∀ (qStubsBase hStubsBase : ℕ), basePC ≤ qStubsBase → basePC ≤ hStubsBase →
+      ∀ (qIdx hIdx : ℕ) (rem : RAMProgram r₀), ProgAllowed regOK tgtOK
+        (compileCallBodyAux2 (r_A := r_A) emb bankReg basePC qStubsBase hStubsBase faultPC p₀ qIdx hIdx rem) := by
+    intro qSB hSB hQG hHG qIdx hIdx rem
+    induction rem generalizing qIdx hIdx with
+    | nil => simp [compileCallBodyAux2, InstrAllowed, hFault]
+    | cons instr rest ih =>
+        cases instr with
+        | const d _ | copy d _ | bin _ d _ _ | rand d _ =>
+            exact progAllowed_append (by simp [compileCallInstr2, InstrAllowed, hEmb d]) (ih qIdx hIdx)
+        | load d _ =>
+            exact progAllowed_append (by simp [compileCallInstr2, InstrAllowed, hT1, hEmb d]) (ih qIdx hIdx)
+        | store _ _ =>
+            exact progAllowed_append (by simp [compileCallInstr2, InstrAllowed, hT1]) (ih qIdx hIdx)
+        | «macro» _ _ _ _ _ =>
+            exact progAllowed_append (by simp [compileCallInstr2, InstrAllowed, hFault]) (ih qIdx hIdx)
+        | jump t | branch _ t =>
+            have hT : tgtOK (if t < p₀.length then basePC + callOff2 p₀ t else faultPC) := by
+              split_ifs
+              · exact hGe _ (by pm_omega)
+              · exact hFault
+            exact progAllowed_append (by simp [compileCallInstr2, InstrAllowed, hT]) (ih qIdx hIdx)
+        | query _ _ _ _ =>
+            exact progAllowed_append
+              (by simp [compileCallInstr2, InstrAllowed, hGe (qSB + 11 * qIdx) (by pm_omega)]) (ih (qIdx + 1) hIdx)
+        | halt _ _ =>
+            exact progAllowed_append
+              (by simp [compileCallInstr2, InstrAllowed, hGe (hSB + 5 * hIdx) (by pm_omega)]) (ih qIdx (hIdx + 1))
+  have hQStubs : ∀ (stubPC k : ℕ) (sites : List (ℕ × Fin r₀ × Fin r₀ × Fin r₀ × Fin r₀)),
+      basePC ≤ stubPC → ProgAllowed regOK tgtOK
+        (compileCallQStubsAux (r_A := r_A) emb bankBase bankSize qCallPC stubPC k sites) := by
+    intro stubPC k sites hS
+    induction sites generalizing stubPC k with
+    | nil => simp [compileCallQStubsAux]
+    | cons _ rest ih =>
+        refine progAllowed_append ?_ (ih (stubPC + 11) (k + 1) (by pm_omega))
+        simp [compileCallQStub, InstrAllowed, hAP, hAL, hAO, hRI, hT1, hQCall,
+          hGe (stubPC + 4) (by pm_omega), hGe (stubPC + 8) (by pm_omega), hGe (stubPC + 9) (by pm_omega)]
+  have hHStubs : ∀ (stubPC : ℕ) (sites : List (ℕ × Fin r₀ × Fin r₀)), basePC ≤ stubPC →
+      ProgAllowed regOK tgtOK (compileCallHStubsAux (r_A := r_A) emb bankBase exitPC stubPC sites) := by
+    intro stubPC sites hS
+    induction sites generalizing stubPC with
+    | nil => simp [compileCallHStubsAux]
+    | cons _ rest ih =>
+        refine progAllowed_append ?_ (ih (stubPC + 5) (by pm_omega))
+        simp [compileCallHStub, InstrAllowed, hAP, hAL, hExit, hGe (stubPC + 4) (by pm_omega)]
   dsimp only [relocCallUnit2]
-  refine progAllowed_append (progAllowed_append (progAllowed_append ?_ ?_) ?_) ?_
-  · exact compileCallBodyAux2_progAllowed_gen emb bankReg basePC _ _ faultPC p₀
-      hEmb hT1 hFault (by pm_omega) (by pm_omega) hGe 0 0 p₀
-  · exact compileCallQStubsAux_progAllowed_gen emb bankBase bankSize qCallPC
-      hAP hAL hAO hRI hT1 hQCall _ 0 _ fun t ht => hGe t (by pm_omega)
-  · exact compileCallHStubsAux_progAllowed_gen emb bankBase exitPC
-      hAP hAL hExit _ _ fun t ht => hGe t (by pm_omega)
-  · refine binTreeAux_progAllowed regRetIdx regTmp1 regOutLen hT1 _ 0 _ _ ?_
-      fun t ht => hGe t (by pm_omega)
-    intro x hx; dsimp only [callDispLeaves2] at hx
-    obtain ⟨⟨pc, _, _, _, outLen⟩, _, rfl⟩ := List.mem_map.1 hx
-    exact ⟨hEmb outLen, hGe _ (by pm_omega)⟩
+  refine progAllowed_append (progAllowed_append (progAllowed_append
+    (hBody _ _ (by pm_omega) (by pm_omega) 0 0 p₀)
+    (hQStubs _ 0 _ (by pm_omega))) (hHStubs _ _ (by pm_omega))) ?_
+  refine binTreeAux_progAllowed regRetIdx regTmp1 regOutLen hT1 _ 0 _ _ ?_ fun t ht => hGe t (by pm_omega)
+  intro x hx
+  dsimp only [callDispLeaves2] at hx
+  obtain ⟨⟨_, _, _, _, outLen⟩, _, rfl⟩ := List.mem_map.1 hx
+  exact ⟨hEmb outLen, hGe _ (by pm_omega)⟩
 
 private theorem allMPrimBlocks_gap_eq (P : FB3AParams) {b₁ b₂ : MPrimBlock P.r_A}
     (h1 : b₁ ∈ P.allMPrimBlocks) (h2 : b₂ ∈ P.allMPrimBlocks) :
@@ -2265,191 +2171,181 @@ theorem haltBridge_progAllowed {r_A : ℕ} {tgtOK : ℕ → Prop}
     isAnyProtectedReg_false_of_val _ (by simp [regTmp1, sysReg])
   simp [ProgAllowed, extractBoolBitCode, loadBoolAtBankCode, InstrAllowed, hBit, hB, hT1, hEnd, hTgt]
 
-private theorem advQSeg_progAllowed (P : FB3AParams) :
-    ProgAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget P.advQSeg := by
+private theorem fb3aSafe_r2Pt (P : FB3AParams) {t : ℕ}
+    (ht : t = P.r2InitDisp ∨ t = P.r2HandleDisp ∨ t = P.r2FinDisp ∨
+      t = P.r2HandlePC ∨ t = P.r2FinPC) :
+    (fb3aCapLayout P).SafeJumpTarget t := by
+  have hPC := P.pcEqs
+  have hL0 := relocR2BodyLen_le_unitLen P.hr₂ P.R₂.initP
+  have hL1 := relocR2BodyLen_le_unitLen P.hr₂ P.R₂.handleP
+  have hL2 := relocR2BodyLen_le_unitLen P.hr₂ P.R₂.finishP
+  have hBL : (fb3aCapLayout P).bootLen = 19 := rfl
+  have hKH : (fb3aCapLayout P).kiHubPC = 36 := rfl
+  simp only [FB3AParams.r2InitDisp, FB3AParams.r2HandleDisp, FB3AParams.r2FinDisp, relocR2DispPC] at ht
+  refine ⟨by rcases ht with rfl | rfl | rfl | rfl | rfl
+             all_goals pm_omega,
+    by rcases ht with rfl | rfl | rfl | rfl | rfl
+       all_goals pm_omega,
+    fun b hb hIn => by
+      rcases P.allMPrimBlocks_mem_cases hb with h | h | h | h
+      all_goals
+        dsimp only [FB3AParams.u2Init, FB3AParams.u2Handle, FB3AParams.u2Fin] at *
+        rcases ht with rfl | rfl | rfl | rfl | rfl
+        all_goals pm_omega⟩
+
+private theorem fb3a_r1DispIdx_progAllowed (P : FB3AParams) (rIdx : CReg P.r_A)
+    (hSAb : (fb3aCapLayout P).SafeJumpTarget P.abortPC) :
+    ProgAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget
+      (idxTableCode rIdx regTmp1 0 [P.r1InitDisp, P.r1HandleDisp, P.r1FinDisp] P.abortPC) := by
+  have hPC := P.pcEqs
+  refine idxTableCode_progAllowed _ _ (not_prot_sys 16 (by decide) (by decide)) hSAb _ _ fun t ht => ?_
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+  rcases ht with rfl | rfl | rfl
+  all_goals
+    exact fb3aSafe_of_ge_r1InitPC P (by
+      dsimp only [FB3AParams.r1InitDisp, FB3AParams.r1HandleDisp, FB3AParams.r1FinDisp]
+      unfold relocCallDispPC2
+      pm_omega)
+
+private theorem fb3a_suffix_progAllowed (P : FB3AParams) :
+    ProgAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget
+      (P.r1InitSeg ++ (P.r1HandleSeg ++ (P.r1FinSeg ++
+        (P.advQSeg ++ (P.advQRetSeg ++ (P.advHaltSeg ++ (P.r1HaltSeg ++
+        (P.r1QSeg ++ (P.r1GameQSeg ++ (P.r1GameRetSeg ++ (P.finalHaltSeg ++ P.advSeg))))))))))) := by
   have hPC := P.pcEqs
   have hSAb := fb3aSafe_le_36 P (t := P.abortPC) (by pm_omega) (by pm_omega) (by pm_omega)
-  have hSGe : ∀ t, P.r1InitPC ≤ t → (fb3aCapLayout P).SafeJumpTarget t := fun _ ht => fb3aSafe_of_ge_r1InitPC P ht
-  unfold FB3AParams.advQSeg
-  refine progAllowed_append (progAllowed_append (progAllowed_append
-    (progAllowed_append ?_ ?_) ?_) ?_) ?_
-  · fb3a_pa_simp
-  · exact streamAppendCode_progAllowed _ _ _ _ _ _ _ _ _ _ _ _
-      (not_prot_sys 20 (by decide) (by decide)) (not_prot_sys 19 (by decide) (by decide))
-      (not_prot_sys 16 (by decide) (by decide)) (not_prot_sys 17 (by decide) (by decide))
-      (not_prot_sys 18 (by decide) (by decide))
-      (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega))
-  · fb3a_pa_simp
-  · exact ramLoadAtBankCode_progAllowed _ _ _
-      (not_prot_sys 20 (by decide) (by decide)) (not_prot_sys 15 (by decide) (by decide))
-      (not_prot_sys 19 (by decide) (by decide)) (not_prot_sys 16 (by decide) (by decide))
-      (not_prot_sys 17 (by decide) (by decide)) (not_prot_sys 18 (by decide) (by decide))
-      fun t ht _ => hSGe t (by pm_omega)
-  · fb3a_pa_simp
-
-private theorem advQRetSeg_progAllowed (P : FB3AParams) :
-    ProgAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget P.advQRetSeg := by
-  have hPC := P.pcEqs
-  have hSAb := fb3aSafe_le_36 P (t := P.abortPC) (by pm_omega) (by pm_omega) (by pm_omega)
-  have hSGe : ∀ t, P.r1InitPC ≤ t → (fb3aCapLayout P).SafeJumpTarget t := fun _ ht => fb3aSafe_of_ge_r1InitPC P ht
-  unfold FB3AParams.advQRetSeg
-  refine progAllowed_append (progAllowed_append ?_ ?_) ?_
-  · fb3a_pa_simp
-  · exact concatPackToACode_progAllowed _
-      (not_prot_sys 20 (by decide) (by decide)) (not_prot_sys 19 (by decide) (by decide))
-      (not_prot_sys 16 (by decide) (by decide)) (not_prot_sys 17 (by decide) (by decide))
-      (not_prot_sys 18 (by decide) (by decide)) fun t ht _ => hSGe t (by pm_omega)
-  · fb3a_pa_simp
-    exact hSGe P.advDispPC (by dsimp only [FB3AParams.advDispPC]; unfold advDispBasePC; pm_omega)
-
-private theorem r1QSeg_progAllowed (P : FB3AParams) :
-    ProgAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget P.r1QSeg := by
-  have hPC := P.pcEqs
   have hSR1H := fb3aSafe_le_36 P (t := P.r1MPrimHubPC) (by pm_omega) (by pm_omega) (by pm_omega)
-  unfold FB3AParams.r1QSeg stagePhaseRouterCode qRouter2Code
-  fb3a_pa_simp
-
-private theorem r1GameQSeg_progAllowed (P : FB3AParams)
-    (hSR2H : (fb3aCapLayout P).SafeJumpTarget P.r2HandlePC) :
-    ProgAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget P.r1GameQSeg := by
-  have hPC := P.pcEqs
-  have hSAb := fb3aSafe_le_36 P (t := P.abortPC) (by pm_omega) (by pm_omega) (by pm_omega)
   have hSGe : ∀ t, P.r1InitPC ≤ t → (fb3aCapLayout P).SafeJumpTarget t := fun _ ht => fb3aSafe_of_ge_r1InitPC P ht
-  unfold FB3AParams.r1GameQSeg wordShiftRight1PackCode fbKindGuardCode
-  refine progAllowed_append (progAllowed_append (progAllowed_append
-    (progAllowed_append (progAllowed_append (progAllowed_append ?_ ?_) ?_) ?_) ?_) ?_) ?_
-  · fb3a_pa_simp
-  · fb3a_pa_simp
-  · fb3a_pa_simp
-  · fb3a_pa_simp
-  · fb3a_pa_simp
-  · exact ramLoadAtBankCode_progAllowed _ _ _
-      (not_prot_sys 20 (by decide) (by decide)) (not_prot_sys 15 (by decide) (by decide))
-      (not_prot_sys 19 (by decide) (by decide)) (not_prot_sys 16 (by decide) (by decide))
-      (not_prot_sys 17 (by decide) (by decide)) (not_prot_sys 18 (by decide) (by decide))
-      fun t ht _ => hSGe t (by pm_omega)
-  · fb3a_pa_simp
+  have np : ∀ (n : ℕ) (h1 : n < 22 := by decide) (h2 : 3 ≤ n := by decide),
+      (!isAnyProtectedReg (sysReg (r_R := rChain) (r_A := P.r_A) n h1)) = true :=
+    fun n h1 h2 => not_prot_sys n h1 h2
+  have hEmb1 : ∀ i : Fin P.R₁.r,
+      (!isAnyProtectedReg (fR (r_A := P.r_A) (embStage fb3aJ0 P.hr₁ i))) = true := fun i =>
+    not_prot_fR _ (Or.inr (by
+      simp only [embStage, fb3aJ0]
+      pm_omega))
+  have hR1Unit : ∀ {basePC qCallPC exitPC : ℕ} {p₁ : RAMProgram P.R₁.r},
+      P.r1InitPC ≤ basePC → P.r1InitPC ≤ qCallPC → P.r1InitPC ≤ exitPC →
+      ProgAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget
+        (relocCallUnit2 (r_A := P.r_A) (embStage fb3aJ0 P.hr₁) (sBank fb3aJ0)
+          (bankSz P.w) (bankSz P.w) basePC qCallPC exitPC P.abortPC p₁) :=
+    fun hB hQ hE => relocCallUnit2_progAllowed_gen _ _ _ _ _ _ _ _ _ hEmb1
+      (np 10) (np 11) (np 12) (np 13) (np 16) (hSGe _ hQ) (hSGe _ hE) hSAb fun t ht => hSGe t (by pm_omega)
+  have hLoadBank : ∀ {srcPtrR srcLenR : CReg P.r_A} {basePC : ℕ}, P.r1InitPC ≤ basePC →
+      ProgAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget
+        (ramLoadAtBankCode (r_R := rChain) (r_A := P.r_A) srcPtrR srcLenR basePC) :=
+    fun hB => ramLoadAtBankCode_progAllowed _ _ _
+      (np 20) (np 15) (np 19) (np 16) (np 17) (np 18) fun t ht _ => hSGe t (by pm_omega)
+  have hConcat : ∀ {basePC : ℕ}, P.r1InitPC ≤ basePC →
+      ProgAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget
+        (concatPackToACode (r_R := rChain) (r_A := P.r_A) basePC) :=
+    fun hB => concatPackToACode_progAllowed _
+      (np 20) (np 19) (np 16) (np 17) (np 18) fun t ht _ => hSGe t (by pm_omega)
+  have hSR2H := fb3aSafe_r2Pt P (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+  have hSR2F := fb3aSafe_r2Pt P (Or.inr (Or.inr (Or.inr (Or.inr rfl))))
+  refine progAllowed_append (hR1Unit le_rfl (by pm_omega) (by pm_omega))
+    (progAllowed_append (hR1Unit (by pm_omega) (by pm_omega) (by pm_omega))
+    (progAllowed_append (hR1Unit (by pm_omega) (by pm_omega) (by pm_omega))
+    (progAllowed_append ?_ (progAllowed_append ?_ (progAllowed_append ?_ (progAllowed_append ?_
+    (progAllowed_append ?_ (progAllowed_append ?_ (progAllowed_append ?_ (progAllowed_append ?_ ?_))))))))))
+  · unfold FB3AParams.advQSeg
+    refine progAllowed_append (progAllowed_append (progAllowed_append
+      (progAllowed_append (by fb3a_pa_simp) ?_) (by fb3a_pa_simp)) (hLoadBank (by pm_omega))) (by fb3a_pa_simp)
+    exact streamAppendCode_progAllowed _ _ _ _ _ _ _ _ _ _ _ _
+      (np 20) (np 19) (np 16) (np 17) (np 18)
+      (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega))
+  · unfold FB3AParams.advQRetSeg
+    refine progAllowed_append (progAllowed_append (by fb3a_pa_simp) (hConcat (by pm_omega))) ?_
+    fb3a_pa_simp
+    exact hSGe P.advDispPC (by
+      dsimp only [FB3AParams.advDispPC, advDispBasePC]
+      pm_omega)
+  · exact haltBridge_progAllowed _ _ _ _ (by fb3a_not_prot) (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega))
+  · exact haltBridge_progAllowed _ _ _ _ (by fb3a_not_prot) (hSGe _ (by pm_omega)) hSR2F
+  · unfold FB3AParams.r1QSeg stagePhaseRouterCode qRouter2Code
+    fb3a_pa_simp
+  · unfold FB3AParams.r1GameQSeg wordShiftRight1PackCode fbKindGuardCode
+    exact progAllowed_append (progAllowed_append (by fb3a_pa_simp) (hLoadBank (by pm_omega))) (by fb3a_pa_simp)
+  · unfold FB3AParams.r1GameRetSeg wordShiftLeft1Code
+    exact progAllowed_append (progAllowed_append (progAllowed_append (progAllowed_append
+      (progAllowed_append (by fb3a_pa_simp) (hConcat (by pm_omega))) (by fb3a_pa_simp))
+      (by fb3a_pa_simp)) (by fb3a_pa_simp)) (fb3a_r1DispIdx_progAllowed P _ hSAb)
+  · simp [FB3AParams.finalHaltSeg, ProgAllowed, InstrAllowed, hSAb]
+  · exact advSeg_progAllowed (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega)) hSAb
+      fun t ht => hSGe t (by pm_omega)
 
-private theorem r1GameRetSeg_progAllowed (P : FB3AParams) :
-    ProgAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget P.r1GameRetSeg := by
-  have hPC := P.pcEqs
-  have hSAb := fb3aSafe_le_36 P (t := P.abortPC) (by pm_omega) (by pm_omega) (by pm_omega)
-  have hSGe : ∀ t, P.r1InitPC ≤ t → (fb3aCapLayout P).SafeJumpTarget t := fun _ ht => fb3aSafe_of_ge_r1InitPC P ht
-  unfold FB3AParams.r1GameRetSeg wordShiftLeft1Code
-  refine progAllowed_append (progAllowed_append (progAllowed_append
-    (progAllowed_append (progAllowed_append ?_ ?_) ?_) ?_) ?_) ?_
-  · fb3a_pa_simp
-  · exact concatPackToACode_progAllowed _
-      (not_prot_sys 20 (by decide) (by decide)) (not_prot_sys 19 (by decide) (by decide))
-      (not_prot_sys 16 (by decide) (by decide)) (not_prot_sys 17 (by decide) (by decide))
-      (not_prot_sys 18 (by decide) (by decide)) fun t ht _ => hSGe t (by pm_omega)
-  · fb3a_pa_simp
-  · fb3a_pa_simp
-  · fb3a_pa_simp
-  · refine idxTableCode_progAllowed _ _ (not_prot_sys 16 (by decide) (by decide)) hSAb _ _ ?_
-    intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl <;>
-      exact hSGe _ (by
-        dsimp only [FB3AParams.r1InitDisp, FB3AParams.r1HandleDisp, FB3AParams.r1FinDisp]
-        unfold relocCallDispPC2; pm_omega)
-
-set_option maxHeartbeats 400000 in
 private theorem fb3a_classify_inert (P : FB3AParams) {pc : ℕ}
     (h19 : 19 ≤ pc) (hlt : pc < P.prog.length)
     (hKi : ¬ (36 ≤ pc ∧ pc ≤ 72)) (hMp : (fb3aCapLayout P).findMPrimBlock pc = none) :
     ∃ ins, P.prog[pc]? = some ins ∧
       InstrAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget ins := by
-  have hPC := P.pcEqs; have hProgLen := P.prog_length_eq
-  obtain ⟨_, hAbP, hR1HubP, hKiHubP, hR2IP, hR2HP, hR2FP,
-    hR1IP, hR1HP, hR1FP, hAdvQP, hAdvQRetP, hAdvHaltP, hR1HaltP,
-    hR1QP, hR1GameQP, hR1GameRetP, hFinHaltP, hAdvP⟩ := P.prog_segments
+  have hPC := P.pcEqs
+  have hBL : (fb3aCapLayout P).bootLen = 19 := rfl
+  have hKH : (fb3aCapLayout P).kiHubPC = 36 := rfl
   have hSAb := fb3aSafe_le_36 P (t := P.abortPC) (by pm_omega) (by pm_omega) (by pm_omega)
   have hSKi := fb3aSafe_le_36 P (t := P.kiCapHubPC) (by pm_omega) (by pm_omega) (by pm_omega)
   have hSGe : ∀ t, P.r1InitPC ≤ t → (fb3aCapLayout P).SafeJumpTarget t := fun _ ht => fb3aSafe_of_ge_r1InitPC P ht
-  have hEmb1 : ∀ i : Fin P.R₁.r,
-      (!isAnyProtectedReg (fR (r_A := P.r_A) (embStage fb3aJ0 P.hr₁ i))) = true := fun i =>
-    not_prot_fR _ (Or.inr (by simp [embStage, fb3aJ0]; pm_omega))
-  have hL0 : relocR2BodyLen P.R₂.initP ≤ P.u2Init := relocR2BodyLen_le_unitLen P.hr₂ P.R₂.initP
-  have hL1 : relocR2BodyLen P.R₂.handleP ≤ P.u2Handle := relocR2BodyLen_le_unitLen P.hr₂ P.R₂.handleP
-  have hL2 : relocR2BodyLen P.R₂.finishP ≤ P.u2Fin := relocR2BodyLen_le_unitLen P.hr₂ P.R₂.finishP
-  have hBL : (fb3aCapLayout P).bootLen = 19 := rfl; have hKH : (fb3aCapLayout P).kiHubPC = 36 := rfl
-  have hFind : ∀ b ∈ (fb3aCapLayout P).allMPrimBlocks, ∀ pc, b.startPC ≤ pc → pc ≤ b.startPC + 6 →
-      (fb3aCapLayout P).findMPrimBlock pc = some b := fun b hb pc h1 h2 =>
-    (fb3aCapLayout P).findMPrimBlock_eq_some_of_gap (fun _ h1 _ h2 => allMPrimBlocks_gap_eq P h1 h2) hb h1 h2
-  have hSafeR2Pt : ∀ (t : ℕ), (t = P.r2InitDisp ∨ t = P.r2HandleDisp ∨ t = P.r2FinDisp ∨
-      t = P.r2HandlePC ∨ t = P.r2FinPC) → (fb3aCapLayout P).SafeJumpTarget t := fun t ht => by
-    refine ⟨by rcases ht with rfl | rfl | rfl | rfl | rfl <;>
-        ((try dsimp only [FB3AParams.r2InitDisp, FB3AParams.r2HandleDisp, FB3AParams.r2FinDisp, relocR2DispPC]); pm_omega),
-      by rcases ht with rfl | rfl | rfl | rfl | rfl <;>
-        ((try dsimp only [FB3AParams.r2InitDisp, FB3AParams.r2HandleDisp, FB3AParams.r2FinDisp, relocR2DispPC]); pm_omega),
-      fun b hb hIn => by
-        rcases P.allMPrimBlocks_mem_cases hb with h | h | h | h <;>
-          rcases ht with rfl | rfl | rfl | rfl | rfl <;>
-          ((try dsimp only [FB3AParams.r2InitDisp, FB3AParams.r2HandleDisp, FB3AParams.r2FinDisp, relocR2DispPC] at hIn); pm_omega)⟩
-  have r1UnitOk : ∀ {basePC qCallPC exitPC segLen : ℕ} {p₁ : RAMProgram P.R₁.r},
-      P.r1InitPC ≤ basePC → P.r1InitPC ≤ qCallPC → P.r1InitPC ≤ exitPC →
-      ProgAt P.prog basePC (relocCallUnit2 (r_A := P.r_A) (embStage fb3aJ0 P.hr₁) (sBank fb3aJ0)
-          (bankSz P.w) (bankSz P.w) basePC qCallPC exitPC P.abortPC p₁) →
-      (relocCallUnit2 (r_A := P.r_A) (embStage fb3aJ0 P.hr₁) (sBank fb3aJ0)
-        (bankSz P.w) (bankSz P.w) basePC qCallPC exitPC P.abortPC p₁).length = segLen →
-      basePC ≤ pc → pc < basePC + segLen → ∃ ins, P.prog[pc]? = some ins ∧
-        InstrAllowed (fun rg => !isAnyProtectedReg rg) (fb3aCapLayout P).SafeJumpTarget ins :=
-    fun hB hQ hE hP hLen hlo hhi =>
-      progAllowed_getElem hP (relocCallUnit2_progAllowed_gen _ _ _ _ _ _ _ _ _ hEmb1
-          (not_prot_sys 10 (by decide) (by decide)) (not_prot_sys 11 (by decide) (by decide))
-          (not_prot_sys 12 (by decide) (by decide)) (not_prot_sys 13 (by decide) (by decide))
-          (not_prot_sys 16 (by decide) (by decide)) (hSGe _ hQ) (hSGe _ hE) hSAb
-          fun t ht => hSGe t (by pm_omega))
-        hlo (by rw [hLen]; exact hhi)
-  exact if c1 : pc < 22 then
-    progAllowed_getElem hAbP
-      (by simp [FB3AParams.abortSeg, ProgAllowed, InstrAllowed, isAnyProtectedReg_false_of_val regAPtr (by simp [regAPtr, sysReg])])
+  obtain ⟨_, hAbP, hR1HubP, hKiHubP, hR2IP, hR2HP, hR2FP, _⟩ := P.prog_segments
+  by_cases c1 : pc < 22
+  · exact progAllowed_getElem hAbP
+      (by simp [FB3AParams.abortSeg, ProgAllowed, InstrAllowed,
+        isAnyProtectedReg_false_of_val regAPtr (by simp [regAPtr, sysReg])])
       (by pm_omega) (by rw [P.abortSeg_length]; pm_omega)
-  else if c2 : pc < 36 then by
-    have hNot28 : ¬ pc ≤ 28 := fun hle => by
-      have hMem : (⟨P.r1MPrimHubPC, regAPtr, regALen, regAOut, regOutLen, fbCapR1Mp, P.abortPC⟩ :
-          MPrimBlock P.r_A) ∈ (fb3aCapLayout P).allMPrimBlocks := List.mem_cons_self
-      have hEq := hFind _ hMem pc (by dsimp; pm_omega) (by dsimp; pm_omega)
-      rw [hMp] at hEq; simp at hEq
-    obtain ⟨_, hIdx⟩ := ProgAt.split_append hR1HubP
-    refine progAllowed_getElem hIdx (idxTableCode_progAllowed _ _ (not_prot_sys 16 (by decide) (by decide)) hSAb _ _ fun t ht => ?_)
-      (by simp; pm_omega) (by simp; pm_omega)
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl <;>
-      exact hSGe _ (by dsimp only [FB3AParams.r1InitDisp, FB3AParams.r1HandleDisp, FB3AParams.r1FinDisp]; unfold relocCallDispPC2; pm_omega)
-  else if c3 : pc < 80 then
-    kiCapHubSeg_idx_inert (fb3aCapLayout P) hKiHubP hSAb
-      (hSafeR2Pt _ (Or.inl rfl)) (hSafeR2Pt _ (Or.inr (Or.inl rfl))) (hSafeR2Pt _ (Or.inr (Or.inr (Or.inl rfl))))
-      (by pm_omega) (by pm_omega)
-  else if c6 : pc < P.r1InitPC then
-    r2ThreePhases_classify_inert (fb3aCapLayout P) P.hr₂ (b0 := P.r2InitPC) (u0 := P.u2Init)
-      (u1 := P.u2Handle) (u2 := P.u2Fin) (e0 := P.r1InitPC) (e1 := P.r1GameRetPC) (e2 := P.finalHaltPC)
-      (by pm_omega) (by pm_omega) hL0 hL1 hL2 hSKi hSAb (hSGe _ le_rfl) (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega))
-      hFind (fun b hb => List.mem_cons_of_mem _ hb)
-      (fun b hb => (List.mem_cons.1 hb).imp (fun h => by rw [h]; dsimp only; pm_omega) id)
-      hR2IP hR2HP hR2FP P.r2InitSeg_length P.r2HandleSeg_length P.r2FinSeg_length (by pm_omega) (by pm_omega) hMp
-  else if c7 : pc < P.r1HandlePC then r1UnitOk le_rfl (by pm_omega) (by pm_omega) hR1IP P.r1InitSeg_length (by pm_omega) (by pm_omega)
-  else if c8 : pc < P.r1FinPC then r1UnitOk (by pm_omega) (by pm_omega) (by pm_omega) hR1HP P.r1HandleSeg_length (by pm_omega) (by pm_omega)
-  else if c9 : pc < P.advQPC then r1UnitOk (by pm_omega) (by pm_omega) (by pm_omega) hR1FP P.r1FinSeg_length (by pm_omega) (by pm_omega)
-  else if c10 : pc < P.advQRetPC then progAllowed_getElem hAdvQP (advQSeg_progAllowed P) (by pm_omega) (by rw [P.advQSeg_length]; pm_omega)
-  else if c11 : pc < P.advHaltPC then progAllowed_getElem hAdvQRetP (advQRetSeg_progAllowed P) (by pm_omega) (by rw [P.advQRetSeg_length]; pm_omega)
-  else if c12 : pc < P.r1HaltPC then
-    progAllowed_getElem hAdvHaltP (haltBridge_progAllowed _ _ _ _ (by fb3a_not_prot) (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega)))
-      (by pm_omega) (by rw [P.advHaltSeg_length]; pm_omega)
-  else if c13 : pc < P.r1QPC then
-    progAllowed_getElem hR1HaltP (haltBridge_progAllowed _ _ _ _ (by fb3a_not_prot) (hSGe _ (by pm_omega))
-      (hSafeR2Pt _ (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))) (by pm_omega) (by rw [P.r1HaltSeg_length]; pm_omega)
-  else if c14 : pc < P.r1GameQPC then progAllowed_getElem hR1QP (r1QSeg_progAllowed P) (by pm_omega) (by rw [P.r1QSeg_length]; pm_omega)
-  else if c15 : pc < P.r1GameRetPC then
-    progAllowed_getElem hR1GameQP (r1GameQSeg_progAllowed P (hSafeR2Pt _ (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))
-      (by pm_omega) (by rw [P.r1GameQSeg_length]; pm_omega)
-  else if c16 : pc < P.finalHaltPC then progAllowed_getElem hR1GameRetP (r1GameRetSeg_progAllowed P) (by pm_omega) (by rw [P.r1GameRetSeg_length]; pm_omega)
-  else if c17 : pc < P.advBasePC then
-    progAllowed_getElem hFinHaltP (by simp [FB3AParams.finalHaltSeg, ProgAllowed, InstrAllowed, hSAb])
-      (by pm_omega) (by rw [P.finalHaltSeg_length]; pm_omega)
-  else
-    progAllowed_getElem hAdvP (advSeg_progAllowed (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega)) hSAb fun t ht => hSGe t (by pm_omega))
-      (by pm_omega) (by pm_omega)
+  · by_cases c2 : pc < 36
+    · have hNot28 : ¬ pc ≤ 28 := fun hle => by
+        have hMem : (⟨P.r1MPrimHubPC, regAPtr, regALen, regAOut, regOutLen, fbCapR1Mp, P.abortPC⟩ :
+            MPrimBlock P.r_A) ∈ (fb3aCapLayout P).allMPrimBlocks := List.mem_cons_self
+        have hEq := (fb3aCapLayout P).findMPrimBlock_eq_some_of_gap
+          (fun _ h1 _ h2 => allMPrimBlocks_gap_eq P h1 h2) hMem (pc := pc)
+          (show P.r1MPrimHubPC ≤ pc by pm_omega) (show pc ≤ P.r1MPrimHubPC + 6 by pm_omega)
+        rw [hMp] at hEq
+        simp at hEq
+      obtain ⟨_, hIdx⟩ := ProgAt.split_append hR1HubP
+      exact progAllowed_getElem hIdx (fb3a_r1DispIdx_progAllowed P _ hSAb)
+        (by
+          simp only [mprimGuardQueryCode_length]
+          pm_omega)
+        (by
+          simp only [mprimGuardQueryCode_length, idxTableCode, List.length_append, List.length_cons,
+            List.length_nil]
+          pm_omega)
+    · by_cases c3 : pc < 80
+      · exact kiCapHubSeg_idx_inert (fb3aCapLayout P) hKiHubP hSAb
+          (fb3aSafe_r2Pt P (Or.inl rfl)) (fb3aSafe_r2Pt P (Or.inr (Or.inl rfl)))
+          (fb3aSafe_r2Pt P (Or.inr (Or.inr (Or.inl rfl)))) (by pm_omega) (by pm_omega)
+      · by_cases c6 : pc < P.r1InitPC
+        · exact r2ThreePhases_classify_inert (fb3aCapLayout P) P.hr₂ (b0 := P.r2InitPC) (u0 := P.u2Init)
+            (u1 := P.u2Handle) (u2 := P.u2Fin) (e0 := P.r1InitPC) (e1 := P.r1GameRetPC) (e2 := P.finalHaltPC)
+            (by pm_omega) (by pm_omega) (relocR2BodyLen_le_unitLen P.hr₂ P.R₂.initP)
+            (relocR2BodyLen_le_unitLen P.hr₂ P.R₂.handleP) (relocR2BodyLen_le_unitLen P.hr₂ P.R₂.finishP)
+            hSKi hSAb (hSGe _ le_rfl) (hSGe _ (by pm_omega)) (hSGe _ (by pm_omega))
+            (fun b hb pc' h1 h2 => (fb3aCapLayout P).findMPrimBlock_eq_some_of_gap
+              (fun _ h1 _ h2 => allMPrimBlocks_gap_eq P h1 h2) hb h1 h2)
+            (fun b hb => List.mem_cons_of_mem _ hb)
+            (fun b hb => (List.mem_cons.1 hb).imp (fun h => by
+              subst h
+              dsimp only
+              pm_omega) id)
+            hR2IP hR2HP hR2FP P.r2InitSeg_length P.r2HandleSeg_length P.r2FinSeg_length
+            (by pm_omega) (by pm_omega) hMp
+        · let suf : RAMProgram P.regs :=
+            P.r1InitSeg ++ (P.r1HandleSeg ++ (P.r1FinSeg ++
+              (P.advQSeg ++ (P.advQRetSeg ++ (P.advHaltSeg ++ (P.r1HaltSeg ++
+              (P.r1QSeg ++ (P.r1GameQSeg ++ (P.r1GameRetSeg ++ (P.finalHaltSeg ++ P.advSeg))))))))))
+          have hPrefEq : P.prog =
+              (P.bootSeg ++ P.abortSeg ++ P.r1MPrimHubSeg ++ P.kiCapHubSeg ++
+                P.r2InitSeg ++ P.r2HandleSeg ++ P.r2FinSeg) ++ suf := by
+            simp [FB3AParams.prog, suf, List.append_assoc]
+          have hPrefLen : (P.bootSeg ++ P.abortSeg ++ P.r1MPrimHubSeg ++ P.kiCapHubSeg ++
+              P.r2InitSeg ++ P.r2HandleSeg ++ P.r2FinSeg).length = P.r1InitPC := by
+            simp only [List.length_append, P.bootSeg_length, P.abortSeg_length, P.r1MPrimHubSeg_length,
+              P.kiCapHubSeg_length, P.r2InitSeg_length, P.r2HandleSeg_length, P.r2FinSeg_length]
+          have hSufAt : ProgAt P.prog P.r1InitPC suf := fun i hi => by
+            rw [hPrefEq, ← hPrefLen, List.getElem?_append_right (Nat.le_add_right _ _),
+              Nat.add_sub_cancel_left, List.getElem?_eq_getElem hi]
+          have hLenEq : P.prog.length = P.r1InitPC + suf.length := by
+            rw [hPrefEq, List.length_append, hPrefLen]
+          exact progAllowed_getElem hSufAt (fb3a_suffix_progAllowed P) (by pm_omega) (by pm_omega)
 
 theorem fb3aCapLayoutValid (P : FB3AParams) : Bank3CapLayoutValid (fb3aCapLayout P) := by
   have hPC := P.pcEqs
@@ -2492,21 +2388,12 @@ theorem fb3aCapLayoutValid (P : FB3AParams) : Bank3CapLayoutValid (fb3aCapLayout
       mprim_gap := fun b₁ h1 b₂ h2 => allMPrimBlocks_gap_eq P h1 h2
       mprim_progAt := fun b hb => by
         rcases List.mem_cons.1 hb with rfl | hR2
-        · exact ⟨hR1M, Or.inl rfl, sysReg_ne (ha := by decide) (hb := by decide) (by decide),
-            sysReg_ne (ha := by decide) (hb := by decide) (by decide),
-            sysReg_ne (ha := by decide) (hb := by decide) (by decide),
-            sysReg_ne (ha := by decide) (hb := by decide) (by decide),
+        · refine ⟨hR1M, Or.inl rfl, ?_, ?_, ?_, ?_,
             sysReg_ne_fR 10 (by decide) _, sysReg_ne_fR 10 (by decide) _,
-            sysReg_ne (ha := by decide) (hb := by decide) (by decide),
-            sysReg_ne (ha := by decide) (hb := by decide) (by decide),
-            sysReg_ne (ha := by decide) (hb := by decide) (by decide),
-            sysReg_ne (ha := by decide) (hb := by decide) (by decide),
-            sysReg_ne_fR 11 (by decide) _, sysReg_ne_fR 11 (by decide) _,
-            sysReg_ne (ha := by decide) (hb := by decide) (by decide),
-            sysReg_ne (ha := by decide) (hb := by decide) (by decide),
-            sysReg_ne (ha := by decide) (hb := by decide) (by decide),
-            sysReg_ne_fR 15 (by decide) _,
+            ?_, ?_, ?_, ?_, sysReg_ne_fR 11 (by decide) _, sysReg_ne_fR 11 (by decide) _,
+            ?_, ?_, ?_, sysReg_ne_fR 15 (by decide) _,
             isAnyProtectedReg_sys_of_ge3 15 (by decide) (by decide), hSAb⟩
+          all_goals exact sysReg_ne (ha := by decide) (hb := by decide) (by decide)
         · exact r2ThreeBlocks_mprim_valid (fb3aCapLayout P) P.hr₂ (by pm_omega) (by pm_omega)
             (by dsimp [FB3AParams.u2Init] at *; pm_omega) (by dsimp [FB3AParams.u2Handle] at *; pm_omega)
             hR2I hR2H hR2F (fun _ h1 _ h2 => allMPrimBlocks_gap_eq P h1 h2) hb hR2

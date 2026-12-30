@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Protocol.Placement
 public import LibsignalBinary.Proofs.Protocol.DefsLayout
@@ -59,6 +59,7 @@ open Arm64 AtomSep AtomSep.ObjLink VerifiedLibraries.Mallocng
   LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev0
   LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1c
   LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1d
+  BugInjection.Proofs.Computational.Tier1a.MdpCommon
   BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms
   BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyBase
   BugInjection.Proofs.Computational.Tier1a.WeakStatePrev1b
@@ -223,7 +224,7 @@ private theorem mdp_dispatch_tag_at_20fc {onExit : ProcessOutcome → Prop} {pl 
     omega
   sym_steps to 0xa4; sym_step
   rw [ts.hjt_pc (plSub.atomAddr wsMdpWin_209c.id)]; sym_bind_regs rJt
-  refine reaches_exit_sub pl ctx (BitVec.ofNat 64 (0x209c + ts.targetLocalOff))
+  refine exit_mdpSub ctx (BitVec.ofNat 64 (0x209c + ts.targetLocalOff))
     (hpc := by
       dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc]
       exact congrArg (pl.atomAddr messageDecryptPrekeyClosureAtom.id + ·)
@@ -263,7 +264,7 @@ theorem mdp_step_tag_from_20f4 {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   have hd_tag : CryptoVerification.LibsignalProtoCodec.decodeVarint (ts.tagByte :: afterTag) =
       some (ts.tagVal, afterTag) := by rw [← ts.htag_ze]; exact decodeVarint_tag_byte ts.htag_lt afterTag
   have hlen_c0 : afterTag.length + 1 < 2 ^ 64 := by simp at hlen62; omega
-  sym_call (liftMdpAtomOk wsMdpWin_209c 0x209c
+  sym_call (liftMdpAtomOk wsMdpWin_209c 0x209c (by decide)
     (ws_handshake_decode_varint_some_ok m (e.spF + 0xbe8#64) (e.spF + 0x920#64) curPtr e.dq
       (ts.tagByte :: afterTag) afterTag ts.tagVal pa sa e.hpl e.hctx e.hwire
       (e.hslow (e.spF + 0xbe8#64) (e.spF + 0x920#64) curPtr .full e.dq (ts.tagByte :: afterTag) pa sa)))
@@ -276,7 +277,7 @@ theorem mdp_step_tag_from_20f4 {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     simpa using ptsTo_append (addr := curPtr) (dq := e.dq) (bs1 := [ts.tagByte]) (bs2 := afterTag)
       (by simp at hcur_bd ⊢; omega)
   rw [hsplit1, hx0_1, hx1_1]; sym_bind_regs r60
-  refine reaches_exit_sub pl ctx 0x20fc#64 ?_
+  exit_mdp_to ctx 0x20fc#64
   refine Reaches.mono_pre (by sep_frame; exact Entails.rfl)
     (mdp_dispatch_tag_at_20fc e ts r60 _ post (mdpMergeSavedRegs_postCall r60 hs hs1) rfl rfl
       fun rJt hsJt hx0Jt hx22Jt => Reaches.mono_pre (by sep_frame) (hk rJt hsJt hx0Jt hx22Jt))
@@ -308,7 +309,7 @@ theorem mdp_step_tag_from_20e8 {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   dsimp only [MdpPrevEnv.spF]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
   sym_steps 3; sym_branch hcbz
   · exfalso; have h0 := (ofNat64_eq_zero_iff (by simp at hlen62 ⊢; omega)).mp hcbz; simp at h0
-  sym_bind_regs r54; refine reaches_exit_sub pl ctx 0x20f4#64 ?_
+  sym_bind_regs r54; exit_mdp_to ctx 0x20f4#64
   have hpack_c :
       (ptsToU64 (e.spF + 0xbe8#64) .full (e.spF + 0x920#64) ∗
         ptsToU64 (e.spF + 0x920#64) .full curPtr ∗

@@ -14,7 +14,7 @@ public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness
 public import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.LibsignalSimC -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
 import Computational.Proofs.CryptoGames.SM.Theorem7Proof
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Snapshot seed extraction (`k2Seed`, `k3Seed`, `k4Seed`) and trace completeness

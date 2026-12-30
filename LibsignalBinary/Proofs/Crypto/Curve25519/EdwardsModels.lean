@@ -9,25 +9,23 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsMath -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsAdd -- proof-setup: allow-public-import
-import GeneratedLean.VDec.ProjPointDoubleDecomp
-import GeneratedLean.VDec.EdwardsAddAffineNielsDecomp
-import GeneratedLean.VDec.EdwardsSubAffineNielsDecomp
-import ProofLib.ABI.V2
-import ProofLib.IPM
-import ProofLib.VDec.V2
-import LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.C25519V5ProjPointDoubleDecomp
+import GeneratedLean.VDec.C25519V5EdAddAffNielsDecomp
+import GeneratedLean.VDec.C25519V5EdSubAffNielsDecomp
 
 /-!
 # Verification of Twisted Edwards `curve_models` (`EdwardsModels`)
 
 Proves `proj_double_atom_ok`, `ed_add_affine_niels_atom_ok`, and `ed_sub_affine_niels_atom_ok`
-via ProofLib V2 verified decompilation (`ProjPointDoubleDecomp`, `EdwardsAddAffineNielsDecomp`,
-`EdwardsSubAffineNielsDecomp`), and exports the full `curve_models` surface in `LibsignalBinary`.
+via ProofLib V5 (`ProofLib.Arm64.V5`) against `C25519V5ProjPointDoubleDecomp`,
+`C25519V5EdAddAffNielsDecomp`, and `C25519V5EdSubAffNielsDecomp`, and exports the full
+`curve_models` surface in `LibsignalBinary`.
 -/
 
 set_option autoImplicit false
@@ -39,26 +37,37 @@ namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModels
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac AbiCallOk Entails emp
-  ptsTo ptsToUninit ptsToUninit_add sepConj_assoc sepConj_elim_left sepConj_elim_right
+  ptsTo ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add
+  sepConj_assoc sepConj_elim_left sepConj_elim_right pure_sepConj_elim_left
 )
-open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
-open AtomSep.ABI.V2 (CallSig CallSpec FnSpecAt abiCallOk_of_fnSpecAt_conseq)
-open VerifiedLibraries.Common (EdPoint edAdd edSub)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ABI.V2 (AtomVeneersLoaded atomVeneersLoaded_of_relocs)
+open ProofLib.V4 (Val V4CallSpec CallConv CallConvTable wpOps)
+open ProofLib.Arm64.V4 (
+  Arm64Loc Arm64EnvCtx arm64V4Arch FrameChunksAbLayout
+  arm64AtomBridge_abiLowerSoundTermNoTpidrWith readCallConvArgs readCallConvRets callConvToCallSig?
+)
+open ProofLib.Core.V5 (MidProg)
+open ProofLib.Arm64.V5 (
+  Arm64ExtSound Arm64ProgLinked arm64ProgLinked_empty arm64ProgLinked_add
+  abiCallOk_of_wpProgCall fnSpecAt_of_abiCallOk_seam mkV4SretSpec wpProgOps_call_ext_sret
+)
+open VerifiedLibraries.Common (EdPoint edAdd edSub fpMul)
 open LibsignalBinary.Generated.Crypto (
   rNvMsa_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsNtB5_15ProjectivePoint6doubleAtom
   rNvXsd_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_16AffineNielsPointE3addAtom
   rNvXse_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_16AffineNielsPointE3subAtom
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (
-  Fe51 bias16_0 bias16_k fe51Bytes fe51Add fe51Add_wide_of_tight
-  fe51Sub fe51Sub_props fe51MulSym fe51Pow2kSym
+  Fe51 Fe51Tight Fe51Wide bias16_0 fe51Bytes fe51ToFp
+  fe51Add fe51Add_wide_of_tight fe51Sub fe51Sub_props fe51MulSym fe51Pow2kSym
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs (
   Ed51Point ed51Bytes ed51PtsTo ptsTo_ed51Bytes_eq Ed51Valid Proj51Point proj51Bytes Proj51Valid
   Completed51Point completed51Bytes Completed51Valid AffineNiels51 affineNiels51Bytes AffineNiels51Valid
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs (
-  fe51MulSpec fe51Pow2kSpec projDoubleSpec edAddAffineNielsSpec edSubAffineNielsSpec
+  iterFpSq fe51MulSpec fe51Pow2kSpec projDoubleSpec edAddAffineNielsSpec edSubAffineNielsSpec
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsMath (
   fe51Double projDouble_completed_valid edAddAffineNiels_completed_valid
@@ -66,25 +75,19 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsMath (
   ptsTo_fe51Bytes_u128_eq bv64_sub_add_eq bv64_zext32_trunc32_shr51
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsAdd (
-  edAffineNielsCallOffsets fe51Add_comm lit_bias16_0
+  edAffineNielsCallOffsets fe51Add_comm lit_bias16_0 lit_bias16_k lit_mask51
 )
-open LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs (
-  sret1_readArgs sret2_readArgs atomVeneersLoaded_of_offsets wpOps_call_fe51Mul wpOps_call_fe51Pow2k
-  evalSimdThreeSame_add2d lit_bias16_k lit_mask51 zext64_19 zext64_trunc32_19 bv64_shl1_eq_add
-  ptsTo_completed51_u64x20 completed51Uninit160_split16
-  fe51Bytes_eq_u64x5 fe51_reclaim fe51_split_off fe51_join_off ab_slot_bnd ptr_off_bnd
+open GeneratedLean.VDec.C25519V5ProjPointDoubleDecomp (
+  projPointDouble_cc projPointDouble_ccTable projPointDouble_hints
+  projPointDouble_l1 projPointDouble_atom_ok projPointDouble_no_tpidr
 )
-open GeneratedLean.VDec.ProjPointDoubleDecomp (
-  projPointDoubleMachCFG projPointDoubleHints projPointDoubleIR
-  projPointDouble_decompiled projPointDouble_ir_0 projPointDouble_ir_1
+open GeneratedLean.VDec.C25519V5EdAddAffNielsDecomp (
+  c25519EdAddAffNiels_cc c25519EdAddAffNiels_ccTable c25519EdAddAffNiels_hints
+  c25519EdAddAffNiels_l2 c25519EdAddAffNiels_lowerSoundWith
 )
-open GeneratedLean.VDec.EdwardsAddAffineNielsDecomp (
-  edwardsAddAffineNielsMachCFG edwardsAddAffineNielsHints edwardsAddAffineNielsIR
-  edwardsAddAffineNiels_decompiled edwardsAddAffineNiels_ir_0 edwardsAddAffineNiels_ir_1
-)
-open GeneratedLean.VDec.EdwardsSubAffineNielsDecomp (
-  edwardsSubAffineNielsMachCFG edwardsSubAffineNielsHints edwardsSubAffineNielsIR
-  edwardsSubAffineNiels_decompiled edwardsSubAffineNiels_ir_0 edwardsSubAffineNiels_ir_1
+open GeneratedLean.VDec.C25519V5EdSubAffNielsDecomp (
+  c25519EdSubAffNiels_cc c25519EdSubAffNiels_ccTable c25519EdSubAffNiels_hints
+  c25519EdSubAffNiels_l2 c25519EdSubAffNiels_lowerSoundWith
 )
 
 export LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsMath (
@@ -104,118 +107,326 @@ private abbrev addAffAtom :=
 private abbrev subAffAtom :=
   rNvXse_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_16AffineNielsPointE3subAtom
 
-/-! ## 1. Shared V2 Framing & Bitvector Helpers -/
+/-! ## 1. Shared V5 Helpers & External Callee Contracts -/
 
-private theorem bv64_bias0_add_dbl (x : BitVec 64) : bias16_0 + (x + x) = x + x + bias16_0 := by bv_omega
-private theorem bv64_add_add_biask (x : BitVec 64) : x + (x + bias16_k) = x + x + bias16_k := by bv_omega
+private theorem bv64_shl1_eq_add (x : BitVec 64) : x <<< (1 : Nat) = x + x := by bv_solve
+private theorem bv64_bias0_add_dbl (x : BitVec 64) : bias16_0 + (x + x) = x + (x + bias16_0) := by bv_omega
 
-private theorem fe51_u128_split_off (p : BitVec 64) (off : Nat) (dq : Dfrac) (fe : Fe51) :
-    ptsTo (p + BitVec.ofNat 64 off) dq (fe51Bytes fe) ⊢
-      ptsTo (p + BitVec.ofNat 64 off) dq (Arm64.leBytes128 (fe.l1 ++ fe.l0)) ∗
-      ptsTo (p + BitVec.ofNat 64 (off + 16)) dq (Arm64.leBytes128 (fe.l3 ++ fe.l2)) ∗
-      ptsTo (p + BitVec.ofNat 64 (off + 32)) dq (Arm64.leBytes64 fe.l4) := by
-  refine Entails.of_eq ?_
-  rw [ptsTo_fe51Bytes_u128_eq]; simp only [BitVec.add_assoc, ← BitVec.ofNat_add]; rfl
+private theorem ptr_off_bnd {p : BitVec 64} {n off sz : Nat}
+    (hp : p.toNat + n ≤ 2 ^ 64) (h : off + sz ≤ n) (hsz : 0 < sz := by omega) :
+    (p + BitVec.ofNat 64 off).toNat + sz ≤ 2 ^ 64 := by
+  have hlt : off < 2 ^ 64 := by omega
+  have hlt2 : p.toNat + off < 2 ^ 64 := by omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt hlt2]
+  omega
 
-private theorem fe51_u128_join_off (p : BitVec 64) (off : Nat) (dq : Dfrac) (fe : Fe51) :
-    ptsTo (p + BitVec.ofNat 64 off) dq (Arm64.leBytes128 (fe.l1 ++ fe.l0)) ∗
-      ptsTo (p + BitVec.ofNat 64 (off + 16)) dq (Arm64.leBytes128 (fe.l3 ++ fe.l2)) ∗
-      ptsTo (p + BitVec.ofNat 64 (off + 32)) dq (Arm64.leBytes64 fe.l4) ⊢
-    ptsTo (p + BitVec.ofNat 64 off) dq (fe51Bytes fe) := by
-  refine Entails.of_eq ?_
-  rw [ptsTo_fe51Bytes_u128_eq]; simp only [BitVec.add_assoc, ← BitVec.ofNat_add]; rfl
+private theorem atomVeneersLoaded_of_offsets {atom : CodeAtom} {pl : LinkPlacement}
+    (offs : List Nat)
+    (hall : atom.relocs.all (fun r => decide ((r.kind = .call26 ∨ r.kind = .jump26) → r.offset ∈ offs)) = true)
+    (hven : ∀ off ∈ offs, pl.veneerAt atom.id off = none) :
+    ∀ ctx : SepProp, ctx ⊢ AtomVeneersLoaded atom pl := by
+  intro ctx
+  have hemp : ctx ⊢ emp := by
+    rw [← AtomSep.sepConj_emp ctx]; exact sepConj_elim_right _ _
+  refine Entails.trans hemp (atomVeneersLoaded_of_relocs fun r hr hk => hven r.offset ?_)
+  exact of_decide_eq_true (List.all_eq_true.mp hall r hr) hk
 
-private theorem ed51_split_xyz_t (p : BitVec 64) (dq : Dfrac) (pt : Ed51Point) :
+private theorem fe51Bytes_eq_u64x5 (p : BitVec 64) (dq : Dfrac) (fe : Fe51) :
+    ptsTo p dq (fe51Bytes fe) =
+      (ptsToU64 p dq fe.l0 ∗ ptsToU64 (p + 8#64) dq fe.l1 ∗
+       ptsToU64 (p + 16#64) dq fe.l2 ∗ ptsToU64 (p + 24#64) dq fe.l3 ∗
+       ptsToU64 (p + 32#64) dq fe.l4) := by
+  unfold fe51Bytes ptsToU64
+  repeat rw [ptsTo_append (by simp)]
+  simp only [List.length_append, ProofLib.Core.V5.leBytes64_len, sepConj_assoc]
+
+private theorem ptsTo_completed51_eq (p : BitVec 64) (dq : Dfrac) (c : Completed51Point) :
+    ptsTo p dq (completed51Bytes c) =
+      (ptsTo p dq (fe51Bytes c.X) ∗ ptsTo (p + 40#64) dq (fe51Bytes c.Y) ∗
+       ptsTo (p + 80#64) dq (fe51Bytes c.Z) ∗ ptsTo (p + 120#64) dq (fe51Bytes c.T)) := by
+  unfold completed51Bytes
+  repeat rw [ptsTo_append (by simp [Field51Base.length_fe51Bytes])]
+  simp only [List.length_append, Field51Base.length_fe51Bytes, sepConj_assoc]
+
+private def ed51XYPtsTo (p : BitVec 64) (dq : Dfrac) (pt : Ed51Point) : SepProp :=
+  ptsTo p dq (AsmCore.leBytes64 pt.X.l0) ∗ ptsTo (p + 8#64) dq (AsmCore.leBytes64 pt.X.l1) ∗
+  ptsTo (p + 16#64) dq (AsmCore.leBytes64 pt.X.l2) ∗ ptsTo (p + 24#64) dq (AsmCore.leBytes64 pt.X.l3) ∗
+  ptsTo (p + 32#64) dq (AsmCore.leBytes64 pt.X.l4) ∗
+  ptsTo (p + 40#64) dq (AsmCore.leBytes64 pt.Y.l0) ∗ ptsTo (p + 48#64) dq (AsmCore.leBytes64 pt.Y.l1) ∗
+  ptsTo (p + 56#64) dq (AsmCore.leBytes64 pt.Y.l2) ∗ ptsTo (p + 64#64) dq (AsmCore.leBytes64 pt.Y.l3) ∗
+  ptsTo (p + 72#64) dq (AsmCore.leBytes64 pt.Y.l4)
+
+private theorem ed51_split_xy_zt (p : BitVec 64) (dq : Dfrac) (pt : Ed51Point) :
     ptsTo p dq (ed51Bytes pt) =
-      (ptsTo p dq (Arm64.leBytes64 pt.X.l0) ∗ ptsTo (p + 8#64) dq (Arm64.leBytes64 pt.X.l1) ∗
-       ptsTo (p + 16#64) dq (Arm64.leBytes64 pt.X.l2) ∗ ptsTo (p + 24#64) dq (Arm64.leBytes64 pt.X.l3) ∗
-       ptsTo (p + 32#64) dq (Arm64.leBytes64 pt.X.l4) ∗
-       ptsTo (p + 40#64) dq (Arm64.leBytes64 pt.Y.l0) ∗ ptsTo (p + 48#64) dq (Arm64.leBytes64 pt.Y.l1) ∗
-       ptsTo (p + 56#64) dq (Arm64.leBytes64 pt.Y.l2) ∗ ptsTo (p + 64#64) dq (Arm64.leBytes64 pt.Y.l3) ∗
-       ptsTo (p + 72#64) dq (Arm64.leBytes64 pt.Y.l4) ∗
-       ptsTo (p + 80#64) dq (Arm64.leBytes64 pt.Z.l0) ∗ ptsTo (p + 88#64) dq (Arm64.leBytes64 pt.Z.l1) ∗
-       ptsTo (p + 96#64) dq (Arm64.leBytes64 pt.Z.l2) ∗ ptsTo (p + 104#64) dq (Arm64.leBytes64 pt.Z.l3) ∗
-       ptsTo (p + 112#64) dq (Arm64.leBytes64 pt.Z.l4) ∗
-       ptsTo (p + 120#64) dq (fe51Bytes pt.T)) := by
-  rw [ptsTo_ed51Bytes_eq]; dsimp only [ed51PtsTo]
-  rw [fe51Bytes_eq_u64x5 p, fe51Bytes_eq_u64x5 (p + 40#64), fe51Bytes_eq_u64x5 (p + 80#64)]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc]
+      (ed51XYPtsTo p dq pt ∗ ptsTo (p + 80#64) dq (fe51Bytes pt.Z) ∗ ptsTo (p + 120#64) dq (fe51Bytes pt.T)) := by
+  rw [ptsTo_ed51Bytes_eq]; dsimp only [ed51PtsTo, ed51XYPtsTo]
+  rw [fe51Bytes_eq_u64x5 p, fe51Bytes_eq_u64x5 (p + 40#64)]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc, ptsToU64]
 
-private theorem projDouble_alloca_split (b : BitVec 64) :
-    ptsToUninit b 216 ⊢
-      ptsToUninit b 40 ∗ ptsToUninit (b + 40#64) 40 ∗ ptsToUninit (b + 80#64) 40 ∗
-      ptsToUninit (b + 120#64) 32 ∗ ptsToUninit (b + 152#64) 8 ∗ ptsToUninit (b + 160#64) 8 ∗
-      ptsToUninit (b + 168#64) 40 ∗ ptsToUninit (b + 208#64) 8 := by
-  refine Entails.of_eq ?_
-  rw [show (216 : Nat) = 40 + (40 + (40 + (32 + (8 + (8 + (40 + 8)))))) from rfl]
-  iterate 7 (rw [ptsToUninit_add (by decide)])
-  simp only [BitVec.add_assoc]; rfl
+private theorem zipSimdLanes_add2d (a0 a1 b0 b1 : BitVec 64) :
+    AsmCore.zipSimdLanes true 64 (a1 ++ a0) (b1 ++ b0)
+        (fun a b => if false = true then a - b else a + b) =
+      (a1 + b1) ++ (a0 + b0) := by
+  change AsmCore.zipSimdLanes true 64 (a1 ++ a0) (b1 ++ b0) (fun a b => a + b) = _
+  rw [AtomSep.zipSimdLanes_true_64]
+  dsimp only [List.range, List.range.loop, List.foldl]
+  have hlow (x y : BitVec 64) : (y ++ x) &&& 0xffffffffffffffff#128 = x.zeroExtend 128 := by bv_bits
+  have hhi (x y : BitVec 64) : ((y ++ x) >>> 64) &&& 0xffffffffffffffff#128 = y.zeroExtend 128 := by bv_bits
+  have hor (x y : BitVec 64) : 0#128 ||| x.zeroExtend 128 ||| (y.zeroExtend 128 <<< 64) = y ++ x := by bv_bits
+  have hadd (x y : BitVec 64) :
+      (x.zeroExtend 128 + y.zeroExtend 128) &&& 0xffffffffffffffff#128 = (x + y).zeroExtend 128 := by
+    apply BitVec.eq_of_toNat_eq
+    have hmask : (18446744073709551615 : Nat) = 2 ^ 64 - 1 := rfl
+    have hx := x.isLt; have hy := y.isLt
+    simp only [BitVec.toNat_and, BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+    rw [Nat.mod_eq_of_lt (by omega : x.toNat < 2 ^ 128),
+      Nat.mod_eq_of_lt (by omega : y.toNat < 2 ^ 128),
+      Nat.mod_eq_of_lt (by omega : x.toNat + y.toNat < 2 ^ 128),
+      Nat.mod_eq_of_lt (by omega : 18446744073709551615 < 2 ^ 128),
+      hmask, Nat.and_two_pow_sub_one_eq_mod,
+      Nat.mod_eq_of_lt (by omega : (x.toNat + y.toNat) % 2 ^ 64 < 2 ^ 128)]
+  simp only [Nat.zero_mul, Nat.one_mul, BitVec.ushiftRight_zero, BitVec.shiftLeft_zero, hlow, hhi, hadd, hor]
 
-private theorem projDouble_alloca_rejoin (b : BitVec 64) :
-    ptsToUninit b 40 ∗ ptsToUninit (b + 40#64) 40 ∗ ptsToUninit (b + 80#64) 40 ∗
-      ptsToUninit (b + 120#64) 40 ∗ ptsToUninit (b + 160#64) 8 ∗
-      ptsToUninit (b + 168#64) 40 ∗ ptsToUninit (b + 208#64) 8 ⊢
-    ptsToUninit b 216 := by
-  refine Entails.of_eq ?_
-  rw [show (216 : Nat) = 40 + (40 + (40 + (40 + (8 + (40 + 8))))) from rfl]
-  iterate 6 (rw [ptsToUninit_add (by decide)])
-  simp only [BitVec.add_assoc]; rfl
+private def fe51Pow2kV4Spec (dst src : BitVec 64) (dq : Dfrac) (fe : Fe51) (k : Nat) :
+    V4CallSpec SepProp :=
+  mkV4SretSpec 1 2
+    (fun sret xs =>
+      ⌜sret = dst ∧ xs = [src, BitVec.ofNat 64 k] ∧ Fe51Wide fe ∧ 0 < k ∧ k < 2 ^ 32 ∧
+        dst.toNat + 40 ≤ 2 ^ 64 ∧ src.toNat + 40 ≤ 2 ^ 64⌝ ∗
+      ptsToUninit dst 40 ∗ ptsTo src dq (fe51Bytes fe))
+    (fun _ _ =>
+      (AtomSep.sepExists fun out : Fe51 =>
+        ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
+        ptsTo dst .full (fe51Bytes out)) ∗
+      ptsTo src dq (fe51Bytes fe))
 
-private theorem affNiels_alloca_split (b : BitVec 64) :
-    ptsToUninit b 208 ⊢
-      ptsToUninit b 16 ∗ ptsToUninit (b + 16#64) 16 ∗ ptsToUninit (b + 32#64) 8 ∗
-      ptsToUninit (b + 40#64) 16 ∗ ptsToUninit (b + 56#64) 16 ∗ ptsToUninit (b + 72#64) 8 ∗
-      ptsToUninit (b + 80#64) 40 ∗ ptsToUninit (b + 120#64) 40 ∗
-      ptsToUninit (b + 160#64) 40 ∗ ptsToUninit (b + 200#64) 8 := by
-  refine Entails.of_eq ?_
-  rw [show (208 : Nat) = 16 + (16 + (8 + (16 + (16 + (8 + (40 + (40 + (40 + 8)))))))) from rfl]
-  iterate 9 (rw [ptsToUninit_add (by decide)])
-  simp only [BitVec.add_assoc]; rfl
+private def fe51MulV4Spec (dst pA pB : BitVec 64) (dA dB : Dfrac) (a b : Fe51) :
+    V4CallSpec SepProp :=
+  mkV4SretSpec 1 2
+    (fun sret xs =>
+      ⌜sret = dst ∧ xs = [pA, pB] ∧ Fe51Wide a ∧ Fe51Wide b ∧
+        dst.toNat + 40 ≤ 2 ^ 64 ∧ pA.toNat + 40 ≤ 2 ^ 64 ∧ pB.toNat + 40 ≤ 2 ^ 64⌝ ∗
+      ptsToUninit dst 40 ∗ ptsTo pA dA (fe51Bytes a) ∗ ptsTo pB dB (fe51Bytes b))
+    (fun _ _ =>
+      (AtomSep.sepExists fun out : Fe51 =>
+        ⌜Fe51Tight out ∧ fe51ToFp out = fpMul (fe51ToFp a) (fe51ToFp b)⌝ ∗
+        ptsTo dst .full (fe51Bytes out)) ∗
+      ptsTo pA dA (fe51Bytes a) ∗ ptsTo pB dB (fe51Bytes b))
 
-private theorem affNiels_alloca_rejoin (b : BitVec 64) :
-    ptsToUninit b 40 ∗ ptsToUninit (b + 40#64) 40 ∗ ptsToUninit (b + 80#64) 40 ∗
-      ptsToUninit (b + 120#64) 40 ∗ ptsToUninit (b + 160#64) 40 ∗ ptsToUninit (b + 200#64) 8 ⊢
-    ptsToUninit b 208 := by
-  refine Entails.of_eq ?_
-  rw [show (208 : Nat) = 40 + (40 + (40 + (40 + (40 + 8)))) from rfl]
-  iterate 5 (rw [ptsToUninit_add (by decide)])
-  simp only [BitVec.add_assoc]; rfl
+private def projDoubleExt (pl : LinkPlacement) : Arm64EnvCtx where
+  symAddr := fun s => if s == 0 then pl.symAddr fe51Pow2kSym else pl.atomAddr projDoubleAtom.id
+  calls := fun s c sp => s = 0 ∧ c = 1 ∧ ∃ dst src dq fe k, sp = fe51Pow2kV4Spec dst src dq fe k
+  callsInd := fun _ _ _ => False
+  callConvs := projPointDouble_ccTable
 
-local macro "m_pow2k " dq:term:max haddr:ident hchk:ident hpow:ident hw:term:max hctx:ident
-    " bnd " hbnd:term " frame " f0:ident f1:ident " => " res:ident hres_p:ident : tactic =>
-  `(tactic| (
-    iApply (wpOps_call_fe51Pow2k $dq 1 $haddr $hchk $hpow $hw)
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact $hbnd
-    iSplitL []; · iExact $hctx
-    iFrame [$f0:ident $f1:ident]
-    iIntros $res:ident %$hres_p $f0:ident $f1:ident))
+private def projDoubleProg : MidProg :=
+  MidProg.add MidProg.empty 1 {
+    fn := projPointDouble_l1
+    cc := 0
+    abPred := FrameChunksAbLayout projPointDouble_hints.frameSize projPointDouble_hints.chunks
+  }
 
-local macro "m_mul " dq1:term:max dq2:term:max haddr:ident hchk:ident hmul:ident
-    hw1:term:max hw2:term:max hctx:ident
-    " bnd " hbnd:term " frame " f0:ident f1:ident f2:ident
-    " => " res:ident hres_p:ident : tactic =>
-  `(tactic| (
-    iApply (wpOps_call_fe51Mul $dq1 $dq2 $haddr $hchk $hmul $hw1 $hw2)
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact $hbnd
-    iSplitL []; · iExact $hctx
-    iFrame [$f0:ident $f1:ident $f2:ident]
-    iIntros $res:ident %$hres_p $f0:ident $f1:ident $f2:ident))
+private theorem wpProgOps_call_fe51Pow2k {pl : LinkPlacement} {cfg : ProofLib.Arm64.V4.Arm64CallCfg}
+    {ab : ProofLib.V4.AllocaId → BitVec 64} {onExit : ProcessOutcome → Prop}
+    {argVars : List ProofLib.V4.VarId} {rest : List ProofLib.V4.Op} {env : List Val}
+    {k : List Val → SepProp} {Pre F : SepProp}
+    {dst src : BitVec 64} {dq : Dfrac} {fe : Fe51}
+    (hArgs : ProofLib.V4.envGetList env argVars = ([src, 1#64] ++ [dst]).map (Val.int .w64))
+    (hWide : Fe51Wide fe)
+    (hDst : dst.toNat + 40 ≤ 2 ^ 64)
+    (hSrc : src.toNat + 40 ≤ 2 ^ 64)
+    (hPre : Pre ⊢ (ptsToUninit dst 40 ∗ ptsTo src dq (fe51Bytes fe)) ∗ F)
+    (hCont : ∀ out : Fe51, Fe51Tight out → fe51ToFp out = iterFpSq 1 (fe51ToFp fe) →
+      (ptsTo dst .full (fe51Bytes out) ∗ ptsTo src dq (fe51Bytes fe) ∗ F) ⊢
+        wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased projDoubleProg (projDoubleExt pl) cfg (fun o _ => onExit o))
+          .erased (projDoubleExt pl) cfg ab (fun o _ => onExit o) rest env k) :
+    Pre ⊢ wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased projDoubleProg (projDoubleExt pl) cfg (fun o _ => onExit o))
+      .erased (projDoubleExt pl) cfg ab (fun o _ => onExit o) (.call 0 1 argVars :: rest) env k := by
+  refine wpProgOps_call_ext_sret (P := projDoubleProg) (ext := projDoubleExt pl)
+    (nArgs := 2) (sretPtr := dst) (xs := [src, 1#64]) (F := F) rfl
+    ⟨rfl, rfl, dst, src, dq, fe, 1, rfl⟩ hArgs rfl ?_ ?_
+  · refine Entails.trans hPre (AtomSep.sepConj_mono ?_ Entails.rfl)
+    exact AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, hWide, by decide, by decide, hDst, hSrc⟩ Entails.rfl
+  · rw [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_left]
+    refine AtomSep.sepExists_elim fun out => ?_
+    rw [sepConj_assoc, sepConj_assoc]
+    refine pure_sepConj_elim_left fun ⟨ht, hfp⟩ => ?_
+    exact Entails.trans (by sep_perm) (hCont out ht hfp)
+
+private def affNielsExt (pl : LinkPlacement) (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) : Arm64EnvCtx where
+  symAddr := fun s => if s == 0 then pl.symAddr fe51MulSym else pl.atomAddr atom.id
+  calls := fun s c sp => s = 0 ∧ c = 1 ∧ ∃ dst pA pB dA dB a b, sp = fe51MulV4Spec dst pA pB dA dB a b
+  callsInd := fun _ _ _ => False
+  callConvs := ccTable
 
 /-! ## 2. `ProjectivePoint::double` (`proj_double_atom_ok`) -/
 
-private def projDoubleCallSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
-    (pt : Proj51Point) (P : EdPoint) : CallSpec :=
-  CallSpec.sret1 (stackNeed := 416)
-    (pre := fun sret x0 =>
-      ⌜sret = outPtr ∧ x0 = inPtr ∧ Proj51Valid pt P ∧
-        outPtr.toNat + 160 ≤ 2 ^ 64 ∧ inPtr.toNat + 120 ≤ 2 ^ 64⌝ ∗
-      ptsToUninit outPtr 160 ∗ ptsTo inPtr dqIn (proj51Bytes pt))
-    (post := fun _ _ =>
-      (AtomSep.sepExists fun out : Completed51Point =>
-        ⌜Completed51Valid out (edAdd P P)⌝ ∗ ptsTo outPtr .full (completed51Bytes out)) ∗
-      ptsTo inPtr dqIn (proj51Bytes pt))
+private theorem fe51_reclaim (p : BitVec 64) (fe : Fe51) :
+    ptsTo p .full (fe51Bytes fe) ⊢ |==> ptsToUninit p 40 := by
+  have h := AtomSep.ptsTo_uninit_of_full p (fe51Bytes fe)
+  rwa [Field51Base.length_fe51Bytes] at h
+
+private theorem bupd_pair {P1 P2 Q1 Q2 : SepProp}
+    (h1 : P1 ⊢ |==> Q1) (h2 : P2 ⊢ |==> Q2) : (P1 ∗ P2) ⊢ |==> (Q1 ∗ Q2) :=
+  Entails.trans (AtomSep.sepConj_mono h1 h2) (AtomSep.bupd_sepConj Q1 Q2)
+
+private theorem reclaim_fe51_x5 {p1 p2 p3 p4 p5 : BitVec 64} {f1 f2 f3 f4 f5 : Fe51}
+    {Pre R Post : SepProp}
+    (hPre : Pre ⊢ ptsTo p1 .full (fe51Bytes f1) ∗ ptsTo p2 .full (fe51Bytes f2) ∗
+      ptsTo p3 .full (fe51Bytes f3) ∗ ptsTo p4 .full (fe51Bytes f4) ∗
+      ptsTo p5 .full (fe51Bytes f5) ∗ R)
+    (hPost : (ptsToUninit p1 40 ∗ ptsToUninit p2 40 ∗ ptsToUninit p3 40 ∗
+      ptsToUninit p4 40 ∗ ptsToUninit p5 40 ∗ R) ⊢ Post) :
+    Pre ⊢ |==> Post := by
+  refine Entails.trans hPre ?_
+  have h5 := bupd_pair (fe51_reclaim p1 f1) (bupd_pair (fe51_reclaim p2 f2)
+    (bupd_pair (fe51_reclaim p3 f3) (bupd_pair (fe51_reclaim p4 f4)
+      (bupd_pair (fe51_reclaim p5 f5) (AtomSep.bupd_intro R)))))
+  exact Entails.trans h5 (AtomSep.bupd_mono hPost)
+
+private theorem wpBlockTerm_apply_framed
+    {P : MidProg} {ext : Arm64EnvCtx} {cfg : ProofLib.Arm64.V4.Arm64CallCfg}
+    {fn : ProofLib.V4.V4Fn} {ab : ProofLib.V4.AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → Prop} {blkId : ProofLib.V4.BlockId} {args : List Val}
+    {Pre SubPre R : SepProp} {SubPost Post TailPost : List Val → SepProp}
+    (hSplit : Pre ⊢ SubPre ∗ R)
+    (hSub : SubPre ⊢ ProofLib.V4.wpBlockTerm
+      (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext cfg (fun o _ => onExit o))
+      .erased ext cfg fn ab SubPost (fun _ => ⌜False⌝) (fun o _ => onExit o) blkId args)
+    (hPost : ∀ vs, (R ∗ SubPost vs) ⊢ Post vs) :
+    Pre ⊢ ProofLib.V4.wpBlockTerm
+      (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext cfg (fun o _ => onExit o))
+      .erased ext cfg fn ab Post TailPost (fun o _ => onExit o) blkId args := by
+  refine Entails.trans (Entails.trans hSplit (Entails.of_eq (AtomSep.sepConj_comm SubPre R))) ?_
+  refine Entails.trans (AtomSep.sepConj_mono Entails.rfl hSub) ?_
+  refine Entails.trans (ProofLib.Core.V5.wpBlockTerm_frame_l
+    (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext cfg (fun o _ => onExit o))
+    .erased ext cfg fn ab SubPost (fun _ => ⌜False⌝) (fun o _ => onExit o)
+    (ProofLib.Core.V5.HasSyscallFrame.frame_l (A := arm64V4Arch) (lm := .erased) cfg (fun o _ => onExit o))
+    R blkId args) ?_
+  change (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext cfg (fun o _ => onExit o)).logic.Entails _ _
+  apply ProofLib.V4.wpBlockTerm_mono
+  · exact hPost
+  · intro _
+    exact Entails.trans (Entails.of_eq (AtomSep.sepConj_comm R ⌜False⌝))
+      (pure_sepConj_elim_left False.elim)
+  · intro _ _ h; exact h
+
+private theorem wpOps_frame_block
+    {P : MidProg} {ext : Arm64EnvCtx} {cfg : ProofLib.Arm64.V4.Arm64CallCfg}
+    {fn : ProofLib.V4.V4Fn} {ab : ProofLib.V4.AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → Prop} {blkId : ProofLib.V4.BlockId}
+    {ops : List ProofLib.V4.Op} {env : List Val} {t : ProofLib.V4.Term}
+    {Pre SubPre R : SepProp} {SubPost Post TailPost : List Val → SepProp}
+    (hSplit : Pre ⊢ SubPre ∗ R)
+    (hSub : SubPre ⊢ wpOps
+      (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext cfg (fun o _ => onExit o))
+      .erased ext cfg ab (fun o _ => onExit o) ops env (fun env' =>
+        ProofLib.V4.wpTerm
+          (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext cfg (fun o _ => onExit o))
+          .erased ext blkId
+          (ProofLib.V4.wpBlockTerm
+            (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext cfg (fun o _ => onExit o))
+            .erased ext cfg fn ab SubPost (fun _ => ⌜False⌝) (fun o _ => onExit o))
+          SubPost (fun _ => ⌜False⌝) t env'))
+    (hPost : ∀ vs, (R ∗ SubPost vs) ⊢ Post vs) :
+    Pre ⊢ wpOps
+      (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext cfg (fun o _ => onExit o))
+      .erased ext cfg ab (fun o _ => onExit o) ops env (fun env' =>
+        ProofLib.V4.wpTerm
+          (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext cfg (fun o _ => onExit o))
+          .erased ext blkId
+          (ProofLib.V4.wpBlockTerm
+            (ProofLib.Core.V5.progArch arm64V4Arch .erased P ext cfg (fun o _ => onExit o))
+            .erased ext cfg fn ab Post TailPost (fun o _ => onExit o))
+          Post TailPost t env') := by
+  let A := ProofLib.Core.V5.progArch arm64V4Arch .erased P ext cfg (fun o _ => onExit o)
+  have hSys := ProofLib.Core.V5.HasSyscallFrame.frame_l (A := arm64V4Arch) (lm := .erased) cfg (fun o _ => onExit o)
+  refine Entails.trans (Entails.trans hSplit (Entails.of_eq (AtomSep.sepConj_comm SubPre R))) ?_
+  refine Entails.trans (AtomSep.sepConj_mono Entails.rfl hSub) ?_
+  refine Entails.trans (ProofLib.V4.wpOps_frame_l A .erased ext cfg ab (fun o _ => onExit o) hSys R ops env _) ?_
+  change A.logic.Entails _ _
+  refine ProofLib.V4.wpOps_mono A .erased ext cfg ab (fun _ _ h => h) ops env fun env' => ?_
+  refine Entails.trans (ProofLib.V4.wpTerm_frame_l A .erased ext blkId _ SubPost (fun _ => ⌜False⌝) R t env') ?_
+  change A.logic.Entails _ _
+  refine ProofLib.V4.wpTerm_mono A .erased ext blkId ?_ hPost ?_ t env'
+  · intro b vs
+    refine Entails.trans (ProofLib.Core.V5.wpBlockTerm_frame_l A .erased ext cfg fn ab SubPost
+      (fun _ => ⌜False⌝) (fun o _ => onExit o) hSys R b vs) ?_
+    change A.logic.Entails _ _
+    exact ProofLib.V4.wpBlockTerm_mono A .erased ext cfg fn ab hPost
+      (fun _ => Entails.trans (Entails.of_eq (AtomSep.sepConj_comm R ⌜False⌝)) (pure_sepConj_elim_left False.elim))
+      (fun _ _ h => h) b vs
+  · intro _
+    exact Entails.trans (Entails.of_eq (AtomSep.sepConj_comm R ⌜False⌝)) (pure_sepConj_elim_left False.elim)
+
+private theorem projDouble_alloca_rejoin (b : BitVec 64) :
+    (ptsToUninit b 8 ∗ ptsToUninit (b + 8#64) 40 ∗ ptsToUninit (b + 48#64) 40 ∗
+     ptsToUninit (b + 88#64) 40 ∗ ptsToUninit (b + 128#64) 40 ∗ ptsToUninit (b + 168#64) 8 ∗
+     ptsToUninit (b + 176#64) 40 ∗ ptsToUninit (b + 216#64) 8) ⊢
+      ptsToUninit b 224 := by
+  refine Entails.of_eq ?_
+  rw [show (224 : Nat) = 8 + (40 + (40 + (40 + (40 + (8 + (40 + 8)))))) from rfl]
+  iterate 7 (rw [ptsToUninit_add (by decide)])
+  simp only [BitVec.add_assoc]; rfl
+
+private def projDoubleBlk1Args (outPtr fp : BitVec 64) (XX YY ZZ : Fe51) : List Val :=
+  [.int .w64 36028797018963952#64, .int .w64 (YY.l3 - XX.l3), .int .w64 YY.l4, .int .w64 XX.l4,
+   .int .w64 (XX.l3 + YY.l3), .int .w64 (XX.l0 + YY.l0), .int .w64 (XX.l2 + YY.l2),
+   .int .w64 36028797018963664#64, .int .w64 (XX.l1 + YY.l1),
+   .int .w64 (YY.l0 + 36028797018963664#64 - XX.l0), .int .w64 (YY.l2 - XX.l2 + 36028797018963952#64),
+   .int .w64 (YY.l1 - XX.l1 + 36028797018963952#64), .int .w64 (YY.l4 - XX.l4 + 36028797018963952#64),
+   .int .w64 outPtr, .int .w64 (ZZ.l3 <<< 1), .int .w64 (ZZ.l2 <<< 1), .int .w64 (ZZ.l1 <<< 1),
+   .int .w64 ZZ.l0, .int .w64 (ZZ.l4 <<< 1), .int .w64 fp]
+
+private theorem projDouble_block12
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (ab : ProofLib.V4.AllocaId → BitVec 64) (tailPost : List Val → SepProp)
+    (outPtr : BitVec 64) (XX YY ZZ B : Fe51) :
+    (ptsTo (ab 0 + 176#64) .full (fe51Bytes B) ∗ ptsToUninit outPtr 160) ⊢
+      ProofLib.V4.wpBlockTerm
+        (ProofLib.Core.V5.progArch arm64V4Arch .erased projDoubleProg (projDoubleExt pl) {} (fun o _ => onExit o))
+        .erased (projDoubleExt pl) {} projPointDouble_l1 ab
+        (fun _ => ptsTo (ab 0 + 176#64) .full (fe51Bytes B) ∗
+          ptsTo outPtr .full (completed51Bytes
+            ⟨fe51Sub B (fe51Add XX YY), fe51Add XX YY, fe51Sub YY XX,
+             fe51Sub (fe51Double ZZ) (fe51Sub YY XX)⟩))
+        tailPost (fun o _ => onExit o)
+        1 (projDoubleBlk1Args outPtr (ab 0 + 224#64) XX YY ZZ) := by
+  dsimp only [projDoubleBlk1Args]
+  conv => lhs; rw [fe51Bytes_eq_u64x5 (ab 0 + 176#64) .full B]
+  conv => lhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU64]
+  prog_alloca_split outPtr into [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+  prog_enter
+  prog_steps
+  -- At Term.ret []
+  let outC : Completed51Point :=
+    ⟨fe51Sub B (fe51Add XX YY), fe51Add XX YY, fe51Sub YY XX, fe51Sub (fe51Double ZZ) (fe51Sub YY XX)⟩
+  change _ ⊢ ptsTo (ab 0 + 176#64) .full (fe51Bytes B) ∗ ptsTo outPtr .full (completed51Bytes outC)
+  rw [fe51Bytes_eq_u64x5 (ab 0 + 176#64) .full B, ptsTo_completed51_eq outPtr .full outC,
+    fe51Bytes_eq_u64x5 outPtr, fe51Bytes_eq_u64x5 (outPtr + 40#64),
+    fe51Bytes_eq_u64x5 (outPtr + 80#64), fe51Bytes_eq_u64x5 (outPtr + 120#64)]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd, Val.encodeLE, Val.as64, ptsToU64]
+  dsimp only [outC, fe51Add, fe51Sub, fe51Double, Field51Base.fe51WeakReduce]
+  simp only [lit_bias16_0, lit_bias16_k, lit_mask51, bv64_shl1_eq_add,
+    bv64_sub_add_eq, bv64_zext32_trunc32_shr51, bv64_bias0_add_dbl, BitVec.add_assoc]
+  sep_perm
+
+private def projDoublePost (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
+    (pt : Proj51Point) (P : EdPoint) : SepProp :=
+  (AtomSep.sepExists fun out : Completed51Point =>
+    ⌜Completed51Valid out (edAdd P P)⌝ ∗ ptsTo outPtr .full (completed51Bytes out)) ∗
+  ptsTo inPtr dqIn (proj51Bytes pt)
+
+private def projDoubleV4Spec (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
+    (pt : Proj51Point) (P : EdPoint) : V4CallSpec SepProp where
+  cc := 0
+  pre := fun args =>
+    ⌜args = [.int .w64 outPtr, .int .w64 inPtr] ∧ Proj51Valid pt P ∧
+      outPtr.toNat + 160 ≤ 2 ^ 64 ∧ inPtr.toNat + 120 ≤ 2 ^ 64⌝ ∗
+    ptsToUninit outPtr 160 ∗ ptsTo inPtr dqIn (proj51Bytes pt)
+  post := fun _ _ => projDoublePost outPtr inPtr dqIn pt P
 
 theorem proj_double_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     {ctxPow2k : SepProp} [SepPersistent ctxPow2k]
@@ -233,236 +444,555 @@ theorem proj_double_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
         rNvMsa_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsNtB5_15ProjectivePoint6doubleAtom
         pl ∗ ctxPow2k)
       (projDoubleSpec outPtr inPtr dqIn pt P) := by
-  have hPowCtx : ∀ dst src dq fe k,
-      AbiCallOk onExit (pl.symAddr fe51Pow2kSym) (CodeAtomLoaded projDoubleAtom pl ∗ ctxPow2k)
-        (fe51Pow2kSpec dst src dq fe k) :=
-    fun dst src dq fe k => AbiCallOk.mono_ctx (sepConj_elim_right _ _) (hPow2k dst src dq fe k)
-  have hvenL : (CodeAtomLoaded projDoubleAtom pl ∗ ctxPow2k) ⊢ AtomSep.ABI.V2.AtomVeneersLoaded projDoubleAtom pl :=
-    atomVeneersLoaded_of_offsets projDoubleCallOffsets (by decide) hven
-  have hv2 : (CodeAtomLoaded projDoubleAtom pl ∗ ctxPow2k) ⊢
-      FnSpecAt onExit (pl.atomAddr projDoubleAtom.id) (projDoubleCallSpec outPtr inPtr dqIn pt P) := by
-    refine VDec.V2.liftFn_sound_decompiled_withMaxCalleeStack
-      projDoubleAtom projPointDoubleMachCFG projPointDoubleHints projPointDoubleIR
-      (projDoubleCallSpec outPtr inPtr dqIn pt P)
-      96 (sepConj_elim_left _ _) hvenL projPointDouble_decompiled ?_
-      (hstack := by dsimp only [projDoubleCallSpec, CallSpec.sret1, CallSig.sret, projPointDoubleHints])
-      (hnonnull := by decide) (hchkShape := by dsimp only [projDoubleCallSpec, CallSpec.sret1]; decide)
-    dsimp only [projDoubleCallSpec]
-    v2_start as [#hctx [[%hp [hout hin]] halloca]]
-    rcases hp with ⟨rfl, rfl, hpt, _hout_bnd, hin_bnd⟩
-    have hab216 : (allocaBase 0).toNat + 216 ≤ Arm64.USER_VA_LIMIT := (hab 0 216 rfl).2
-    have hchkP : (VDec.V2.CallCfg.ofFn pl projPointDoubleMachCFG projPointDoubleHints 96 .sysv).checkCall
-        (some 0) 3 0 (CallSig.sret 2 96 .sysv) false
-        ((VDec.V2.CallCfg.ofFn pl projPointDoubleMachCFG projPointDoubleHints 96 .sysv).symSimdSig 0).1 0 = true := by
-      dsimp only [VDec.V2.CallCfg.ofFn, VDec.V2.CallCfg.checkCall, VDec.V2.symSigOfSigs]; rfl
-    have haddrP : (VDec.V2.CallCfg.ofFn pl projPointDoubleMachCFG projPointDoubleHints 96 .sysv).symAddr 0 =
-        pl.symAddr fe51Pow2kSym := rfl
-    iDestruct (projDouble_alloca_split (allocaBase 0)) with [halloca] as
-      [hXX [hYY [hZZ [ha120 [ha152 [ha160 [hB ha208]]]]]]]
-    iDestruct (Entails.of_eq (ptsTo_proj51Bytes_eq a1 dqIn pt)) with [hin] as [hX [hY hZ]]
-    v2_enter_blk projPointDouble_ir_0
-    v2_steps_flat
-    m_pow2k dqIn haddrP hchkP hPowCtx hpt.1.1.toWide hctx
-      bnd ⟨rfl, by simpa using ab_slot_bnd hab216 (off := 0) (sz := 40),
-        by simpa using ptr_off_bnd hin_bnd (off := 0) (sz := 40)⟩
-      frame hXX hX => XX hXX_p
-    v2_steps_flat
-    m_pow2k dqIn haddrP hchkP hPowCtx hpt.1.2.1.toWide hctx
-      bnd ⟨rfl, ab_slot_bnd hab216 (off := 40) (sz := 40),
-        ptr_off_bnd hin_bnd (off := 40) (sz := 40)⟩
-      frame hYY hY => YY hYY_p
-    v2_steps_flat
-    m_pow2k dqIn haddrP hchkP hPowCtx hpt.1.2.2.toWide hctx
-      bnd ⟨rfl, ab_slot_bnd hab216 (off := 80) (sz := 40),
-        ptr_off_bnd hin_bnd (off := 80) (sz := 40)⟩
-      frame hZZ hZ => ZZ hZZ_p
-    have hX_sp := ptsTo_fe51Bytes_u128_eq a1 dqIn pt.X
-    dsimp only [AtomSep.ptsToU128, AtomSep.ptsToU64] at hX_sp
-    iDestruct (fe51_split_off (allocaBase 0) 80 ZZ) with [hZZ] as [hzz0 [hzz1 [hzz2 [hzz3 hzz4]]]]
-    iDestruct (Entails.of_eq hX_sp) with [hX] as [hxq0 [hxq1 hx4]]
-    iDestruct (fe51_u128_split_off a1 40 dqIn pt.Y) with [hY] as [hyq0 [hyq1 hy4]]
-    v2_steps_flat
-    simp only [evalSimdThreeSame_add2d]
-    have h120_ent := fe51_u128_join_off (allocaBase 0) 120 .full (fe51Add pt.Y pt.X)
-    conv at h120_ent => lhs; dsimp only [fe51Add]
-    iDestruct (h120_ent) with [ha120_0 ha120_1 ha152] as hYpX
-    iDestruct (fe51_join_off (allocaBase 0) 80 ZZ) with [hzz0 hzz1 hzz2 hzz3 hzz4] as hZZ
-    iDestruct (Entails.of_eq hX_sp.symm) with [hxq0 hxq1 hx4] as hX
-    iDestruct (fe51_u128_join_off a1 40 dqIn pt.Y) with [hyq0 hyq1 hy4] as hY
-    iDestruct (Entails.of_eq (ptsTo_proj51Bytes_eq a1 dqIn pt).symm) with [hX hY hZ] as hIn
-    m_pow2k .full haddrP hchkP hPowCtx (fe51Add_wide_of_tight hpt.1.2.1 hpt.1.1).1 hctx
-      bnd ⟨rfl, ab_slot_bnd hab216 (off := 168) (sz := 40),
-        ab_slot_bnd hab216 (off := 120) (sz := 40)⟩
-      frame hB hYpX => B hB_p
-    iDestruct (Entails.of_eq (fe51Bytes_eq_u64x5 (allocaBase 0) .full XX)) with [hXX] as
-      [hxx0 [hxx1 [hxx2 [hxx3 hxx4]]]]
-    iDestruct (fe51_split_off (allocaBase 0) 40 YY) with [hYY] as [hyy0 [hyy1 [hyy2 [hyy3 hyy4]]]]
-    iDestruct (fe51_split_off (allocaBase 0) 168 B) with [hB] as [hb0 [hb1 [hb2 [hb3 hb4]]]]
-    iDestruct (completed51Uninit160_split16 a0) with [hout] as
-      [hs0 [hs16 [hs32 [hs48 [hs64 [hs80 [hs96 [hs112 [hs128 hs144]]]]]]]]]
-    v2_steps_flat; v2_jump_fast
-    v2_enter_blk projPointDouble_ir_1
-    v2_steps_flat
+  let ctx := CodeAtomLoaded projDoubleAtom pl ∗ ctxPow2k
+  let ext := projDoubleExt pl
+  let stackOf : Nat → Nat := fun s => if s == 0 then 96 else 416
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv := by
+    intro s cId cc sig sp hCalls hLookup hSig
+    rcases hCalls with ⟨rfl, rfl, dst, src, dq, fe, k, rfl⟩
+    have hPowCtx : AbiCallOk onExit (pl.symAddr fe51Pow2kSym) ctx (fe51Pow2kSpec dst src dq fe k) :=
+      AbiCallOk.mono_ctx (sepConj_elim_right _ _) (hPow2k dst src dq fe k)
+    have h1 : ext.callConvs.lookup 1 = some (ProofLib.Arm64.V4.aapcs64Sret 2) := rfl
+    rw [h1] at hLookup
+    cases hLookup
+    refine fnSpecAt_of_abiCallOk_seam hSig (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => ?_) hPowCtx
+    · dsimp only [fe51Pow2kV4Spec, mkV4SretSpec, fe51Pow2kSpec, readCallConvArgs]
+      apply pure_sepConj_elim_left
+      rintro ⟨h1, h2, h3, h4, h5, h6, h7⟩
+      rcases List.cons.inj h2 with ⟨h0, h2'⟩
+      rcases List.cons.inj h2' with ⟨hk, _⟩
+      have hkx : BitVec.truncate 32 rb.x1 = BitVec.ofNat 32 k := by
+        change rb.x1 = BitVec.ofNat 64 k at hk
+        rw [hk]; bv_solve
+      exact AtomSep.pure_sepConj_intro_left ⟨h1, h0, hkx, h4, h5, h3, h6, h7⟩ Entails.rfl
+    · dsimp only [fe51Pow2kV4Spec, mkV4SretSpec, fe51Pow2kSpec, readCallConvArgs, readCallConvRets]
+      exact Entails.rfl
+  have hLinked : Arm64ProgLinked onExit ctx projDoubleProg ext stackOf .sysv := by
+    dsimp only [projDoubleProg]
+    refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) rfl fun envCtx _ _ _ hCalls => ?_
+    refine arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit projDoubleAtom pl ctx
+      projPointDouble_ccTable projPointDouble_cc projPointDouble_hints projPointDouble_l1 envCtx
+      96 (fun _ => 96) rfl (fun _ h => h) (sepConj_elim_left _ _)
+      (atomVeneersLoaded_of_offsets projDoubleCallOffsets (by decide) hven ctx)
+      projPointDouble_atom_ok projPointDouble_no_tpidr (by decide)
+      fun desc calleeCc sig spec hmem hcc hsig hcall => ?_
+    have hd : desc = { sym := 0, target := .sym fe51Pow2kSym false, addend := 0, ccId := 1, stackNeed := 0, flavor := .sysv } := by
+      simpa [projPointDouble_hints, fe51Pow2kSym] using hmem
+    subst hd
+    refine ⟨rfl, ?_⟩
+    simpa [ext, projDoubleExt, stackOf, AtomSep.ObjLink.LinkPlacement.resolveTarget] using
+      hCalls 0 1 calleeCc sig spec hcc hsig hcall
+  have hOk : AbiCallOk onExit (ext.symAddr 1) ctx
+      (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec projPointDouble_cc (stackOf 1) (projDoubleV4Spec outPtr inPtr dqIn pt P)) .sysv := by
+    refine abiCallOk_of_wpProgCall (tp := 0#64) (sym := 1) (ccId := 0) (cc := projPointDouble_cc)
+      (sig := (callConvToCallSig? projPointDouble_cc 416 .sysv).get (by rfl)) hLinked rfl rfl ?_
+    intro args
+    dsimp only [projDoubleV4Spec]
+    apply pure_sepConj_elim_left
+    rintro ⟨rfl, hpt, hout_bnd, hin_bnd⟩
+    prog_inline
+    intro ab _
+    have hAllocEq :
+        ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep projPointDouble_l1.allocas ab =
+          (⌜(ab 0).toNat + 224 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 224) := by
+      have h1 : ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep projPointDouble_l1.allocas ab =
+          (⌜(ab 0).toNat + 224 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 224 ∗ emp) := rfl
+      rw [h1, AtomSep.sepConj_emp]
+    conv => lhs; rw [hAllocEq]
+    refine Entails.trans (by sep_perm : _ ⊢ ⌜(ab 0).toNat + 224 ≤ 2 ^ 64⌝ ∗ _) ?_
+    refine pure_sepConj_elim_left fun hab224 => ?_
+    prog_alloca_split (ab 0) into [8, 40, 40, 40, 16, 16, 8, 8, 40, 8]
+    conv => lhs; rw [ptsTo_proj51Bytes_eq inPtr dqIn pt]
+    prog_enter
+    prog_steps
+    -- Call 1: XX = X^2 at ab 0 + 8
+    refine wpProgOps_call_fe51Pow2k rfl hpt.1.1.toWide
+      (ptr_off_bnd hab224 (by omega)) (by simpa using ptr_off_bnd hin_bnd (off := 0) (sz := 40) (by omega))
+      (by sep_frame; exact Entails.rfl) fun XX hXX_t hXX_fp => ?_
+    prog_steps
+    -- Call 2: YY = Y^2 at ab 0 + 48
+    refine wpProgOps_call_fe51Pow2k rfl hpt.1.2.1.toWide
+      (ptr_off_bnd hab224 (by omega)) (ptr_off_bnd hin_bnd (off := 40) (sz := 40) (by omega))
+      (by sep_frame; exact Entails.rfl) fun YY hYY_t hYY_fp => ?_
+    prog_steps
+    -- Call 3: ZZ = Z^2 at ab 0 + 88
+    refine wpProgOps_call_fe51Pow2k rfl hpt.1.2.2.toWide
+      (ptr_off_bnd hab224 (by omega)) (ptr_off_bnd hin_bnd (off := 80) (sz := 40) (by omega))
+      (by sep_frame; exact Entails.rfl) fun ZZ hZZ_t hZZ_fp => ?_
+    -- Put ZZ, X, Y at front and split on LHS only
+    refine Entails.trans (by sep_frame; exact Entails.rfl :
+        _ ⊢ (ptsTo (ab 0 + 88#64) .full (fe51Bytes ZZ) ∗
+             ptsTo inPtr dqIn (fe51Bytes pt.X) ∗
+             ptsTo (inPtr + 40#64) dqIn (fe51Bytes pt.Y)) ∗ _) ?_
+    conv => lhs; rw [fe51Bytes_eq_u64x5 (ab 0 + 88#64) .full ZZ,
+      ptsTo_fe51Bytes_u128_eq inPtr dqIn pt.X,
+      ptsTo_fe51Bytes_u128_eq (inPtr + 40#64) dqIn pt.Y]
+    conv => lhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc, ptsToU64]
+    prog_steps
+    -- Combine stored limbs at ab 0 + 128 into fe51Add pt.Y pt.X
+    conv => lhs; simp only [zipSimdLanes_add2d]
+    have hYpX_eq :
+        (ptsTo (ab 0 + 128#64) .full (Val.encodeLE .w128 (.v128 ((pt.Y.l1 + pt.X.l1) ++ (pt.Y.l0 + pt.X.l0)))) ∗
+         ptsTo (ab 0 + 144#64) .full (Val.encodeLE .w128 (.v128 ((pt.Y.l3 + pt.X.l3) ++ (pt.Y.l2 + pt.X.l2)))) ∗
+         ptsTo (ab 0 + 160#64) .full (Val.encodeLE .w64 (.int .w64 (pt.Y.l4 + pt.X.l4)))) =
+          ptsTo (ab 0 + 128#64) .full (fe51Bytes (fe51Add pt.Y pt.X)) := by
+      rw [ptsTo_fe51Bytes_u128_eq]
+      simp only [fe51Add, ptsToU128, ptsToU64, Val.encodeLE, BitVec.add_assoc, BitVec.reduceAdd]
+    refine Entails.trans (by
+      rw [← hYpX_eq]; sep_frame; exact Entails.rfl :
+        _ ⊢ ptsTo (ab 0 + 128#64) .full (fe51Bytes (fe51Add pt.Y pt.X)) ∗ _) ?_
+    -- Call 4: B = (Y + X)^2 at ab 0 + 176
+    refine wpProgOps_call_fe51Pow2k rfl (fe51Add_wide_of_tight hpt.1.2.1 hpt.1.1).1
+      (ptr_off_bnd hab224 (by omega)) (ptr_off_bnd hab224 (by omega))
+      (by sep_frame; exact Entails.rfl) fun B hB_t hB_fp => ?_
+    -- Put XX, YY at front, split into u64x5 on LHS only; step to `Term.br 1`
+    refine Entails.trans (by sep_frame; exact Entails.rfl :
+        _ ⊢ (ptsTo (ab 0 + 8#64) .full (fe51Bytes XX) ∗
+             ptsTo (ab 0 + 48#64) .full (fe51Bytes YY)) ∗ _) ?_
+    conv => lhs; rw [fe51Bytes_eq_u64x5 (ab 0 + 8#64) .full XX,
+      fe51Bytes_eq_u64x5 (ab 0 + 48#64) .full YY]
+    conv => lhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc, ptsToU64]
+    prog_steps 22
+    -- Apply `projDouble_block12` with untouched resources framed
     let outC : Completed51Point :=
       ⟨fe51Sub B (fe51Add XX YY), fe51Add XX YY, fe51Sub YY XX, fe51Sub (fe51Double ZZ) (fe51Sub YY XX)⟩
-    have hout_ent := Entails.of_eq (ptsTo_completed51_u64x20 a0 .full outC).symm
-    conv at hout_ent => lhs; dsimp only [outC, fe51Add, fe51Sub, fe51Double, Field51Base.fe51WeakReduce]
-    conv at hout_ent => lhs; simp only [bv64_shl1_eq_add]
-    subst_vars
-    simp only [lit_bias16_0, lit_bias16_k, lit_mask51, zext64_19, bv64_shl1_eq_add,
-      bv64_sub_add_eq, bv64_zext32_trunc32_shr51, BitVec.add_assoc]
-    simp only [bv64_bias0_add_dbl, bv64_add_add_biask]
-    iDestruct (hout_ent) with
-      [hs0_0 hs0_1 hs16_0 hs16_1 hs32_0 hs32_1 hs48_0 hs48_1 hs64_0 hs64_1
-       hs80_0 hs80_1 hs96_0 hs96_1 hs112_0 hs112_1 hs128_0 hs128_1 hs144_0 hs144_1] as hOut
-    iDestruct (Entails.of_eq (fe51Bytes_eq_u64x5 (allocaBase 0) .full XX).symm) with
-      [hxx0 hxx1 hxx2 hxx3 hxx4] as hXX
-    iDestruct (fe51_join_off (allocaBase 0) 40 YY) with [hyy0 hyy1 hyy2 hyy3 hyy4] as hYY
-    iDestruct (fe51_join_off (allocaBase 0) 168 B) with [hb0 hb1 hb2 hb3 hb4] as hB
-    iMod (fe51_reclaim (allocaBase 0) XX) with [hXX] as hu0
-    iMod (fe51_reclaim (allocaBase 0 + 40#64) YY) with [hYY] as hu40
-    iMod (fe51_reclaim (allocaBase 0 + 80#64) ZZ) with [hZZ] as hu80
-    iMod (fe51_reclaim (allocaBase 0 + 120#64) (fe51Add pt.Y pt.X)) with [hYpX] as hu120
-    iMod (fe51_reclaim (allocaBase 0 + 168#64) B) with [hB] as hu168
-    iDestruct (projDouble_alloca_rejoin (allocaBase 0)) with [hu0 hu40 hu80 hu120 ha160 hu168 ha208] as hAlloca
-    wp_ret
-    iExists outC
-    iSplitL []
-    · iPureIntro
-      exact projDouble_completed_valid hpt hXX_p.1 hYY_p.1 hZZ_p.1 hB_p.1 hXX_p.2 hYY_p.2 hZZ_p.2 hB_p.2
-    iExact hOut
-  refine abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => Entails.rfl) hv2
-  dsimp only [projDoubleSpec, projDoubleCallSpec, CallSpec.sret1]
-  rw [sret1_readArgs]; exact Entails.rfl
+    refine wpBlockTerm_apply_framed
+      (SubPre := ptsTo (ab 0 + 176#64) .full (fe51Bytes B) ∗ ptsToUninit outPtr 160)
+      (by sep_frame; exact Entails.rfl)
+      (projDouble_block12 onExit pl ab (fun _ => ⌜False⌝) outPtr XX YY ZZ B)
+      (fun _ => ?_)
+    -- Postcondition: reclaim 5 stack Fe51s, rejoin 224B stack + `inPtr`, pack `outC`
+    rw [hAllocEq]; dsimp only [projDoublePost]
+    apply reclaim_fe51_x5
+      (p1 := ab 0 + 8#64) (p2 := ab 0 + 48#64) (p3 := ab 0 + 88#64)
+      (p4 := ab 0 + 128#64) (p5 := ab 0 + 176#64)
+      (f1 := XX) (f2 := YY) (f3 := ZZ) (f4 := fe51Add pt.Y pt.X) (f5 := B)
+    · rw [fe51Bytes_eq_u64x5 (ab 0 + 8#64), fe51Bytes_eq_u64x5 (ab 0 + 48#64),
+        fe51Bytes_eq_u64x5 (ab 0 + 88#64)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      sep_frame; exact Entails.rfl
+    · have hValid := projDouble_completed_valid hpt hXX_t hYY_t hZZ_t hB_t hXX_fp hYY_fp hZZ_fp hB_fp
+      refine Entails.trans ?_
+        (AtomSep.sepConj_mono
+          (AtomSep.pure_sepConj_intro_left hab224 (projDouble_alloca_rejoin (ab 0)))
+          (AtomSep.sepConj_mono
+            (Entails.trans (AtomSep.pure_sepConj_intro_left hValid Entails.rfl)
+              (AtomSep.sepExists_intro (fun out : Completed51Point =>
+                ⌜Completed51Valid out (edAdd P P)⌝ ∗ ptsTo outPtr .full (completed51Bytes out)) outC))
+            Entails.rfl))
+      conv => rhs; rw [ptsTo_proj51Bytes_eq inPtr dqIn pt,
+        ptsTo_fe51Bytes_u128_eq inPtr dqIn pt.X, ptsTo_fe51Bytes_u128_eq (inPtr + 40#64) dqIn pt.Y]
+      conv => rhs; simp only [BitVec.add_assoc, BitVec.reduceAdd]
+      sep_perm
+  refine AbiCallOk.conseq
+    (spec := ProofLib.Arm64.V4.V4CallSpec.toAbiSpec projPointDouble_cc (stackOf 1) (projDoubleV4Spec outPtr inPtr dqIn pt P))
+    (Nat.le_refl _) (fun rb => ?_) (fun _ _ => Entails.rfl) hOk
+  · dsimp only [projDoubleSpec, ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, projDoubleV4Spec, readCallConvArgs]
+    apply pure_sepConj_elim_left
+    rintro ⟨h8, h0, hpt, h1, h2⟩
+    refine AtomSep.pure_sepConj_intro_left ⟨?_, hpt, h1, h2⟩ Entails.rfl
+    change [Val.int .w64 rb.x8, Val.int .w64 rb.x0] = _
+    rw [h8, h0]
 
 /-! ## 3. `<&EdwardsPoint as Add/Sub<&AffineNielsPoint>>` -/
 
-private def edAffineNielsCallSpec (op : EdPoint → EdPoint → EdPoint)
-    (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-    (pt : Ed51Point) (n : AffineNiels51) (P Q : EdPoint) : CallSpec :=
-  CallSpec.sret2 (stackNeed := 528)
-    (pre := fun sret x0 x1 =>
-      ⌜sret = outPtr ∧ x0 = selfPtr ∧ x1 = otherPtr ∧
-        Ed51Valid pt P ∧ AffineNiels51Valid n Q ∧
-        outPtr.toNat + 160 ≤ 2 ^ 64 ∧ selfPtr.toNat + 160 ≤ 2 ^ 64 ∧ otherPtr.toNat + 120 ≤ 2 ^ 64⌝ ∗
-      ptsToUninit outPtr 160 ∗ ptsTo selfPtr dqSelf (ed51Bytes pt) ∗ ptsTo otherPtr dqOther (affineNiels51Bytes n))
-    (post := fun _ _ _ =>
-      (AtomSep.sepExists fun out : Completed51Point =>
-        ⌜Completed51Valid out (op P Q)⌝ ∗ ptsTo outPtr .full (completed51Bytes out)) ∗
-      ptsTo selfPtr dqSelf (ed51Bytes pt) ∗ ptsTo otherPtr dqOther (affineNiels51Bytes n))
+private theorem wpProgOps_call_fe51Mul {P : MidProg} {pl : LinkPlacement} {atom : CodeAtom}
+    {ccTable : CallConvTable Arm64Loc} {cfg : ProofLib.Arm64.V4.Arm64CallCfg}
+    {ab : ProofLib.V4.AllocaId → BitVec 64} {onExit : ProcessOutcome → Prop}
+    {argVars : List ProofLib.V4.VarId} {rest : List ProofLib.V4.Op} {env : List Val}
+    {k : List Val → SepProp} {Pre F : SepProp}
+    {dst pA pB : BitVec 64} {dA dB : Dfrac} {a b : Fe51}
+    (hNone : P.fns 0 = none)
+    (hArgs : ProofLib.V4.envGetList env argVars = ([pA, pB] ++ [dst]).map (Val.int .w64))
+    (hA : Fe51Wide a) (hB : Fe51Wide b)
+    (hDst : dst.toNat + 40 ≤ 2 ^ 64) (hpA : pA.toNat + 40 ≤ 2 ^ 64) (hpB : pB.toNat + 40 ≤ 2 ^ 64)
+    (hPre : Pre ⊢ (ptsToUninit dst 40 ∗ ptsTo pA dA (fe51Bytes a) ∗ ptsTo pB dB (fe51Bytes b)) ∗ F)
+    (hCont : ∀ out : Fe51, Fe51Tight out → fe51ToFp out = fpMul (fe51ToFp a) (fe51ToFp b) →
+      (ptsTo dst .full (fe51Bytes out) ∗ ptsTo pA dA (fe51Bytes a) ∗ ptsTo pB dB (fe51Bytes b) ∗ F) ⊢
+        wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased P (affNielsExt pl atom ccTable) cfg (fun o _ => onExit o))
+          .erased (affNielsExt pl atom ccTable) cfg ab (fun o _ => onExit o) rest env k) :
+    Pre ⊢ wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased P (affNielsExt pl atom ccTable) cfg (fun o _ => onExit o))
+      .erased (affNielsExt pl atom ccTable) cfg ab (fun o _ => onExit o) (.call 0 1 argVars :: rest) env k := by
+  refine wpProgOps_call_ext_sret (P := P) (ext := affNielsExt pl atom ccTable)
+    (nArgs := 2) (sretPtr := dst) (xs := [pA, pB]) (F := F) hNone
+    ⟨rfl, rfl, dst, pA, pB, dA, dB, a, b, rfl⟩ hArgs rfl ?_ ?_
+  · refine Entails.trans hPre (AtomSep.sepConj_mono ?_ Entails.rfl)
+    exact AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, hA, hB, hDst, hpA, hpB⟩ Entails.rfl
+  · rw [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_left]
+    refine AtomSep.sepExists_elim fun out => ?_
+    rw [sepConj_assoc, sepConj_assoc]
+    refine pure_sepConj_elim_left fun ⟨ht, hfp⟩ => ?_
+    exact Entails.trans (by sep_perm) (hCont out ht hfp)
 
-local macro "aff_niels_proof " mcfg:ident hints:ident ir0:ident ir1:ident
-    a0:ident a1:ident a2:ident allocaBase:ident hab:ident
-    hctx:ident hp:ident hout:ident hself:ident hother:ident halloca:ident
-    pl:ident dqSelf:ident dqOther:ident pt:ident n:ident hMulCtx:ident
-    isSub:num validThm:ident : tactic => do
-  let mk (s : String) := Lean.mkIdent (Lean.Name.mkSimple s)
-  let (ha0_0, ha0_1, ha16_0, ha16_1) := (mk "ha0_0", mk "ha0_1", mk "ha16_0", mk "ha16_1")
-  let (ha40_0, ha40_1, ha56_0, ha56_1) := (mk "ha40_0", mk "ha40_1", mk "ha56_0", mk "ha56_1")
-  let (hs0, hs16, hs32, hs48, hs64, hs80, hs96, hs112, hs128, hs144) :=
-    (mk "hs0", mk "hs16", mk "hs32", mk "hs48", mk "hs64",
-     mk "hs80", mk "hs96", mk "hs112", mk "hs128", mk "hs144")
-  let (hs0_0, hs0_1, hs16_0, hs16_1, hs32_0, hs32_1, hs48_0, hs48_1, hs64_0, hs64_1) :=
-    (mk "hs0_0", mk "hs0_1", mk "hs16_0", mk "hs16_1", mk "hs32_0", mk "hs32_1",
-     mk "hs48_0", mk "hs48_1", mk "hs64_0", mk "hs64_1")
-  let (hs80_0, hs80_1, hs96_0, hs96_1, hs112_0, hs112_1, hs128_0, hs128_1, hs144_0, hs144_1) :=
-    (mk "hs80_0", mk "hs80_1", mk "hs96_0", mk "hs96_1", mk "hs112_0", mk "hs112_1",
-     mk "hs128_0", mk "hs128_1", mk "hs144_0", mk "hs144_1")
-  let (ha0, ha16, ha40, ha56) := (mk "ha0", mk "ha16", mk "ha40", mk "ha56")
-  let (hn1, hn2, b1, b2, w1, w2, outZ, outT) ←
-    if isSub.getNat == 0 then
-      pure (mk "hnYpX", mk "hnYmX",
-        ← `(by simpa using ptr_off_bnd hother_bnd (off := 0) (sz := 40)),
-        ← `(ptr_off_bnd hother_bnd (off := 40) (sz := 40)),
-        ← `(hn.1.1.toWide), ← `(hn.1.2.1.toWide),
-        ← `(fe51Add Txy2d (fe51Double ($pt).Z)), ← `(fe51Sub (fe51Double ($pt).Z) Txy2d))
-    else
-      pure (mk "hnYmX", mk "hnYpX",
-        ← `(ptr_off_bnd hother_bnd (off := 40) (sz := 40)),
-        ← `(by simpa using ptr_off_bnd hother_bnd (off := 0) (sz := 40)),
-        ← `(hn.1.2.1.toWide), ← `(hn.1.1.toWide),
-        ← `(fe51Sub (fe51Double ($pt).Z) Txy2d), ← `(fe51Add Txy2d (fe51Double ($pt).Z)))
-  let (hnYpX, hnYmX) := (mk "hnYpX", mk "hnYmX")
-  `(tactic| (
-    obtain ⟨ha0_e, ha1_e, ha2_e, hpt, hn, _hout_bnd, hself_bnd, hother_bnd⟩ := $hp
-    subst ha0_e ha1_e ha2_e
-    have hab208 : ($allocaBase 0).toNat + 208 ≤ Arm64.USER_VA_LIMIT := ($hab 0 208 rfl).2
-    have hchkM : (VDec.V2.CallCfg.ofFn $pl $mcfg $hints 224 .sysv).checkCall (some 0) 3 0
-        (CallSig.sret 2 224 .sysv) false
-        ((VDec.V2.CallCfg.ofFn $pl $mcfg $hints 224 .sysv).symSimdSig 0).1 0 = true := by
-      dsimp only [VDec.V2.CallCfg.ofFn, VDec.V2.CallCfg.checkCall, VDec.V2.symSigOfSigs]; rfl
-    have haddrM : (VDec.V2.CallCfg.ofFn $pl $mcfg $hints 224 .sysv).symAddr 0 =
-      ($pl).symAddr fe51MulSym := rfl
-    iDestruct (affNiels_alloca_split ($allocaBase 0)) with [$halloca:ident] as
-      [$ha0:ident [$ha16:ident [ha32 [$ha40:ident [$ha56:ident [ha72 [ha80 [ha120 [ha160 ha200]]]]]]]]]
-    iDestruct (Entails.of_eq (ed51_split_xyz_t $a1 $dqSelf $pt)) with [$hself:ident] as
-      [hx0 [hx1 [hx2 [hx3 [hx4 [hy0 [hy1 [hy2 [hy3 [hy4 [hz0 [hz1 [hz2 [hz3 [hz4 ht]]]]]]]]]]]]]]]
-    iDestruct (Entails.of_eq (ptsTo_affineNiels51Bytes_eq $a2 $dqOther $n)) with [$hother:ident] as
-      [$hnYpX:ident [$hnYmX:ident hnXy2d]]
-    v2_enter_blk $ir0
-    v2_steps_flat
-    have hadd_eq := Entails.of_eq (fe51Bytes_eq_u64x5 ($allocaBase 0) .full (fe51Add ($pt).X ($pt).Y)).symm
-    have hsub_ent := fe51_join_off ($allocaBase 0) 40 (fe51Sub ($pt).Y ($pt).X)
-    conv at hadd_eq => lhs; dsimp only [fe51Add]
-    conv at hsub_ent => lhs; dsimp only [fe51Sub, Field51Base.fe51WeakReduce]
-    subst_vars
-    simp only [lit_bias16_k, lit_mask51, zext64_19, bv64_sub_add_eq, bv64_zext32_trunc32_shr51]
-    iDestruct (hadd_eq) with [$ha0_0:ident $ha0_1:ident $ha16_0:ident $ha16_1:ident ha32] as hXpY
-    iDestruct (hsub_ent) with [$ha40_0:ident $ha40_1:ident $ha56_0:ident $ha56_1:ident ha72] as hYmX
-    m_mul .full $dqOther haddrM hchkM $hMulCtx
-      (fe51Add_wide_of_tight hpt.1.1 hpt.1.2.1).1 $w1 $hctx
-      bnd ⟨ab_slot_bnd hab208 (off := 80) (sz := 40),
-        by simpa using ab_slot_bnd hab208 (off := 0) (sz := 40), $b1⟩
-      frame ha80 hXpY $hn1 => A hA_p
-    v2_steps_flat
-    m_mul .full $dqOther haddrM hchkM $hMulCtx
-      (fe51Sub_props hpt.1.2.1.toWide hpt.1.1.toWide).1.toWide $w2 $hctx
-      bnd ⟨ab_slot_bnd hab208 (off := 120) (sz := 40), ab_slot_bnd hab208 (off := 40) (sz := 40), $b2⟩
-      frame ha120 hYmX $hn2 => B hB_p
-    v2_steps_flat
-    m_mul $dqSelf $dqOther haddrM hchkM $hMulCtx hpt.1.2.2.2.toWide hn.1.2.2.toWide $hctx
-      bnd ⟨ab_slot_bnd hab208 (off := 160) (sz := 40), ptr_off_bnd hself_bnd (off := 120) (sz := 40),
-        ptr_off_bnd hother_bnd (off := 80) (sz := 40)⟩
-      frame ha160 ht hnXy2d => Txy2d hTxy2d_p
-    iDestruct (Entails.of_eq (ptsTo_affineNiels51Bytes_eq $a2 $dqOther $n).symm) with
-      [$hnYpX:ident $hnYmX:ident hnXy2d] as hOther
-    iDestruct (fe51_split_off ($allocaBase 0) 80 A) with [ha80] as [ha_0 [ha_1 [ha_2 [ha_3 ha_4]]]]
-    iDestruct (fe51_split_off ($allocaBase 0) 120 B) with [ha120] as [hb_0 [hb_1 [hb_2 [hb_3 hb_4]]]]
-    iDestruct (fe51_split_off ($allocaBase 0) 160 Txy2d) with [ha160] as [htt0 [htt1 [htt2 [htt3 htt4]]]]
-    iDestruct (completed51Uninit160_split16 $a0) with [$hout:ident] as
-      [$hs0:ident [$hs16:ident [$hs32:ident [$hs48:ident [$hs64:ident
-        [$hs80:ident [$hs96:ident [$hs112:ident [$hs128:ident $hs144:ident]]]]]]]]]
-    v2_steps_flat; v2_jump_fast
-    v2_enter_blk $ir1
-    v2_steps_flat
-    let outC : Completed51Point := ⟨fe51Sub A B, fe51Add B A, $outZ, $outT⟩
-    have hout_ent := Entails.of_eq (ptsTo_completed51_u64x20 $a0 .full outC).symm
-    conv at hout_ent => lhs; dsimp only [outC, fe51Add, fe51Sub, fe51Double, Field51Base.fe51WeakReduce]
-    subst_vars
-    set_option linter.unusedSimpArgs false in
-    simp only [lit_mask51, zext64_19, zext64_trunc32_19, bv64_sub_add_eq, bv64_zext32_trunc32_shr51]
-    iDestruct (hout_ent) with
-      [$hs0_0:ident $hs0_1:ident $hs16_0:ident $hs16_1:ident $hs32_0:ident $hs32_1:ident
-       $hs48_0:ident $hs48_1:ident $hs64_0:ident $hs64_1:ident $hs80_0:ident $hs80_1:ident
-       $hs96_0:ident $hs96_1:ident $hs112_0:ident $hs112_1:ident $hs128_0:ident $hs128_1:ident
-       $hs144_0:ident $hs144_1:ident] as hOut
-    iDestruct (Entails.of_eq (ed51_split_xyz_t $a1 $dqSelf $pt).symm) with
-      [hx0 hx1 hx2 hx3 hx4 hy0 hy1 hy2 hy3 hy4 hz0 hz1 hz2 hz3 hz4 ht] as hSelf
-    iDestruct (fe51_join_off ($allocaBase 0) 80 A) with [ha_0 ha_1 ha_2 ha_3 ha_4] as ha80
-    iDestruct (fe51_join_off ($allocaBase 0) 120 B) with [hb_0 hb_1 hb_2 hb_3 hb_4] as ha120
-    iDestruct (fe51_join_off ($allocaBase 0) 160 Txy2d) with [htt0 htt1 htt2 htt3 htt4] as ha160
-    iMod (fe51_reclaim ($allocaBase 0) (fe51Add ($pt).X ($pt).Y)) with [hXpY] as hu0
-    iMod (fe51_reclaim ($allocaBase 0 + 40#64) (fe51Sub ($pt).Y ($pt).X)) with [hYmX] as hu40
-    iMod (fe51_reclaim ($allocaBase 0 + 80#64) A) with [ha80] as hu80
-    iMod (fe51_reclaim ($allocaBase 0 + 120#64) B) with [ha120] as hu120
-    iMod (fe51_reclaim ($allocaBase 0 + 160#64) Txy2d) with [ha160] as hu160
-    iDestruct (affNiels_alloca_rejoin ($allocaBase 0)) with [hu0 hu40 hu80 hu120 hu160 ha200] as hAlloca
-    wp_ret
-    iExists outC
-    iSplitL []
-    · iPureIntro; dsimp only [outC]; rw [fe51Add_comm Txy2d (fe51Double ($pt).Z)]
-      exact $validThm hpt hn hA_p.1 hB_p.1 hTxy2d_p.1 hA_p.2 hB_p.2 hTxy2d_p.2
-    iExact hOut))
+private theorem affNiels_ext_sound (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    {ctxMul : SepProp} [SepPersistent ctxMul]
+    (hCC1 : ccTable.lookup 1 = some (ProofLib.Arm64.V4.aapcs64Sret 2))
+    (hMul : ∀ (dst pA pB : BitVec 64) (dA dB : Dfrac) (a b : Fe51),
+      AbiCallOk onExit (pl.symAddr fe51MulSym) ctxMul (fe51MulSpec dst pA pB dA dB a b)) :
+    Arm64ExtSound onExit (CodeAtomLoaded atom pl ∗ ctxMul) (affNielsExt pl atom ccTable)
+      (fun s => if s == 0 then 224 else 528) .sysv := by
+  intro s cId cc sig sp hCalls hLookup hSig
+  rcases hCalls with ⟨rfl, rfl, dst, pA, pB, dA, dB, a, b, rfl⟩
+  have hMulCtx : AbiCallOk onExit (pl.symAddr fe51MulSym)
+      (CodeAtomLoaded atom pl ∗ ctxMul) (fe51MulSpec dst pA pB dA dB a b) :=
+    AbiCallOk.mono_ctx (sepConj_elim_right _ _) (hMul dst pA pB dA dB a b)
+  dsimp only [affNielsExt] at hLookup
+  rw [hCC1] at hLookup; cases hLookup
+  refine fnSpecAt_of_abiCallOk_seam hSig (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => ?_) hMulCtx
+  · dsimp only [fe51MulV4Spec, mkV4SretSpec, fe51MulSpec, readCallConvArgs]
+    apply pure_sepConj_elim_left
+    rintro ⟨h8, hxs, hA, hB, h1, h2, h3⟩
+    rcases List.cons.inj hxs with ⟨h0, hxs'⟩
+    rcases List.cons.inj hxs' with ⟨h1', _⟩
+    exact AtomSep.pure_sepConj_intro_left ⟨h8, h0, h1', hA, hB, h1, h2, h3⟩ Entails.rfl
+  · dsimp only [fe51MulV4Spec, mkV4SretSpec, fe51MulSpec, readCallConvArgs, readCallConvRets]
+    exact Entails.rfl
+
+private theorem affNiels_alloca_rejoin (b : BitVec 64) :
+    (ptsToUninit b 40 ∗ ptsToUninit (b + 40#64) 40 ∗ ptsToUninit (b + 80#64) 40 ∗
+     ptsToUninit (b + 120#64) 40 ∗ ptsToUninit (b + 160#64) 40 ∗ ptsToUninit (b + 200#64) 8) ⊢
+      ptsToUninit b 208 := by
+  refine Entails.of_eq ?_
+  rw [show (208 : Nat) = 40 + (40 + (40 + (40 + (40 + 8)))) from rfl]
+  iterate 5 (rw [ptsToUninit_add (by decide)])
+  simp only [BitVec.add_assoc]; rfl
+
+private def affNielsPost (target : EdPoint) (outPtr selfPtr otherPtr : BitVec 64)
+    (dqSelf dqOther : Dfrac) (pt : Ed51Point) (n : AffineNiels51) : SepProp :=
+  (AtomSep.sepExists fun out : Completed51Point =>
+    ⌜Completed51Valid out target⌝ ∗ ptsTo outPtr .full (completed51Bytes out)) ∗
+  ptsTo selfPtr dqSelf (ed51Bytes pt) ∗ ptsTo otherPtr dqOther (affineNiels51Bytes n)
+
+private def affNielsV4Spec (target : EdPoint) (outPtr selfPtr otherPtr : BitVec 64)
+    (dqSelf dqOther : Dfrac) (pt : Ed51Point) (n : AffineNiels51) (P Q : EdPoint) :
+    V4CallSpec SepProp where
+  cc := 0
+  pre := fun args =>
+    ⌜args = [.int .w64 outPtr, .int .w64 selfPtr, .int .w64 otherPtr] ∧
+      Ed51Valid pt P ∧ AffineNiels51Valid n Q ∧
+      outPtr.toNat + 160 ≤ 2 ^ 64 ∧ selfPtr.toNat + 160 ≤ 2 ^ 64 ∧ otherPtr.toNat + 120 ≤ 2 ^ 64⌝ ∗
+    ptsToUninit outPtr 160 ∗ ptsTo selfPtr dqSelf (ed51Bytes pt) ∗
+    ptsTo otherPtr dqOther (affineNiels51Bytes n)
+  post := fun _ _ => affNielsPost target outPtr selfPtr otherPtr dqSelf dqOther pt n
+
+private def addAffProg : MidProg :=
+  MidProg.add MidProg.empty 1 {
+    fn := c25519EdAddAffNiels_l2
+    cc := 0
+    abPred := FrameChunksAbLayout c25519EdAddAffNiels_hints.frameSize c25519EdAddAffNiels_hints.chunks
+  }
+
+private def subAffProg : MidProg :=
+  MidProg.add MidProg.empty 1 {
+    fn := c25519EdSubAffNiels_l2
+    cc := 0
+    abPred := FrameChunksAbLayout c25519EdSubAffNiels_hints.frameSize c25519EdSubAffNiels_hints.chunks
+  }
+
+private def affNielsBlk1Args (ab0 outPtr selfPtr otherPtr : BitVec 64) : List Val :=
+  [.int .w64 (ab0 + 160#64), .int .w64 (selfPtr + 120#64), .int .w64 (otherPtr + 80#64),
+   .int .w64 outPtr, .int .w64 selfPtr, .int .w64 36028797018963952#64,
+   .int .w64 19#64, .int .w64 36028797018963664#64, .int .w64 (ab0 + 208#64)]
+
+private def affNielsOutC (isSub : Bool) (A B Txy2d Z : Fe51) : Completed51Point :=
+  match isSub with
+  | true => ⟨fe51Sub A B, fe51Add B A, fe51Sub (fe51Double Z) Txy2d, fe51Add Txy2d (fe51Double Z)⟩
+  | false => ⟨fe51Sub A B, fe51Add B A, fe51Add Txy2d (fe51Double Z), fe51Sub (fe51Double Z) Txy2d⟩
+
+private def affNielsBlk1Post (isSub : Bool) (ab0 outPtr selfPtr otherPtr : BitVec 64)
+    (dqSelf dqOther : Dfrac) (pt : Ed51Point) (n : AffineNiels51) (A B : Fe51) : SepProp :=
+  (AtomSep.sepExists fun Txy2d : Fe51 =>
+    ⌜Fe51Tight Txy2d ∧ fe51ToFp Txy2d = fpMul (fe51ToFp pt.T) (fe51ToFp n.xy2d)⌝ ∗
+    ptsTo (ab0 + 160#64) .full (fe51Bytes Txy2d) ∗
+    ptsTo outPtr .full (completed51Bytes (affNielsOutC isSub A B Txy2d pt.Z))) ∗
+  ptsTo (ab0 + 80#64) .full (fe51Bytes A) ∗ ptsTo (ab0 + 120#64) .full (fe51Bytes B) ∗
+  ptsTo (selfPtr + 80#64) dqSelf (fe51Bytes pt.Z) ∗
+  ptsTo (selfPtr + 120#64) dqSelf (fe51Bytes pt.T) ∗
+  ptsTo (otherPtr + 80#64) dqOther (fe51Bytes n.xy2d)
+
+private theorem affNiels_linked (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : ProofLib.Arm64.V4.Arm64AtomHints) (fn : ProofLib.V4.V4Fn)
+    {ctxMul : SepProp} [SepPersistent ctxMul]
+    (hCC0 : ccTable.lookup 0 = some cc)
+    (hCC1 : ccTable.lookup 1 = some (ProofLib.Arm64.V4.aapcs64Sret 2))
+    (hCallees : ∀ d ∈ hints.callees,
+      d = { sym := 0, target := .sym fe51MulSym false, addend := 0, ccId := 1, stackNeed := 0, flavor := .sysv })
+    (hLower : ∀ (envCtx : Arm64EnvCtx),
+      (∀ (desc : ProofLib.Arm64.V4.Arm64AtomCalleeDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : AtomSep.ABI.V2.CallSig) (spec : V4CallSpec SepProp),
+        desc ∈ hints.callees → ccTable.lookup desc.ccId = some calleeCc →
+        callConvToCallSig? calleeCc 224 desc.flavor = some sig →
+        envCtx.calls desc.sym desc.ccId spec →
+        pl.isUndefWeakTarget desc.target = false ∧
+        (CodeAtomLoaded atom pl ∗ ctxMul) ⊢ AtomSep.ABI.V2.FnSpecAt onExit
+          (pl.resolveTarget desc.target desc.addend) (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig spec)) →
+      ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id)
+        (CodeAtomLoaded atom pl ∗ ctxMul) envCtx cc 528 .sysv
+        (FrameChunksAbLayout hints.frameSize hints.chunks) fn)
+    (hMul : ∀ (dst pA pB : BitVec 64) (dA dB : Dfrac) (a b : Fe51),
+      AbiCallOk onExit (pl.symAddr fe51MulSym) ctxMul (fe51MulSpec dst pA pB dA dB a b)) :
+    Arm64ProgLinked onExit (CodeAtomLoaded atom pl ∗ ctxMul)
+      (MidProg.add MidProg.empty 1 { fn := fn, cc := 0, abPred := FrameChunksAbLayout hints.frameSize hints.chunks })
+      (affNielsExt pl atom ccTable) (fun s => if s == 0 then 224 else 528) .sysv := by
+  have hExt := affNiels_ext_sound onExit pl atom ccTable hCC1 hMul
+  refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) hCC0 fun envCtx _ _ _ hCalls => ?_
+  refine hLower envCtx fun desc calleeCc sig spec hmem hcc hsig hcall => ?_
+  have hd := hCallees desc hmem
+  subst hd
+  refine ⟨rfl, ?_⟩
+  simpa [affNielsExt, AtomSep.ObjLink.LinkPlacement.resolveTarget] using
+    hCalls 0 1 calleeCc sig spec hcc hsig hcall
+
+private theorem affNiels_alloca_eq (ab : ProofLib.V4.AllocaId → BitVec 64) :
+    ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep [{ size := 208, align := 16 }] ab =
+      (⌜(ab 0).toNat + 208 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 208) := by
+  have h1 : ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep [{ size := 208, align := 16 }] ab =
+      (⌜(ab 0).toNat + 208 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 208 ∗ emp) := rfl
+  rw [h1, AtomSep.sepConj_emp]
+
+private theorem affNiels_close_post {isSub : Bool} {target : EdPoint}
+    {ab : ProofLib.V4.AllocaId → BitVec 64} {outPtr selfPtr otherPtr : BitVec 64}
+    {dqSelf dqOther : Dfrac} {pt : Ed51Point} {n : AffineNiels51} {A B : Fe51} {Frame : SepProp}
+    (hab208 : (ab 0).toNat + 208 ≤ 2 ^ 64)
+    (hValid : ∀ Txy2d : Fe51, Fe51Tight Txy2d → fe51ToFp Txy2d = fpMul (fe51ToFp pt.T) (fe51ToFp n.xy2d) →
+      Completed51Valid (affNielsOutC isSub A B Txy2d pt.Z) target)
+    (hFrame : Frame ⊢ ptsTo (ab 0) .full (fe51Bytes (fe51Add pt.X pt.Y)) ∗
+      ptsTo (ab 0 + 40#64) .full (fe51Bytes (fe51Sub pt.Y pt.X)) ∗
+      ptsTo otherPtr dqOther (fe51Bytes n.y_plus_x) ∗
+      ptsTo (otherPtr + 40#64) dqOther (fe51Bytes n.y_minus_x) ∗
+      ed51XYPtsTo selfPtr dqSelf pt ∗ ptsToUninit (ab 0 + 200#64) 8) :
+    (Frame ∗ affNielsBlk1Post isSub (ab 0) outPtr selfPtr otherPtr dqSelf dqOther pt n A B) ⊢
+      |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep [{ size := 208, align := 16 }] ab ∗
+        affNielsPost target outPtr selfPtr otherPtr dqSelf dqOther pt n) := by
+  refine Entails.trans (AtomSep.sepConj_mono hFrame Entails.rfl) ?_
+  dsimp only [affNielsBlk1Post, affNielsPost]
+  refine Entails.trans (by sep_frame; exact Entails.rfl :
+      _ ⊢ (AtomSep.sepExists fun Txy2d : Fe51 =>
+        ⌜Fe51Tight Txy2d ∧ fe51ToFp Txy2d = fpMul (fe51ToFp pt.T) (fe51ToFp n.xy2d)⌝ ∗
+        ptsTo (ab 0 + 160#64) .full (fe51Bytes Txy2d) ∗
+        ptsTo outPtr .full (completed51Bytes (affNielsOutC isSub A B Txy2d pt.Z))) ∗ _) ?_
+  rw [AtomSep.sepExists_sepConj_left]
+  refine AtomSep.sepExists_elim fun Txy2d => ?_
+  rw [sepConj_assoc]
+  refine pure_sepConj_elim_left fun ⟨hT_t, hT_fp⟩ => ?_
+  rw [affNiels_alloca_eq ab]
+  apply reclaim_fe51_x5
+    (p1 := ab 0) (p2 := ab 0 + 40#64) (p3 := ab 0 + 80#64)
+    (p4 := ab 0 + 120#64) (p5 := ab 0 + 160#64)
+    (f1 := fe51Add pt.X pt.Y) (f2 := fe51Sub pt.Y pt.X) (f3 := A) (f4 := B) (f5 := Txy2d)
+  · sep_frame; exact Entails.rfl
+  · refine Entails.trans ?_
+      (AtomSep.sepConj_mono
+        (AtomSep.pure_sepConj_intro_left hab208 (affNiels_alloca_rejoin (ab 0)))
+        (AtomSep.sepConj_mono
+          (Entails.trans (AtomSep.pure_sepConj_intro_left (hValid Txy2d hT_t hT_fp) Entails.rfl)
+            (AtomSep.sepExists_intro (fun out : Completed51Point =>
+              ⌜Completed51Valid out target⌝ ∗ ptsTo outPtr .full (completed51Bytes out)) _))
+          Entails.rfl))
+    conv => rhs; rw [ed51_split_xy_zt selfPtr dqSelf pt, ptsTo_affineNiels51Bytes_eq otherPtr dqOther n]
+    sep_perm
+
+private theorem affNiels_blk1_pack_post {isSub : Bool} {ab0 outPtr selfPtr otherPtr : BitVec 64}
+    {dqSelf dqOther : Dfrac} {pt : Ed51Point} {n : AffineNiels51} {A B Txy2d : Fe51} {R : SepProp}
+    (hT_t : Fe51Tight Txy2d) (hT_fp : fe51ToFp Txy2d = fpMul (fe51ToFp pt.T) (fe51ToFp n.xy2d))
+    (hR : R ⊢ ptsTo (selfPtr + 80#64) dqSelf (fe51Bytes pt.Z) ∗
+      ptsTo (selfPtr + 120#64) dqSelf (fe51Bytes pt.T) ∗ ptsTo (otherPtr + 80#64) dqOther (fe51Bytes n.xy2d)) :
+    (R ∗ ptsTo (ab0 + 80#64) .full (fe51Bytes A) ∗ ptsTo (ab0 + 120#64) .full (fe51Bytes B) ∗
+     ptsTo (ab0 + 160#64) .full (fe51Bytes Txy2d) ∗
+     ptsTo outPtr .full (completed51Bytes (affNielsOutC isSub A B Txy2d pt.Z))) ⊢
+      affNielsBlk1Post isSub ab0 outPtr selfPtr otherPtr dqSelf dqOther pt n A B := by
+  refine Entails.trans (AtomSep.sepConj_mono hR Entails.rfl) ?_
+  dsimp only [affNielsBlk1Post]
+  refine Entails.trans ?_
+    (AtomSep.sepConj_mono
+      (Entails.trans (AtomSep.pure_sepConj_intro_left ⟨hT_t, hT_fp⟩ Entails.rfl)
+        (AtomSep.sepExists_intro (fun Txy2d : Fe51 =>
+          ⌜Fe51Tight Txy2d ∧ fe51ToFp Txy2d = fpMul (fe51ToFp pt.T) (fe51ToFp n.xy2d)⌝ ∗
+          ptsTo (ab0 + 160#64) .full (fe51Bytes Txy2d) ∗
+          ptsTo outPtr .full (completed51Bytes (affNielsOutC isSub A B Txy2d pt.Z))) Txy2d))
+      Entails.rfl)
+  sep_perm
+
+private theorem affNiels_conseq {onExit : ProcessOutcome → Prop} {entry : BitVec 64} {ctx : SepProp}
+    {cc : CallConv Arm64Loc} {target : EdPoint} {outPtr selfPtr otherPtr : BitVec 64}
+    {dqSelf dqOther : Dfrac} {pt : Ed51Point} {n : AffineNiels51} {P Q : EdPoint}
+    (hArgs : ∀ rb, readCallConvArgs cc rb = [.int .w64 rb.x8, .int .w64 rb.x0, .int .w64 rb.x1])
+    (hOk : AbiCallOk onExit entry ctx
+      (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec cc 528
+        (affNielsV4Spec target outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)) .sysv) :
+    AbiCallOk onExit entry ctx
+      { stackNeed := 528
+        pre := fun rb =>
+          ⌜rb.x8 = outPtr ∧ rb.x0 = selfPtr ∧ rb.x1 = otherPtr ∧
+            Ed51Valid pt P ∧ AffineNiels51Valid n Q ∧
+            outPtr.toNat + 160 ≤ 2 ^ 64 ∧ selfPtr.toNat + 160 ≤ 2 ^ 64 ∧ otherPtr.toNat + 120 ≤ 2 ^ 64⌝ ∗
+          ptsToUninit outPtr 160 ∗ ptsTo selfPtr dqSelf (ed51Bytes pt) ∗
+          ptsTo otherPtr dqOther (affineNiels51Bytes n)
+        post := fun _ _ => affNielsPost target outPtr selfPtr otherPtr dqSelf dqOther pt n } := by
+  refine AbiCallOk.conseq
+    (spec := ProofLib.Arm64.V4.V4CallSpec.toAbiSpec cc 528
+      (affNielsV4Spec target outPtr selfPtr otherPtr dqSelf dqOther pt n P Q))
+    (Nat.le_refl _) (fun rb => ?_) (fun _ _ => Entails.rfl) hOk
+  dsimp only [ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, affNielsV4Spec]
+  rw [hArgs rb]
+  apply pure_sepConj_elim_left
+  rintro ⟨h8, h0, h1, hpt, hn, hb1, hb2, hb3⟩
+  refine AtomSep.pure_sepConj_intro_left ⟨?_, hpt, hn, hb1, hb2, hb3⟩ Entails.rfl
+  rw [h8, h0, h1]
+
+set_option maxHeartbeats 400000 in
+private theorem addAff_block12 (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (ab : ProofLib.V4.AllocaId → BitVec 64) (tailPost : List Val → SepProp)
+    (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
+    (pt : Ed51Point) (n : AffineNiels51) (A B : Fe51)
+    (hT_w : Fe51Wide pt.T) (hxy_w : Fe51Wide n.xy2d)
+    (hab208 : (ab 0).toNat + 208 ≤ 2 ^ 64)
+    (hself_bnd : selfPtr.toNat + 160 ≤ 2 ^ 64) (hother_bnd : otherPtr.toNat + 120 ≤ 2 ^ 64) :
+    (ptsTo (ab 0 + 80#64) .full (fe51Bytes A) ∗ ptsTo (ab 0 + 120#64) .full (fe51Bytes B) ∗
+     ptsToUninit (ab 0 + 160#64) 40 ∗ ptsTo (selfPtr + 80#64) dqSelf (fe51Bytes pt.Z) ∗
+     ptsTo (selfPtr + 120#64) dqSelf (fe51Bytes pt.T) ∗
+     ptsTo (otherPtr + 80#64) dqOther (fe51Bytes n.xy2d) ∗ ptsToUninit outPtr 160) ⊢
+      ProofLib.V4.wpBlockTerm
+        (ProofLib.Core.V5.progArch arm64V4Arch .erased addAffProg (affNielsExt pl addAffAtom c25519EdAddAffNiels_ccTable) {} (fun o _ => onExit o))
+        .erased (affNielsExt pl addAffAtom c25519EdAddAffNiels_ccTable) {} c25519EdAddAffNiels_l2 ab
+        (fun _ => affNielsBlk1Post false (ab 0) outPtr selfPtr otherPtr dqSelf dqOther pt n A B)
+        tailPost (fun o _ => onExit o)
+        1 (affNielsBlk1Args (ab 0) outPtr selfPtr otherPtr) := by
+  dsimp only [affNielsBlk1Args]
+  prog_enter
+  refine wpProgOps_call_fe51Mul (dst := ab 0 + 160#64) (pA := selfPtr + 120#64) (pB := otherPtr + 80#64)
+    rfl rfl hT_w hxy_w (ptr_off_bnd hab208 (off := 160) (sz := 40) (by omega))
+    (ptr_off_bnd hself_bnd (off := 120) (sz := 40) (by omega))
+    (ptr_off_bnd hother_bnd (off := 80) (sz := 40) (by omega))
+    (by sep_frame; exact Entails.rfl) fun Txy2d hT_t hT_fp => ?_
+  -- Stage 1: load `pt.Z` (5 limbs at positions 0..4), then frame out `pt.Z`, `pt.T`, `n.xy2d`.
+  refine Entails.trans (by sep_frame; exact Entails.rfl :
+      _ ⊢ ptsTo (selfPtr + 80#64) dqSelf (fe51Bytes pt.Z) ∗ _) ?_
+  conv => lhs; rw [fe51Bytes_eq_u64x5 (selfPtr + 80#64) dqSelf pt.Z]
+  conv => lhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc, ptsToU64]
+  prog_steps 10
+  refine wpOps_frame_block
+    (SubPre := ptsTo (ab 0 + 80#64) .full (fe51Bytes A) ∗
+      ptsTo (ab 0 + 120#64) .full (fe51Bytes B) ∗
+      ptsTo (ab 0 + 160#64) .full (fe51Bytes Txy2d) ∗ ptsToUninit outPtr 160)
+    (SubPost := fun _ => ptsTo (ab 0 + 80#64) .full (fe51Bytes A) ∗
+      ptsTo (ab 0 + 120#64) .full (fe51Bytes B) ∗
+      ptsTo (ab 0 + 160#64) .full (fe51Bytes Txy2d) ∗
+      ptsTo outPtr .full (completed51Bytes (affNielsOutC false A B Txy2d pt.Z)))
+    (by sep_frame; exact Entails.rfl) ?_ (fun _ => ?_)
+  · -- Stage 2: load `A`, `B` (10 limbs at positions 0..9 of 12), then frame out `A`, `B`.
+    conv => lhs; rw [fe51Bytes_eq_u64x5 (ab 0 + 80#64) .full A,
+      fe51Bytes_eq_u64x5 (ab 0 + 120#64) .full B]
+    conv => lhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc, ptsToU64]
+    prog_steps 20
+    refine wpOps_frame_block
+      (SubPre := ptsTo (ab 0 + 160#64) .full (fe51Bytes Txy2d) ∗ ptsToUninit outPtr 160)
+      (SubPost := fun _ => ptsTo (ab 0 + 160#64) .full (fe51Bytes Txy2d) ∗
+        ptsTo outPtr .full (completed51Bytes (affNielsOutC false A B Txy2d pt.Z)))
+      (by sep_frame; exact Entails.rfl) ?_ (fun _ => ?_)
+    · -- Stage 3: load `Txy2d.l0..l1` (6 atoms), split `outPtr` at front, finish Block 1 + 2.
+      conv => lhs; rw [fe51Bytes_eq_u64x5 (ab 0 + 160#64) .full Txy2d]
+      conv => lhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc, ptsToU64]
+      prog_steps 4
+      refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToUninit outPtr 160 ∗ _) ?_
+      prog_alloca_split outPtr into [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+      conv => lhs; simp only [sepConj_assoc]
+      prog_steps
+      conv => rhs; rw [fe51Bytes_eq_u64x5 (ab 0 + 160#64) .full Txy2d,
+        ptsTo_completed51_eq outPtr .full (affNielsOutC false A B Txy2d pt.Z),
+        fe51Bytes_eq_u64x5 outPtr, fe51Bytes_eq_u64x5 (outPtr + 40#64),
+        fe51Bytes_eq_u64x5 (outPtr + 80#64), fe51Bytes_eq_u64x5 (outPtr + 120#64)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd, Val.encodeLE, Val.as64, ptsToU64]
+      dsimp only [affNielsOutC, fe51Add, fe51Sub, fe51Double, Field51Base.fe51WeakReduce]
+      simp only [lit_bias16_0, lit_bias16_k, lit_mask51, bv64_shl1_eq_add,
+        bv64_sub_add_eq, bv64_zext32_trunc32_shr51, BitVec.add_assoc]
+      sep_perm
+    · conv => rhs; rw [fe51Bytes_eq_u64x5 (ab 0 + 80#64) .full A,
+        fe51Bytes_eq_u64x5 (ab 0 + 120#64) .full B]
+      conv => rhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU64]
+      sep_perm
+  · exact affNiels_blk1_pack_post hT_t hT_fp (by
+      conv => rhs; rw [fe51Bytes_eq_u64x5 (selfPtr + 80#64) dqSelf pt.Z]
+      conv => rhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU64]
+      sep_perm)
+
+set_option maxHeartbeats 400000 in
+private theorem subAff_block12 (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (ab : ProofLib.V4.AllocaId → BitVec 64) (tailPost : List Val → SepProp)
+    (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
+    (pt : Ed51Point) (n : AffineNiels51) (A B : Fe51)
+    (hT_w : Fe51Wide pt.T) (hxy_w : Fe51Wide n.xy2d)
+    (hab208 : (ab 0).toNat + 208 ≤ 2 ^ 64)
+    (hself_bnd : selfPtr.toNat + 160 ≤ 2 ^ 64) (hother_bnd : otherPtr.toNat + 120 ≤ 2 ^ 64) :
+    (ptsTo (ab 0 + 80#64) .full (fe51Bytes A) ∗ ptsTo (ab 0 + 120#64) .full (fe51Bytes B) ∗
+     ptsToUninit (ab 0 + 160#64) 40 ∗ ptsTo (selfPtr + 80#64) dqSelf (fe51Bytes pt.Z) ∗
+     ptsTo (selfPtr + 120#64) dqSelf (fe51Bytes pt.T) ∗
+     ptsTo (otherPtr + 80#64) dqOther (fe51Bytes n.xy2d) ∗ ptsToUninit outPtr 160) ⊢
+      ProofLib.V4.wpBlockTerm
+        (ProofLib.Core.V5.progArch arm64V4Arch .erased subAffProg (affNielsExt pl subAffAtom c25519EdSubAffNiels_ccTable) {} (fun o _ => onExit o))
+        .erased (affNielsExt pl subAffAtom c25519EdSubAffNiels_ccTable) {} c25519EdSubAffNiels_l2 ab
+        (fun _ => affNielsBlk1Post true (ab 0) outPtr selfPtr otherPtr dqSelf dqOther pt n A B)
+        tailPost (fun o _ => onExit o)
+        1 (affNielsBlk1Args (ab 0) outPtr selfPtr otherPtr) := by
+  dsimp only [affNielsBlk1Args]
+  prog_enter
+  refine wpProgOps_call_fe51Mul (dst := ab 0 + 160#64) (pA := selfPtr + 120#64) (pB := otherPtr + 80#64)
+    rfl rfl hT_w hxy_w (ptr_off_bnd hab208 (off := 160) (sz := 40) (by omega))
+    (ptr_off_bnd hself_bnd (off := 120) (sz := 40) (by omega))
+    (ptr_off_bnd hother_bnd (off := 80) (sz := 40) (by omega))
+    (by sep_frame; exact Entails.rfl) fun Txy2d hT_t hT_fp => ?_
+  -- Stage 1: load `pt.Z` (5 limbs at positions 0..4), then frame out `pt.Z`, `pt.T`, `n.xy2d`.
+  refine Entails.trans (by sep_frame; exact Entails.rfl :
+      _ ⊢ ptsTo (selfPtr + 80#64) dqSelf (fe51Bytes pt.Z) ∗ _) ?_
+  conv => lhs; rw [fe51Bytes_eq_u64x5 (selfPtr + 80#64) dqSelf pt.Z]
+  conv => lhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc, ptsToU64]
+  prog_steps 10
+  refine wpOps_frame_block
+    (SubPre := ptsTo (ab 0 + 80#64) .full (fe51Bytes A) ∗
+      ptsTo (ab 0 + 120#64) .full (fe51Bytes B) ∗
+      ptsTo (ab 0 + 160#64) .full (fe51Bytes Txy2d) ∗ ptsToUninit outPtr 160)
+    (SubPost := fun _ => ptsTo (ab 0 + 80#64) .full (fe51Bytes A) ∗
+      ptsTo (ab 0 + 120#64) .full (fe51Bytes B) ∗
+      ptsTo (ab 0 + 160#64) .full (fe51Bytes Txy2d) ∗
+      ptsTo outPtr .full (completed51Bytes (affNielsOutC true A B Txy2d pt.Z)))
+    (by sep_frame; exact Entails.rfl) ?_ (fun _ => ?_)
+  · -- Stage 2: load `A`, `B` (10 limbs at positions 0..9 of 12), then frame out `A`, `B`.
+    conv => lhs; rw [fe51Bytes_eq_u64x5 (ab 0 + 80#64) .full A,
+      fe51Bytes_eq_u64x5 (ab 0 + 120#64) .full B]
+    conv => lhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc, ptsToU64]
+    prog_steps 20
+    refine wpOps_frame_block
+      (SubPre := ptsTo (ab 0 + 160#64) .full (fe51Bytes Txy2d) ∗ ptsToUninit outPtr 160)
+      (SubPost := fun _ => ptsTo (ab 0 + 160#64) .full (fe51Bytes Txy2d) ∗
+        ptsTo outPtr .full (completed51Bytes (affNielsOutC true A B Txy2d pt.Z)))
+      (by sep_frame; exact Entails.rfl) ?_ (fun _ => ?_)
+    · -- Stage 3: load `Txy2d.l0, l1, l4` (6 atoms), split `outPtr` at front, finish Block 1 + 2.
+      conv => lhs; rw [fe51Bytes_eq_u64x5 (ab 0 + 160#64) .full Txy2d]
+      conv => lhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc, ptsToU64]
+      prog_steps 6
+      refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToUninit outPtr 160 ∗ _) ?_
+      prog_alloca_split outPtr into [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]
+      conv => lhs; simp only [sepConj_assoc]
+      prog_steps
+      conv => rhs; rw [fe51Bytes_eq_u64x5 (ab 0 + 160#64) .full Txy2d,
+        ptsTo_completed51_eq outPtr .full (affNielsOutC true A B Txy2d pt.Z),
+        fe51Bytes_eq_u64x5 outPtr, fe51Bytes_eq_u64x5 (outPtr + 40#64),
+        fe51Bytes_eq_u64x5 (outPtr + 80#64), fe51Bytes_eq_u64x5 (outPtr + 120#64)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd, Val.encodeLE, Val.as64, ptsToU64]
+      dsimp only [affNielsOutC, fe51Add, fe51Sub, fe51Double, Field51Base.fe51WeakReduce]
+      simp only [lit_bias16_0, lit_bias16_k, lit_mask51, bv64_shl1_eq_add,
+        bv64_sub_add_eq, bv64_zext32_trunc32_shr51, BitVec.add_assoc]
+      sep_perm
+    · conv => rhs; rw [fe51Bytes_eq_u64x5 (ab 0 + 80#64) .full A,
+        fe51Bytes_eq_u64x5 (ab 0 + 120#64) .full B]
+      conv => rhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU64]
+      sep_perm
+  · exact affNiels_blk1_pack_post hT_t hT_fp (by
+      conv => rhs; rw [fe51Bytes_eq_u64x5 (selfPtr + 80#64) dqSelf pt.Z]
+      conv => rhs; simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU64]
+      sep_perm)
 
 theorem ed_add_affine_niels_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     {ctxMul : SepProp} [SepPersistent ctxMul]
@@ -481,29 +1011,74 @@ theorem ed_add_affine_niels_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
         rNvXsd_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_16AffineNielsPointE3addAtom
         pl ∗ ctxMul)
       (edAddAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
-  have hMulCtx : ∀ dst pA pB dA dB a b,
-      AbiCallOk onExit (pl.symAddr fe51MulSym) (CodeAtomLoaded addAffAtom pl ∗ ctxMul)
-        (fe51MulSpec dst pA pB dA dB a b) :=
-    fun dst pA pB dA dB a b => AbiCallOk.mono_ctx (sepConj_elim_right _ _) (hMul dst pA pB dA dB a b)
-  have hvenL : (CodeAtomLoaded addAffAtom pl ∗ ctxMul) ⊢ AtomSep.ABI.V2.AtomVeneersLoaded addAffAtom pl :=
-    atomVeneersLoaded_of_offsets edAffineNielsCallOffsets (by decide) hven
-  have hv2 : (CodeAtomLoaded addAffAtom pl ∗ ctxMul) ⊢ FnSpecAt onExit (pl.atomAddr addAffAtom.id)
-      (edAffineNielsCallSpec edAdd outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
-    refine VDec.V2.liftFn_sound_decompiled_withMaxCalleeStack addAffAtom
-      edwardsAddAffineNielsMachCFG edwardsAddAffineNielsHints edwardsAddAffineNielsIR
-      (edAffineNielsCallSpec edAdd outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
-      224 (sepConj_elim_left _ _) hvenL edwardsAddAffineNiels_decompiled ?_
-      (hstack := by dsimp only [edAffineNielsCallSpec, CallSpec.sret2, CallSig.sret, edwardsAddAffineNielsHints])
-      (hnonnull := by decide) (hchkShape := by dsimp only [edAffineNielsCallSpec, CallSpec.sret2]; decide)
-    dsimp only [edAffineNielsCallSpec]
-    v2_start as [#hctx [[%hp [hout [hself hother]]] halloca]]
-    aff_niels_proof edwardsAddAffineNielsMachCFG edwardsAddAffineNielsHints
-      edwardsAddAffineNiels_ir_0 edwardsAddAffineNiels_ir_1
-      a0 a1 a2 allocaBase hab hctx hp hout hself hother halloca
-      pl dqSelf dqOther pt n hMulCtx 0 edAddAffineNiels_completed_valid
-  refine abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => Entails.rfl) hv2
-  dsimp only [edAddAffineNielsSpec, edAffineNielsCallSpec, CallSpec.sret2]
-  rw [sret2_readArgs]; exact Entails.rfl
+  have hLinked : Arm64ProgLinked onExit (CodeAtomLoaded addAffAtom pl ∗ ctxMul)
+      addAffProg (affNielsExt pl addAffAtom c25519EdAddAffNiels_ccTable) (fun s => if s == 0 then 224 else 528) .sysv :=
+    affNiels_linked onExit pl addAffAtom c25519EdAddAffNiels_ccTable c25519EdAddAffNiels_cc
+      c25519EdAddAffNiels_hints c25519EdAddAffNiels_l2 rfl rfl
+      (fun d hd => by simpa [c25519EdAddAffNiels_hints, fe51MulSym] using hd)
+      (fun envCtx hC => c25519EdAddAffNiels_lowerSoundWith onExit pl (CodeAtomLoaded addAffAtom pl ∗ ctxMul)
+        envCtx 224 (fun _ => 224) (sepConj_elim_left _ _)
+        (atomVeneersLoaded_of_offsets edAffineNielsCallOffsets (by decide) hven _) (by decide) hC)
+      hMul
+  have hOk : AbiCallOk onExit ((affNielsExt pl addAffAtom c25519EdAddAffNiels_ccTable).symAddr 1)
+      (CodeAtomLoaded addAffAtom pl ∗ ctxMul)
+      (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec c25519EdAddAffNiels_cc 528
+        (affNielsV4Spec (edAdd P Q) outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)) .sysv := by
+    refine abiCallOk_of_wpProgCall (tp := 0#64) (sym := 1) (ccId := 0) (cc := c25519EdAddAffNiels_cc)
+      (sig := (callConvToCallSig? c25519EdAddAffNiels_cc 528 .sysv).get (by rfl)) hLinked rfl rfl ?_
+    intro args
+    dsimp only [affNielsV4Spec]
+    apply pure_sepConj_elim_left
+    rintro ⟨rfl, hpt, hn, hout_bnd, hself_bnd, hother_bnd⟩
+    prog_inline
+    intro ab _
+    conv => lhs; change _ ∗ ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep [{ size := 208, align := 16 }] ab
+    conv => lhs; rw [affNiels_alloca_eq ab]
+    refine Entails.trans (by sep_perm : _ ⊢ ⌜(ab 0).toNat + 208 ≤ 2 ^ 64⌝ ∗ _) ?_
+    refine pure_sepConj_elim_left fun hab208 => ?_
+    prog_alloca_split (ab 0) into [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 40, 40, 40, 8]
+    conv => lhs; rw [ed51_split_xy_zt selfPtr dqSelf pt, ptsTo_affineNiels51Bytes_eq otherPtr dqOther n]
+    conv => lhs; dsimp only [ed51XYPtsTo]
+    prog_enter
+    prog_steps
+    refine Entails.trans (by
+      rw [fe51Bytes_eq_u64x5 (ab 0) .full (fe51Add pt.X pt.Y),
+        fe51Bytes_eq_u64x5 (ab 0 + 40#64) .full (fe51Sub pt.Y pt.X)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd, Val.encodeLE, Val.as64, ptsToU64]
+      dsimp only [fe51Add, fe51Sub, Field51Base.fe51WeakReduce]
+      simp only [lit_bias16_0, lit_bias16_k, lit_mask51, bv64_sub_add_eq, bv64_zext32_trunc32_shr51]
+      sep_frame; exact Entails.rfl :
+        _ ⊢ (ptsTo (ab 0) .full (fe51Bytes (fe51Add pt.X pt.Y)) ∗
+             ptsTo (ab 0 + 40#64) .full (fe51Bytes (fe51Sub pt.Y pt.X))) ∗ _) ?_
+    refine wpProgOps_call_fe51Mul (dst := ab 0 + 80#64) (pA := ab 0) (pB := otherPtr)
+      rfl (by simp [ProofLib.V4.envGetList])
+      (fe51Add_wide_of_tight hpt.1.1 hpt.1.2.1).1 hn.1.1.toWide
+      (ptr_off_bnd hab208 (off := 80) (sz := 40) (by omega))
+      (by simpa using ptr_off_bnd hab208 (off := 0) (sz := 40) (by omega))
+      (by simpa using ptr_off_bnd hother_bnd (off := 0) (sz := 40) (by omega))
+      (by sep_frame; exact Entails.rfl) fun A hA_t hA_fp => ?_
+    prog_steps
+    refine wpProgOps_call_fe51Mul (dst := ab 0 + 120#64) (pA := ab 0 + 40#64) (pB := otherPtr + 40#64)
+      rfl (by simp [ProofLib.V4.envGetList])
+      (fe51Sub_props hpt.1.2.1.toWide hpt.1.1.toWide).1.toWide hn.1.2.1.toWide
+      (ptr_off_bnd hab208 (off := 120) (sz := 40) (by omega))
+      (ptr_off_bnd hab208 (off := 40) (sz := 40) (by omega))
+      (ptr_off_bnd hother_bnd (off := 40) (sz := 40) (by omega))
+      (by sep_frame; exact Entails.rfl) fun B hB_t hB_fp => ?_
+    prog_steps 2
+    refine wpBlockTerm_apply_framed
+      (SubPre := ptsTo (ab 0 + 80#64) .full (fe51Bytes A) ∗ ptsTo (ab 0 + 120#64) .full (fe51Bytes B) ∗
+        ptsToUninit (ab 0 + 160#64) 40 ∗ ptsTo (selfPtr + 80#64) dqSelf (fe51Bytes pt.Z) ∗
+        ptsTo (selfPtr + 120#64) dqSelf (fe51Bytes pt.T) ∗
+        ptsTo (otherPtr + 80#64) dqOther (fe51Bytes n.xy2d) ∗ ptsToUninit outPtr 160)
+      (by sep_frame; exact Entails.rfl)
+      (addAff_block12 onExit pl ab (fun _ => ⌜False⌝) outPtr selfPtr otherPtr dqSelf dqOther pt n A B
+        hpt.1.2.2.2.toWide hn.1.2.2.toWide hab208 hself_bnd hother_bnd)
+      (fun _ => affNiels_close_post hab208 (fun Txy2d hT_t hT_fp => by
+        dsimp only [affNielsOutC]; rw [fe51Add_comm Txy2d (fe51Double pt.Z)]
+        exact edAddAffineNiels_completed_valid hpt hn hA_t hB_t hT_t hA_fp hB_fp hT_fp)
+        (by dsimp only [ed51XYPtsTo]; sep_perm))
+  exact affNiels_conseq (fun _ => rfl) hOk
 
 theorem ed_sub_affine_niels_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     {ctxMul : SepProp} [SepPersistent ctxMul]
@@ -522,28 +1097,72 @@ theorem ed_sub_affine_niels_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
         rNvXse_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_16AffineNielsPointE3subAtom
         pl ∗ ctxMul)
       (edSubAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
-  have hMulCtx : ∀ dst pA pB dA dB a b,
-      AbiCallOk onExit (pl.symAddr fe51MulSym) (CodeAtomLoaded subAffAtom pl ∗ ctxMul)
-        (fe51MulSpec dst pA pB dA dB a b) :=
-    fun dst pA pB dA dB a b => AbiCallOk.mono_ctx (sepConj_elim_right _ _) (hMul dst pA pB dA dB a b)
-  have hvenL : (CodeAtomLoaded subAffAtom pl ∗ ctxMul) ⊢ AtomSep.ABI.V2.AtomVeneersLoaded subAffAtom pl :=
-    atomVeneersLoaded_of_offsets edAffineNielsCallOffsets (by decide) hven
-  have hv2 : (CodeAtomLoaded subAffAtom pl ∗ ctxMul) ⊢ FnSpecAt onExit (pl.atomAddr subAffAtom.id)
-      (edAffineNielsCallSpec edSub outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
-    refine VDec.V2.liftFn_sound_decompiled_withMaxCalleeStack subAffAtom
-      edwardsSubAffineNielsMachCFG edwardsSubAffineNielsHints edwardsSubAffineNielsIR
-      (edAffineNielsCallSpec edSub outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
-      224 (sepConj_elim_left _ _) hvenL edwardsSubAffineNiels_decompiled ?_
-      (hstack := by dsimp only [edAffineNielsCallSpec, CallSpec.sret2, CallSig.sret, edwardsSubAffineNielsHints])
-      (hnonnull := by decide) (hchkShape := by dsimp only [edAffineNielsCallSpec, CallSpec.sret2]; decide)
-    dsimp only [edAffineNielsCallSpec]
-    v2_start as [#hctx [[%hp [hout [hself hother]]] halloca]]
-    aff_niels_proof edwardsSubAffineNielsMachCFG edwardsSubAffineNielsHints
-      edwardsSubAffineNiels_ir_0 edwardsSubAffineNiels_ir_1
-      a0 a1 a2 allocaBase hab hctx hp hout hself hother halloca
-      pl dqSelf dqOther pt n hMulCtx 1 edSubAffineNiels_completed_valid
-  refine abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => Entails.rfl) hv2
-  dsimp only [edSubAffineNielsSpec, edAffineNielsCallSpec, CallSpec.sret2]
-  rw [sret2_readArgs]; exact Entails.rfl
+  have hLinked : Arm64ProgLinked onExit (CodeAtomLoaded subAffAtom pl ∗ ctxMul)
+      subAffProg (affNielsExt pl subAffAtom c25519EdSubAffNiels_ccTable) (fun s => if s == 0 then 224 else 528) .sysv :=
+    affNiels_linked onExit pl subAffAtom c25519EdSubAffNiels_ccTable c25519EdSubAffNiels_cc
+      c25519EdSubAffNiels_hints c25519EdSubAffNiels_l2 rfl rfl
+      (fun d hd => by simpa [c25519EdSubAffNiels_hints, fe51MulSym] using hd)
+      (fun envCtx hC => c25519EdSubAffNiels_lowerSoundWith onExit pl (CodeAtomLoaded subAffAtom pl ∗ ctxMul)
+        envCtx 224 (fun _ => 224) (sepConj_elim_left _ _)
+        (atomVeneersLoaded_of_offsets edAffineNielsCallOffsets (by decide) hven _) (by decide) hC)
+      hMul
+  have hOk : AbiCallOk onExit ((affNielsExt pl subAffAtom c25519EdSubAffNiels_ccTable).symAddr 1)
+      (CodeAtomLoaded subAffAtom pl ∗ ctxMul)
+      (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec c25519EdSubAffNiels_cc 528
+        (affNielsV4Spec (edSub P Q) outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)) .sysv := by
+    refine abiCallOk_of_wpProgCall (tp := 0#64) (sym := 1) (ccId := 0) (cc := c25519EdSubAffNiels_cc)
+      (sig := (callConvToCallSig? c25519EdSubAffNiels_cc 528 .sysv).get (by rfl)) hLinked rfl rfl ?_
+    intro args
+    dsimp only [affNielsV4Spec]
+    apply pure_sepConj_elim_left
+    rintro ⟨rfl, hpt, hn, hout_bnd, hself_bnd, hother_bnd⟩
+    prog_inline
+    intro ab _
+    conv => lhs; change _ ∗ ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep [{ size := 208, align := 16 }] ab
+    conv => lhs; rw [affNiels_alloca_eq ab]
+    refine Entails.trans (by sep_perm : _ ⊢ ⌜(ab 0).toNat + 208 ≤ 2 ^ 64⌝ ∗ _) ?_
+    refine pure_sepConj_elim_left fun hab208 => ?_
+    prog_alloca_split (ab 0) into [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 40, 40, 40, 8]
+    conv => lhs; rw [ed51_split_xy_zt selfPtr dqSelf pt, ptsTo_affineNiels51Bytes_eq otherPtr dqOther n]
+    conv => lhs; dsimp only [ed51XYPtsTo]
+    prog_enter
+    prog_steps
+    refine Entails.trans (by
+      rw [fe51Bytes_eq_u64x5 (ab 0) .full (fe51Add pt.X pt.Y),
+        fe51Bytes_eq_u64x5 (ab 0 + 40#64) .full (fe51Sub pt.Y pt.X)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd, Val.encodeLE, Val.as64, ptsToU64]
+      dsimp only [fe51Add, fe51Sub, Field51Base.fe51WeakReduce]
+      simp only [lit_bias16_0, lit_bias16_k, lit_mask51, bv64_sub_add_eq, bv64_zext32_trunc32_shr51]
+      sep_frame; exact Entails.rfl :
+        _ ⊢ (ptsTo (ab 0) .full (fe51Bytes (fe51Add pt.X pt.Y)) ∗
+             ptsTo (ab 0 + 40#64) .full (fe51Bytes (fe51Sub pt.Y pt.X))) ∗ _) ?_
+    refine wpProgOps_call_fe51Mul (dst := ab 0 + 80#64) (pA := ab 0) (pB := otherPtr + 40#64)
+      rfl rfl (fe51Add_wide_of_tight hpt.1.1 hpt.1.2.1).1 hn.1.2.1.toWide
+      (ptr_off_bnd hab208 (off := 80) (sz := 40) (by omega))
+      (by simpa using ptr_off_bnd hab208 (off := 0) (sz := 40) (by omega))
+      (ptr_off_bnd hother_bnd (off := 40) (sz := 40) (by omega))
+      (by sep_frame; exact Entails.rfl) fun PM hPM_t hPM_fp => ?_
+    prog_steps
+    refine wpProgOps_call_fe51Mul (dst := ab 0 + 120#64) (pA := ab 0 + 40#64) (pB := otherPtr)
+      rfl (by simp [ProofLib.V4.envGetList])
+      (fe51Sub_props hpt.1.2.1.toWide hpt.1.1.toWide).1.toWide hn.1.1.toWide
+      (ptr_off_bnd hab208 (off := 120) (sz := 40) (by omega))
+      (ptr_off_bnd hab208 (off := 40) (sz := 40) (by omega))
+      (by simpa using ptr_off_bnd hother_bnd (off := 0) (sz := 40) (by omega))
+      (by sep_frame; exact Entails.rfl) fun MP hMP_t hMP_fp => ?_
+    prog_steps 2
+    refine wpBlockTerm_apply_framed
+      (SubPre := ptsTo (ab 0 + 80#64) .full (fe51Bytes PM) ∗ ptsTo (ab 0 + 120#64) .full (fe51Bytes MP) ∗
+        ptsToUninit (ab 0 + 160#64) 40 ∗ ptsTo (selfPtr + 80#64) dqSelf (fe51Bytes pt.Z) ∗
+        ptsTo (selfPtr + 120#64) dqSelf (fe51Bytes pt.T) ∗
+        ptsTo (otherPtr + 80#64) dqOther (fe51Bytes n.xy2d) ∗ ptsToUninit outPtr 160)
+      (by sep_frame; exact Entails.rfl)
+      (subAff_block12 onExit pl ab (fun _ => ⌜False⌝) outPtr selfPtr otherPtr dqSelf dqOther pt n PM MP
+        hpt.1.2.2.2.toWide hn.1.2.2.toWide hab208 hself_bnd hother_bnd)
+      (fun _ => affNiels_close_post hab208 (fun Txy2d hT_t hT_fp => by
+        dsimp only [affNielsOutC]; rw [fe51Add_comm Txy2d (fe51Double pt.Z)]
+        exact edSubAffineNiels_completed_valid hpt hn hPM_t hMP_t hT_t hPM_fp hMP_fp hT_fp)
+        (by dsimp only [ed51XYPtsTo]; sep_perm))
+  exact affNiels_conseq (fun _ => rfl) hOk
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModels

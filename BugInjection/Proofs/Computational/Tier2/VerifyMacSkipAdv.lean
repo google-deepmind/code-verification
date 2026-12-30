@@ -229,7 +229,8 @@ theorem verifyMacSkipAdv_bounds (ℓ : ℕ) :
       · subst hk1; qb_run 0 0 0 0 0 0 1 0, (by show 64 ≤ benchmarkQueries.qs 1; decide) <;> simp [bhIsInstQueryWithSpqr]
       · by_cases hk2 : k = 2
         · subst hk2; qb_run 0 0 0 0 0 0 0 1, (by show 64 ≤ benchmarkQueries.qs 2; decide) <;> simp [bhIsInstQueryWithSpqr]
-        · qb_run 0 0 0 0 0 0 0 0, (by omega) <;> (simp [bhIsInstQueryWithSpqr]; try omega)
+        · qb_run 0 0 0 0 0 0 0 0, (by omega) <;>
+            simp [bhIsInstQueryWithSpqr, Ne.symm hk0, Ne.symm hk1, Ne.symm hk2]
 
 theorem verifyMacSkipAdv_honestCoins (ℓ : ℕ) :
     CliHonestSendCoins (verifyMacSkipAdv ℓ) := by
@@ -312,7 +313,7 @@ private theorem allQueriesFit_query {ι : Type} {G : OracleSpec ι} [BitCodec G.
 private abbrev reassocImpl (ℓ : ℕ) :
     QueryImpl (cliGameSpec benchmarkSetup ℓ (BitVec 512))
       (OracleComp (unifSpec + CryptoVerification.E2E.bhGameSpec benchmarkSetup ℓ (BitVec 512))) :=
-  fun q => match q with
+  QueryImpl.mk fun q => match q with
     | .inl (.inl (.inl n)) =>
         query (spec := unifSpec + CryptoVerification.E2E.bhGameSpec benchmarkSetup ℓ (BitVec 512))
           (.inl n)
@@ -346,7 +347,7 @@ theorem cliGameAdversaryReassoc_verifyMacSkipAdv (ℓ : ℕ) :
   unfold cliGameAdversaryReassoc verifyMacSkipAdv; dsimp only
   refine Eq.trans (b := simulateQ (reassocImpl ℓ) (verifyMacSkipRun ℓ))
     (congrArg (fun f => simulateQ f (verifyMacSkipRun ℓ))
-      (funext fun q => by rcases q with ((_ | _) | _) | _ <;> rfl)) ?_
+      (QueryImpl.ext fun q => by rcases q with ((_ | _) | _) | _ <;> rfl)) ?_
   unfold verifyMacSkipRun verifyMacSkipReassoc kiQ
   simp only [simulateQ_bind, simulateQ_HasQuery_query, reassocImpl]
   refine bind_congr fun _ => bind_congr fun _ => bind_congr fun rSpk => ?_

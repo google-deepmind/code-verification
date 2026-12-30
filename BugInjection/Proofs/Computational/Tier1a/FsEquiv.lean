@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
+import LibsignalBinary.Proofs.SpecLemmas.FsFold
 
 /-!
 # CLI Filesystem Key Discipline & `filesOf` Last-Write-Wins Characterization (`FsEquiv`)
@@ -104,20 +105,24 @@ private def addFileEntry (fs : Arm64.FsState) (e : String × Bytes) : Arm64.FsSt
 private def filesFold (files : List (String × Bytes)) (fs : Arm64.FsState) : Arm64.FsState :=
   files.foldl addFileEntry fs
 
-private theorem setEntry_entries_ne (fs : Arm64.FsState) (p q : Arm64.FsPath)
+private theorem setEntry_entries_ne (fs : Arm64.FsState)
+    (hfs : CryptoVerification.SignalSession.FsTreeWf fs.tree) (p q : Arm64.FsPath)
     (v : Option Arm64.FsEntry) (hne : q ≠ p) : (fs.setEntry p v).entries q = fs.entries q := by
-  simp [Arm64.FsState.setEntry, hne]
+  rw [hfs.state_entries_setEntry]
+  simp [hne]
 
 private theorem foldl_setDir_ne (prefs : List Arm64.FsPath) (fs : Arm64.FsState)
+    (hfs : CryptoVerification.SignalSession.FsTreeWf fs.tree)
     (k : Arm64.FsPath) (hnot : k ∉ prefs) :
     (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).entries k = fs.entries k := by
   induction prefs generalizing fs with
   | nil => rfl
   | cons hd tl ih =>
-    rw [List.foldl_cons, ih _ (fun h => hnot (List.mem_cons_of_mem hd h)),
-      setEntry_entries_ne _ _ _ _ (fun h => hnot (by simp [h]))]
+    rw [List.foldl_cons, ih _ (hfs.setEntry hd (some .dir)) (fun h => hnot (List.mem_cons_of_mem hd h)),
+      setEntry_entries_ne _ hfs _ _ _ (fun h => hnot (by simp [h]))]
 
 private theorem foldl_setDir_mem (prefs : List Arm64.FsPath) (fs : Arm64.FsState)
+    (hfs : CryptoVerification.SignalSession.FsTreeWf fs.tree)
     {k : Arm64.FsPath} (hmem : k ∈ prefs) :
     (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).entries k = some .dir := by
   induction prefs generalizing fs with
@@ -125,9 +130,10 @@ private theorem foldl_setDir_mem (prefs : List Arm64.FsPath) (fs : Arm64.FsState
   | cons hd tl ih =>
     rw [List.foldl_cons]
     by_cases htl : k ∈ tl
-    · exact ih _ htl
+    · exact ih _ (hfs.setEntry hd (some .dir)) htl
     · obtain rfl : k = hd := (List.mem_cons.mp hmem).resolve_right htl
-      rw [foldl_setDir_ne _ _ k htl]; simp [Arm64.FsState.setEntry]
+      rw [foldl_setDir_ne _ _ (hfs.setEntry k (some .dir)) k htl, hfs.state_entries_setEntry]
+      simp
 
 /-- Last-write-wins lookup on a file list by normalized path. -/
 def filesLookup : List (String × Bytes) → Arm64.FsPath → Option Bytes
@@ -150,7 +156,8 @@ theorem filesLookup_append (l₁ l₂ : List (String × Bytes)) (np : Arm64.FsPa
 
 private theorem filesFold_entries_cliKey (files : List (String × Bytes))
     (hkeys : ∀ f ∈ files, isCliFsKeyBool (Arm64.normalizePath f.1) = true)
-    (fs : Arm64.FsState) {k : Arm64.FsPath} (hk : isCliFsKeyBool k = true) :
+    (fs : Arm64.FsState) (hfs : CryptoVerification.SignalSession.FsTreeWf fs.tree)
+    {k : Arm64.FsPath} (hk : isCliFsKeyBool k = true) :
     (filesFold files fs).entries k =
       match filesLookup files k with
       | some bs => some (.file bs)
@@ -160,22 +167,26 @@ private theorem filesFold_entries_cliKey (files : List (String × Bytes))
   | cons e rest ih =>
     rcases e with ⟨p, bs⟩
     have hp := hkeys (p, bs) List.mem_cons_self
+    have hdirWf := hfs.foldl_dir ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast)
+    have haddWf : CryptoVerification.SignalSession.FsTreeWf (addFileEntry fs (p, bs)).tree :=
+      hdirWf.setEntry (Arm64.normalizePath p) (some (.file bs))
     unfold filesFold at ih ⊢
-    rw [List.foldl_cons, ih (fun f hf => hkeys f (List.mem_cons_of_mem _ hf))]
+    rw [List.foldl_cons, ih (fun f hf => hkeys f (List.mem_cons_of_mem _ hf)) _ haddWf]
     simp only [filesLookup]
     cases filesLookup rest k with
     | some v => rfl
     | none =>
       by_cases hEq : Arm64.normalizePath p = k
       · simp only [hEq, beq_self_eq_true, ↓reduceIte]; unfold addFileEntry
-        rw [← hEq]; simp [Arm64.FsState.setFile, Arm64.FsState.setEntry]
+        rw [← hEq, Arm64.FsState.setFile, hdirWf.state_entries_setEntry]; simp
       · simp only [beq_false_of_ne hEq, Bool.false_eq_true, ↓reduceIte]; unfold addFileEntry
-        rw [Arm64.FsState.setFile, setEntry_entries_ne _ _ _ _ (Ne.symm hEq),
-          foldl_setDir_ne _ _ k (isCliFsKeyBool_not_dropLast_prefix hk hp)]
+        rw [Arm64.FsState.setFile, setEntry_entries_ne _ hdirWf _ _ _ (Ne.symm hEq),
+          foldl_setDir_ne _ _ hfs k (isCliFsKeyBool_not_dropLast_prefix hk hp)]
 
 private theorem filesFold_entries_not_cliKey_empty (files : List (String × Bytes))
     (hkeys : ∀ f ∈ files, isCliFsKeyBool (Arm64.normalizePath f.1) = true)
-    (fs : Arm64.FsState) {k : Arm64.FsPath} (hk : isCliFsKeyBool k = false)
+    (fs : Arm64.FsState) (hfsWf : CryptoVerification.SignalSession.FsTreeWf fs.tree)
+    {k : Arm64.FsPath} (hk : isCliFsKeyBool k = false)
     (hfs : ∀ bs, fs.entries k ≠ some (.file bs)) :
     ∀ bs, (filesFold files fs).entries k ≠ some (.file bs) := by
   induction files generalizing fs with
@@ -183,13 +194,31 @@ private theorem filesFold_entries_not_cliKey_empty (files : List (String × Byte
   | cons e rest ih =>
     rcases e with ⟨p, bs0⟩
     have hp := hkeys (p, bs0) List.mem_cons_self
+    have hdirWf := hfsWf.foldl_dir ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast)
+    have haddWf : CryptoVerification.SignalSession.FsTreeWf (addFileEntry fs (p, bs0)).tree :=
+      hdirWf.setEntry (Arm64.normalizePath p) (some (.file bs0))
     unfold filesFold at ih ⊢; rw [List.foldl_cons]
-    refine ih (fun f hf => hkeys f (List.mem_cons_of_mem _ hf)) _ fun bs => ?_
+    refine ih (fun f hf => hkeys f (List.mem_cons_of_mem _ hf)) _ haddWf fun bs => ?_
     have hne : k ≠ Arm64.normalizePath p := fun h => by rw [h, hp] at hk; cases hk
-    unfold addFileEntry; rw [Arm64.FsState.setFile, setEntry_entries_ne _ _ _ _ hne]
+    unfold addFileEntry; rw [Arm64.FsState.setFile, setEntry_entries_ne _ hdirWf _ _ _ hne]
     by_cases hmem : k ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast
-    · rw [foldl_setDir_mem _ _ hmem]; simp
-    · rw [foldl_setDir_ne _ _ k hmem]; exact hfs bs
+    · rw [foldl_setDir_mem _ _ hfsWf hmem]; simp
+    · rw [foldl_setDir_ne _ _ hfsWf k hmem]; exact hfs bs
+
+private theorem sigFilesFold_eq_filesFold (files : List (String × Bytes))
+    (hkeys : ∀ f ∈ files, isCliFsKeyBool (Arm64.normalizePath f.1) = true)
+    (fs : Arm64.FsState) :
+    CryptoVerification.SignalSession.filesFold files fs = filesFold files fs := by
+  induction files generalizing fs with
+  | nil => rfl
+  | cons e rest ih =>
+    rcases e with ⟨p, bs⟩
+    have hne := isCliFsKeyBool_nonEmpty (hkeys (p, bs) List.mem_cons_self)
+    unfold CryptoVerification.SignalSession.filesFold filesFold at ih ⊢
+    rw [List.foldl_cons, List.foldl_cons]
+    dsimp only
+    simp only [hne, Bool.false_eq_true, ↓reduceIte]
+    exact ih (fun f hf => hkeys f (List.mem_cons_of_mem _ hf)) (addFileEntry fs (p, bs))
 
 theorem filesOf_eq_filesLookup {files : List (String × Bytes)}
     (hkeys : ∀ f ∈ files, isCliFsKeyBool (Arm64.normalizePath f.1) = true)
@@ -197,16 +226,20 @@ theorem filesOf_eq_filesLookup {files : List (String × Bytes)}
     filesOf files p = filesLookup files (Arm64.normalizePath p) := by
   unfold filesOf fsView
   simp only [isCliFsKeyBool_not_stdio hp, ↓reduceIte, Arm64.FsState.files,
-    Arm64.FsState.getEntry, isCliFsKeyBool_nonEmpty hp, Bool.false_eq_true]
-  change (match (filesFold files {}).entries (Arm64.normalizePath p) with
+    Arm64.FsState.getEntry, Arm64.FsTree.getEntry, isCliFsKeyBool_nonEmpty hp, Bool.false_eq_true]
+  change (match (Arm64.Process.initFsState { files := files }).entries (Arm64.normalizePath p) with
     | some (.file bs) => some bs | _ => none) = _
-  rw [filesFold_entries_cliKey files hkeys {} hp]
+  rw [CryptoVerification.SignalSession.initFsState_entries { files := files } _ (isCliFsKeyBool_not_stdio hp),
+    show CryptoVerification.SignalSession.dirsFold [] ({} : Arm64.FsState) = {} from rfl,
+    sigFilesFold_eq_filesFold files hkeys {}]
+  rw [filesFold_entries_cliKey files hkeys {} CryptoVerification.SignalSession.FsTreeWf.base hp]
   cases filesLookup files (Arm64.normalizePath p) with
   | some v => rfl
   | none =>
     have hne : ({} : Arm64.FsState).entries (Arm64.normalizePath p) = none := by
-      change (if (Arm64.normalizePath p).isEmpty then some Arm64.FsEntry.dir else none) = none
-      rw [isCliFsKeyBool_nonEmpty hp]; rfl
+      rcases hnp : Arm64.normalizePath p with _ | ⟨_, _⟩
+      · rw [hnp] at hp; cases hp
+      · rfl
     rw [hne]
 
 private theorem filesOf_eq_none_of_not_cliKey {files : List (String × Bytes)}
@@ -215,18 +248,22 @@ private theorem filesOf_eq_none_of_not_cliKey {files : List (String × Bytes)}
     filesOf files p = none := by
   unfold filesOf fsView; split
   · rfl
-  · simp only [Arm64.FsState.files, Arm64.FsState.getEntry]
-    have hnf := filesFold_entries_not_cliKey_empty files hkeys {} hp
-      (fun bs => by change (if (Arm64.normalizePath p).isEmpty then _ else _) ≠ _; split <;> simp)
-    change (match (if (Arm64.normalizePath p).isEmpty then some .dir
-        else (filesFold files {}).entries (Arm64.normalizePath p)) with
-      | some (.file bs) => some bs | _ => none) = none
+  · rename_i hnotStd
+    simp only [Arm64.FsState.files, Arm64.FsState.getEntry, Arm64.FsTree.getEntry]
+    have hnf := filesFold_entries_not_cliKey_empty files hkeys {}
+      CryptoVerification.SignalSession.FsTreeWf.base hp
+      (fun bs h => by cases hnp : Arm64.normalizePath p <;> rw [hnp] at h <;> cases h)
     by_cases hemp : (Arm64.normalizePath p).isEmpty = true
     · simp [hemp]
-    · simp only [hemp]
+    · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
+      change (match (Arm64.Process.initFsState { files := files }).entries (Arm64.normalizePath p) with
+        | some (.file bs) => some bs | _ => none) = none
+      rw [CryptoVerification.SignalSession.initFsState_entries { files := files } _ hnotStd,
+        show CryptoVerification.SignalSession.dirsFold [] ({} : Arm64.FsState) = {} from rfl,
+        sigFilesFold_eq_filesFold files hkeys {}]
       cases h : (filesFold files {}).entries (Arm64.normalizePath p) with
       | none => rfl
-      | some e => cases e with | dir => rfl | file bs => exact absurd h (hnf bs)
+      | some e => cases e with | file bs => exact absurd h (hnf bs) | _ => rfl
 
 theorem filesOf_append_cliKeys {a b : List (String × Bytes)}
     (ha : ∀ f ∈ a, isCliFsKeyBool (Arm64.normalizePath f.1) = true)

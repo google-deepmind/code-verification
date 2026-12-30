@@ -109,7 +109,7 @@ inductive PrimQuery where
   | .aeadDec _ _ _       => Option Bytes
 
 /-- Evaluates `primSpec` queries deterministically using `P`. -/
-def primImpl (P : Primitives) : QueryImpl primSpec ProbComp := fun
+def primImpl (P : Primitives) : QueryImpl primSpec ProbComp := QueryImpl.mk fun
   | .x25519 sk pk          => pure (P.x25519 sk pk)
   | .x25519Base sk         => pure (P.x25519Base sk)
   | .isCanonical pk        => pure (P.isCanonical pk)
@@ -208,10 +208,10 @@ def gapDhWithSignExp (P : Primitives)
   let v ← sampleScalar32
   let U := P.x25519Base u
   let V := P.x25519Base v
-  let sigImpl : QueryImpl sigOracleSpec ProbComp := fun (.sign m) => do
+  let sigImpl : QueryImpl sigOracleSpec ProbComp := QueryImpl.mk fun (.sign m) => do
     let r ← sampleRandom64
     return P.sigSign u m r
-  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) =>
+  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) =>
     pure (isValidDhTriple X Y Z)
   let Z ← simulateQ (primBaseImpl P + (sigImpl + ddhImpl)) (A.run U V)
   return (pow8 Z == pow8 (P.x25519 u V))
@@ -280,12 +280,12 @@ def gapSigEufCmaExp (P : Primitives)
     (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (A : GapSigEufCmaAdv) : ProbComp Bool := do
   let sk ← sampleScalar32
   let pk := P.sigPkGen sk
-  let sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := fun (.sign m) => do
+  let sigImpl : QueryImpl sigOracleSpec (StateT (List Bytes) ProbComp) := QueryImpl.mk fun (.sign m) => do
     let r ← liftM sampleRandom64
     let sig := P.sigSign sk m r
     modify (m :: ·)
     return sig
-  let ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := fun (X, Y, Z) =>
+  let ddhImpl : QueryImpl gapDhOracleSpec (StateT (List Bytes) ProbComp) := QueryImpl.mk fun (X, Y, Z) =>
     pure (isValidDhTriple X Y Z)
   let fullImpl :=
     (primBaseImpl P).liftTarget (StateT (List Bytes) ProbComp) + (sigImpl + ddhImpl)

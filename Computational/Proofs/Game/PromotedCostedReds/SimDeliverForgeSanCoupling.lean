@@ -203,7 +203,7 @@ variable {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
 
 @[expose] def bucketImplDF : QueryImpl
     (unifSpec + specDF (SimFig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (SimFig8C Pt))
-    (StateT (BucketState Pt ℓ) ProbComp) := fun q s => do
+    (StateT (BucketState Pt ℓ) ProbComp) := QueryImpl.mk fun q s => do
   let fig := lFig8 Dh encPt P.C P.codec ℓ encT
     (fun R => if R == Party.A then P.idA else P.idB) 25000 lam
   let ((a, mir'), gsw') ←
@@ -292,8 +292,7 @@ theorem forgeGameBucketPaper_challSimDF'Paper_eq_runBucketDF
   simp only [StateT.run_bind, stateT_lift_run, StateT.run'_eq, map_eq_bind_pure_comp,
     Function.comp_def, simulateQ_bind, simulateQ_pure, StateT.run_pure, bind_assoc, pure_bind]
   refine bind_congr fun b => ?_
-  have hfl : ∀ x : Bool, (!x && x) = false := by intro x; cases x <;> rfl
-  simp only [fullImplBaseDFPaperBucket, hfl, Bool.false_eq_true, ↓reduceIte]
+  simp only [fullImplBaseDFPaperBucket]
   change ((simulateQ (fullImplBaseDFPaperBucket _ 1 (qep + 1) sameHdrScheme tL par)
     ((simulateQ (simImplDF'Paper (2 + 1) (qep + 1)) oa).run { st := fun _ => (), b := b })).run
       (initState _ k false, none) >>= _) = _

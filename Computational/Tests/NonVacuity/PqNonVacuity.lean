@@ -1502,8 +1502,8 @@ key differs from `spkPriv0`'s public key and Alice's receive takes `dhRatchetSte
 def rcB0 : BitVec 256 := BitVec.allOnes 256
 def rcA0 : BitVec 256 := 0#256
 
-private theorem foldl_dir_entries_of_not_mem (fs : Arm64.FsState) (prefs : List Arm64.FsPath)
-    (target : Arm64.FsPath) (h : target ∉ prefs) :
+private theorem foldl_dir_entries_of_not_mem (fs : Arm64.FsState) (hwf : FsTreeWf fs.tree)
+    (prefs : List Arm64.FsPath) (target : Arm64.FsPath) (h : target ∉ prefs) :
     (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).entries target =
       fs.entries target := by
   induction prefs generalizing fs with
@@ -1512,11 +1512,12 @@ private theorem foldl_dir_entries_of_not_mem (fs : Arm64.FsState) (prefs : List 
     have hne : target ≠ pref := fun heq => h (heq ▸ List.mem_cons_self ..)
     have hrest : target ∉ rest := fun hm => h (List.mem_cons_of_mem _ hm)
     simp only [List.foldl_cons]
-    rw [ih _ hrest]
-    simp [Arm64.FsState.setEntry, hne]
+    rw [ih _ (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf pref (some .dir)) hrest]
+    rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hwf pref target
+      (some .dir), ite_eq_right hne]
 
 private theorem filesFold_entries_of_disjoint (suf : List (String × Bytes)) (fs : Arm64.FsState)
-    (target : Arm64.FsPath)
+    (hwf : FsTreeWf fs.tree) (target : Arm64.FsPath)
     (h : ∀ q ∈ suf.map Prod.fst,
       target ≠ Arm64.normalizePath q ∧
         target ∉ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath q)).dropLast) :
@@ -1531,11 +1532,25 @@ private theorem filesFold_entries_of_disjoint (suf : List (String × Bytes)) (fs
           target ∉ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath q')).dropLast :=
       fun q' hq' => h q' (List.mem_cons_of_mem _ hq')
     simp only [filesFold, List.foldl_cons]
-    change (filesFold rest _).entries target = fs.entries target
-    rw [ih _ hrest]
-    simp only [Arm64.FsState.setFile, Arm64.FsState.setEntry, beq_eq_false_iff_ne.mpr hq.1,
-      Bool.false_eq_true, ↓reduceIte]
-    exact foldl_dir_entries_of_not_mem fs _ target hq.2
+    cases (Arm64.normalizePath q).isEmpty
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      have hwf_dirs : FsTreeWf
+          (((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath q)).dropLast).foldl
+            (fun acc pref => acc.setEntry pref (some .dir)) fs).tree :=
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwf _
+      have hwf_next : FsTreeWf
+          ((((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath q)).dropLast).foldl
+            (fun acc pref => acc.setEntry pref (some .dir)) fs).setEntry
+            (Arm64.normalizePath q) (some (.file b))).tree :=
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_dirs _ _
+      change (filesFold rest _).entries target = fs.entries target
+      rw [ih _ hwf_next hrest]
+      rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry
+        hwf_dirs _ target _, ite_eq_right hq.1]
+      exact foldl_dir_entries_of_not_mem fs hwf _ target hq.2
+    · simp only [↓reduceIte]
+      change (filesFold rest _).entries target = fs.entries target
+      exact ih _ hwf hrest
 
 private theorem filesOf_lookup (pre suf : List (String × Bytes)) (p : String) (bs : Bytes)
     (hp_stdio : Arm64.normalizePath p ∉ stdioPaths.map Arm64.normalizePath)
@@ -1546,14 +1561,27 @@ private theorem filesOf_lookup (pre suf : List (String × Bytes)) (p : String) (
           (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath q)).dropLast) :
     filesOf (pre ++ (p, bs) :: suf) p = some bs := by
   unfold filesOf fsView
-  simp only [hp_stdio, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry, hp_ne,
-    Bool.false_eq_true]
+  simp only [hp_stdio, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry,
+    Arm64.FsTree.getEntry, hp_ne, Bool.false_eq_true]
+  change (match (Arm64.Process.initFsState { files := pre ++ (p, bs) :: suf }).entries
+      (Arm64.normalizePath p) with
+    | some (.file bs) => some bs
+    | _ => none) = some bs
   rw [initFsState_entries { files := pre ++ (p, bs) :: suf } (Arm64.normalizePath p) hp_stdio]
+  set fs_pre := filesFold pre (dirsFold [] {})
   have hsplit : filesFold (pre ++ (p, bs) :: suf) (dirsFold [] {}) =
-      filesFold suf (filesFold [(p, bs)] (filesFold pre (dirsFold [] {}))) := by
-    simp only [filesFold, List.foldl_append, List.foldl_cons, List.foldl_nil]
-  rw [hsplit, filesFold_entries_of_disjoint suf _ _ hsuf]
-  simp [filesFold, Arm64.FsState.setFile, Arm64.FsState.setEntry]
+      filesFold suf (filesFold [(p, bs)] fs_pre) := by
+    simp only [fs_pre, filesFold, List.foldl_append, List.foldl_cons, List.foldl_nil]
+  have hwf_pre : FsTreeWf fs_pre.tree :=
+    LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.filesFold
+      (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.dirsFold
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.base []) pre
+  have hwf_mid : FsTreeWf (filesFold [(p, bs)] fs_pre).tree :=
+    LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.filesFold hwf_pre [(p, bs)]
+  rw [hsplit, filesFold_entries_of_disjoint suf _ hwf_mid _ hsuf]
+  simp only [filesFold, List.foldl_cons, List.foldl_nil, hp_ne, Bool.false_eq_true, ↓reduceIte]
+  rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry
+    (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwf_pre _), ite_eq_left rfl]
 
 private theorem list_reassoc_alice {α : Type} (pre a b : List α) (x : α) :
     pre ++ (a ++ b ++ [x]) = (pre ++ a ++ b) ++ x :: [] := by

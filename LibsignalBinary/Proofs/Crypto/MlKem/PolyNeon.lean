@@ -9,19 +9,23 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64.Logic.ABI
+public import ProofLib.Arm64.Core.ObjUnit
+public import ProofLib.Arm64.ABI.FrameAuto
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Layer0.EncapsStateToBytes -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemEncaps2Fips -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.CryptoV5MlKemPolyNeonDecomp
 
 /-!
 # NEON `SIMD128Vector` Polynomial & `EncapsState::to_bytes` Contracts (`LibsignalBinary.Proofs.Crypto.MlKem.PolyNeon`)
 
 Covers the NEON `SIMD128Vector` serialization and polynomial arithmetic layer of `libcrux_ml_kem`
-in `GeneratedLean.CryptoAtoms` (`LibsignalBinary`):
+in `GeneratedLean.CryptoAtoms` (`LibsignalBinary`) on ProofLib V5:
 
-1. `EncapsState<3, SIMD128Vector>::to_bytes`:
+1. `EncapsState<3, SIMD128Vector>::to_bytes` (via `GeneratedLean.VDec.CryptoV5MlKemPolyNeonDecomp`):
    - `encapsState_to_bytes_short_atom_ok` (`0-sorry` proof of the `< 2080`-byte error branch
      returning `w0 = 1`),
    - `encapsState_to_bytes_atom_ok` & `encapsState_to_bytes_sym_ok` (`2080`-byte identity copy
@@ -37,10 +41,9 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.PolyNeon
 
-open Arm64 (leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  Dfrac AbiSpec AbiCallOk SepProp Reaches regsOwn StackBelow ptsTo ptsToUninit emp
+  Dfrac AbiSpec AbiCallOk SepProp ptsTo ptsToUninit emp
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
@@ -59,10 +62,24 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemEncaps2Fips (
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs (
   mlkem768Incremental_encaps2_toList
 )
+open ProofLib.V4 (V4Fn BlockId VarId Op Val envGet envGetList)
+open ProofLib.Arm64.V4 (Arm64EnvCtx arm64V4Arch)
+open ProofLib.Core.V5 (
+  MidProg Mem2RegPlan BufMem BufCell BufReaches BufFuncMReaches RegEnv
+  promoteFn evalPromotedOps initRegs updateBytes
+  checkMem2Reg_empty promoteBlock_ops_empty
+  wpProgCall_materialize_uninit wpProgCall_of_bufReaches_noKept wpProgCall_of_pureReaches
+  buf_step_pure_val buf_step_load_at buf_step_store_at_eq buf_step_term_br buf_step_term_ret
+  evalCorePureOp_bin_add envGetList_cons
+)
+open ProofLib.Arm64.V5 (
+  Arm64ProgLinked arm64ProgLinked_single abiCallOk_of_wpProgCall_gpr
+)
+open GeneratedLean.VDec.CryptoV5MlKemPolyNeonDecomp (
+  cryptoMlKemPolyNeon_ccTable cryptoMlKemPolyNeon_l2 cryptoMlKemPolyNeon_lowerSound
+)
 
 /-! ## 1. `EncapsState<3, SIMD128Vector>::to_bytes` (`808` B = `202` Straight-Line Instructions) -/
-
-private #derive_code_word_tree rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom
 
 /-- Symbol name of `EncapsState<3, SIMD128Vector>::to_bytes`. -/
 @[expose] def encapsStateToBytesSym : String :=
@@ -77,6 +94,362 @@ private #derive_code_word_tree rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_c
 instance instSepPersistentEncapsStateToBytesCtx (pl : LinkPlacement) :
     AtomSep.SepPersistent (EncapsStateToBytesCtx pl) := by
   unfold EncapsStateToBytesCtx; infer_instance
+
+/-! ### ProofLib V5 Single-Function `MidProg` & Symbolic 16-Byte Copy Verifier -/
+
+private def polyNeonExt (pl : LinkPlacement) : Arm64EnvCtx :=
+  Arm64EnvCtx.empty
+    (fun _ =>
+      pl.atomAddr
+        rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom.id)
+    cryptoMlKemPolyNeon_ccTable
+
+private def polyNeonProg : MidProg :=
+  MidProg.add MidProg.empty 0 { fn := cryptoMlKemPolyNeon_l2, cc := 0 }
+
+private theorem polyNeonLinked (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
+    Arm64ProgLinked onExit (EncapsStateToBytesCtx pl) polyNeonProg (polyNeonExt pl)
+      (fun _ => 0) .sysv := by
+  refine arm64ProgLinked_single (fun _ _ _ _ _ h => False.elim h) rfl fun envCtx _ _ _ _ => ?_
+  exact cryptoMlKemPolyNeon_lowerSound onExit pl (EncapsStateToBytesCtx pl) envCtx
+    AtomSep.Entails.rfl
+    (AtomSep.Entails.trans (by sep_frame) (AtomSep.ABI.V2.atomVeneersLoaded_of_noRelocs rfl))
+
+/-- Symbolic values carried through blocks 2–5 of `EncapsState::to_bytes`. -/
+private inductive SymVal where
+  | ptr (isDst : Bool) (off : Nat)
+  | const64 (v : BitVec 64)
+  | srcChunk16 (off : Nat)
+  deriving DecidableEq
+
+private def SymVal.eval (x0 x1 : BitVec 64) (es : List (BitVec 8)) : SymVal → Val
+  | .ptr isDst off => .int .w64 ((if isDst then x1 else x0) + BitVec.ofNat 64 off)
+  | .const64 v => .int .w64 v
+  | .srcChunk16 off => Val.decodeLE .w128 ((es.drop off).take 16)
+
+private theorem envGet_map_symVal (x0 x1 : BitVec 64) (es : List (BitVec 8))
+    {senv : List SymVal} {idx : VarId} {sv : SymVal} (h : senv[idx]? = some sv) :
+    envGet (senv.map (SymVal.eval x0 x1 es)) idx = sv.eval x0 x1 es := by
+  induction senv generalizing idx with
+  | nil => simp at h
+  | cons _ _ ih =>
+      cases idx with
+      | zero => simp at h; subst h; rfl
+      | succ n => simp at h; exact ih h
+
+private def evalSymArgs (senv : List SymVal) (vars : List VarId) : Option (List SymVal) :=
+  vars.mapM (fun idx => senv[idx]?)
+
+private theorem envGetList_map_symVal (x0 x1 : BitVec 64) (es : List (BitVec 8))
+    {senv : List SymVal} {vars : List VarId} {svs : List SymVal}
+    (h : evalSymArgs senv vars = some svs) :
+    envGetList (senv.map (SymVal.eval x0 x1 es)) vars = svs.map (SymVal.eval x0 x1 es) := by
+  induction vars generalizing svs with
+  | nil => simp [evalSymArgs, envGetList] at h ⊢; subst h; rfl
+  | cons v rest ih =>
+      simp only [evalSymArgs, List.mapM_cons, bind, pure, Option.bind] at h
+      cases hv : senv[v]? with
+      | none => simp [hv] at h
+      | some sv =>
+          simp only [hv] at h
+          cases hr : rest.mapM (fun idx => senv[idx]?) with
+          | none => simp [hr] at h
+          | some svRest =>
+              simp only [hr, Option.some.injEq] at h; subst h
+              rw [envGetList_cons, List.map_cons, envGet_map_symVal x0 x1 es hv, ih hr]
+
+private def ChunksCopied (es bs : List (BitVec 8)) (written : List Nat) : Prop :=
+  bs.length = 2080 ∧
+  ∀ k ∈ written, k < 130 → ∀ j < 16, bs[16 * k + j]? = es[16 * k + j]?
+
+private theorem updateBytes_length_eq {bs patch : List (BitVec 8)} {off : Nat}
+    (h : off + patch.length ≤ bs.length) :
+    (updateBytes bs off patch).length = bs.length := by
+  unfold updateBytes; simp only [List.length_append, List.length_take, List.length_drop]; omega
+
+private theorem updateBytes_getElem?_in {bs patch : List (BitVec 8)} {off j : Nat}
+    (h : off + patch.length ≤ bs.length) (hj : j < patch.length) :
+    (updateBytes bs off patch)[off + j]? = patch[j]? := by
+  unfold updateBytes
+  have h1 : (bs.take off).length = off := List.length_take_of_le (by omega)
+  rw [List.append_assoc, List.getElem?_append_right (by omega), h1, Nat.add_sub_cancel_left,
+    List.getElem?_append_left (by omega)]
+
+private theorem updateBytes_getElem?_out {bs patch : List (BitVec 8)} {off i : Nat}
+    (h : off + patch.length ≤ bs.length) (hout : i < off ∨ off + patch.length ≤ i) :
+    (updateBytes bs off patch)[i]? = bs[i]? := by
+  unfold updateBytes
+  have h1 : (bs.take off).length = off := List.length_take_of_le (by omega)
+  rw [List.append_assoc]
+  rcases hout with hlt | hge
+  · rw [List.getElem?_append_left (by omega), List.getElem?_take_of_lt hlt]
+  · rw [List.getElem?_append_right (by omega), h1, List.getElem?_append_right (by omega),
+      List.getElem?_drop]
+    congr 1; omega
+
+private theorem chunksCopied_updateBytes {es bs : List (BitVec 8)} {written : List Nat} {off : Nat}
+    (hes : es.length = 2080) (hc : ChunksCopied es bs written)
+    (hmod : off % 16 = 0) (hle : off + 16 ≤ 2080) :
+    ChunksCopied es (updateBytes bs off ((es.drop off).take 16)) ((off / 16) :: written) := by
+  have hbsLen : bs.length = 2080 := hc.1
+  have hpatch : ((es.drop off).take 16).length = 16 := by
+    simp only [List.length_take, List.length_drop]; omega
+  refine ⟨by rw [updateBytes_length_eq (by omega), hbsLen], fun k hk hkLt j hj => ?_⟩
+  by_cases hkeq : k = off / 16
+  · subst hkeq
+    rw [show 16 * (off / 16) = off by omega, updateBytes_getElem?_in (by omega) (by omega),
+      List.getElem?_take_of_lt hj, List.getElem?_drop]
+  · have hkOld : k ∈ written := (List.mem_cons.mp hk).resolve_left hkeq
+    rw [updateBytes_getElem?_out (by omega) (by rw [hpatch]; omega)]
+    exact hc.2 k hkOld hkLt j hj
+
+private theorem chunksCopied_complete {es bs : List (BitVec 8)} {written : List Nat}
+    (hes : es.length = 2080) (hc : ChunksCopied es bs written)
+    (hall : (List.range 130).all (fun k => written.elem k) = true) :
+    bs = es := by
+  have hbsLen : bs.length = 2080 := hc.1
+  apply List.ext_getElem?; intro i
+  by_cases hi : i < 2080
+  · have hk : i / 16 < 130 := by omega
+    have hmem : i / 16 ∈ written :=
+      List.mem_of_elem_eq_true (List.all_eq_true.mp hall (i / 16) (List.mem_range.mpr hk))
+    rw [show i = 16 * (i / 16) + i % 16 by omega]
+    exact hc.2 (i / 16) hmem hk (i % 16) (by omega)
+  · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
+
+private def stepCopyOp (senv : List SymVal) (written : List Nat) :
+    Op → Option (List SymVal × List Nat)
+  | .pure (.const .w64 v) [] => some (.const64 v :: senv, written)
+  | .pure (.bin .add .w64) [a, b] =>
+      match senv[a]?, senv[b]? with
+      | some (.ptr isDst off), some (.const64 k)
+      | some (.const64 k), some (.ptr isDst off) =>
+          some (.ptr isDst (off + k.toNat) :: senv, written)
+      | _, _ => none
+  | .load .w128 a =>
+      match senv[a]? with
+      | some (.ptr false off) =>
+          if off + 16 ≤ 2080 then some (.srcChunk16 off :: senv, written) else none
+      | _ => none
+  | .store .w128 a v =>
+      match senv[a]?, senv[v]? with
+      | some (.ptr true off), some (.srcChunk16 off') =>
+          if off == off' && off % 16 == 0 && off + 16 ≤ 2080 then
+            some (senv, (off / 16) :: written)
+          else none
+      | _, _ => none
+  | _ => none
+
+private def stepCopyOps (senv : List SymVal) (written : List Nat) :
+    List Op → Option (List SymVal × List Nat)
+  | [] => some (senv, written)
+  | op :: rest =>
+      match stepCopyOp senv written op with
+      | some (senv', written') => stepCopyOps senv' written' rest
+      | none => none
+
+private def checkCopyChain (fn : V4Fn) :
+    Nat → BlockId → List SymVal → List Nat → Bool
+  | 0, _, _, _ => false
+  | fuel + 1, bid, sargs, written =>
+      match fn.blocks[bid]? with
+      | none => false
+      | some blk =>
+          match stepCopyOps sargs.reverse written blk.ops with
+          | none => false
+          | some (senv', written') =>
+              match blk.term with
+              | .br tgt argVars =>
+                  match evalSymArgs senv' argVars with
+                  | some nextArgs => checkCopyChain fn fuel tgt nextArgs written'
+                  | none => false
+              | .ret [rv] =>
+                  match senv'[rv]? with
+                  | some (.const64 0xff#64) =>
+                      (List.range 130).all (fun k => written'.elem k)
+                  | _ => false
+              | _ => false
+
+private theorem bv64_add_ofNat_toNat (base : BitVec 64) (off : Nat) (k : BitVec 64) :
+    base + BitVec.ofNat 64 off + k = base + BitVec.ofNat 64 (off + k.toNat) := by
+  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, Nat.add_assoc]
+
+private theorem stepCopyOp_sound {α : Type}
+    {symAddr : ProofLib.V4.SymId → BitVec 64} {ab : ProofLib.V4.AllocaId → BitVec 64}
+    {tls x0 x1 : BitVec 64} {dq : Dfrac} {es bs : List (BitVec 8)}
+    {senv senv' : List SymVal} {written written' : List Nat}
+    {op : Op} {rest : List Op} {regs : RegEnv}
+    {k : List Val → RegEnv → ProofLib.Core.V5.FuncM α} {Q : α → BufMem → Prop}
+    (hes : es.length = 2080)
+    (hc : ChunksCopied es bs written)
+    (hstep : stepCopyOp senv written op = some (senv', written'))
+    (hcont : ∀ bs', ChunksCopied es bs' written' →
+      BufFuncMReaches [.init x0 dq es, .init x1 .full bs']
+        (evalPromotedOps symAddr ab tls (rest.map .orig)
+          (senv'.map (SymVal.eval x0 x1 es)) regs k) Q) :
+    BufFuncMReaches [.init x0 dq es, .init x1 .full bs]
+      (evalPromotedOps symAddr ab tls ((op :: rest).map .orig)
+        (senv.map (SymVal.eval x0 x1 es)) regs k) Q := by
+  cases op with
+  | pure pop args =>
+      cases pop with
+      | const w v =>
+          cases w <;> cases args <;> simp [stepCopyOp] at hstep
+          rcases hstep with ⟨rfl, rfl⟩
+          exact buf_step_pure_val rfl (hcont bs hc)
+      | bin bop w =>
+          cases bop <;> cases w <;> simp [stepCopyOp] at hstep
+          match args with
+          | [a, b] =>
+              cases ha : senv[a]? <;> cases hb : senv[b]? <;> simp [ha, hb] at hstep
+              rename_i sva svb
+              cases sva <;> cases svb <;> simp at hstep <;> rcases hstep with ⟨rfl, rfl⟩ <;>
+                refine buf_step_pure_val ?_ (hcont bs hc) <;>
+                (rw [envGetList_cons, envGetList_cons,
+                  show envGetList (senv.map (SymVal.eval x0 x1 es)) [] = [] from rfl,
+                  envGet_map_symVal x0 x1 es ha, envGet_map_symVal x0 x1 es hb];
+                 simp only [SymVal.eval];
+                 first
+                   | rw [evalCorePureOp_bin_add, bv64_add_ofNat_toNat]
+                   | rw [evalCorePureOp_bin_add, BitVec.add_comm, bv64_add_ofNat_toNat])
+          | [] | [_] | _ :: _ :: _ :: _ => simp at hstep
+      | _ => simp [stepCopyOp] at hstep
+  | load w a =>
+      cases w <;> simp [stepCopyOp] at hstep
+      cases ha : senv[a]? with
+      | none => simp [ha] at hstep
+      | some sv =>
+          cases sv <;> simp [ha] at hstep
+          rename_i isDst off
+          cases isDst <;> simp at hstep
+          rcases hstep with ⟨hoff, rfl, rfl⟩
+          refine buf_step_load_at 0 (c := .init x0 dq es)
+            (addr := x0 + BitVec.ofNat 64 off)
+            (v := Val.decodeLE .w128 ((es.drop off).take 16))
+            (by rw [envGet_map_symVal x0 x1 es ha]; rfl) rfl
+            (BufCell.read_init_at x0 dq es off .w128 (by omega)
+              (by change off + 16 ≤ es.length; omega))
+            (hcont bs hc)
+  | store w a v =>
+      cases w <;> simp [stepCopyOp] at hstep
+      cases ha : senv[a]? <;> cases hv : senv[v]? <;> simp [ha, hv] at hstep
+      rename_i sva svv
+      cases sva <;> cases svv <;> try simp at hstep
+      rename_i isDst off off'
+      cases isDst <;> simp at hstep
+      rcases hstep with ⟨⟨⟨rfl, hmod⟩, hoff⟩, rfl, rfl⟩
+      have hEnc : Val.encodeLE .w128 (Val.decodeLE .w128 ((es.drop off).take 16)) =
+          (es.drop off).take 16 :=
+        Val.encodeLE_decodeLE .w128
+          (by change ((es.drop off).take 16).length = 16; simp only [List.length_take, List.length_drop]; omega)
+      let bs' := updateBytes bs off ((es.drop off).take 16)
+      refine buf_step_store_at_eq 1 (c := .init x1 .full bs)
+        (addr := x1 + BitVec.ofNat 64 off)
+        (v := Val.decodeLE .w128 ((es.drop off).take 16))
+        (cs' := [.init x1 .full bs'])
+        (m' := [.init x0 dq es, .init x1 .full bs'])
+        (by rw [envGet_map_symVal x0 x1 es ha]; rfl)
+        (by rw [envGet_map_symVal x0 x1 es hv]; rfl)
+        rfl ?_ rfl (hcont bs' (chunksCopied_updateBytes hes hc hmod (by omega)))
+      have hw := BufCell.write_init_at x1 bs off .w128
+        (Val.decodeLE .w128 ((es.drop off).take 16)) (by rw [hc.1]; omega)
+        (by change off + 16 ≤ bs.length; rw [hc.1]; omega)
+      rw [hEnc] at hw; exact hw
+  | _ => simp [stepCopyOp] at hstep
+
+private theorem stepCopyOps_sound {α : Type}
+    {symAddr : ProofLib.V4.SymId → BitVec 64} {ab : ProofLib.V4.AllocaId → BitVec 64}
+    {tls x0 x1 : BitVec 64} {dq : Dfrac} {es : List (BitVec 8)}
+    {ops : List Op} {senv senv' : List SymVal} {written written' : List Nat}
+    {bs : List (BitVec 8)} {regs : RegEnv}
+    {k : List Val → RegEnv → ProofLib.Core.V5.FuncM α} {Q : α → BufMem → Prop}
+    (hes : es.length = 2080)
+    (hc : ChunksCopied es bs written)
+    (hsteps : stepCopyOps senv written ops = some (senv', written'))
+    (hcont : ∀ bs', ChunksCopied es bs' written' →
+      BufFuncMReaches [.init x0 dq es, .init x1 .full bs']
+        (evalPromotedOps symAddr ab tls []
+          (senv'.map (SymVal.eval x0 x1 es)) regs k) Q) :
+    BufFuncMReaches [.init x0 dq es, .init x1 .full bs]
+      (evalPromotedOps symAddr ab tls (ops.map .orig)
+        (senv.map (SymVal.eval x0 x1 es)) regs k) Q := by
+  induction ops generalizing senv written bs with
+  | nil =>
+      simp only [stepCopyOps, Option.some.injEq, Prod.mk.injEq] at hsteps
+      rcases hsteps with ⟨rfl, rfl⟩; exact hcont bs hc
+  | cons op rest ih =>
+      simp only [stepCopyOps] at hsteps
+      cases h1 : stepCopyOp senv written op with
+      | none => simp [h1] at hsteps
+      | some st =>
+          rcases st with ⟨senv1, written1⟩; simp only [h1] at hsteps
+          exact stepCopyOp_sound hes hc h1 fun _ hc1 => ih hc1 hsteps
+
+private theorem checkCopyChain_sound
+    {fn : V4Fn} {symAddr : ProofLib.V4.SymId → BitVec 64}
+    {ab : ProofLib.V4.AllocaId → BitVec 64} {tls x0 x1 : BitVec 64}
+    {dq : Dfrac} {es : List (BitVec 8)}
+    (hes : es.length = 2080) :
+    ∀ (fuel : Nat) (bid : BlockId) (sargs : List SymVal) (written : List Nat)
+      (bs : List (BitVec 8)) (regs : RegEnv),
+      ChunksCopied es bs written →
+      checkCopyChain fn fuel bid sargs written = true →
+      BufReaches (promoteFn fn Mem2RegPlan.empty) symAddr ab tls
+        (fun out m' =>
+          (∃ nrs, out = .ret [.int .w64 0xff#64] nrs) ∧
+          m' = [.init x0 dq es, .init x1 .full es])
+        bid (sargs.map (SymVal.eval x0 x1 es)) regs
+        [.init x0 dq es, .init x1 .full bs]
+  | 0, _, _, _, _, _, _, hchk => by simp [checkCopyChain] at hchk
+  | fuel + 1, bid, sargs, written, bs, regs, hc, hchk => by
+      simp only [checkCopyChain] at hchk
+      cases hblk : fn.blocks[bid]? with
+      | none => simp [hblk] at hchk
+      | some blk =>
+          simp only [hblk] at hchk
+          cases hops : stepCopyOps sargs.reverse written blk.ops with
+          | none => simp [hops] at hchk
+          | some st =>
+              rcases st with ⟨senv', written'⟩; simp only [hops] at hchk
+              refine BufReaches.step_blk_eq hblk
+                (promoteBlock_ops_empty Mem2RegPlan.empty bid blk rfl rfl) ?_
+              rw [← List.map_reverse]
+              refine stepCopyOps_sound hes hc hops fun bs' hc' => ?_
+              cases hterm : blk.term with
+              | br tgt argVars =>
+                  simp only [hterm] at hchk
+                  cases hargs : evalSymArgs senv' argVars with
+                  | none => simp [hargs] at hchk
+                  | some nextArgs =>
+                      simp only [hargs] at hchk
+                      exact buf_step_term_br (envGetList_map_symVal x0 x1 es hargs)
+                        (checkCopyChain_sound hes fuel tgt nextArgs written' bs' regs hc' hchk)
+              | ret retVars =>
+                  simp only [hterm] at hchk
+                  match retVars with
+                  | [rv] =>
+                      simp only at hchk
+                      cases hrv : senv'[rv]? with
+                      | none => simp [hrv] at hchk
+                      | some sv =>
+                          cases sv <;> simp [hrv] at hchk
+                          rename_i v
+                          by_cases hv : v = 0xff#64
+                          · subst hv
+                            refine buf_step_term_ret (vs := [.int .w64 0xff#64]) ?_
+                              ⟨⟨regs, rfl⟩, by rw [chunksCopied_complete hes hc' hchk]⟩
+                            rw [envGetList_cons,
+                              show envGetList (senv'.map (SymVal.eval x0 x1 es)) [] = [] from rfl,
+                              envGet_map_symVal x0 x1 es hrv]; rfl
+                          · simp [hv] at hchk
+                  | [] | _ :: _ :: _ => simp at hchk
+              | _ => simp [hterm] at hchk
+
+private theorem polyNeon_copyChain_ok :
+    checkCopyChain cryptoMlKemPolyNeon_l2 4 2 [.ptr false 0, .ptr true 0] [] = true := by
+  decide +kernel
+
+/-! ### Public `AbiSpec` & `AbiCallOk` Contracts -/
 
 /-- Short-output (`output.len < 2080`) AAPCS64 contract for `EncapsState<3, SIMD128Vector>::to_bytes`:
     returns `w0 = 1` (`Err(InvalidInputLength)`) without touching memory. -/
@@ -93,26 +466,28 @@ theorem encapsState_to_bytes_short_atom_ok (onExit : ProcessOutcome → Prop) (p
       (pl.atomAddr rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom.id)
       (EncapsStateToBytesCtx pl)
       encapsStateToBytesShortSpec := by
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [encapsStateToBytesShortSpec, EncapsStateToBytesCtx]
-  have hpure :
-      (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-        regsOwn rb ∗
-        StackBelow rb.sp 0 ∗
-        ⌜rb.x2.toNat < 2080⌝) =
-      (⌜rb.x2.toNat < 2080⌝ ∗
-        (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-          regsOwn rb ∗
-          StackBelow rb.sp 0 ∗
-          emp)) := by sep_perm
-  rw [hpure]
-  refine Reaches.pure_left fun hx2 => ?_
-  sym_steps
-  sym_branch hbr
-  · exfalso; simp [BitVec.le_def] at hbr; omega
-  · sym_steps
-    sym_ret
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 0) (ccId := 0)
+    (nArgs := 3) (nRets := 1)
+    (polyNeonLinked onExit pl) rfl (Nat.le_refl 0)
+    (preFn := fun xs => match xs with | [_, _, x2] => ⌜x2.toNat < 2080⌝ | _ => ⌜False⌝)
+    (postFn := fun _ rs => match rs with | [r0] => ⌜r0 = 1#64⌝ | _ => ⌜False⌝)
+    (fun _ => AtomSep.Entails.rfl) (fun _ _ => AtomSep.Entails.rfl)
+    ?_ (by decide) (by decide)
+  intro xs hlen
+  match xs, hlen with
+  | [x0, x1, x2], _ =>
+      dsimp only [List.map]
+      refine AtomSep.pure_sepConj_elim_right fun hx2 => ?_
+      refine wpProgCall_of_pureReaches (A := arm64V4Arch) (raw := ProofLib.Core.V5.BufRawSem.empty)
+        (rets := [.int .w64 1#64])
+        Mem2RegPlan.empty (by rfl) rfl (checkMem2Reg_empty _) rfl
+        (fun _ _ => ?_) (AtomSep.pure_intro rfl)
+      buf_enter; buf_pure 2; buf_branch
+      · exfalso; rename_i hge
+        simp only [BitVec.ule, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
+          decide_eq_true_eq] at hge
+        omega
+      · buf_enter; buf_pure 1; buf_ret; exact ⟨⟨_, rfl⟩, rfl⟩
 
 /-- Valid-output (`2080 ≤ output.len`) AAPCS64 contract for `EncapsState<3, SIMD128Vector>::to_bytes`:
     copies all `2080` bytes from `x0` to `x1` via `32 × ldp/stp q` + `66 × ldr/str q` and returns `w0 = 0xff`. -/
@@ -129,410 +504,65 @@ theorem encapsState_to_bytes_short_atom_ok (onExit : ProcessOutcome → Prop) (p
 
 #derive_abi_frames encapsStateToBytesSpec
 
-private theorem leBytes128_readSlice16 {bs : List (BitVec 8)} {off : Nat}
-    (h : off + 16 ≤ bs.length) :
-    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0) =
-      AtomSep.Pure.readSlice bs off 16 := by
-  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by rw [AtomSep.Pure.readSlice_length h])]
-  simp only [List.drop_zero]
-  exact List.take_of_length_le (by rw [AtomSep.Pure.readSlice_length h])
-
-private theorem leBytes128_pair_readSlice32 {bs : List (BitVec 8)} {off : Nat}
-    (h : off + 32 ≤ bs.length) :
-    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 0) ++
-      leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 16) =
-      AtomSep.Pure.readSlice bs off 32 := by
-  have hlen32 : (AtomSep.Pure.readSlice bs off 32).length = 32 := AtomSep.Pure.readSlice_length h
-  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
-      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
-      List.drop_zero,
-      show ((AtomSep.Pure.readSlice bs off 32).drop 16).take 16 =
-        (AtomSep.Pure.readSlice bs off 32).drop 16 by
-        apply List.take_of_length_le; rw [List.length_drop, hlen32],
-      List.take_append_drop]
-
-private def uninitSlots (base : BitVec 64) (startOff stride : Nat) : Nat → SepProp
-  | 0 => emp
-  | n + 1 =>
-    ptsToUninit (base + BitVec.ofNat 64 startOff) stride ∗
-      uninitSlots base (startOff + stride) stride n
-
-private theorem ptsToUninit_eq_uninitSlots (base : BitVec 64) (startOff stride n : Nat)
-    (hbnd : startOff + stride * n ≤ 2 ^ 64) :
-    ptsToUninit (base + BitVec.ofNat 64 startOff) (stride * n) =
-      uninitSlots base startOff stride n := by
-  induction n generalizing startOff with
-  | zero => simp [uninitSlots]
-  | succ k ih =>
-    have hmul : stride * (k + 1) = stride + stride * k := by rw [Nat.mul_succ, Nat.add_comm]
-    rw [hmul] at hbnd ⊢
-    rw [AtomSep.ptsToUninit_add (by omega)]
-    have hadd : (base + BitVec.ofNat 64 startOff) + BitVec.ofNat 64 stride =
-        base + BitVec.ofNat 64 (startOff + stride) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [hadd, ih (startOff + stride) (by omega)]
-    rfl
-
-private def sliceSlots (base : BitVec 64) (bs : List (BitVec 8)) (startOff stride : Nat) :
-    Nat → SepProp
-  | 0 => emp
-  | n + 1 =>
-    ptsTo (base + BitVec.ofNat 64 startOff) .full (AtomSep.Pure.readSlice bs startOff stride) ∗
-      sliceSlots base bs (startOff + stride) stride n
-
-private theorem sliceSlots_eq_ptsTo (base : BitVec 64) (bs : List (BitVec 8))
-    (startOff stride n : Nat)
-    (hlen : startOff + stride * n ≤ bs.length) (hbnd64 : bs.length ≤ 2 ^ 64) :
-    sliceSlots base bs startOff stride n =
-      ptsTo (base + BitVec.ofNat 64 startOff) .full (AtomSep.Pure.readSlice bs startOff (stride * n)) := by
-  induction n generalizing startOff with
-  | zero => simp [sliceSlots, AtomSep.Pure.readSlice]
-  | succ k ih =>
-    have hmul : stride * (k + 1) = stride + stride * k := by rw [Nat.mul_succ, Nat.add_comm]
-    rw [hmul] at hlen
-    dsimp only [sliceSlots]
-    rw [ih (startOff + stride) (by omega)]
-    have hlen1 : (AtomSep.Pure.readSlice bs startOff stride).length = stride :=
-      AtomSep.Pure.readSlice_length (by omega)
-    have hlen2 : (AtomSep.Pure.readSlice bs (startOff + stride) (stride * k)).length = stride * k :=
-      AtomSep.Pure.readSlice_length (by omega)
-    have hadd : base + BitVec.ofNat 64 (startOff + stride) =
-        (base + BitVec.ofNat 64 startOff) + BitVec.ofNat 64 (AtomSep.Pure.readSlice bs startOff stride).length := by
-      rw [hlen1, BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [hadd, ← AtomSep.ptsTo_append (by rw [hlen1, hlen2]; omega)]
-    congr 1
-    dsimp only [AtomSep.Pure.readSlice]
-    rw [hmul]
-    have h1 : ((bs.drop startOff).take (stride + stride * k)).take stride =
-        (bs.drop startOff).take stride := by
-      rw [List.take_take, Nat.min_eq_left (by omega)]
-    have h2 : ((bs.drop startOff).take (stride + stride * k)).drop stride =
-        (bs.drop (startOff + stride)).take (stride * k) := by
-      rw [List.drop_take, List.drop_drop, Nat.add_sub_cancel_left]
-    calc (bs.drop startOff).take stride ++ (bs.drop (startOff + stride)).take (stride * k)
-        = ((bs.drop startOff).take (stride + stride * k)).take stride ++
-            ((bs.drop startOff).take (stride + stride * k)).drop stride := by rw [h1, h2]
-      _ = (bs.drop startOff).take (stride + stride * k) := List.take_append_drop _ _
-
-private theorem leBytes128_readSlice16_2080 {bs : List (BitVec 8)} (hbs : bs.length = 2080)
-    {off : Nat} (h : off + 16 ≤ 2080) :
-    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0) =
-      AtomSep.Pure.readSlice bs off 16 :=
-  leBytes128_readSlice16 (by omega)
-
-private theorem leBytes128_pair_readSlice32_2080 {bs : List (BitVec 8)} (hbs : bs.length = 2080)
-    {off : Nat} (h : off + 32 ≤ 2080) :
-    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 0) ++
-      leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 16) =
-      AtomSep.Pure.readSlice bs off 32 :=
-  leBytes128_pair_readSlice32 (by omega)
-
-private theorem bind_regs2 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {C : SepProp} {r : AtomSep.MachineRegs} {Rest : SepProp} {post : BitVec 64 → SepProp}
-    (h : ∀ rb' : AtomSep.MachineRegs, rb' = r → Reaches onExit pc (C ∗ regsOwn rb' ∗ Rest) post) :
-    Reaches onExit pc (C ∗ regsOwn r ∗ Rest) post :=
-  h r rfl
-
-private theorem step_to_bytes_seg0 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {dq : Dfrac} {esBytes : List (BitVec 8)}
-    {rb : AtomSep.MachineRegs} {x0Orig x1Orig x30Orig : BitVec 64}
-    {R : SepProp} {post : BitVec 64 → SepProp}
-    (hesLen : esBytes.length = 2080)
-    (hx0 : rb.x0 = x0Orig) (hx1 : rb.x1 = x1Orig) (hx30 : rb.x30 = x30Orig)
-    (hcont : ∀ rb1 : AtomSep.MachineRegs,
-      AtomSep.CalleeSavedPreserved rb rb1 →
-      rb1.x0 = x0Orig → rb1.x1 = x1Orig → rb1.x30 = x30Orig →
-      Reaches onExit
-        (pl.atomAddr rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom.id + 0x108#64)
-        (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-          regsOwn rb1 ∗
-          ptsTo x0Orig dq esBytes ∗
-          sliceSlots x1Orig esBytes 0 32 31 ∗ R) post) :
-    Reaches onExit
-      (pl.atomAddr rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom.id + 0x10#64)
-      (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-        regsOwn rb ∗
-        ptsTo x0Orig dq esBytes ∗
-        uninitSlots x1Orig 0 32 31 ∗ R) post := by
-  subst hx0 hx1 hx30
-  simp only [uninitSlots, Nat.zero_add, Nat.reduceAdd, BitVec.add_zero, AtomSep.sepConj_emp]
-  sym_chunk_steps (chunk := 32) to 0x108
-  apply bind_regs2; intro rb1 hrb1
-  refine Reaches.mono_pre ?_
-    (hcont rb1 (by subst hrb1; constructor <;> rfl)
-      (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl))
-  simp +zetaDelta only [sliceSlots, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff,
-    BitVec.add_zero, AtomSep.sepConj_emp, leBytes128_pair_readSlice32_2080 hesLen]
-  sep_frame
-
-private theorem step_to_bytes_seg1 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {dq : Dfrac} {esBytes : List (BitVec 8)}
-    {rb : AtomSep.MachineRegs} {x0Orig x1Orig x30Orig : BitVec 64}
-    {R : SepProp} {post : BitVec 64 → SepProp}
-    (hesLen : esBytes.length = 2080)
-    (hx0 : rb.x0 = x0Orig) (hx1 : rb.x1 = x1Orig) (hx30 : rb.x30 = x30Orig)
-    (hcont : ∀ rb2 : AtomSep.MachineRegs,
-      AtomSep.CalleeSavedPreserved rb rb2 →
-      rb2.x0 = x0Orig → rb2.x1 = x1Orig → rb2.x30 = x30Orig →
-      rb2.simd.v0 = word128OfBytesLE (AtomSep.Pure.readSlice esBytes 1552 16) 0 →
-      rb2.simd.v2 = word128OfBytesLE (AtomSep.Pure.readSlice esBytes 1488 16) 0 →
-      Reaches onExit
-        (pl.atomAddr rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom.id + 0x218#64)
-        (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-          regsOwn rb2 ∗
-          ptsTo x0Orig dq esBytes ∗
-          ptsTo (x1Orig + 992#64) .full (AtomSep.Pure.readSlice esBytes 992 32) ∗
-          sliceSlots x1Orig esBytes 1024 16 29 ∗
-          sliceSlots x1Orig esBytes 1504 16 3 ∗ R) post) :
-    Reaches onExit
-      (pl.atomAddr rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom.id + 0x108#64)
-      (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-        regsOwn rb ∗
-        ptsTo x0Orig dq esBytes ∗
-        ptsToUninit (x1Orig + 992#64) 32 ∗
-        uninitSlots x1Orig 1024 16 29 ∗
-        uninitSlots x1Orig 1504 16 3 ∗ R) post := by
-  subst hx0 hx1 hx30
-  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
-  sym_chunk_steps (chunk := 32) to 0x218
-  apply bind_regs2; intro rb2 hrb2
-  refine Reaches.mono_pre ?_
-    (hcont rb2 (by subst hrb2; constructor <;> rfl)
-      (by subst hrb2; rfl) (by subst hrb2; rfl) (by subst hrb2; rfl)
-      (by subst hrb2; rfl) (by subst hrb2; rfl))
-  simp +zetaDelta only [sliceSlots, Nat.reduceAdd, Nat.reduceLeDiff, AtomSep.sepConj_emp,
-    leBytes128_pair_readSlice32_2080 hesLen,
-    leBytes128_readSlice16_2080 hesLen]
-  sep_frame
-
-private theorem step_to_bytes_seg2 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {dq : Dfrac} {esBytes : List (BitVec 8)}
-    {rb : AtomSep.MachineRegs} {x0Orig x1Orig x30Orig : BitVec 64}
-    {R : SepProp} {post : BitVec 64 → SepProp}
-    (hesLen : esBytes.length = 2080)
-    (hx0 : rb.x0 = x0Orig) (hx1 : rb.x1 = x1Orig) (hx30 : rb.x30 = x30Orig)
-    (hv0 : rb.simd.v0 = word128OfBytesLE (AtomSep.Pure.readSlice esBytes 1552 16) 0)
-    (hv2 : rb.simd.v2 = word128OfBytesLE (AtomSep.Pure.readSlice esBytes 1488 16) 0)
-    (hcont : ∀ rb3 : AtomSep.MachineRegs,
-      AtomSep.CalleeSavedPreserved rb rb3 →
-      rb3.x0 = 0xff#64 → rb3.x30 = x30Orig →
-      Reaches onExit
-        (pl.atomAddr rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom.id + 0x324#64)
-        (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-          regsOwn rb3 ∗
-          ptsTo x0Orig dq esBytes ∗
-          ptsTo (x1Orig + 1488#64) .full (AtomSep.Pure.readSlice esBytes 1488 16) ∗
-          sliceSlots x1Orig esBytes 1552 16 33 ∗ R) post) :
-    Reaches onExit
-      (pl.atomAddr rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom.id + 0x218#64)
-      (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-        regsOwn rb ∗
-        ptsTo x0Orig dq esBytes ∗
-        ptsToUninit (x1Orig + 1488#64) 16 ∗
-        uninitSlots x1Orig 1552 16 33 ∗ R) post := by
-  subst hx0 hx1 hx30
-  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
-  sym_chunk_steps (chunk := 32) to 0x324
-  apply bind_regs2; intro rb3 hrb3
-  refine Reaches.mono_pre ?_
-    (hcont rb3 (by subst hrb3; constructor <;> rfl)
-      (by subst hrb3; rfl) (by subst hrb3; rfl))
-  simp +zetaDelta only [hv0, hv2, sliceSlots, Nat.reduceAdd, Nat.reduceLeDiff,
-    AtomSep.sepConj_emp, leBytes128_readSlice16_2080 hesLen]
-  sep_frame
-
 theorem encapsState_to_bytes_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dq : Dfrac) (esBytes : List (BitVec 8)) :
     AbiCallOk onExit
       (pl.atomAddr rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom.id)
       (EncapsStateToBytesCtx pl)
       (encapsStateToBytesSpec dq esBytes) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [encapsStateToBytesSpec, EncapsStateToBytesCtx]
-  have hpure :
-      (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-        regsOwn rb ∗
-        StackBelow rb.sp 0 ∗
-        (⌜esBytes.length = 2080 ∧ 2080 ≤ rb.x2.toNat⌝ ∗
-          ptsTo rb.x0 dq esBytes ∗
-          ptsToUninit rb.x1 2080)) =
-      (⌜esBytes.length = 2080 ∧ 2080 ≤ rb.x2.toNat⌝ ∗
-        (ptsToUninit rb.x1 2080 ∗
-          (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-            regsOwn rb ∗
-            StackBelow rb.sp 0 ∗
-            ptsTo rb.x0 dq esBytes))) := by sep_perm
-  rw [hpure]
-  refine Reaches.pure_left fun ⟨hesLen, hx2⟩ => ?_
-  clear hpure
-  refine AtomSep.Reaches_ptsToUninit_va_bound (by omega) fun hx1_va => ?_
-  have hsplit_uninit :
-      ptsToUninit rb.x1 2080 =
-        (uninitSlots rb.x1 0 32 31 ∗
-         ptsToUninit (rb.x1 + 992#64) 32 ∗
-         uninitSlots rb.x1 1024 16 29 ∗
-         ptsToUninit (rb.x1 + 1488#64) 16 ∗
-         uninitSlots rb.x1 1504 16 3 ∗
-         uninitSlots rb.x1 1552 16 33) := by
-    have hu1 : ptsToUninit rb.x1 2080 =
-        (ptsToUninit (rb.x1 + BitVec.ofNat 64 0) (32 * 31) ∗
-         ptsToUninit (rb.x1 + 992#64) 32 ∗
-         ptsToUninit (rb.x1 + BitVec.ofNat 64 1024) (16 * 29) ∗
-         ptsToUninit (rb.x1 + 1488#64) 16 ∗
-         ptsToUninit (rb.x1 + BitVec.ofNat 64 1504) (16 * 3) ∗
-         ptsToUninit (rb.x1 + BitVec.ofNat 64 1552) (16 * 33)) := by
-      rw [show BitVec.ofNat 64 0 = 0#64 from rfl]
-      simp only [BitVec.add_zero]
-      rw [show (2080 : Nat) = 992 + 1088 from rfl, AtomSep.ptsToUninit_add (by omega),
-          show (1088 : Nat) = 32 + 1056 from rfl, AtomSep.ptsToUninit_add (by omega),
-          show (1056 : Nat) = 464 + 592 from rfl, AtomSep.ptsToUninit_add (by omega),
-          show (592 : Nat) = 16 + 576 from rfl, AtomSep.ptsToUninit_add (by omega),
-          show (576 : Nat) = 48 + 528 from rfl, AtomSep.ptsToUninit_add (by omega)]
-      simp only [BitVec.add_assoc]
-      rfl
-    rw [hu1,
-        ptsToUninit_eq_uninitSlots rb.x1 0 32 31 (by omega),
-        ptsToUninit_eq_uninitSlots rb.x1 1024 16 29 (by omega),
-        ptsToUninit_eq_uninitSlots rb.x1 1504 16 3 (by omega),
-        ptsToUninit_eq_uninitSlots rb.x1 1552 16 33 (by omega)]
-  rw [hsplit_uninit]
-  clear hsplit_uninit
-  sym_steps
-  sym_branch hbr
-  · apply bind_regs2; intro rb0 hrb0
-    have hcs0 : AtomSep.CalleeSavedPreserved rb rb0 := by subst hrb0; constructor <;> rfl
-    refine Reaches.mono_pre
-      (P' := CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-        regsOwn rb0 ∗ ptsTo rb.x0 dq esBytes ∗ uninitSlots rb.x1 0 32 31 ∗
-        (ptsToUninit (rb.x1 + 992#64) 32 ∗ uninitSlots rb.x1 1024 16 29 ∗
-         ptsToUninit (rb.x1 + 1488#64) 16 ∗ uninitSlots rb.x1 1504 16 3 ∗
-         uninitSlots rb.x1 1552 16 33 ∗ StackBelow rb.sp 0))
-      (by sep_frame) ?_
-    refine step_to_bytes_seg0 (dq := dq) (x0Orig := rb.x0) (x1Orig := rb.x1) (x30Orig := rb.x30)
-      hesLen (by subst hrb0; rfl) (by subst hrb0; rfl) (by subst hrb0; rfl)
-      fun rb1 hcs1 hx0_1 hx1_1 hx30_1 => ?_
-    refine Reaches.mono_pre
-      (P' := CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-        regsOwn rb1 ∗ ptsTo rb.x0 dq esBytes ∗ ptsToUninit (rb.x1 + 992#64) 32 ∗
-        uninitSlots rb.x1 1024 16 29 ∗ uninitSlots rb.x1 1504 16 3 ∗
-        (sliceSlots rb.x1 esBytes 0 32 31 ∗ ptsToUninit (rb.x1 + 1488#64) 16 ∗
-         uninitSlots rb.x1 1552 16 33 ∗ StackBelow rb.sp 0))
-      (by sep_frame) ?_
-    refine step_to_bytes_seg1 (dq := dq) hesLen hx0_1 hx1_1 hx30_1 fun rb2 hcs2 hx0_2 hx1_2 hx30_2 hv0_2 hv2_2 => ?_
-    refine Reaches.mono_pre
-      (P' := CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-        regsOwn rb2 ∗ ptsTo rb.x0 dq esBytes ∗ ptsToUninit (rb.x1 + 1488#64) 16 ∗
-        uninitSlots rb.x1 1552 16 33 ∗
-        (sliceSlots rb.x1 esBytes 0 32 31 ∗
-         ptsTo (rb.x1 + 992#64) .full (AtomSep.Pure.readSlice esBytes 992 32) ∗
-         sliceSlots rb.x1 esBytes 1024 16 29 ∗
-         sliceSlots rb.x1 esBytes 1504 16 3 ∗ StackBelow rb.sp 0))
-      (by sep_frame) ?_
-    refine step_to_bytes_seg2 (dq := dq) hesLen hx0_2 hx1_2 hx30_2 hv0_2 hv2_2 fun rb3 hcs3 hx0_3 hx30_3 => ?_
-    have hmerge_full :
-        ptsTo rb.x1 .full esBytes =
-          (sliceSlots rb.x1 esBytes 0 32 31 ∗
-           ptsTo (rb.x1 + 992#64) .full (AtomSep.Pure.readSlice esBytes 992 32) ∗
-           sliceSlots rb.x1 esBytes 1024 16 29 ∗
-           ptsTo (rb.x1 + 1488#64) .full (AtomSep.Pure.readSlice esBytes 1488 16) ∗
-           sliceSlots rb.x1 esBytes 1504 16 3 ∗
-           sliceSlots rb.x1 esBytes 1552 16 33) := by
-      rw [sliceSlots_eq_ptsTo rb.x1 esBytes 0 32 31 (by omega) (by omega),
-          sliceSlots_eq_ptsTo rb.x1 esBytes 1024 16 29 (by omega) (by omega),
-          sliceSlots_eq_ptsTo rb.x1 esBytes 1504 16 3 (by omega) (by omega),
-          sliceSlots_eq_ptsTo rb.x1 esBytes 1552 16 33 (by omega) (by omega)]
-      rw [show BitVec.ofNat 64 0 = 0#64 from rfl]
-      simp only [BitVec.add_zero]
-      have h0 : (AtomSep.Pure.readSlice esBytes 0 992).length = 992 := AtomSep.Pure.readSlice_length (by omega)
-      have h1 : (AtomSep.Pure.readSlice esBytes 992 32).length = 32 := AtomSep.Pure.readSlice_length (by omega)
-      have h2 : (AtomSep.Pure.readSlice esBytes 1024 464).length = 464 := AtomSep.Pure.readSlice_length (by omega)
-      have h3 : (AtomSep.Pure.readSlice esBytes 1488 16).length = 16 := AtomSep.Pure.readSlice_length (by omega)
-      have h4 : (AtomSep.Pure.readSlice esBytes 1504 48).length = 48 := AtomSep.Pure.readSlice_length (by omega)
-      have h5 : (AtomSep.Pure.readSlice esBytes 1552 528).length = 528 := AtomSep.Pure.readSlice_length (by omega)
-      have hm5 :
-          (ptsTo (rb.x1 + 1504#64) .full (AtomSep.Pure.readSlice esBytes 1504 48) ∗
-           ptsTo (rb.x1 + 1552#64) .full (AtomSep.Pure.readSlice esBytes 1552 528)) =
-          ptsTo (rb.x1 + 1504#64) .full (esBytes.drop 1504) := by
-        rw [show rb.x1 + 1552#64 = (rb.x1 + 1504#64) + BitVec.ofNat 64 (AtomSep.Pure.readSlice esBytes 1504 48).length by
-              rw [h4, BitVec.add_assoc]; rfl,
-            ← AtomSep.ptsTo_append (by rw [h4, h5]; omega)]
-        congr 1; dsimp only [AtomSep.Pure.readSlice]
-        rw [show (esBytes.drop 1552).take 528 = esBytes.drop 1552 by
-              apply List.take_of_length_le; rw [List.length_drop]; omega,
-            show esBytes.drop 1552 = (esBytes.drop 1504).drop 48 by rw [List.drop_drop],
-            List.take_append_drop]
-      have hm4 :
-          (ptsTo (rb.x1 + 1488#64) .full (AtomSep.Pure.readSlice esBytes 1488 16) ∗
-           ptsTo (rb.x1 + 1504#64) .full (esBytes.drop 1504)) =
-          ptsTo (rb.x1 + 1488#64) .full (esBytes.drop 1488) := by
-        rw [show rb.x1 + 1504#64 = (rb.x1 + 1488#64) + BitVec.ofNat 64 (AtomSep.Pure.readSlice esBytes 1488 16).length by
-              rw [h3, BitVec.add_assoc]; rfl,
-            ← AtomSep.ptsTo_append (by rw [h3, List.length_drop]; omega)]
-        congr 1; dsimp only [AtomSep.Pure.readSlice]
-        rw [show esBytes.drop 1504 = (esBytes.drop 1488).drop 16 by rw [List.drop_drop],
-            List.take_append_drop]
-      have hm3 :
-          (ptsTo (rb.x1 + 1024#64) .full (AtomSep.Pure.readSlice esBytes 1024 464) ∗
-           ptsTo (rb.x1 + 1488#64) .full (esBytes.drop 1488)) =
-          ptsTo (rb.x1 + 1024#64) .full (esBytes.drop 1024) := by
-        rw [show rb.x1 + 1488#64 = (rb.x1 + 1024#64) + BitVec.ofNat 64 (AtomSep.Pure.readSlice esBytes 1024 464).length by
-              rw [h2, BitVec.add_assoc]; rfl,
-            ← AtomSep.ptsTo_append (by rw [h2, List.length_drop]; omega)]
-        congr 1; dsimp only [AtomSep.Pure.readSlice]
-        rw [show esBytes.drop 1488 = (esBytes.drop 1024).drop 464 by rw [List.drop_drop],
-            List.take_append_drop]
-      have hm2 :
-          (ptsTo (rb.x1 + 992#64) .full (AtomSep.Pure.readSlice esBytes 992 32) ∗
-           ptsTo (rb.x1 + 1024#64) .full (esBytes.drop 1024)) =
-          ptsTo (rb.x1 + 992#64) .full (esBytes.drop 992) := by
-        rw [show rb.x1 + 1024#64 = (rb.x1 + 992#64) + BitVec.ofNat 64 (AtomSep.Pure.readSlice esBytes 992 32).length by
-              rw [h1, BitVec.add_assoc]; rfl,
-            ← AtomSep.ptsTo_append (by rw [h1, List.length_drop]; omega)]
-        congr 1; dsimp only [AtomSep.Pure.readSlice]
-        rw [show esBytes.drop 1024 = (esBytes.drop 992).drop 32 by rw [List.drop_drop],
-            List.take_append_drop]
-      have hm1 :
-          (ptsTo rb.x1 .full (AtomSep.Pure.readSlice esBytes 0 992) ∗
-           ptsTo (rb.x1 + 992#64) .full (esBytes.drop 992)) =
-          ptsTo rb.x1 .full esBytes := by
-        rw [show rb.x1 + 992#64 = rb.x1 + BitVec.ofNat 64 (AtomSep.Pure.readSlice esBytes 0 992).length by
-              rw [h0],
-            ← AtomSep.ptsTo_append (by rw [h0, List.length_drop]; omega)]
-        congr 1; dsimp only [AtomSep.Pure.readSlice]
-        rw [List.drop_zero, List.take_append_drop]
-      rw [hm5, hm4, hm3, hm2, hm1]
-    have hperm_out :
-        (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-          regsOwn rb3 ∗ ptsTo rb.x0 dq esBytes ∗
-          ptsTo (rb.x1 + 1488#64) .full (AtomSep.Pure.readSlice esBytes 1488 16) ∗
-          sliceSlots rb.x1 esBytes 1552 16 33 ∗
-          (sliceSlots rb.x1 esBytes 0 32 31 ∗
-           ptsTo (rb.x1 + 992#64) .full (AtomSep.Pure.readSlice esBytes 992 32) ∗
-           sliceSlots rb.x1 esBytes 1024 16 29 ∗
-           sliceSlots rb.x1 esBytes 1504 16 3 ∗ StackBelow rb.sp 0)) =
-        (CodeAtomLoaded rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom pl ∗
-          regsOwn rb3 ∗ ptsTo rb.x0 dq esBytes ∗ StackBelow rb.sp 0 ∗
-          (sliceSlots rb.x1 esBytes 0 32 31 ∗
-           ptsTo (rb.x1 + 992#64) .full (AtomSep.Pure.readSlice esBytes 992 32) ∗
-           sliceSlots rb.x1 esBytes 1024 16 29 ∗
-           ptsTo (rb.x1 + 1488#64) .full (AtomSep.Pure.readSlice esBytes 1488 16) ∗
-           sliceSlots rb.x1 esBytes 1504 16 3 ∗
-           sliceSlots rb.x1 esBytes 1552 16 33)) := by sep_perm
-    rw [hperm_out, ← hmerge_full]
-    clear hperm_out hmerge_full
-    have hcs_all : AtomSep.CalleeSavedPreserved rb rb3 :=
-      AtomSep.CalleeSavedPreserved.trans hcs0
-        (AtomSep.CalleeSavedPreserved.trans hcs1 (AtomSep.CalleeSavedPreserved.trans hcs2 hcs3))
-    have hrb3_eta :
-        ({ rb3 with x0 := 255#64, simd := { rb3.simd with v0 := rb3.simd.v0 } } : AtomSep.MachineRegs) = rb3 := by
-      cases rb3 with | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ s =>
-      cases s; dsimp only at hx0_3 ⊢; subst hx0_3; rfl
-    sym_step
-    refine AtomSep.Reaches.ret hx30_3 hcs_all ?_
-    simp only [← hcs_all.sp_eq, hx0_3, hrb3_eta, AtomSep.pure_true, AtomSep.emp_sepConj]
-    sep_frame
-  · exfalso; simp [BitVec.le_def] at hbr; omega
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 0) (ccId := 0)
+    (nArgs := 3) (nRets := 1)
+    (polyNeonLinked onExit pl) rfl (Nat.le_refl 0)
+    (preFn := fun xs => match xs with
+      | [x0, x1, x2] =>
+          ⌜esBytes.length = 2080 ∧ 2080 ≤ x2.toNat⌝ ∗
+          ptsTo x0 dq esBytes ∗
+          ptsToUninit x1 2080
+      | _ => ⌜False⌝)
+    (postFn := fun xs rs => match xs, rs with
+      | [x0, x1, _], [r0] =>
+          ⌜r0 = 0xff#64⌝ ∗ ptsTo x0 dq esBytes ∗ ptsTo x1 .full esBytes
+      | _, _ => ⌜False⌝)
+    (fun _ => AtomSep.Entails.rfl) (fun _ _ => AtomSep.Entails.rfl)
+    ?_ (by decide) (by decide)
+  intro xs hlen
+  match xs, hlen with
+  | [x0, x1, x2], _ =>
+      dsimp only [List.map]
+      refine AtomSep.Entails.trans (AtomSep.sepConj_elim_right _ _)
+        (AtomSep.pure_sepConj_elim_left fun ⟨hesLen, hx2⟩ => ?_)
+      refine AtomSep.Entails.trans (by rw [AtomSep.sepConj_comm]; exact AtomSep.Entails.rfl)
+        (wpProgCall_materialize_uninit arm64V4Arch .erased polyNeonProg (polyNeonExt pl)
+          { tlsBase := 0#64 } (fun o _ => onExit o) 0 0
+          [.int .w64 x0, .int .w64 x1, .int .w64 x2] _ x1 2080 _ fun bs0 hbs0 => ?_)
+      refine AtomSep.Entails.trans ?_
+        (wpProgCall_of_bufReaches_noKept (A := arm64V4Arch) (raw := ProofLib.Core.V5.BufRawSem.empty)
+          (rets := [.int .w64 0xff#64])
+          (m₀ := [.init x0 dq esBytes, .init x1 .full bs0])
+          (m₁ := [.init x0 dq esBytes, .init x1 .full esBytes])
+          (F := emp)
+          Mem2RegPlan.empty (by rfl) rfl (checkMem2Reg_empty _) rfl
+          (fun _ _ => ?_) ?_)
+      · simp only [ProofLib.Arm64.V4.arm64V4Arch_logic_sepConj,
+          ProofLib.Arm64.V4.arm64V4Arch_logic_ptsTo,
+          ProofLib.Arm64.V5.interpBufMem_arm64_init, ProofLib.Arm64.V5.interpBufMem_arm64_nil]
+        sep_frame
+      · buf_enter; buf_pure 2; buf_branch
+        · have hargs :
+              ([.int .w64 x0, .int .w64 x1] : List Val) =
+                ([.ptr false 0, .ptr true 0] : List SymVal).map (SymVal.eval x0 x1 esBytes) := by
+            simp [SymVal.eval]
+          rw [hargs]
+          exact checkCopyChain_sound hesLen 4 2 [.ptr false 0, .ptr true 0] [] bs0
+            (initRegs Mem2RegPlan.empty) ⟨hbs0, fun _ h => False.elim (List.not_mem_nil h)⟩
+            polyNeon_copyChain_ok
+        · exfalso; rename_i hlt
+          simp only [BitVec.ule, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
+            decide_eq_true_eq] at hlt
+          omega
+      · simp only [ProofLib.Arm64.V4.arm64V4Arch_logic_sepConj,
+          ProofLib.Arm64.V5.interpBufMem_arm64_init, ProofLib.Arm64.V5.interpBufMem_arm64_nil]
+        exact AtomSep.pure_sepConj_intro_left rfl (by sep_frame)
 
 theorem encapsState_to_bytes_sym_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [AtomSep.SepPersistent ctx]

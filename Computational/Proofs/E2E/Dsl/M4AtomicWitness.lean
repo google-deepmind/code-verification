@@ -474,7 +474,7 @@ private theorem isQueryBoundP_mono_pred {ι α : Type} {spec : OracleSpec ι}
     by_cases hp : p t
     · have hq := hpq t hp
       refine ⟨.inr (h.1.resolve_left (not_not.mpr hq)), fun u => ih u (by simpa [hp, hq] using h.2 u)⟩
-    · exact ⟨.inl hp, fun u => ih u ((h.2 u).mono (by split_ifs <;> first | contradiction | omega))⟩
+    · exact ⟨.inl hp, fun u => ih u ((h.2 u).mono (by split_ifs <;> omega))⟩
 
 variable {ℓ : ℕ} {S : SignalPqxdh.Setup} {Pt : Type}
   {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
@@ -927,7 +927,7 @@ private theorem simulateQ_realKiImpl_liftP_run {β : Type} (p : ProbComp β) (st
   induction p using OracleComp.inductionOn generalizing st with
   | pure x => simp [Iface.liftP, simulateQ_pure, StateT.run_pure]
   | query_bind n mx ih =>
-    change (simulateQ (realKiImpl S P) (simulateQ KiFwdU (query n >>= mx))).run st = _
+    change (simulateQ (realKiImpl S P) (simulateQ (QueryImpl.mk KiFwdU) (query n >>= mx))).run st = _
     rw [simulateQ_bind, simulateQ_query_raw]
     change (simulateQ (realKiImpl S P)
       (query (spec := unifSpec + SignalPqxdh.keyIndSpec S) (.inl n) >>= fun u => KiLiftP (mx u))).run st = _
@@ -1156,7 +1156,7 @@ private theorem bhE2EStepLocalSm_support_cases (C : Crypto) (K : MlKem) (qep : �
   · cases pIj <;> dsimp only at hout <;> split_ifs at hout <;>
       first | exact .inl (hpure hout) | exact .inr (.inr (hrun _ hout))
             | (cases hdec : bhDecodePreKeyMsgE cIj <;> rw [hdec] at hout <;> dsimp only at hout <;>
-                first | exact .inl (hpure hout) | exact .inr (.inr (hrun _ hout))
+                first | exact .inr (.inr (hrun _ hout))
                       | (split_ifs at hout <;> first | exact .inl (hpure hout) | exact .inr (.inr (hrun _ hout))))
   · exact .inr (.inr (hrun _ hout))
 
@@ -1274,8 +1274,8 @@ private theorem ClampedKindJointInv.ctlFinish
     have hInstLe := h.insts_le_start; dsimp only [p]; unfold bhE2EFinishStartSpk
     rcases bhE2EGuard σ sid with _ | ⟨hdr, bnd, ⟨u', j'⟩⟩
     · exact ⟨rfl, rfl, Nat.le_succ_of_le hInstLe, h.slot_reach⟩
-    · cases out1.1 <;> first | exact ⟨rfl, rfl, Nat.le_succ_of_le hInstLe, h.slot_reach⟩ | skip
-      cases out2.1 <;> first | exact ⟨rfl, rfl, Nat.le_succ_of_le hInstLe, h.slot_reach⟩ | skip
+    · cases out1.1 <;> try exact ⟨rfl, rfl, Nat.le_succ_of_le hInstLe, h.slot_reach⟩
+      cases out2.1 <;> try exact ⟨rfl, rfl, Nat.le_succ_of_le hInstLe, h.slot_reach⟩
       simp only; split_ifs with hlen
       · refine ⟨rfl, rfl, by dsimp only; simp; omega, fun idx d hd gs hgs => ?_⟩
         dsimp only at hd
@@ -2102,17 +2102,17 @@ private theorem bhFilterSmQuery_isBobRecv {d : BHModelInst S ℓ} {im : ModelDri
     bhIsBobRecvSMQuery sq' = bhIsBobRecvSMQuery sq := by
   unfold bhFilterSmQuery at hf
   rcases sq with (((_ | _) | ⟨pDl, cDl⟩) | ⟨pIj, cIj⟩) | _ <;>
-    first | (cases hf; rfl) | skip
+    try (cases hf; rfl)
   · cases pDl <;> dsimp only at hf <;> split_ifs at hf <;>
-      first | (cases hf; try simp [bhIsBobRecvSMQuery])
+      first | (cases hf; simp [bhIsBobRecvSMQuery])
             | (cases hdec : CryptoVerification.E2E.bhDecodePreKeyMsgE cDl <;> rw [hdec] at hf <;>
-                first | (cases hf; try simp [bhIsBobRecvSMQuery])
-                      | (dsimp only at hf; split_ifs at hf; all_goals (cases hf; try simp [bhIsBobRecvSMQuery])))
+                first | (cases hf; done) | (cases hf; rfl)
+                      | (dsimp only at hf; split_ifs at hf; cases hf; simp [bhIsBobRecvSMQuery]))
   · cases pIj <;> dsimp only at hf <;> split_ifs at hf <;>
-      first | (cases hf; try simp [bhIsBobRecvSMQuery])
+      first | (cases hf; simp [bhIsBobRecvSMQuery])
             | (cases hdec : CryptoVerification.E2E.bhDecodePreKeyMsgE cIj <;> rw [hdec] at hf <;>
-                first | (cases hf; try simp [bhIsBobRecvSMQuery])
-                      | (dsimp only at hf; split_ifs at hf; all_goals (cases hf; try simp [bhIsBobRecvSMQuery])))
+                first | (cases hf; simp [bhIsBobRecvSMQuery])
+                      | (dsimp only at hf; split_ifs at hf; cases hf; simp [bhIsBobRecvSMQuery]))
 
 private theorem checkExtSm_eq_of_filter {k : ℕ} {σ : BHE2EDrvState S ℓ} {d : BHModelInst S ℓ}
     {im : ModelDriverInstanceMeta S} (hcl : (!bhE2EDrvInstClean σ k) = false)
@@ -2589,7 +2589,7 @@ private theorem bhShallowStepPreNonCtl_roQuery_support {qep : ℕ} {σ : BHE2EDr
     (hout : out ∈ support (bhShallowStepPreNonCtl P KiReal C K qep decT encT σ (.inl (.inl (.roQuery sec))))) :
     out.2 = σ := by
   cases hok : bhDrvKiQueryOk P σ.toModelDriverBase (.roQuery sec)
-  · simp only [bhShallowStepPreNonCtl, hok, Bool.false_eq_true, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hout
+  · simp only [bhShallowStepPreNonCtl, hok, Bool.not_false, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hout
     subst hout; rfl
   · simp only [bhShallowStepPreNonCtl, bhKiRefusedByInstMeta, hok, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout

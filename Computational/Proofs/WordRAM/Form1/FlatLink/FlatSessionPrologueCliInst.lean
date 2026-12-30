@@ -174,7 +174,8 @@ private theorem flatCli_eqKernelR1 {r_A : ℕ}
       (evalOracleRAM (spec := BhCliGA S ℓ) w RAMMacros.none p_A dOut T_A ()) =
       simulateQ (restrictAnsPred (spec := BhCliGA S ℓ) P_cli) (cliGameAdversaryReassoc A) := by
     have hRA : restrictAnsAt (spec := BhCliGA S ℓ) (cliGameAnsBudget S ℓ qep) =
-        restrictAnsPred (spec := BhCliGA S ℓ) P_cli := by funext q; cases q <;> rfl
+        restrictAnsPred (spec := BhCliGA S ℓ) P_cli := by
+      apply QueryImpl.ext; intro q; cases q <;> rfl
     rw [← hRA]; exact hEqA'
   have hAdvCliA := advPredBoundedRes_of_counts (G := BhCliGA S ℓ) P_cli bhQueryKind n
     (cliGameAdversaryReassoc A) qTot counts

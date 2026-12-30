@@ -258,7 +258,7 @@ theorem pqEvents_append {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (x : 
       (List.range (tr.append x).length).filterMap (fun i => f ((tr.append x).getEventAt PQXDHEvent i)) =
       (List.range tr.length).filterMap (fun i => f (tr.getEventAt PQXDHEvent i)) ++ (f optEv).toList := fun f => by
     rw [hlen, List.range_succ, List.filterMap_append, List.filterMap_cons, List.filterMap_nil, hself,
-      List.filterMap_congr fun i hi => by rw [hlt i (List.mem_range.mp hi)]]
+      List.filterMap_congr rfl fun i hi => by rw [hlt i (List.mem_range.mp hi)]]
     cases f optEv <;> rfl
   refine ⟨?_, ?_, fun p opk => ?_⟩
   · exact (hfm fun o => match o with
@@ -666,9 +666,9 @@ theorem exposures_kind_leak_kg {tr tr' : ExecTrace} {v : VisEntry}
     (hv : v ∈ exposures tr tr') : v.kind = .leak := by
   rcases List.mem_append.mp hv with h | h <;> obtain ⟨_, _, hj⟩ := List.mem_filterMap.mp h
   · unfold DY.Libsignal.Composed.Refinement.pqExposureAt at hj
-    split at hj <;> (try cases hj) <;> rfl
+    split at hj <;> cases hj <;> rfl
   · unfold DY.Libsignal.Composed.Refinement.trExposureAt at hj
-    split at hj <;> (try cases hj) <;> rfl
+    split at hj <;> cases hj <;> rfl
 
 theorem exposures_not_send_kg {tr tr' : ExecTrace} {v : VisEntry}
     (hv : v ∈ exposures tr tr') (hk : v.kind = .send) : False := by

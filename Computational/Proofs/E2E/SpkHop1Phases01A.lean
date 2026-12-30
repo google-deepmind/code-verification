@@ -185,7 +185,8 @@ omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {qep : ℕ}
     (cfg : Hop2RunCfg Pt PQC Tr ℓ P decT encT qep)
     (Dh : DHFun (BitVec 256) Pt) (s : BitVec 256) (h : Hop2Hyb Pt) :
-    QueryImpl (AdSpec ℓ) (StateT (Hop2State Pt ℓ) (StateT Tr (Hop2Comp Pt)))
+    QueryImpl (AdSpec ℓ) (StateT (Hop2State Pt ℓ) (StateT Tr (Hop2Comp Pt))) where
+  toFun
   | .inl u => StateT.lift (StateT.lift (OracleSpec.query (spec := unifSpec + prfSpec Pt (BitVec 256)) (.inl u)))
   | .inr (.inl (.inl (.inl (.inl y)))) =>
     StateT.mk fun st => StateT.mk fun tr =>
@@ -372,6 +373,41 @@ theorem evalDist_runHop2Cfg_tbl_discard {β : Type} (oa : OracleComp (AdSpec ℓ
       return fin.2.bad) tbl
 
 omit [SampleableType Pt] in
+private theorem hop2CfgImpl_inl (u : unifSpec.Domain) :
+    hop2CfgImpl cfg Dh s h (.inl u) =
+      StateT.lift (StateT.lift (OracleSpec.query (spec := unifSpec + prfSpec Pt (BitVec 256)) (.inl u) : Hop2Comp Pt _)) := rfl
+
+omit [SampleableType Pt] in
+private theorem hop2CfgImpl_transmit (y : Party × CBC.Plain ℓ × Option PQC) :
+    hop2CfgImpl cfg Dh s h (.inr (.inl (.inl (.inl (.inl y))))) =
+      StateT.mk fun st => StateT.mk fun tr =>
+        (fun z => ((z.1.1, (z.1.2, st.2)), z.2)) <$>
+          (liftM (cfg.transmitStep y st.1 tr) : Hop2Comp Pt _) := rfl
+
+omit [SampleableType Pt] in
+private theorem hop2CfgImpl_chall (y : Party × CBC.Plain ℓ × CBC.Plain ℓ × Option PQC) :
+    hop2CfgImpl cfg Dh s h (.inr (.inl (.inl (.inl (.inr y))))) =
+      StateT.mk fun st => StateT.mk fun tr =>
+        (fun z => ((z.1.1, (z.1.2, st.2)), z.2)) <$>
+          (liftM (cfg.challStep y st.1 tr) : Hop2Comp Pt _) := rfl
+
+omit [SampleableType Pt] in
+private theorem hop2CfgImpl_deliver (y : Party × Bytes) :
+    hop2CfgImpl cfg Dh s h (.inr (.inl (.inl (.inr y)))) =
+      StateT.mk fun st => StateT.mk fun tr =>
+        (fun rs => (rs, cfg.onDeliver tr y rs.1)) <$> (hop2Deliver P Dh encT decT s h y).run st := rfl
+
+omit [SampleableType Pt] in
+private theorem hop2CfgImpl_inject (y : Party × Bytes) :
+    hop2CfgImpl cfg Dh s h (.inr (.inl (.inr y))) =
+      StateT.mk fun st => StateT.lift ((hop2Inject P Dh encT decT qep s h y).run st) := rfl
+
+omit [SampleableType Pt] in
+private theorem hop2CfgImpl_corr (y : Party) :
+    hop2CfgImpl cfg Dh s h (.inr (.inr y)) =
+      StateT.mk fun st => StateT.lift ((hop2Lift (SM.corrR (CfgR ℓ decT encT) y)).run st) := rfl
+
+omit [SampleableType Pt] in
 theorem simulateQ_hop2CfgImpl_withLazy_congr {β : Type} (oa : OracleComp (AdSpec ℓ) β)
     (st : Hop2State Pt ℓ) (tr : Tr)
     {l₁ l₂ : List ((ℕ × Pt) × BitVec 256)} (hlook : LookupEq l₁ l₂) :
@@ -385,16 +421,16 @@ theorem simulateQ_hop2CfgImpl_withLazy_congr {β : Type} (oa : OracleComp (AdSpe
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, bind_assoc]
     rcases t with u | ((((y_tr | y_ch) | ⟨Q, c⟩) | ⟨Q, c⟩) | y_corr)
-    · simp only [hop2CfgImpl, StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc,
+    · simp only [hop2CfgImpl_inl, StateT.run_bind, StateT.run_lift, StateT.run_pure, bind_assoc,
         pure_bind]
       exact bind_congr fun a => ih a st tr hlook
-    · simp only [hop2CfgImpl, StateT.run_mk, withLazy, map_eq_bind_pure_comp, bind_assoc,
+    · simp only [hop2CfgImpl_transmit, StateT.run_mk, withLazy, map_eq_bind_pure_comp, bind_assoc,
         pure_bind, Function.comp_apply]
       exact bind_congr fun r => ih r.1.1 (r.1.2, st.2) r.2 hlook
-    · simp only [hop2CfgImpl, StateT.run_mk, withLazy, map_eq_bind_pure_comp, bind_assoc,
+    · simp only [hop2CfgImpl_chall, StateT.run_mk, withLazy, map_eq_bind_pure_comp, bind_assoc,
         pure_bind, Function.comp_apply]
       exact bind_congr fun r => ih r.1.1 (r.1.2, st.2) r.2 hlook
-    · simp only [hop2CfgImpl, StateT.run_mk, map_eq_bind_pure_comp, bind_assoc, pure_bind,
+    · simp only [hop2CfgImpl_deliver, StateT.run_mk, map_eq_bind_pure_comp, bind_assoc, pure_bind,
         Function.comp_apply]
       by_cases hw : st.1.win = true
       · unfold hop2Deliver
@@ -422,7 +458,7 @@ theorem simulateQ_hop2CfgImpl_withLazy_congr {β : Type} (oa : OracleComp (AdSpe
             | none =>
               simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
               exact bind_congr fun u => ih _ _ _ (hlook.cons tq u)
-    · simp only [hop2CfgImpl, StateT.run_mk, StateT.run_lift, bind_assoc, pure_bind]
+    · simp only [hop2CfgImpl_inject, StateT.run_mk, StateT.run_lift, bind_assoc, pure_bind]
       by_cases hg : (st.1.win || (st.1.inTransit Q.other c).isSome || !(st.1.safeInj 3) ||
           !(ratchetKeyAdmissible protoSignalCodec decT encT c)) = true
       · unfold hop2Inject
@@ -443,7 +479,7 @@ theorem simulateQ_hop2CfgImpl_withLazy_congr {β : Type} (oa : OracleComp (AdSpe
           | none =>
             simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
             exact bind_congr fun u => ih _ _ tr (hlook.cons tq u)
-    · simp only [hop2CfgImpl, hop2Lift, StateT.run_mk, StateT.run_lift, withLazy,
+    · simp only [hop2CfgImpl_corr, hop2Lift, StateT.run_mk, StateT.run_lift, withLazy,
         bind_assoc, pure_bind]
       exact bind_congr fun r => ih r.1 (r.2, st.2) tr hlook
 

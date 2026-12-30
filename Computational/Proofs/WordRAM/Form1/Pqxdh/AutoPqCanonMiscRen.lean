@@ -20,7 +20,7 @@ public import Computational.Proofs.WordRAM.Compile.DynSites -- proof-setup: allo
 public import Computational.Proofs.WordRAM.Compile.ReSamp -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.GsuppFits
 import Computational.Proofs.WordRAM.Compile.QueryG
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Shared Rename, `costAtS`, AVL Cost, `canonAuthPTagQuery`, & Query-Bound Lemmas (`AutoPqCanonMiscRen`)

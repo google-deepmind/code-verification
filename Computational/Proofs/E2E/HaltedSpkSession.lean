@@ -109,9 +109,19 @@ private def spkTrackPureStep (P : Params Bytes (BitVec 512)) (K : MlKem) (ℓ : 
     QueryImpl (unifSpec + spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
       (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes)
         (StateT (KemFailSessionTrack P.C.F Bytes) ProbComp)) :=
-  fun q => StateT.mk fun st => StateT.mk fun tr =>
+  QueryImpl.mk fun q => StateT.mk fun st => StateT.mk fun tr =>
     simulateQ (purePrfImpl P.C.F encPt rk0)
       (((spkOracleImplTrackHalted P K ℓ Dh encT decT qep s q).run st).run tr)
+
+omit [SampleableType Pt] in
+private theorem spkTrackPureStep_apply (P : Params Bytes (BitVec 512)) (K : MlKem) (ℓ : ℕ)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (qep : ℕ) (rk0 s : BitVec 256)
+    (q : (unifSpec + spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain) :
+    spkTrackPureStep P K ℓ Dh encPt encT decT qep rk0 s q =
+      StateT.mk fun st => StateT.mk fun tr =>
+        simulateQ (purePrfImpl P.C.F encPt rk0)
+          (((spkOracleImplTrackHalted P K ℓ Dh encT decT qep s q).run st).run tr) := rfl
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem liftStateT_run2 {S₁ S₂ α : Type} (m : StateT S₁ ProbComp α) (s₁ : S₁) (s₂ : S₂) :
@@ -182,10 +192,10 @@ private theorem spkTrackPureStep_eq
       Prod.map (Prod.map id (mapSt (patchPartySpk rk0))) id <$>
         (((spkTrackPureStep P K ℓ Dh encPt encT decT qep rk0 s q).run st).run tr) := by
   rcases q with u | ((((x | x) | x) | x) | Q)
-  · simp only [spkTrackPureStep, StateT.run_mk, spkOracleImplTrackHalted, fullImplTrackHalted,
-      QueryImpl.add_apply, QueryImpl.liftTarget_apply, liftM, monadLift, MonadLift.monadLift,
-      StateT.run_lift, map_eq_bind_pure_comp]; rfl
-  · simp only [spkTrackPureStep, StateT.run_mk, spkOracleImplTrackHalted,
+  · simp only [spkTrackPureStep_apply, StateT.run_mk, spkOracleImplTrackHalted, QueryImpl.mk_apply,
+      fullImplTrackHalted, QueryImpl.add_apply, QueryImpl.liftTarget_apply, liftM, monadLift,
+      MonadLift.monadLift, StateT.run_lift, map_eq_bind_pure_comp]; rfl
+  · simp only [spkTrackPureStep_apply, StateT.run_mk, spkOracleImplTrackHalted, QueryImpl.mk_apply,
       simulateQ_purePrfImpl_liftSpkGameTrackHaltedM, fullImplTrackHalted, QueryImpl.add_apply,
       oracleImplRTrackHalted]
     exact transmitRTrackHalted_mapSt_eq P.C.F K (sessionSchemeU P ℓ) (sessionSchemeU P ℓ) 3 qep
@@ -193,7 +203,7 @@ private theorem spkTrackPureStep_eq
       (fun _ => mapSt_epMgmt _ _ _ _ _ _) fun hok bad st1 coins hep =>
         spk_send_mapSt_step P hcodec hL Dh encPt encT decT hX hdec qep rk0 ck0 s alice pqr
           x.1 st hs hok bad st1 x.2.1 coins false hep
-  · simp only [spkTrackPureStep, StateT.run_mk, spkOracleImplTrackHalted,
+  · simp only [spkTrackPureStep_apply, StateT.run_mk, spkOracleImplTrackHalted, QueryImpl.mk_apply,
       simulateQ_purePrfImpl_liftSpkGameTrackHaltedM, fullImplTrackHalted, QueryImpl.add_apply,
       oracleImplRTrackHalted]
     exact challRTrackHalted_mapSt_eq P.C.F K (sessionSchemeU P ℓ) (sessionSchemeU P ℓ) 3 qep
@@ -207,12 +217,12 @@ private theorem spkTrackPureStep_eq
     rw [deliverSpkTrackHalted_run, deliverRTrackHalted_run, simulateQ_map,
       deliverSpk_pure_eq P hcodec Dh encPt encT decT hX hz rk0 ck0 s alice pqr x st hs,
       Functor.map_map, Functor.map_map]; rfl
-  · simp only [spkTrackPureStep, StateT.run_mk, spkOracleImplTrackHalted,
+  · simp only [spkTrackPureStep_apply, StateT.run_mk, spkOracleImplTrackHalted, QueryImpl.mk_apply,
       simulateQ_purePrfImpl_liftSpkNoTrackM, fullImplTrackHalted, QueryImpl.add_apply,
       oracleImplRTrackHalted, liftStateT_run2,
       injectSpk_pure_eq P hcodec Dh encPt encT decT hX hz qep rk0 ck0 s alice pqr x st hs,
       Functor.map_map]; rfl
-  · simp only [spkTrackPureStep, StateT.run_mk, spkOracleImplTrackHalted,
+  · simp only [spkTrackPureStep_apply, StateT.run_mk, spkOracleImplTrackHalted, QueryImpl.mk_apply,
       simulateQ_purePrfImpl_liftSpkNoTrackM, simulateQ_purePrfImpl_liftSpkGameM,
       fullImplTrackHalted, QueryImpl.add_apply, oracleImplRTrackHalted, liftStateT_run2,
       corrR_spk_eq P decT encT rk0 ck0 s alice pqr Q st hs, Functor.map_map]; rfl
@@ -230,17 +240,18 @@ private theorem spkTrackPureStep_preserve
       SpkStateInv P decT encT ck0 s alice pqr z.1.2 := by
   intro z hz_mem
   rcases q with u | ((((x | x) | x) | x) | Q)
-  · simp only [spkTrackPureStep, StateT.run_mk, spkOracleImplTrackHalted, StateT.run_lift] at hz_mem
+  · simp only [spkTrackPureStep_apply, StateT.run_mk, spkOracleImplTrackHalted, QueryImpl.mk_apply,
+      StateT.run_lift] at hz_mem
     change z ∈ support ((liftM (OracleSpec.query (spec := unifSpec) u) : ProbComp _) >>=
       fun a => pure ((a, st), tr)) at hz_mem
     rcases (MonadAttach.mem_support_bind ..).mp hz_mem with ⟨_, _, hza⟩
     simp only [support_pure, Set.mem_singleton_iff] at hza; subst hza; exact hs
-  · simp only [spkTrackPureStep, StateT.run_mk, spkOracleImplTrackHalted,
+  · simp only [spkTrackPureStep_apply, StateT.run_mk, spkOracleImplTrackHalted, QueryImpl.mk_apply,
       simulateQ_purePrfImpl_liftSpkGameTrackHaltedM] at hz_mem
     rcases transmitRTrackHalted_support P.C.F K (sessionSchemeU P ℓ) 3 qep _ x st tr hz_mem with h | h
     · rw [h]; exact hs
     · exact transmitR_spk_preserve P hcodec hL Dh encPt encT decT hX hdec qep rk0 ck0 s alice pqr x st hs z.1 h
-  · simp only [spkTrackPureStep, StateT.run_mk, spkOracleImplTrackHalted,
+  · simp only [spkTrackPureStep_apply, StateT.run_mk, spkOracleImplTrackHalted, QueryImpl.mk_apply,
       simulateQ_purePrfImpl_liftSpkGameTrackHaltedM] at hz_mem
     rcases challRTrackHalted_support P.C.F K (sessionSchemeU P ℓ) 3 qep _ x st tr hz_mem with h | h
     · rw [h]; exact hs
@@ -249,11 +260,11 @@ private theorem spkTrackPureStep_preserve
     rw [deliverSpkTrackHalted_run, simulateQ_map, support_map, Set.mem_image] at hz_mem
     rcases hz_mem with ⟨rs, hrs, rfl⟩
     exact deliverSpk_pure_preserve P hcodec Dh encPt encT decT hX hz rk0 ck0 s alice pqr x st hs rs hrs
-  · simp only [spkTrackPureStep, StateT.run_mk, spkOracleImplTrackHalted,
+  · simp only [spkTrackPureStep_apply, StateT.run_mk, spkOracleImplTrackHalted, QueryImpl.mk_apply,
       simulateQ_purePrfImpl_liftSpkNoTrackM, support_map, Set.mem_image] at hz_mem
     rcases hz_mem with ⟨rs, hrs, rfl⟩
     exact injectSpk_pure_preserve P hcodec Dh encPt encT decT hX hz qep rk0 ck0 s alice pqr x st hs rs hrs
-  · simp only [spkTrackPureStep, StateT.run_mk, spkOracleImplTrackHalted,
+  · simp only [spkTrackPureStep_apply, StateT.run_mk, spkOracleImplTrackHalted, QueryImpl.mk_apply,
       simulateQ_purePrfImpl_liftSpkNoTrackM, simulateQ_purePrfImpl_liftSpkGameM,
       support_map, Set.mem_image] at hz_mem
     rcases hz_mem with ⟨rs, hrs, rfl⟩
@@ -378,13 +389,14 @@ private theorem hop2PrfRedKTrackHalted_purePrfImpl_eq
         ⟨k, (r, ck), fun I => evalQuery (Input := Pt) (Tag := BitVec 256) I⟩ =
       hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s
         ⟨k, (rk, ck), fun I => evalQuery (Input := Pt) (Tag := BitVec 256) I⟩ := by
-    funext q; rcases q with u | ((((y | y) | y) | y) | y)
+    apply QueryImpl.ext; intro q; rcases q with u | ((((y | y) | y) | y) | y)
     · rfl
     · rfl
     · rfl
-    · simp only [hop2ImplTrackHalted, hop2DeliverTrackHalted,
+    · simp only [hop2ImplTrackHalted, QueryImpl.mk_apply, hop2DeliverTrackHalted,
         hop2Deliver_chall_fst_irrel P Dh encT decT s k r rk ck _]
-    · simp only [hop2ImplTrackHalted, hop2Inject_chall_fst_irrel P Dh encT decT qep s k r rk ck _]
+    · simp only [hop2ImplTrackHalted, QueryImpl.mk_apply,
+        hop2Inject_chall_fst_irrel P Dh encT decT qep s k r rk ck _]
     · rfl
   have hstep_eq : ∀ q st tr,
       simulateQ (purePrfImpl P.C.F encPt rk)
@@ -416,15 +428,15 @@ private theorem hop2PrfRedKTrackHalted_purePrfImpl_eq
     bind_congr fun _ => bind_congr fun _ => ?_
   rw [simulateQ_run2_stateT, simulateQ_run2_stateT]
   have himpl :
-      (fun q => StateT.mk fun st' => StateT.mk fun tr' =>
+      QueryImpl.mk (fun q => StateT.mk fun st' => StateT.mk fun tr' =>
         simulateQ (purePrfImpl P.C.F encPt rk)
           (((hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s
             ⟨k, (rk, ck), fun I => evalQuery (Input := Pt) (Tag := BitVec 256) I⟩ q).run st').run tr')) =
-      (fun q => StateT.mk fun st' => StateT.mk fun tr' =>
+      QueryImpl.mk (fun q => StateT.mk fun st' => StateT.mk fun tr' =>
         simulateQ (purePrfImpl P.C.F encPt rk)
           (((hop2ImplTrackHalted (ℓ := ℓ) P K Dh encT decT qep s
             ⟨k, (rk, ck), fun I => pure ((extractPRF P.C.F encPt).tag rk I)⟩ q).run st').run tr')) := by
-    funext q; apply congrArg StateT.mk; funext st'; apply congrArg StateT.mk; funext tr'
+    apply QueryImpl.ext; intro q; apply congrArg StateT.mk; funext st'; apply congrArg StateT.mk; funext tr'
     exact hstep_eq q st' tr'
   rw [himpl]
 

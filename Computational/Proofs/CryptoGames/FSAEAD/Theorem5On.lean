@@ -453,7 +453,8 @@ private def mkReceive {m : Type → Type} [Monad m] (maxSkip : ℕ) (O : HImplOp
 
 private def mkImpl {m : Type → Type} [Monad m] (G : ℕ → PRGScheme CK (CK × MK)) (maxSkip : ℕ)
     (O : HImplOps CK MK AD M C m) :
-    QueryImpl (unifSpec + spec (RatchetSenderState CK) (RatchetReceiverState CK MK) AD M (ℕ × C)) m
+    QueryImpl (unifSpec + spec (RatchetSenderState CK) (RatchetReceiverState CK MK) AD M (ℕ × C)) m where
+  toFun
   | .inl n => O.coin n
   | .inr (.inl (.inl (.inl (.inl (.inl q))))) => do
     let st ← O.get; if st.ended then pure none else do
@@ -832,7 +833,8 @@ local notation "otOps" => some (otOpsWith ideal)
 
 @[expose] def slotLiftOtcca {S : Type}
     (impl : QueryImpl (IndexedOtccaSpec AD M C) (StateT S ProbComp)) :
-    QueryImpl (AEADScheme.otccaSpec (ℕ × AD) M C) (StateT (ℕ → S) ProbComp)
+    QueryImpl (AEADScheme.otccaSpec (ℕ × AD) M C) (StateT (ℕ → S) ProbComp) where
+  toFun
   | .inl (h, msg) => StateT.mk fun σ => do
       let (r, s') ← (impl (.inr (.inl (h, msg)))).run (σ h.1)
       pure (r, Function.update σ h.1 s')
@@ -1523,8 +1525,7 @@ private theorem jmr_genUpTo (i : ℕ) (σ : JSt) (hc : CoreM N σ) (he : σ.1.1.
             { fixHM N ot h with keys := (fixHM N ot h).keys ++ [y] } := fun y => by rw [fixHM_app]; simp [hlt]
         simp [YM, genStepK, genStep, hp, hlt, fRM, remKeys_ge ot hlt, happ,
           QueryImpl.simulateQ_add_liftM_left, simulateQ_liftTarget, slotLift, map_eq_bind_pure_comp, bind_assoc, pure_bind]
-        refine ⟨DEq.refl _, fun _ _ _ _ _ _ h1 h2 h3 => ?_⟩; subst h1 h2 h3
-        exact ⟨hc.app (by simp) (by simp) fun _ _ k hk hl => by omega, ⟨rfl, rfl⟩, by simp⟩
+        exact ⟨DEq.refl _, fun _ _ _ => ⟨hc.app (by simp) (by simp) fun _ _ k hk hl => by omega, rfl, rfl⟩⟩
   have hgenN : ∀ n σ, CoreM N σ → σ.1.1.ended = false →
       JMR (· = σ) (genNK G (hp N 0 la) (DG G) n) (genN G (hp N 0 la) (DG G) n)
         fun _ σ' => CoreM N σ' ∧ KeyExtM σ σ' ∧ σ'.1.1.keys.length = σ.1.1.keys.length + n := by
@@ -1812,7 +1813,7 @@ private theorem jmr_impl (t : GameDom) :
         (h.skipped.filter h.isCompromised).filterMap fun i => (h.keys[i - 1]?).map (i, ·) := by
       have hcmpD : ({ h with keys := fixKeysAux N ot h.isCompromised h.keys } : HS).isCompromised = h.isCompromised := rfl
       rw [hcmpD]
-      exact List.filterMap_congr fun i hi => by
+      exact List.filterMap_congr rfl fun i hi => by
         have hsk := hc.skip i (List.mem_filter.1 hi).1; dsimp at hsk
         have hge := fixHM_getElem?_of (N := N) ot h (i - 1)
           (Or.inr (by rw [show i - 1 + 1 = i by omega]; exact (List.mem_filter.1 hi).2))
@@ -1911,7 +1912,8 @@ theorem multiOtBranch_false_eq_hRunWith (N : ℕ) (la : Bool) (A : RatchetAdvers
 @[expose] def hybSlotOtcca {SL SR : Type}
     (implL : QueryImpl (IndexedOtccaSpec AD M C) (StateT SL ProbComp))
     (implR : QueryImpl (IndexedOtccaSpec AD M C) (StateT SR ProbComp))
-    (k : ℕ) : QueryImpl (AEADScheme.otccaSpec (ℕ × AD) M C) (StateT ((ℕ → SL) × (ℕ → SR)) ProbComp)
+    (k : ℕ) : QueryImpl (AEADScheme.otccaSpec (ℕ × AD) M C) (StateT ((ℕ → SL) × (ℕ → SR)) ProbComp) where
+  toFun
   | .inl ⟨h, m⟩ =>
     if 1 ≤ h.1 ∧ h.1 ≤ k then
       StateT.mk fun s => (fun r => (r.1, (s.1, Function.update s.2 h.1 r.2))) <$> (implR (.inr (.inl ⟨h, m⟩))).run (s.2 h.1)
@@ -1957,7 +1959,7 @@ theorem simulateQ_liftM_run_of_inl {S : Type}
       (liftM (OracleSpec.query (spec := unifSpec) n) : ProbComp (Fin (n + 1))) >>= fun u => pure (u, s))
     {β : Type} (p : ProbComp β) (s : S) :
     (simulateQ impl (liftM p : OracleComp (IndexedOtccaSpec AD M C) β)).run s = (fun a => (a, s)) <$> p := by
-  have heq : impl = (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT S ProbComp) + fun q => impl (.inr q) := by
+  have heq : impl = (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT S ProbComp) + QueryImpl.mk (fun q => impl (.inr q)) := by
     ext ⟨n | q⟩ s' <;> simp [h_inl]
   rw [heq]; simp [QueryImpl.simulateQ_add_liftM_left, simulateQ_liftTarget]
 

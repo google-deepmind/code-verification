@@ -93,7 +93,7 @@ import Computational.Proofs.WordRAM.Native.PqPhaseLaySer
 import Computational.Proofs.WordRAM.Native.SerI
 import Computational.Proofs.WordRAM.Native.SessQuerySer
 import Computational.Proofs.WordRAM.Session.WireTransport
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Additive Transparent-Invariant Base Residual for the Hop-1 CLI Adapter (`HndlHop1Base`)

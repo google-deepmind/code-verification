@@ -11,8 +11,8 @@ module
 
 public meta import Lean -- shake: keep
 public import Computational.Proofs.WordRAM.Compile.RamSymExec.DetBT4  -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-!
 # Verified Reflective Word-RAM Symbolic Evaluator & `ram_symexec` Tactic (`SymExec`)

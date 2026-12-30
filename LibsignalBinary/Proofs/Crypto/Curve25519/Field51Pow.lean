@@ -10,18 +10,18 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51MulPow -- proof-setup: allow-public-import
-import GeneratedLean.VDec.Field51Pow2kDecomp
-import GeneratedLean.VDec.Field51Pow22501Decomp
-import ProofLib.VDec.V2
-import LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs
+import GeneratedLean.VDec.C25519V5Field51Pow2kDecomp
+import GeneratedLean.VDec.C25519V5Field51Pow22501Decomp
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.Sep.Tactics
+import ProofLib.Core.BV.Solve
 
 /-!
 # Verification of `FieldElement51::{pow2k, pow22501}` (`Field51Pow`)
 
-Proves `0-sorry` `AbiCallOk` contracts for iterated field squaring and exponentiation by
-$2^{250} - 1$ in `curve25519-dalek` (`LibsignalBinary`):
-1. `FieldElement51::pow2k` (`fe51_pow2k_atom_ok`, `fe51_pow2k_sym_ok`), and
-2. `FieldElement51::pow22501` (`fe51_pow22501_atom_ok`, `fe51_pow22501_sym_ok`).
+ProofLib V5 clean-room verification of:
+1. `FieldElement51::pow2k` (`fe51_pow2k_atom_ok`, `fe51_pow2k_sym_ok`) via Tier-1 `BufReaches`, and
+2. `FieldElement51::pow22501` (`fe51_pow22501_atom_ok`, `fe51_pow22501_sym_ok`) via Tier-0 `MidProg`.
 -/
 
 set_option autoImplicit false
@@ -31,18 +31,9 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.Field51Pow
 
 open Arm64.Process (ProcessOutcome)
-open AtomSep (
-  SepProp Dfrac AbiCallOk ptsTo ptsToUninit ptsToU64 ptsToU128 emp sepExists
-)
+open AtomSep (SepProp Dfrac AbiCallOk ptsTo ptsToUninit ptsToU64 ptsToU128 emp sepExists)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
-open AtomSep.ABI.V2 (
-  CallSig CallSpec FnSpecAt AtomVeneersLoaded abiCallOk_of_fnSpecAt_conseq
-)
-open LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs (
-  fe51PtsToPair64 fe51Bytes_eq_ptsToPair64 fe51Bytes_split_pair64 fe51Uninit40_pair64
-  fe51PtsToQ fe51Bytes_eq_ptsToQ fe51Bytes_split_q fe51_reclaim ab_slot_bnd
-  atomVeneersLoaded_of_offsets sret2_readArgs c2_readArgs wpOps_call_fe51Mul
-)
+open AtomSep.ABI.V2 (CallSig CallSpec FnSpecAt AtomVeneersLoaded atomVeneersLoaded_of_noRelocs atomVeneersLoaded_of_relocs)
 open VerifiedLibraries.Common (p25519 fpMul fpSq fpPow)
 open LibsignalBinary.Generated.Crypto (
   rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom
@@ -50,473 +41,527 @@ open LibsignalBinary.Generated.Crypto (
   rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501Atom
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (
-  Fe51 fe51Bytes fe51ToFp fe51ToFp_mod_p Fe51Tight Fe51Wide
+  Fe51 mask51 fe51Bytes fe51PtsTo ptsTo_fe51Bytes_eq fe51ToFp fe51ToFp_mod_p Fe51Tight Fe51Wide
   fe51MulSym fe51Pow2kSym pow22501CallOffsets
   iterFpSq fpPow_eq_pow_mod iterFpSq_fpPow fpMul_fpPow_add
   fe51MulSpec fe51Pow2kSpec fe51Pow22501Spec
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.Field51MulPow (
-  pair128 umh colStep colStep_props mul19_toNat extr51_toNat and51_pair128
-  mulCol0 mulCol1 mulCol2 mulCol3 mulCol4 mulCols_mod_p25519 radix51_carry_chain
-  sqCol_sum fe51_mul_atom_ok
+  pair128 umulh64 addUC adc64 mul128 acc128 colStep mul19_toNat pair128_mul128 pair128_acc128 dbl128_pair128
+  mulCol0 mulCol1 mulCol2 mulCol3 mulCol4 mulCols_mod_p25519 carryChain5 carryChain5_sound mulCol_bounds
+  fe51_mul_atom_ok
 )
-open GeneratedLean.VDec.Field51Pow2kDecomp (
-  field51Pow2kMachCFG field51Pow2kHints field51Pow2kIR field51Pow2k_decompiled
-  field51Pow2k_ir_0 field51Pow2k_ir_1 field51Pow2k_ir_2 field51Pow2k_ir_3
+open ProofLib.V4 ProofLib.V4.L1 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
+open GeneratedLean.VDec.C25519V5Field51Pow2kDecomp (
+  c25519Field51Pow2k_l2 c25519Field51Pow2k_cc c25519Field51Pow2k_ccTable c25519Field51Pow2k_lowerSound
 )
-open GeneratedLean.VDec.Field51Pow22501Decomp (
-  field51Pow22501MachCFG field51Pow22501Hints field51Pow22501IR field51Pow22501_decompiled
-  field51Pow22501_ir_0 field51Pow22501_ir_1 field51Pow22501_ir_2
+open GeneratedLean.VDec.C25519V5Field51Pow22501Decomp (
+  c25519Field51Pow22501_l2 c25519Field51Pow22501_hints c25519Field51Pow22501_cc
+  c25519Field51Pow22501_ccTable c25519Field51Pow22501_ccEntries c25519Field51Pow22501_lowerSoundWith
 )
 
-/-! ## 1. `FieldElement51::pow2k` (`fe51_pow2k_atom_ok`) -/
-
-private abbrev mulAtom :=
-  rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom
+/-! ## 1. `FieldElement51::pow2k` (`fe51_pow2k_atom_ok`, `fe51_pow2k_sym_ok`) -/
 
 private abbrev pow2kAtom :=
   rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom
-
+private abbrev mulAtom :=
+  rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom
 private abbrev pow22501Atom :=
   rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501Atom
-
-private abbrev pow2kCfg (pl : LinkPlacement) : VDec.V2.CallCfg :=
-  VDec.V2.CallCfg.ofFn pl field51Pow2kMachCFG field51Pow2kHints 0 .sysv
-
-private abbrev pow22501Cfg (pl : LinkPlacement) : VDec.V2.CallCfg :=
-  VDec.V2.CallCfg.ofFn pl field51Pow22501MachCFG field51Pow22501Hints 224 .sysv
+private abbrev pow2kFn := promoteFn c25519Field51Pow2k_l2 Mem2RegPlan.empty
 
 private def sqCol (xd yd xp yp xq yq : BitVec 64) : BitVec 64 × BitVec 64 :=
-  let pqlo := xp * yp + xq * yq
-  let pqhi := AtomSep.adcVal (umh xp yp) (umh xq yq) (AtomSep.addPState (xp * yp) (xq * yq)).c
-  let pqhi2 := ((pqhi ++ pqlo) >>> 63).truncate 64
-  let pqlo2 := pqlo <<< 1
-  (AtomSep.adcVal pqhi2 (umh xd yd) (AtomSep.addPState (xd * yd) pqlo2).c, xd * yd + pqlo2)
+  let pq := acc128 (mul128 xp yp) (mul128 xq yq)
+  let pq2lo := pq.2 <<< 1; let pq2hi := (pq.2 >>> 63) ||| (pq.1 <<< 1)
+  (adc64 pq2hi (umulh64 xd yd) (addUC (xd * yd) pq2lo), xd * yd + pq2lo)
+
+private def carryChainTail (s4hi s4lo c2hi s3lo c1lo c2lo s3hi s0lo : BitVec 64) : Fe51 :=
+  let c3 := colStep s3hi s3lo c2hi; let c4 := colStep s4hi s4lo c3.1
+  let r0' := (s0lo &&& mask51) + c4.1 * 19#64
+  ⟨r0' &&& mask51, (c1lo &&& mask51) + (r0' >>> 51), c2lo &&& mask51, c3.2 &&& mask51, c4.2 &&& mask51⟩
 
 private def fe51SqStep (cur : Fe51) : Fe51 :=
-  let l3_19 := cur.l3 * 19#64
-  let l4_19 := cur.l4 * 19#64
-  let s0 := sqCol cur.l0 cur.l0 cur.l1 l4_19 cur.l2 l3_19
-  let s1 := sqCol l3_19 cur.l3 cur.l0 cur.l1 cur.l2 l4_19
-  let s2 := sqCol cur.l1 cur.l1 cur.l0 cur.l2 l3_19 cur.l4
-  let s3 := sqCol l4_19 cur.l4 cur.l0 cur.l3 cur.l1 cur.l2
-  let s4 := sqCol cur.l2 cur.l2 cur.l0 cur.l4 cur.l1 cur.l3
-  let p1 := colStep s1.1 s1.2 (((s0.1 ++ s0.2) >>> 51).truncate 64)
-  let p2 := colStep s2.1 s2.2 p1.1
-  let p3 := colStep s3.1 s3.2 p2.1
-  let p4 := colStep s4.1 s4.2 p3.1
-  let w := (s0.2 &&& 0x7ffffffffffff#64) + p4.1 * 19#64
-  ⟨w &&& 0x7ffffffffffff#64,
-   (p1.2 &&& 0x7ffffffffffff#64) + (w >>> 51),
-   p2.2 &&& 0x7ffffffffffff#64,
-   p3.2 &&& 0x7ffffffffffff#64,
-   p4.2 &&& 0x7ffffffffffff#64⟩
+  let l3_19 := cur.l3 * 19#64; let l4_19 := cur.l4 * 19#64
+  carryChain5
+    (sqCol cur.l0 cur.l0 cur.l1 l4_19 cur.l2 l3_19) (sqCol l3_19 cur.l3 cur.l0 cur.l1 cur.l2 l4_19)
+    (sqCol cur.l1 cur.l1 cur.l0 cur.l2 l3_19 cur.l4) (sqCol l4_19 cur.l4 cur.l0 cur.l3 cur.l1 cur.l2)
+    (sqCol cur.l2 cur.l2 cur.l0 cur.l4 cur.l1 cur.l3)
 
-private def iterFe51Sq : Nat → Fe51 → Fe51
+private def iterStep (step : Fe51 → Fe51) : Nat → Fe51 → Fe51
   | 0, cur => cur
-  | k + 1, cur => iterFe51Sq k (fe51SqStep cur)
+  | k + 1, cur => iterStep step k (step cur)
+private abbrev iterFe51Sq (k : Nat) (cur : Fe51) : Fe51 := iterStep fe51SqStep k cur
+
+private theorem fe51Tight_to_wide {x : Fe51} (h : Fe51Tight x) : Fe51Wide x := by
+  rcases h with ⟨h0, h1, h2, h3, h4⟩; exact ⟨by omega, by omega, by omega, by omega, by omega⟩
 
 private theorem pair128_sqCol {xd yd xp yp xq yq : BitVec 64}
     (hpq : xp.toNat * yp.toNat + xq.toNat * yq.toNat < 2 ^ 127)
     (hb : xd.toNat * yd.toNat + 2 * (xp.toNat * yp.toNat + xq.toNat * yq.toNat) < 2 ^ 128) :
     pair128 (sqCol xd yd xp yp xq yq).1 (sqCol xd yd xp yp xq yq).2 =
       xd.toNat * yd.toNat + 2 * (xp.toNat * yp.toNat + xq.toNat * yq.toNat) := by
-  have h := sqCol_sum hpq hb
-  change pair128 (Arm64.AddWithCarry64 _ _ _).1 _ = _ at h
-  simp only [AtomSep.AddWithCarry64_eq] at h
-  exact h
+  have h1 := pair128_acc128 (pair128_mul128 xp yp) (pair128_mul128 xq yq) (by omega)
+  let pq := acc128 (mul128 xp yp) (mul128 xq yq)
+  have h2 : pair128 ((pq.2 >>> 63) ||| (pq.1 <<< 1)) (pq.2 <<< 1) = 2 * (xp.toNat * yp.toNat + xq.toNat * yq.toNat) := by
+    rw [dbl128_pair128 (by rw [h1]; exact hpq), h1]
+  have h3 := pair128_acc128 (p := ((pq.2 >>> 63) ||| (pq.1 <<< 1), pq.2 <<< 1)) h2 (pair128_mul128 xd yd) (by omega)
+  dsimp only [acc128, mul128] at h3
+  change pair128 (adc64 ((pq.2 >>> 63) ||| (pq.1 <<< 1)) (umulh64 xd yd) (addUC (xd * yd) (pq.2 <<< 1))) (xd * yd + (pq.2 <<< 1)) = _
+  rw [BitVec.add_comm (xd * yd), show addUC (xd * yd) (pq.2 <<< 1) = addUC (pq.2 <<< 1) (xd * yd) by unfold addUC; simp [Nat.add_comm], h3]
+  omega
 
-private theorem fe51SqStep_sound {cur : Fe51} (hwide : Fe51Wide cur) :
+private theorem fe51SqStep_sound {cur : Fe51} (hw : Fe51Wide cur) :
     Fe51Tight (fe51SqStep cur) ∧ fe51ToFp (fe51SqStep cur) = fpSq (fe51ToFp cur) := by
-  rcases hwide with ⟨hc0, hc1, hc2, hc3, hc4⟩
-  have hm3 := mul19_toNat hc3
-  have hm4 := mul19_toNat hc4
-  have hml {u v : Nat} (hu : u < 2 ^ 54) (hv : v < 2 ^ 54) : u * v < 2 ^ 108 := by
-    simpa [← Nat.pow_add] using Nat.mul_lt_mul'' hu hv
-  have hm19 {u v : Nat} (hu : u < 2 ^ 54) (hv : v < 2 ^ 54) : u * (19 * v) < 19 * 2 ^ 108 := by
-    have := hml hu hv; rw [← Nat.mul_assoc, Nat.mul_comm u 19, Nat.mul_assoc]; omega
-  have hm19c (x y : Nat) : x * (19 * y) = y * (19 * x) := by
-    rw [← Nat.mul_assoc, ← Nat.mul_assoc, Nat.mul_comm x 19, Nat.mul_comm y 19,
-        Nat.mul_assoc 19, Nat.mul_comm x y, ← Nat.mul_assoc]
-  have b00 := hml hc0 hc0; have b14 := hm19 hc1 hc4; have b23 := hm19 hc2 hc3
-  have b33 := hm19 hc3 hc3; have b01 := hml hc0 hc1; have b24 := hm19 hc2 hc4
-  have b11 := hml hc1 hc1; have b02 := hml hc0 hc2; have b34 := hm19 hc3 hc4
-  have b44 := hm19 hc4 hc4; have b03 := hml hc0 hc3; have b12 := hml hc1 hc2
-  have b22 := hml hc2 hc2; have b04 := hml hc0 hc4; have b13 := hml hc1 hc3
-  have hS0 : mulCol0 cur cur < 77 * 2 ^ 108 := by
-    unfold mulCol0; rw [hm19c cur.l4.toNat, hm19c cur.l3.toNat]; omega
-  have hS1 : mulCol1 cur cur < 59 * 2 ^ 108 := by
-    unfold mulCol1; rw [hm19c cur.l4.toNat, Nat.mul_comm cur.l1.toNat]; omega
-  have hS2 : mulCol2 cur cur < 41 * 2 ^ 108 := by
-    unfold mulCol2; rw [hm19c cur.l4.toNat, Nat.mul_comm cur.l2.toNat]; omega
-  have hS3 : mulCol3 cur cur < 23 * 2 ^ 108 := by
-    unfold mulCol3; rw [Nat.mul_comm cur.l3.toNat, Nat.mul_comm cur.l2.toNat]; omega
-  have hS4 : mulCol4 cur cur < 5 * 2 ^ 108 := by
-    unfold mulCol4; rw [Nat.mul_comm cur.l4.toNat, Nat.mul_comm cur.l3.toNat]; omega
-  let l3_19 := cur.l3 * 19#64
-  let l4_19 := cur.l4 * 19#64
-  let s0 := sqCol cur.l0 cur.l0 cur.l1 l4_19 cur.l2 l3_19
-  let s1 := sqCol l3_19 cur.l3 cur.l0 cur.l1 cur.l2 l4_19
-  let s2 := sqCol cur.l1 cur.l1 cur.l0 cur.l2 l3_19 cur.l4
-  let s3 := sqCol l4_19 cur.l4 cur.l0 cur.l3 cur.l1 cur.l2
-  let s4 := sqCol cur.l2 cur.l2 cur.l0 cur.l4 cur.l1 cur.l3
-  have hs0 : pair128 s0.1 s0.2 = mulCol0 cur cur := by
-    dsimp only [s0, l3_19, l4_19]
-    rw [pair128_sqCol (by rw [hm4, hm3]; omega) (by rw [hm4, hm3]; omega), hm4, hm3]
-    unfold mulCol0; rw [hm19c cur.l4.toNat, hm19c cur.l3.toNat]; omega
-  have hq0 : (((s0.1 ++ s0.2) >>> 51).truncate 64).toNat = mulCol0 cur cur / 2 ^ 51 := by
-    rw [extr51_toNat _ _ (by rw [hs0]; omega), hs0]
-  have hr0 : (s0.2 &&& 0x7ffffffffffff#64).toNat = mulCol0 cur cur % 2 ^ 51 := by
-    rw [and51_pair128 s0.1, hs0]
-  have hs1 : pair128 s1.1 s1.2 = mulCol1 cur cur := by
-    dsimp only [s1, l3_19, l4_19]
-    rw [pair128_sqCol (by rw [hm4]; omega)
-        (by rw [hm3, hm4, Nat.mul_comm (19 * _)]; omega), hm3, hm4]
-    unfold mulCol1
-    rw [Nat.mul_comm (19 * _), hm19c cur.l4.toNat, Nat.mul_comm cur.l1.toNat]
-    omega
-  have ⟨hq1, hr1⟩ := colStep_props hs1 hq0 (by omega)
-  have hs2 : pair128 s2.1 s2.2 = mulCol2 cur cur := by
-    have h34 : (19 * cur.l3.toNat) * cur.l4.toNat = cur.l3.toNat * (19 * cur.l4.toNat) := by
-      rw [Nat.mul_comm 19, Nat.mul_assoc]
-    dsimp only [s2, l3_19]
-    rw [pair128_sqCol (by rw [hm3, h34]; omega) (by rw [hm3, h34]; omega), hm3, h34]
-    unfold mulCol2; rw [hm19c cur.l4.toNat, Nat.mul_comm cur.l2.toNat]; omega
-  have ⟨hq2, hl2⟩ := colStep_props hs2 hq1 (by omega)
-  have hs3 : pair128 s3.1 s3.2 = mulCol3 cur cur := by
-    dsimp only [s3, l4_19]
-    rw [pair128_sqCol (by omega) (by rw [hm4, Nat.mul_comm (19 * _)]; omega), hm4]
-    unfold mulCol3
-    rw [Nat.mul_comm (19 * _), Nat.mul_comm cur.l3.toNat, Nat.mul_comm cur.l2.toNat]
-    omega
-  have ⟨hq3, hl3⟩ := colStep_props hs3 hq2 (by omega)
-  have hs4 : pair128 s4.1 s4.2 = mulCol4 cur cur := by
-    dsimp only [s4]
-    rw [pair128_sqCol (by omega) (by omega)]
-    unfold mulCol4; rw [Nat.mul_comm cur.l4.toNat, Nat.mul_comm cur.l3.toNat]; omega
-  have ⟨hq4, hl4⟩ := colStep_props hs4 hq3 (by omega)
-  have hcc := radix51_carry_chain (out := fe51SqStep cur)
-    (by omega) (by omega) (by omega) (by omega) (by omega)
-    hr0 hr1 hl2 hl3 hl4 hq4 rfl rfl
-  exact ⟨hcc.1, by rw [hcc.2, mulCols_mod_p25519]; rfl⟩
+  have ⟨hS0_lt, hS1_lt, hS2_lt, hS3_lt, hS4_lt⟩ := mulCol_bounds hw hw
+  rcases hw with ⟨_, _, _, h3, h4⟩
+  have h19_3 := mul19_toNat h3; have h19_4 := mul19_toNat h4
+  have h19c : ∀ x y : Nat, x * (19 * y) = y * (19 * x) := fun x y => by rw [Nat.mul_left_comm, Nat.mul_comm x y, ← Nat.mul_left_comm]
+  let l3_19 := cur.l3 * 19#64; let l4_19 := cur.l4 * 19#64
+  have hs : ∀ xd yd xp yp xq yq S, xd.toNat * yd.toNat + 2 * (xp.toNat * yp.toNat + xq.toNat * yq.toNat) = S → S < 2 ^ 128 →
+      pair128 (sqCol xd yd xp yp xq yq).1 (sqCol xd yd xp yp xq yq).2 = S :=
+    fun _ _ _ _ _ _ _ hE hB => hE ▸ pair128_sqCol (by omega) (by omega)
+  have hs0 := hs cur.l0 cur.l0 cur.l1 l4_19 cur.l2 l3_19 (mulCol0 cur cur)
+    (by dsimp only [l3_19, l4_19]; rw [h19_3, h19_4]; unfold mulCol0; have := h19c cur.l4.toNat cur.l1.toNat; have := h19c cur.l3.toNat cur.l2.toNat; omega) (by omega)
+  have hs1 := hs l3_19 cur.l3 cur.l0 cur.l1 cur.l2 l4_19 (mulCol1 cur cur)
+    (by dsimp only [l3_19, l4_19]; rw [h19_3, h19_4, Nat.mul_comm (19 * cur.l3.toNat)]; unfold mulCol1; have := Nat.mul_comm cur.l0.toNat cur.l1.toNat; have := h19c cur.l4.toNat cur.l2.toNat; omega) (by omega)
+  have hs2 := hs cur.l1 cur.l1 cur.l0 cur.l2 l3_19 cur.l4 (mulCol2 cur cur)
+    (by dsimp only [l3_19]; rw [h19_3, Nat.mul_comm (19 * cur.l3.toNat)]; unfold mulCol2; have := Nat.mul_comm cur.l0.toNat cur.l2.toNat; have := h19c cur.l3.toNat cur.l4.toNat; omega) (by omega)
+  have hs3 := hs l4_19 cur.l4 cur.l0 cur.l3 cur.l1 cur.l2 (mulCol3 cur cur)
+    (by dsimp only [l4_19]; rw [h19_4, Nat.mul_comm (19 * cur.l4.toNat)]; unfold mulCol3; have := Nat.mul_comm cur.l0.toNat cur.l3.toNat; have := Nat.mul_comm cur.l1.toNat cur.l2.toNat; omega) (by omega)
+  have hs4 := hs cur.l2 cur.l2 cur.l0 cur.l4 cur.l1 cur.l3 (mulCol4 cur cur)
+    (by unfold mulCol4; have := Nat.mul_comm cur.l0.toNat cur.l4.toNat; have := Nat.mul_comm cur.l1.toNat cur.l3.toNat; omega) (by omega)
+  have hcc := carryChain5_sound hs0 hs1 hs2 hs3 hs4 (by omega) (by omega) (by omega) (by omega) (by omega)
+  exact ⟨hcc.1, by change fe51ToFp (carryChain5 _ _ _ _ _) = fpMul (fe51ToFp cur) (fe51ToFp cur); rw [hcc.2, mulCols_mod_p25519]⟩
 
-private theorem iterFe51Sq_sound {k : Nat} (hk : 0 < k) {fe : Fe51} (hw : Fe51Wide fe) :
-    Fe51Tight (iterFe51Sq k fe) ∧ fe51ToFp (iterFe51Sq k fe) = iterFpSq k (fe51ToFp fe) := by
-  induction k generalizing fe with
-  | zero => omega
+private theorem iterStep_zero (step : Fe51 → Fe51) (fe : Fe51) : iterStep step 0 fe = fe := rfl
+private theorem iterStep_succ (step : Fe51 → Fe51) (k : Nat) (fe : Fe51) : iterStep step (k + 1) fe = iterStep step k (step fe) := rfl
+private theorem iterFpSq_zero (x : Nat) : iterFpSq 0 x = x % p25519 := rfl
+private theorem iterFpSq_succ (k x : Nat) : iterFpSq (k + 1) x = iterFpSq k (fpSq x) := rfl
+
+private theorem iterStep_sound (step : Fe51 → Fe51)
+    (hstep : ∀ fe, Fe51Wide fe → Fe51Tight (step fe) ∧ fe51ToFp (step fe) = fpSq (fe51ToFp fe)) :
+    ∀ (k : Nat) (fe : Fe51), 0 < k → Fe51Wide fe →
+      Fe51Tight (iterStep step k fe) ∧ fe51ToFp (iterStep step k fe) = iterFpSq k (fe51ToFp fe) := by
+  intro k; induction k with
+  | zero => intro _ hk; omega
   | succ m ih =>
-    have h1 := fe51SqStep_sound hw
+    intro fe _ hw; have ⟨ht, hfp⟩ := hstep fe hw
+    rw [iterStep_succ, iterFpSq_succ]
     cases m with
-    | zero =>
-      rw [iterFe51Sq.eq_2, iterFe51Sq.eq_1, iterFpSq.eq_2, iterFpSq.eq_1]
-      refine ⟨h1.1, ?_⟩
-      rw [h1.2]; unfold fpSq fpMul
-      exact (Nat.mod_eq_of_lt (Nat.mod_lt _ (by unfold p25519; decide))).symm
-    | succ m' =>
-      have h2 := ih (Nat.succ_pos m') h1.1.toWide
-      rw [iterFe51Sq.eq_2, iterFpSq.eq_2]
-      exact ⟨h2.1, by rw [h2.2, h1.2]⟩
+    | zero => exact ⟨ht, by rw [iterStep_zero, iterFpSq_zero, ← hfp, fe51ToFp_mod_p]⟩
+    | succ m' => have ⟨ht', hfp'⟩ := ih (step fe) (Nat.succ_pos _) (fe51Tight_to_wide ht); exact ⟨ht', by rw [hfp', hfp]⟩
 
-private abbrev fe51Pow2kCallSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
-    CallSpec :=
-  CallSpec.sret2 (stackNeed := 96)
-    (pre := fun x8 x0 x1 =>
-      ⌜x8 = outPtr ∧ x0 = inPtr ∧ x1.truncate 32 = BitVec.ofNat 32 k ∧
-        0 < k ∧ k < 2 ^ 32 ∧ Fe51Wide fe⌝ ∗
-      ptsToUninit outPtr 40 ∗ ptsTo inPtr dqIn (fe51Bytes fe))
-    (post := fun _ _ _ =>
-      (sepExists fun out : Fe51 =>
-        ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
-        ptsTo outPtr .full (fe51Bytes out)) ∗ ptsTo inPtr dqIn (fe51Bytes fe))
+private theorem bufCell_read_le64 (p a : BitVec 64) (dq : Dfrac) (v : BitVec 64) (h : a = p) :
+    (BufCell.init p dq (AsmCore.leBytes64 v)).read a .w64 = some (.int .w64 v) := by
+  rw [h, BufCell.read_init_zero p dq _ .w64 (by simp [AsmCore.leBytes64]) (by simp [AsmCore.leBytes64])]
+  simp [List.take_of_length_le (show (AsmCore.leBytes64 v).length ≤ 8 by simp [AsmCore.leBytes64]), ProofLib.V4.Tactics.val_decodeLE_w64]
 
-private theorem fe51_pow2k_v2_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
-    CodeAtomLoaded pow2kAtom pl ⊢
-      FnSpecAt onExit (pl.atomAddr pow2kAtom.id)
-        (fe51Pow2kCallSpec outPtr inPtr dqIn fe k) := by
-  refine VDec.V2.liftFn_sound_decompiled_noRelocs
-    pow2kAtom field51Pow2kMachCFG field51Pow2kHints field51Pow2kIR
-    (fe51Pow2kCallSpec outPtr inPtr dqIn fe k)
-    AtomSep.Entails.rfl field51Pow2k_decompiled ?_
-    (hchkSpec := by dsimp only [fe51Pow2kCallSpec, CallSpec.sret2]; decide)
-  dsimp only [fe51Pow2kCallSpec]
-  v2_start as [#hctx [%hp [hout hin]]]
-  rcases hp with ⟨rfl, rfl, hk32, hk_pos, hk_lt, hwide⟩
-  iDestruct (AtomSep.Entails.of_eq (fe51Uninit40_pair64 a0)) with [hout] as [ho0 [ho16 ho32]]
-  iDestruct (fe51Bytes_split_pair64 a1 dqIn fe) with [hin] as [hi0 [hi8 [hi16 [hi24 hi32]]]]
-  wp_steps_dag
-  rw [show a1 + BitVec.ofNat 64 (16 + 8) = (a1 + 16#64) + 8#64 by rw [BitVec.add_assoc]; rfl]
-  wp_steps_dag
-  dsimp only [field51Pow2k_ir_0]; wp_jump
-  rw [show (19#32 : BitVec 32).zeroExtend 64 = 19#64 from rfl]
-  obtain ⟨m0, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hk_pos)
-  let post : List VDec.IR.Val → SepProp := fun _ =>
-    (sepExists fun out : Fe51 =>
-      ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq (m0 + 1) (fe51ToFp fe)⌝ ∗
-      ptsTo a0 .full (fe51Bytes out)) ∗ ptsTo a1 dqIn (fe51Bytes fe)
-  let blkWp (bid : Nat) (args : List VDec.IR.Val) : SepProp :=
-    VDec.V2.wpBlock onExit (pow2kCfg pl) field51Pow2kIR allocaBase (fun r => post r ∗ emp) bid args post
-  let b1Args (c : Fe51) (k64 : BitVec 64) : List VDec.IR.Val :=
-    [.i64 c.l3, .i64 19#64, .i64 c.l4, .i64 c.l0, .i64 c.l2, .i64 c.l1, .i64 k64, .i64 a0]
-  suffices hloop : ∀ (rem : Nat) (cur : Fe51) (k64 : BitVec 64),
-      rem + 1 < 2 ^ 32 → k64.truncate 32 = BitVec.ofNat 32 (rem + 1) →
-      (Fe51Tight (iterFe51Sq (rem + 1) cur) ∧
-        fe51ToFp (iterFe51Sq (rem + 1) cur) = iterFpSq (m0 + 1) (fe51ToFp fe)) →
-      (ptsToUninit a0 16 ∗ ptsToUninit (a0 + 16#64) 16 ∗ ptsToUninit (a0 + 32#64) 8 ∗
-       ptsTo a1 dqIn (Arm64.leBytes64 fe.l0) ∗ ptsTo (a1 + 8#64) dqIn (Arm64.leBytes64 fe.l1) ∗
-       ptsTo (a1 + 16#64) dqIn (Arm64.leBytes64 fe.l2) ∗
-       ptsTo (a1 + BitVec.ofNat 64 (16 + 8)) dqIn (Arm64.leBytes64 fe.l3) ∗
-       ptsTo (a1 + 32#64) dqIn (Arm64.leBytes64 fe.l4)) ⊢
-        blkWp 1 (b1Args cur k64) by
-    iApply (hloop m0 fe a2 hk_lt hk32 (iterFe51Sq_sound hk_pos hwide)); iFrame
-  have hbody : ∀ (cur : Fe51) (k64 : BitVec 64) (Q : AtomSep.SepProp),
-      (Arm64.ConditionHolds .NE (AtomSep.subPState (k64.truncate 32) 1#32) = true →
-        Q ⊢ blkWp 1 (b1Args (fe51SqStep cur) ((k64.truncate 32 - 1#32).zeroExtend 64))) →
-      (Arm64.ConditionHolds .NE (AtomSep.subPState (k64.truncate 32) 1#32) = false →
-        Q ⊢ blkWp 4
-          [.i64 a0, .i64 (fe51SqStep cur).l0, .i64 (fe51SqStep cur).l1,
-           .i64 (fe51SqStep cur).l2, .i64 (fe51SqStep cur).l3, .i64 (fe51SqStep cur).l4]) →
-      Q ⊢ blkWp 1 (b1Args cur k64) := by
-    intro cur k64 Q hTrue hFalse
-    iStart as hQ'
-    dsimp only [blkWp, b1Args]
-    wp_steps_dag; dsimp only [field51Pow2k_ir_1]; wp_jump
-    wp_steps_dag; dsimp only [field51Pow2k_ir_2]; wp_jump
-    wp_steps_dag; dsimp only [field51Pow2k_ir_3]
-    have hmod : (1 % 64 : Nat) = 1 ∧ (51 % 64 : Nat) = 51 ∧ (63 % 64 : Nat) = 63 := ⟨rfl, rfl, rfl⟩
-    have hs0 : (d12, d9) = sqCol cur.l0 cur.l0 cur.l1 (cur.l4 * 19#64) cur.l2 (cur.l3 * 19#64) := by
-      simp only [sqCol, umh, hd12, hd11, hd9, hd8, hd7, hd5, hd4, hd3, hd2, hd1, hd0, hmod]
-    have hs1 : (d21, d20) = sqCol (cur.l3 * 19#64) cur.l3 cur.l0 cur.l1 cur.l2 (cur.l4 * 19#64) := by
-      simp only [sqCol, umh, hd21, hd20, hd19, hd18, hd16, hd15, hd14, hd10, hd6, hd1, hd0, hmod]
-    have hs2 : (d35, d29) = sqCol cur.l1 cur.l1 cur.l0 cur.l2 (cur.l3 * 19#64) cur.l4 := by
-      simp only [sqCol, umh, hd35, hd29, hd28, hd27, hd26, hd25, hd24, hd23, hd22, hd17, hd0, hmod]
-    have hs3 : (d42, d41) = sqCol (cur.l4 * 19#64) cur.l4 cur.l0 cur.l3 cur.l1 cur.l2 := by
-      simp only [sqCol, umh, hd42, hd41, hd40, hd39, hd37, hd36, hd33, hd32, hd30, hd1, hmod]
-    have hs4 : (d48, d47) = sqCol cur.l2 cur.l2 cur.l0 cur.l4 cur.l1 cur.l3 := by
-      simp only [sqCol, umh, hd48, hd47, hd46, hd45, hd44, hd43, hd38, hd34, hd31, hmod]
-    have hc1 : (d51, d49) = colStep d21 d20 d13 := by simp only [colStep, hd51, hd50, hd49, hmod]
-    have hc2 : (d54, d52) = colStep d35 d29 d51 := by simp only [colStep, hd54, hd53, hd52, hmod]
-    have hc3 : (d57, d55) = colStep d42 d41 d54 := by simp only [colStep, hd57, hd56, hd55, hmod]
-    have hc4 : (d61, d59) = colStep d48 d47 d57 := by simp only [colStep, hd61, hd60, hd59, hmod]
-    have hsq : Fe51.mk d66 d65 d63 d58 d64 = fe51SqStep cur := by
-      dsimp only [fe51SqStep]
-      rw [← hs0, ← hs1, ← hs2, ← hs3, ← hs4]; dsimp only
-      rw [← hmod.2.1, ← hd13, ← hc1, ← hc2, ← hc3, ← hc4]; dsimp only
-      rw [← hd62, ← hd66, ← hd65, ← hd63, ← hd58, ← hd64]
-    rw [← hsq] at hTrue hFalse; dsimp only [b1Args] at hTrue hFalse
-    wp_branch hcond
-    · iApply (hTrue hcond); iExact hQ'
-    · iApply (hFalse hcond); iExact hQ'
-  intro rem; induction rem with
+private theorem bufCell_write_le64 (p a : BitVec 64) (v : BitVec 64) (h : a = p) :
+    (BufCell.uninit p 8).write a .w64 (.int .w64 v) = some [.init p .full (AsmCore.leBytes64 v)] := by
+  rw [h, BufCell.write_uninit_w64_zero_eq, ProofLib.V4.Tactics.val_encodeLE_w64]
+
+private def fe51InitBuf (p : BitVec 64) (dq : Dfrac) (fe : Fe51) : BufMem :=
+  [.init p dq (AsmCore.leBytes64 fe.l0), .init (p + 8#64) dq (AsmCore.leBytes64 fe.l1),
+   .init (p + 16#64) dq (AsmCore.leBytes64 fe.l2), .init (p + 24#64) dq (AsmCore.leBytes64 fe.l3),
+   .init (p + 32#64) dq (AsmCore.leBytes64 fe.l4)]
+
+private def pow2kInBuf (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) : BufMem :=
+  [.uninit outPtr 8, .uninit (outPtr + 8#64) 8, .uninit (outPtr + 16#64) 8, .uninit (outPtr + 24#64) 8, .uninit (outPtr + 32#64) 8] ++
+    fe51InitBuf inPtr dqIn fe
+
+private def pow2kOutBuf (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe out : Fe51) : BufMem :=
+  fe51InitBuf outPtr .full out ++ fe51InitBuf inPtr dqIn fe
+
+private theorem pow2k_blk3 (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls outPtr inPtr : BitVec 64)
+    (dqIn : Dfrac) (fe out : Fe51) :
+    BufReaches pow2kFn symAddr ab tls (fun outR m' => (∃ nrs, outR = .ret [] nrs) ∧ m' = pow2kOutBuf outPtr inPtr dqIn fe out)
+      3 [.int .w64 outPtr, .int .w64 out.l2, .int .w64 out.l1, .int .w64 out.l3, .int .w64 out.l0, .int .w64 out.l4] []
+      (pow2kInBuf outPtr inPtr dqIn fe) := by
+  dsimp only [pow2kInBuf, fe51InitBuf, List.append]; buf_enter
+  buf_store 0; · exact bufCell_write_le64 _ _ _ rfl
+  buf_pure 2; buf_store 1; · exact bufCell_write_le64 _ _ _ rfl
+  buf_pure 2; buf_store 2; · exact bufCell_write_le64 _ _ _ rfl
+  buf_pure 2; buf_store 3; · exact bufCell_write_le64 _ _ _ (by bv_addr)
+  buf_pure 2; buf_store 4; · exact bufCell_write_le64 _ _ _ rfl
+  buf_ret; exact ⟨⟨[], rfl⟩, by simp [pow2kOutBuf, fe51InitBuf]⟩
+
+private abbrev pow2kStepCont (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls : BitVec 64)
+    (post : StepOutcome → BufMem → Prop) (m : BufMem) (outPtr kVal : BitVec 64) (out : Fe51) : Prop :=
+  (BitVec.truncate 32 kVal ≠ 1#32 → BufReaches pow2kFn symAddr ab tls post 1
+    [.int .w64 outPtr, .int .w64 ((kVal.truncate 32 - 1#32).zeroExtend 64), .int .w64 19#64,
+     .int .w64 out.l2, .int .w64 out.l1, .int .w64 out.l3, .int .w64 out.l0, .int .w64 out.l4] [] m) ∧
+  (BitVec.truncate 32 kVal = 1#32 → BufReaches pow2kFn symAddr ab tls post 3
+    [.int .w64 outPtr, .int .w64 out.l2, .int .w64 out.l1, .int .w64 out.l3, .int .w64 out.l0, .int .w64 out.l4] [] m)
+
+private theorem pow2k_blk2 (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls : BitVec 64)
+    (post : StepOutcome → BufMem → Prop) (m : BufMem) (outPtr kVal s4hi s4lo c2hi s3lo c1lo c2lo s3hi s0lo : BitVec 64)
+    (hCont : pow2kStepCont symAddr ab tls post m outPtr kVal (carryChainTail s4hi s4lo c2hi s3lo c1lo c2lo s3hi s0lo)) :
+    BufReaches pow2kFn symAddr ab tls post 2
+      [.int .w64 outPtr, .int .w64 kVal, .int .w64 19#64, .int .w64 s4hi, .int .w64 s4lo,
+       .int .w64 c2hi, .int .w64 s3lo, .int .w64 c1lo, .int .w64 c2lo, .int .w64 s3hi, .int .w64 s0lo] [] m := by
+  buf_enter; repeat buf_pure 16; buf_pure
+  by_cases hEq : BitVec.truncate 32 kVal = 1#32
+  · rw [show (BitVec.truncate 32 kVal != 1#32) = false by rw [hEq]; decide, ite_eq_right (by decide)]; exact hCont.2 hEq
+  · rw [bne_iff_ne.mpr hEq, ite_eq_left rfl]; exact hCont.1 hEq
+
+private theorem pow2k_step (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls : BitVec 64)
+    (post : StepOutcome → BufMem → Prop) (m : BufMem) (outPtr kVal : BitVec 64) (cur : Fe51)
+    (hCont : pow2kStepCont symAddr ab tls post m outPtr kVal (fe51SqStep cur)) :
+    BufReaches pow2kFn symAddr ab tls post 1
+      [.int .w64 outPtr, .int .w64 kVal, .int .w64 19#64, .int .w64 cur.l2, .int .w64 cur.l1,
+       .int .w64 cur.l3, .int .w64 cur.l0, .int .w64 cur.l4] [] m := by
+  buf_enter; repeat buf_pure 16; buf_pure
+  exact pow2k_blk2 symAddr ab tls post m outPtr kVal _ _ _ _ _ _ _ _ hCont
+
+private theorem pow2k_loop (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls outPtr inPtr : BitVec 64)
+    (dqIn : Dfrac) (fe : Fe51) :
+    ∀ (n : Nat) (cur : Fe51) (kVal : BitVec 64), n + 1 < 2 ^ 32 → kVal.truncate 32 = BitVec.ofNat 32 (n + 1) →
+      BufReaches pow2kFn symAddr ab tls
+        (fun outR m' => (∃ nrs, outR = .ret [] nrs) ∧ m' = pow2kOutBuf outPtr inPtr dqIn fe (iterFe51Sq (n + 1) cur))
+        1 [.int .w64 outPtr, .int .w64 kVal, .int .w64 19#64, .int .w64 cur.l2, .int .w64 cur.l1,
+           .int .w64 cur.l3, .int .w64 cur.l0, .int .w64 cur.l4] [] (pow2kInBuf outPtr inPtr dqIn fe) := by
+  intro n; induction n with
   | zero =>
-    intro cur k64 _ hk32' hres'
-    refine hbody cur k64 _ (fun hne => ?_) (fun _ => ?_)
-    · rw [hk32'] at hne; exact absurd hne (by decide)
-    · iStart as [ho0 [ho16 [ho32 [hi0 [hi8 [hi16 [hi24 hi32]]]]]]]
-      dsimp only [blkWp]
-      wp_steps_dag; wp_ret
-      have hp24 (p : BitVec 64) : (p + 16#64) + 8#64 = p + BitVec.ofNat 64 (16 + 8) := by
-        rw [BitVec.add_assoc]; rfl
-      dsimp only [post]
-      iSplitR [hi0 hi8 hi16 hi24 hi32]
-      · iExists (fe51SqStep cur)
-        iSplitL []; · iPureIntro; exact hres'
-        rw [fe51Bytes_eq_ptsToPair64]; dsimp only [fe51PtsToPair64]; rw [hp24 a0]; iFrame
-      · rw [fe51Bytes_eq_ptsToPair64]; dsimp only [fe51PtsToPair64]; rw [hp24 a1]; iFrame
+    intro cur kVal _ hk; dsimp only [iterFe51Sq]; rw [iterStep_succ, iterStep_zero]
+    exact pow2k_step symAddr ab tls _ _ outPtr kVal cur
+      ⟨fun hne => absurd hk hne, fun _ => pow2k_blk3 symAddr ab tls outPtr inPtr dqIn fe (fe51SqStep cur)⟩
   | succ m ih =>
-    intro cur k64 hlt' hk32' hres'
-    refine hbody cur k64 _ (fun _ => ?_) (fun hne => ?_)
-    · have hk' : ((k64.truncate 32 - 1#32).zeroExtend 64).truncate 32 = BitVec.ofNat 32 (m + 1) := by
-        rw [hk32', BitVec.truncate_eq_setWidth, BitVec.zeroExtend_eq_setWidth,
-            BitVec.setWidth_setWidth_of_le _ (by decide), BitVec.setWidth_eq,
-            show m + 2 = (m + 1) + 1 from rfl, BitVec.ofNat_add, BitVec.add_sub_cancel]
-      exact ih (fe51SqStep cur) ((k64.truncate 32 - 1#32).zeroExtend 64) (by omega) hk' hres'
-    · exfalso
-      rw [hk32', AtomSep.conditionHolds_NE_subPState, bne_eq_false_iff_eq] at hne
-      have ht := congrArg BitVec.toNat hne
-      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt', Nat.mod_eq_of_lt (by decide)] at ht
-      omega
+    intro cur kVal hlt hk; dsimp only [iterFe51Sq]; rw [iterStep_succ]
+    have hne : BitVec.truncate 32 kVal ≠ 1#32 := by
+      rw [hk]; intro h; have := congrArg BitVec.toNat h; simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at this
+    refine pow2k_step symAddr ab tls _ _ outPtr kVal cur ⟨fun _ => ?_, fun heq => absurd heq hne⟩
+    have hk' : ((kVal.truncate 32 - 1#32).zeroExtend 64).truncate 32 = BitVec.ofNat 32 (m + 1) := by
+      have htz : ∀ x : BitVec 32, (x.zeroExtend 64).truncate 32 = x := by intro x; bv_solve
+      have hm : BitVec.ofNat 32 (m + 1 + 1) = BitVec.ofNat 32 (m + 1) + 1#32 := by
+        apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+      rw [htz, hk, hm]; bv_solve
+    exact ih (fe51SqStep cur) ((kVal.truncate 32 - 1#32).zeroExtend 64) (by omega) hk'
+
+private def pow2kV4Spec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) : V4CallSpec SepProp where
+  cc := 0
+  pre := fun args =>
+    ⌜∃ kVal : BitVec 64, args = [.int .w64 outPtr, .int .w64 inPtr, .int .w64 kVal] ∧
+      kVal.truncate 32 = BitVec.ofNat 32 k ∧ 0 < k ∧ k < 2 ^ 32 ∧ Fe51Wide fe⌝ ∗
+    ptsToUninit outPtr 40 ∗ ptsTo inPtr dqIn (fe51Bytes fe)
+  post := fun _ _ =>
+    (sepExists fun out : Fe51 => ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗ ptsTo outPtr .full (fe51Bytes out)) ∗
+    ptsTo inPtr dqIn (fe51Bytes fe)
+
+private theorem uninit40_split5 (p : BitVec 64) :
+    ptsToUninit p 40 = (ptsToUninit p 8 ∗ ptsToUninit (p + 8#64) 8 ∗ ptsToUninit (p + 16#64) 8 ∗ ptsToUninit (p + 24#64) 8 ∗ ptsToUninit (p + 32#64) 8) := by
+  prog_alloca_split p into [8, 8, 8, 8, 8]; rfl
 
 theorem fe51_pow2k_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
     AbiCallOk onExit
-      (pl.atomAddr
-        rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom.id)
-      (CodeAtomLoaded
-        rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom
-        pl)
+      (pl.atomAddr rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom.id)
+      (CodeAtomLoaded rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom pl)
       (fe51Pow2kSpec outPtr inPtr dqIn fe k) := by
-  refine abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => AtomSep.Entails.rfl)
-    (fe51_pow2k_v2_ok onExit pl outPtr inPtr dqIn fe k)
-  dsimp only [fe51Pow2kSpec, fe51Pow2kCallSpec, CallSpec.sret2]
-  rw [sret2_readArgs]
-  dsimp only [CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
-  iStart as [%hp [hout hin]]
-  rcases hp with ⟨hx8, hx0, hx1, hk1, hk2, hw, _, _⟩
-  iSplitL []; · iPureIntro; exact ⟨hx8, hx0, hx1, hk1, hk2, hw⟩
-  iFrame
+  have hVen : CodeAtomLoaded pow2kAtom pl ⊢ AtomVeneersLoaded pow2kAtom pl :=
+    AtomSep.Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noRelocs (by decide))
+  let envCtx : Arm64EnvCtx :=
+    { symAddr := fun _ => pl.atomAddr pow2kAtom.id, calls := fun _ _ _ => False,
+      callsInd := fun _ _ _ => False, callConvs := c25519Field51Pow2k_ccTable }
+  refine abiCallOk_of_funcIR_buf_noTpidr_conseq (plan := Mem2RegPlan.empty) (checkMem2Reg_empty c25519Field51Pow2k_l2) rfl (Nat.le_refl _)
+    (c25519Field51Pow2k_lowerSound onExit pl (CodeAtomLoaded pow2kAtom pl) envCtx (AtomSep.Entails.refl _) hVen)
+    (pow2kV4Spec outPtr inPtr dqIn fe k)
+    (fun rb => by
+      dsimp only [fe51Pow2kSpec, pow2kV4Spec, readCallConvArgs, c25519Field51Pow2k_cc]
+      rw [← AtomSep.sepConj_pure_swap]; apply AtomSep.pure_sepConj_elim_right; rintro ⟨hx8, hx0, hk, hk1, hk2, hw, _, _⟩
+      subst hx8 hx0; rw [← AtomSep.sepConj_pure_swap]; exact AtomSep.pure_sepConj_intro_right ⟨rb.x1, rfl, hk, hk1, hk2, hw⟩ (AtomSep.Entails.refl _))
+    (fun _ _ => AtomSep.Entails.refl _) (fun args ab => by
+      dsimp only [pow2kV4Spec]; rw [← AtomSep.sepConj_pure_swap]
+      apply AtomSep.pure_sepConj_elim_right; rintro ⟨kVal, rfl, hk, hk1, hk2, hw⟩
+      obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : k ≠ 0)
+      have hSound := iterStep_sound fe51SqStep (fun _ h => fe51SqStep_sound h) (n + 1) fe (Nat.succ_pos n) hw
+      have hReach : BufReaches pow2kFn envCtx.symAddr ab 0#64
+          (fun outR m' => (∃ nrs, outR = .ret [] nrs) ∧ m' = pow2kOutBuf outPtr inPtr dqIn fe (iterFe51Sq (n + 1) fe))
+          0 [.int .w64 outPtr, .int .w64 inPtr, .int .w64 kVal] (initRegs Mem2RegPlan.empty) (pow2kInBuf outPtr inPtr dqIn fe) := by
+        dsimp only [pow2kInBuf, fe51InitBuf, List.append]; buf_enter
+        buf_load 5; · exact bufCell_read_le64 _ _ _ _ rfl
+        buf_pure 2; buf_load 6; · exact bufCell_read_le64 _ _ _ _ rfl
+        buf_pure 4; buf_load 7; · exact bufCell_read_le64 _ _ _ _ rfl
+        buf_pure 2; buf_load 8; · exact bufCell_read_le64 _ _ _ _ (by bv_addr)
+        buf_pure 2; buf_load 9; · exact bufCell_read_le64 _ _ _ _ rfl
+        buf_br; exact pow2k_loop envCtx.symAddr ab 0#64 outPtr inPtr dqIn fe n fe kVal hk2 hk
+      refine bufWitness_intro (F := emp) hReach ?_ ?_
+      · simp only [pow2kInBuf, fe51InitBuf, List.cons_append, List.nil_append]
+        dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep]
+        rw [uninit40_split5 outPtr, ptsTo_fe51Bytes_eq inPtr]; dsimp only [fe51PtsTo, ptsToU64]; sep_perm
+      · refine AtomSep.Entails.trans (Q := ptsTo outPtr .full (fe51Bytes (iterFe51Sq (n + 1) fe)) ∗ ptsTo inPtr dqIn (fe51Bytes fe)) ?_ ?_
+        · simp only [pow2kOutBuf, fe51InitBuf, List.cons_append, List.nil_append]
+          dsimp only [interpBufMem, interpBufCell, arm64V4Arch, AtomSep.IPM.instIpmLogicAtomSep]
+          rw [ptsTo_fe51Bytes_eq outPtr, ptsTo_fe51Bytes_eq inPtr]; dsimp only [fe51PtsTo, ptsToU64]; sep_perm
+        · sep_frame
+          refine AtomSep.Entails.trans (by rw [← AtomSep.sepConj_pure_swap]; exact AtomSep.pure_sepConj_intro_right hSound (AtomSep.Entails.refl _))
+            (AtomSep.sepExists_intro _ (iterFe51Sq (n + 1) fe)))
 
 #derive_fn_specs sym "_RNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2k"
   from fe51_pow2k_atom_ok as fe51_pow2k_sym_ok
 
-/-! ## 2. `FieldElement51::pow22501` (`fe51_pow22501_atom_ok`) -/
+/-! ## 2. `FieldElement51::pow22501` (`fe51_pow22501_atom_ok`, `fe51_pow22501_sym_ok`) -/
 
-private theorem uninit760_entry (p : BitVec 64) :
-    ptsToUninit p 760 =
-      (ptsToUninit p 40 ∗ ptsToUninit (p + 40#64) 40 ∗ ptsToUninit (p + 80#64) 40 ∗
-       ptsToUninit (p + 120#64) 40 ∗ ptsToUninit (p + 160#64) 40 ∗
-       ptsToUninit (p + 200#64) 520 ∗ ptsToUninit (p + 720#64) 40) := by
-  rw [show (760 : Nat) = 40 + (40 + (40 + (40 + (40 + (520 + 40))))) from rfl]
-  iterate 6 (rw [AtomSep.ptsToUninit_add (by omega)])
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+private abbrev pow22501Ctx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded pow22501Atom pl ∗ CodeAtomLoaded mulAtom pl ∗ CodeAtomLoaded pow2kAtom pl
 
-private theorem uninit_4x40 (p : BitVec 64) (off tail : Nat) (h : 160 + tail ≤ 2 ^ 64) :
-    ptsToUninit (p + BitVec.ofNat 64 off) (160 + tail) =
-      (ptsToUninit (p + BitVec.ofNat 64 off) 40 ∗
-       ptsToUninit (p + BitVec.ofNat 64 (off + 40)) 40 ∗
-       ptsToUninit (p + BitVec.ofNat 64 (off + 80)) 40 ∗
-       ptsToUninit (p + BitVec.ofNat 64 (off + 120)) 40 ∗
-       ptsToUninit (p + BitVec.ofNat 64 (off + 160)) tail) := by
-  rw [show 160 + tail = 40 + (40 + (40 + (40 + tail))) by omega]
-  iterate 4 (rw [AtomSep.ptsToUninit_add (by omega)])
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add]
+private abbrev fe51CallPost (outPtr : BitVec 64) (P : Fe51 → Prop) (inPts : SepProp) : List Val → SepProp :=
+  fun rets => ⌜rets = []⌝ ∗ (sepExists fun out : Fe51 => ⌜P out⌝ ∗ ptsTo outPtr .full (fe51Bytes out)) ∗ inPts
 
-private theorem uninit_j2 (p : BitVec 64) :
-    ptsToUninit p 80 = (ptsToUninit p 40 ∗ ptsToUninit (p + 40#64) 40) :=
-  AtomSep.ptsToUninit_add (n := 40) (m := 40) (by decide)
+private def pow2kCalleeSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) : V4CallSpec SepProp where
+  cc := 1
+  pre := fun args =>
+    ⌜args = [.int .w64 inPtr, .int .w64 (BitVec.ofNat 64 k), .int .w64 outPtr] ∧
+      0 < k ∧ k < 2 ^ 32 ∧ Fe51Wide fe ∧ outPtr.toNat + 40 ≤ 2 ^ 64 ∧ inPtr.toNat + 40 ≤ 2 ^ 64⌝ ∗
+    ptsToUninit outPtr 40 ∗ ptsTo inPtr dqIn (fe51Bytes fe)
+  post := fun _ => fe51CallPost outPtr (fun out => Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)) (ptsTo inPtr dqIn (fe51Bytes fe))
 
-private theorem uninit_j3 (p : BitVec 64) (off : Nat) :
-    ptsToUninit (p + BitVec.ofNat 64 off) 120 =
-      (ptsToUninit (p + BitVec.ofNat 64 off) 40 ∗
-       ptsToUninit (p + BitVec.ofNat 64 (off + 40)) 40 ∗
-       ptsToUninit (p + BitVec.ofNat 64 (off + 80)) 40) := by
-  rw [show (120 : Nat) = 40 + (40 + 40) from rfl]
-  iterate 2 (rw [AtomSep.ptsToUninit_add (by decide)])
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add]
+private def mulCalleeSpec (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a b : Fe51) : V4CallSpec SepProp where
+  cc := 1
+  pre := fun args =>
+    ⌜args = [.int .w64 ptrA, .int .w64 ptrB, .int .w64 outPtr] ∧
+      Fe51Wide a ∧ Fe51Wide b ∧ outPtr.toNat + 40 ≤ 2 ^ 64 ∧ ptrA.toNat + 40 ≤ 2 ^ 64 ∧ ptrB.toNat + 40 ≤ 2 ^ 64⌝ ∗
+    ptsToUninit outPtr 40 ∗ ptsTo ptrA dqA (fe51Bytes a) ∗ ptsTo ptrB dqB (fe51Bytes b)
+  post := fun _ => fe51CallPost outPtr (fun out => Fe51Tight out ∧ fe51ToFp out = fpMul (fe51ToFp a) (fe51ToFp b))
+    (ptsTo ptrA dqA (fe51Bytes a) ∗ ptsTo ptrB dqB (fe51Bytes b))
 
-private theorem uninit_j4 (p : BitVec 64) (off : Nat) :
-    ptsToUninit (p + BitVec.ofNat 64 off) 160 =
-      (ptsToUninit (p + BitVec.ofNat 64 off) 40 ∗
-       ptsToUninit (p + BitVec.ofNat 64 (off + 40)) 40 ∗
-       ptsToUninit (p + BitVec.ofNat 64 (off + 80)) 40 ∗
-       ptsToUninit (p + BitVec.ofNat 64 (off + 120)) 40) := by
-  rw [show (160 : Nat) = 40 + (40 + (40 + 40)) from rfl]
-  iterate 3 (rw [AtomSep.ptsToUninit_add (by decide)])
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add]
+private def pow22501Ext (pl : LinkPlacement) : Arm64EnvCtx where
+  symAddr := fun s => if s == 0 then pl.symAddr fe51Pow2kSym else if s == 1 then pl.symAddr fe51MulSym else pl.atomAddr pow22501Atom.id
+  calls := fun s cId sp =>
+    (s = 0 ∧ cId = 1 ∧ ∃ outPtr inPtr dqIn fe k, sp = pow2kCalleeSpec outPtr inPtr dqIn fe k) ∨
+    (s = 1 ∧ cId = 1 ∧ ∃ outPtr ptrA ptrB dqA dqB a b, sp = mulCalleeSpec outPtr ptrA ptrB dqA dqB a b)
+  callsInd := fun _ _ _ => False
+  callConvs := c25519Field51Pow22501_ccTable
 
-private theorem uninit760_reassemble (p : BitVec 64) :
-    ptsToUninit p 760 =
-      (ptsToUninit p 80 ∗ ptsToUninit (p + 80#64) 40 ∗ ptsToUninit (p + 120#64) 40 ∗
-       ptsToUninit (p + 160#64) 120 ∗ ptsToUninit (p + 280#64) 40 ∗
-       ptsToUninit (p + 320#64) 160 ∗ ptsToUninit (p + 480#64) 40 ∗
-       ptsToUninit (p + 520#64) 40 ∗ ptsToUninit (p + 560#64) 40 ∗
-       ptsToUninit (p + 600#64) 40 ∗ ptsToUninit (p + 640#64) 40 ∗
-       ptsToUninit (p + 680#64) 40 ∗ ptsToUninit (p + 720#64) 40) := by
-  rw [show (760 : Nat) =
-      80 + (40 + (40 + (120 + (40 + (160 + (40 + (40 + (40 + (40 + (40 + (40 + 40))))))))))) from rfl]
-  iterate 12 (rw [AtomSep.ptsToUninit_add (by omega)])
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+private def pow22501MidFn : MidFn :=
+  { cc := 0, fn := c25519Field51Pow22501_l2, abPred := FrameChunksAbLayout c25519Field51Pow22501_hints.frameSize c25519Field51Pow22501_hints.chunks }
+private def pow22501Prog : MidProg := MidProg.add MidProg.empty 2 pow22501MidFn
 
-private theorem uninit80_split (p : BitVec 64) :
-    ptsToUninit p 80 =
-      (ptsToUninit p 40 ∗ ptsToUninit (p + 40#64) 16 ∗
-       ptsToUninit (p + 56#64) 16 ∗ ptsToUninit (p + 72#64) 8) := by
-  rw [show (80 : Nat) = 40 + (16 + (16 + 8)) from rfl]
-  iterate 3 (rw [AtomSep.ptsToUninit_add (by omega)])
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+private def pow22501V4Spec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) : V4CallSpec SepProp where
+  cc := 0
+  pre := fun args =>
+    ⌜args = [.int .w64 outPtr, .int .w64 inPtr] ∧ Fe51Wide fe ∧ outPtr.toNat + 80 ≤ 2 ^ 64 ∧ inPtr.toNat + 40 ≤ 2 ^ 64⌝ ∗
+    ptsToUninit outPtr 80 ∗ ptsTo inPtr dqIn (fe51Bytes fe)
+  post := fun _ _ =>
+    (sepExists fun t19 : Fe51 => sepExists fun t3 : Fe51 =>
+      ⌜Fe51Tight t19 ∧ Fe51Tight t3 ∧ fe51ToFp t19 = fpPow (fe51ToFp fe) (2 ^ 250 - 1) ∧ fe51ToFp t3 = fpPow (fe51ToFp fe) 11⌝ ∗
+      ptsTo outPtr .full (fe51Bytes t19) ∗ ptsTo (outPtr + 40#64) .full (fe51Bytes t3)) ∗
+    ptsTo inPtr dqIn (fe51Bytes fe)
 
-private theorem wpOps_call_pow2k {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {cfg : VDec.V2.CallCfg} {allocaBase : VDec.IR.AllocaId → BitVec 64}
-    {sym i0 i1 i2 : Nat} {rest : List VDec.IR.Op} {env : List VDec.IR.Val}
-    {K : List VDec.IR.Val → SepProp}
-    (dqIn : Dfrac) {fe : Fe51} (k : Nat)
-    (haddr : cfg.symAddr sym = pl.atomAddr pow2kAtom.id)
-    (hchk : cfg.checkCall (some sym) 3 0 (CallSig.sret 2 96 .sysv) false (cfg.symSimdSig sym).1 0 = true)
-    (hk1 : 0 < k) (hk2 : k < 2 ^ 32) (hw : Fe51Wide fe) :
-    (⌜(VDec.V2.abiValOfVal (VDec.IR.envGet env i2)).as64.truncate 32 = BitVec.ofNat 32 k⌝ ∗
-     CodeAtomLoaded pow2kAtom pl ∗
-     ptsToUninit (VDec.V2.abiValOfVal (VDec.IR.envGet env i0)).as64 40 ∗
-     ptsTo (VDec.V2.abiValOfVal (VDec.IR.envGet env i1)).as64 dqIn (fe51Bytes fe) ∗
-     (∀ₛ out : Fe51, ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ -∗
-       ptsTo (VDec.V2.abiValOfVal (VDec.IR.envGet env i0)).as64 .full (fe51Bytes out) -∗
-       ptsTo (VDec.V2.abiValOfVal (VDec.IR.envGet env i1)).as64 dqIn (fe51Bytes fe) -∗
-       VDec.V2.wpOps onExit cfg allocaBase rest env K)) ⊢
-    VDec.V2.wpOps onExit cfg allocaBase (.call sym [i0, i1, i2] 0 0 :: rest) env K := by
-  refine AtomSep.Entails.trans ?_
-    (VDec.V2.wpOps_call_0
-      (fe51Pow2kCallSpec (VDec.V2.abiValOfVal (VDec.IR.envGet env i0)).as64
-        (VDec.V2.abiValOfVal (VDec.IR.envGet env i1)).as64 dqIn fe k) hchk)
-  rw [haddr]
-  dsimp only [VDec.V2.abiValsOfVals, VDec.IR.envGetList, List.map, fe51Pow2kCallSpec, CallSpec.sret2,
-    CallSpec.a64, CallSpec.listGetD]
-  iStart as [%hkval [#hcode [hout [hin hK]]]]
-  iSplitL []; · iApply (fe51_pow2k_v2_ok onExit pl _ _ dqIn fe k); iExact hcode
-  iSplitL [hout hin]
-  · iSplitL []; · iPureIntro; exact ⟨rfl, rfl, hkval, hk1, hk2, hw⟩
-    iFrame
-  · iIntros [⟨out, %houtp, hO⟩ hI]
-    iSpecialize hK with out %houtp hO hI; iExact hK
+private theorem fe51Bytes_ptsToU128_eq (ptr : BitVec 64) (dq : Dfrac) (fe : Fe51) :
+    ptsTo ptr dq (fe51Bytes fe) =
+      (ptsToU128 ptr dq (fe.l1 ++ fe.l0) ∗ ptsToU128 (ptr + 16#64) dq (fe.l3 ++ fe.l2) ∗ ptsToU64 (ptr + 32#64) dq fe.l4) := by
+  have h128 : ∀ p (hi lo : BitVec 64), ptsToU128 p dq (hi ++ lo) = (ptsToU64 p dq lo ∗ ptsToU64 (p + 8#64) dq hi) := fun p hi lo => by
+    dsimp only [ptsToU128, ptsToU64]; rw [leBytes128_append64, AtomSep.ptsTo_append (by simp [AsmCore.leBytes64]), leBytes64_len]
+  rw [ptsTo_fe51Bytes_eq, h128, h128, show ptr + 16#64 + 8#64 = ptr + 24#64 by bv_addr]; dsimp only [fe51PtsTo]; sep_perm
 
-private def fe51Pow22501CallSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) : CallSpec :=
-  CallSpec.fn2_void (stackNeed := 1040)
-    (pre := fun x0 x1 =>
-      ⌜x0 = outPtr ∧ x1 = inPtr ∧ Fe51Wide fe ∧
-        outPtr.toNat + 80 ≤ 2 ^ 64 ∧ inPtr.toNat + 40 ≤ 2 ^ 64⌝ ∗
-      ptsToUninit outPtr 80 ∗ ptsTo inPtr dqIn (fe51Bytes fe))
-    (post := fun _ _ =>
-      (sepExists fun t19 : Fe51 => sepExists fun t3 : Fe51 =>
-        ⌜Fe51Tight t19 ∧ Fe51Tight t3 ∧ fe51ToFp t19 = fpPow (fe51ToFp fe) (2 ^ 250 - 1) ∧
-          fe51ToFp t3 = fpPow (fe51ToFp fe) 11⌝ ∗
-        ptsTo outPtr .full (fe51Bytes t19) ∗ ptsTo (outPtr + 40#64) .full (fe51Bytes t3)) ∗
-      ptsTo inPtr dqIn (fe51Bytes fe))
+private theorem ab0_slot_bnd {base : BitVec 64} (hb : base.toNat + 768 ≤ 2 ^ 64) (off : Nat) (hoff : off + 40 ≤ 768) :
+    (base + BitVec.ofNat 64 off).toNat + 40 ≤ 2 ^ 64 := by
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
 
-private theorem call_pow2k_pair {fe t a : Fe51} {k e : Nat}
-    (he : fe51ToFp a = fpPow (fe51ToFp fe) e)
-    (ht : Fe51Tight t ∧ fe51ToFp t = iterFpSq k (fe51ToFp a)) (hb : e * 2 ^ k < 2 ^ 256) :
-    Fe51Tight t ∧ fe51ToFp t = fpPow (fe51ToFp fe) (e * 2 ^ k) :=
-  ⟨ht.1, by rw [ht.2, he, iterFpSq_fpPow hb]⟩
+private theorem fe51Bytes_to_uninit (ptr : BitVec 64) (fe : Fe51) :
+    ptsTo ptr .full (fe51Bytes fe) ⊢ |==> ptsToUninit ptr 40 := by
+  rw [ptsTo_fe51Bytes_eq, uninit40_split5]; dsimp only [fe51PtsTo]
+  exact AtomSep.bupd_sep_pair (AtomSep.ptsToU64_to_uninit _ _) (AtomSep.bupd_sep_pair (AtomSep.ptsToU64_to_uninit _ _)
+    (AtomSep.bupd_sep_pair (AtomSep.ptsToU64_to_uninit _ _) (AtomSep.bupd_sep_pair (AtomSep.ptsToU64_to_uninit _ _) (AtomSep.ptsToU64_to_uninit _ _))))
 
-private theorem call_mul_pair {fe t a b : Fe51} {e1 e2 : Nat}
+private def fe51Slots : List (BitVec 64 × Fe51) → SepProp
+  | [] => emp | (p, fe) :: rest => ptsTo p .full (fe51Bytes fe) ∗ fe51Slots rest
+private def uninitSlots : List (BitVec 64 × Fe51) → SepProp
+  | [] => emp | (p, _) :: rest => ptsToUninit p 40 ∗ uninitSlots rest
+private theorem reclaim_fe51Slots : ∀ xs : List (BitVec 64 × Fe51), fe51Slots xs ⊢ |==> uninitSlots xs
+  | [] => AtomSep.bupd_intro emp | (p, fe) :: rest => AtomSep.bupd_sep_pair (fe51Bytes_to_uninit p fe) (reclaim_fe51Slots rest)
+
+private theorem reclaim_fe51_bupd {p : BitVec 64} {fe : Fe51} {R Q : SepProp} (h : (ptsToUninit p 40 ∗ R) ⊢ |==> Q) :
+    (ptsTo p .full (fe51Bytes fe) ∗ R) ⊢ |==> Q :=
+  AtomSep.Entails.trans (AtomSep.bupd_sep_pair (fe51Bytes_to_uninit p fe) (AtomSep.bupd_intro R))
+    (AtomSep.Entails.trans (AtomSep.bupd_mono h) (AtomSep.IPM.instElimBupdBupdAtomSep Q).elim_bupd)
+
+private theorem call_pow2k_pair {fe t a : Fe51} {k e : Nat} (e' : Nat) (he : fe51ToFp a = fpPow (fe51ToFp fe) e)
+    (ht : Fe51Tight t ∧ fe51ToFp t = iterFpSq k (fe51ToFp a)) (heq : e * 2 ^ k = e') (hb : e' < 2 ^ 256) :
+    Fe51Tight t ∧ fe51ToFp t = fpPow (fe51ToFp fe) e' :=
+  ⟨ht.1, by rw [ht.2, he, iterFpSq_fpPow (heq ▸ hb), heq]⟩
+
+private theorem call_mul_pair {fe t a b : Fe51} {e1 e2 : Nat} (e' : Nat)
     (he1 : fe51ToFp a = fpPow (fe51ToFp fe) e1) (he2 : fe51ToFp b = fpPow (fe51ToFp fe) e2)
-    (ht : Fe51Tight t ∧ fe51ToFp t = fpMul (fe51ToFp a) (fe51ToFp b)) (hb : e1 + e2 < 2 ^ 256) :
-    Fe51Tight t ∧ fe51ToFp t = fpPow (fe51ToFp fe) (e1 + e2) :=
-  ⟨ht.1, by rw [ht.2, he1, he2, fpMul_fpPow_add hb]⟩
+    (ht : Fe51Tight t ∧ fe51ToFp t = fpMul (fe51ToFp a) (fe51ToFp b)) (heq : e1 + e2 = e') (hb : e' < 2 ^ 256) :
+    Fe51Tight t ∧ fe51ToFp t = fpPow (fe51ToFp fe) e' :=
+  ⟨ht.1, by rw [ht.2, he1, he2, fpMul_fpPow_add (heq ▸ hb), heq]⟩
 
-local macro "p250_sq_raw " dq:term:arg k:term:arg hP:ident hcode:ident
-    hw:term:arg he:term:arg dst:ident src:ident " => " t:ident ht:ident : tactic =>
+private def pow22501CalleeCc : CallConv Arm64Loc :=
+  { argLocs := [.x0, .x1, .x8], retLocs := [], preservedLocs := Arm64Loc.aapcs64Preserved,
+    argTys := [.int .w64, .int .w64, .int .w64], retTys := [], stackAlign := 16, callerReturnSlot := false }
+private def pow22501StackOf (s : SymId) : Nat := if s == 0 then 96 else if s == 1 then 224 else 1040
+
+private theorem pow22501_ext_sound (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (hsym_mul : pl.symAddr fe51MulSym = pl.atomAddr mulAtom.id)
+    (hsym_pow2k : pl.symAddr fe51Pow2kSym = pl.atomAddr pow2kAtom.id) :
+    ∀ (s : SymId) (cId : CallConvId) (c : CallConv Arm64Loc) (sig : CallSig) (sp : V4CallSpec SepProp),
+      (pow22501Ext pl).calls s cId sp → (pow22501Ext pl).callConvs.lookup cId = some c →
+      callConvToCallSig? c (pow22501StackOf s) .sysv = some sig →
+      pow22501Ctx pl ⊢ FnSpecAt onExit ((pow22501Ext pl).symAddr s) (V4CallSpec.toCallSpec sig sp) := by
+  intro s cId c sig sp hCall hLookup hSig
+  have hCc : ∀ (h : c25519Field51Pow22501_ccTable.lookup 1 = some c), c = pow22501CalleeCc := fun h =>
+    Option.some.inj (by simpa [c25519Field51Pow22501_ccTable, c25519Field51Pow22501_ccEntries, pow22501CalleeCc] using h : some pow22501CalleeCc = some c).symm
+  have hArgs3 : ∀ {a b c x y z : BitVec 64},
+      [Val.int .w64 a, Val.int .w64 b, Val.int .w64 c] = [Val.int .w64 x, Val.int .w64 y, Val.int .w64 z] →
+      a = x ∧ b = y ∧ c = z := by
+    intro _ _ _ _ _ _ h; injection h with h1 h; injection h with h2 h; injection h with h3 _
+    exact ⟨by injection h1, by injection h2, by injection h3⟩
+  rcases hCall with ⟨rfl, rfl, outPtr, inPtr, dqIn, fe, k, rfl⟩ | ⟨rfl, rfl, outPtr, ptrA, ptrB, dqA, dqB, a, b, rfl⟩
+  · dsimp only [pow22501Ext, pow22501StackOf] at hLookup hSig ⊢; rw [hsym_pow2k]; obtain rfl := hCc hLookup
+    refine abiCallOk_seam_fnSpecAt hSig (Nat.le_refl _) (fun rb => ?_) (fun _ _ => by
+        dsimp only [pow2kCalleeSpec, fe51CallPost, fe51Pow2kSpec, readCallConvRets, pow22501CalleeCc]
+        rw [← AtomSep.sepConj_pure_swap]; exact AtomSep.pure_sepConj_intro_right rfl (AtomSep.Entails.refl _))
+      ((fe51_pow2k_atom_ok onExit pl outPtr inPtr dqIn fe k).mono_ctx (ctx' := pow22501Ctx pl) (by dsimp only [pow22501Ctx]; sep_cancel))
+    dsimp only [pow2kCalleeSpec, fe51Pow2kSpec, readCallConvArgs, pow22501CalleeCc]
+    rw [← AtomSep.sepConj_pure_swap]; apply AtomSep.pure_sepConj_elim_right; rintro ⟨hArgs, hk1, hk2, hw, ho, hi⟩
+    obtain ⟨hx0, (hx1 : rb.x1 = BitVec.ofNat 64 k), hx8⟩ := hArgs3 hArgs
+    rw [← AtomSep.sepConj_pure_swap]
+    exact AtomSep.pure_sepConj_intro_right ⟨hx8, hx0, by rw [hx1, BitVec.truncate_eq_setWidth]; bv_solve, hk1, hk2, hw, ho, hi⟩ (AtomSep.Entails.refl _)
+  · dsimp only [pow22501Ext, pow22501StackOf] at hLookup hSig ⊢; rw [hsym_mul]; obtain rfl := hCc hLookup
+    refine abiCallOk_seam_fnSpecAt hSig (Nat.le_refl _) (fun rb => ?_) (fun _ _ => by
+        dsimp only [mulCalleeSpec, fe51CallPost, fe51MulSpec, readCallConvRets, pow22501CalleeCc]
+        rw [← AtomSep.sepConj_pure_swap]; exact AtomSep.pure_sepConj_intro_right rfl (AtomSep.Entails.refl _))
+      ((fe51_mul_atom_ok onExit pl outPtr ptrA ptrB dqA dqB a b).mono_ctx (ctx' := pow22501Ctx pl) (by dsimp only [pow22501Ctx]; sep_cancel))
+    dsimp only [mulCalleeSpec, fe51MulSpec, readCallConvArgs, pow22501CalleeCc]
+    rw [← AtomSep.sepConj_pure_swap]; apply AtomSep.pure_sepConj_elim_right; rintro ⟨hArgs, ha, hb, ho, hpa, hpb⟩
+    obtain ⟨hx0, hx1, hx8⟩ := hArgs3 hArgs
+    rw [← AtomSep.sepConj_pure_swap]
+    exact AtomSep.pure_sepConj_intro_right ⟨hx8, hx0, hx1, ha, hb, ho, hpa, hpb⟩ (AtomSep.Entails.refl _)
+
+private theorem pow22501_linked (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (hven : ∀ off ∈ pow22501CallOffsets, pl.veneerAt pow22501Atom.id off = none)
+    (hsym_mul : pl.symAddr fe51MulSym = pl.atomAddr mulAtom.id)
+    (hsym_pow2k : pl.symAddr fe51Pow2kSym = pl.atomAddr pow2kAtom.id) :
+    Arm64ProgLinked onExit (pow22501Ctx pl) pow22501Prog (pow22501Ext pl) pow22501StackOf .sysv := by
+  have hVen : pow22501Ctx pl ⊢ AtomVeneersLoaded pow22501Atom pl :=
+    AtomSep.Entails.trans (by dsimp only [pow22501Ctx]; sep_cancel) (atomVeneersLoaded_of_relocs fun r hr _ => hven r.offset (by revert r hr; decide))
+  refine arm64ProgLinked_add (arm64ProgLinked_empty (pow22501_ext_sound onExit pl hsym_mul hsym_pow2k))
+    (cc := c25519Field51Pow22501_cc) rfl fun envCtx _ _ _ hCalls =>
+    c25519Field51Pow22501_lowerSoundWith onExit pl (pow22501Ctx pl) envCtx 224
+      (fun d => if d.sym == 0 then 96 else 224) (by dsimp only [pow22501Ctx]; sep_cancel) hVen (by decide) fun desc calleeCc sig spec hMem hLk hSig hCall => ?_
+  simp only [c25519Field51Pow22501_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+  rcases hMem with rfl | rfl
+  · exact ⟨rfl, by simpa [pow22501Ext, fe51Pow2kSym, LinkPlacement.resolveTarget] using hCalls 0 1 calleeCc sig spec hLk hSig hCall⟩
+  · exact ⟨rfl, by simpa [pow22501Ext, fe51MulSym, LinkPlacement.resolveTarget] using hCalls 1 1 calleeCc sig spec hLk hSig hCall⟩
+
+private theorem elim_fe51_post {R inPts : SepProp} {Q : List Val → SepProp} {outPtr : BitVec 64} {P : Fe51 → Prop}
+    (h : ∀ out : Fe51, P out → (ptsTo outPtr .full (fe51Bytes out) ∗ inPts ∗ R) ⊢ Q []) :
+    ∀ rets, (fe51CallPost outPtr P inPts rets ∗ R) ⊢ Q rets := by
+  intro rets; dsimp only [fe51CallPost]
+  rw [AtomSep.sepConj_assoc, ← AtomSep.sepConj_pure_swap]; apply AtomSep.pure_sepConj_elim_right; rintro rfl
+  rw [AtomSep.sepConj_assoc, AtomSep.sepExists_sepConj_left]; apply AtomSep.sepExists_elim; intro out
+  rw [AtomSep.sepConj_assoc, ← AtomSep.sepConj_pure_swap]; apply AtomSep.pure_sepConj_elim_right; intro hout
+  exact AtomSep.Entails.trans (by sep_perm) (h out hout)
+
+local macro "step_p2k " pl:term "," out:term "," inp:term "," dq:term "," val:term "," k:term ","
+    e':term "," t:ident "," hp:ident "," he:term "," hw:term "," ho:term "," hi:term : tactic =>
   `(tactic| (
-    wp_steps_dag
-    iApply ($hP $dq $k (by decide) (by decide) $hw)
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; rfl
-    iSplitL []; · iExact $hcode:ident
-    iSplitL [$dst:ident]; · iExact $dst:ident
-    iSplitL [$src:ident]; · iExact $src:ident
-    iIntros $t:ident %$ht:ident $dst:ident $src:ident
-    replace $ht:ident := call_pow2k_pair $he $ht:ident (by decide)))
+    try prog_steps
+    prog_ext_call! (Or.inl ⟨rfl, rfl, $out, $inp, $dq, $val, $k, rfl⟩ :
+      (pow22501Ext $pl).calls 0 1 (pow2kCalleeSpec $out $inp $dq $val $k))
+    · refine ⟨?_, by decide, by decide, $hw, $ho, $hi⟩
+      simp only [List.cons.injEq, Val.int.injEq, true_and, and_true]
+      try first | bv_addr | exact ⟨by first | rfl | bv_addr, by first | rfl | bv_addr⟩
+    refine elim_fe51_post fun $t htmp => ?_; dsimp only [List.reverse_nil, List.nil_append]
+    have $hp := call_pow2k_pair $e' $he htmp (by decide) (by decide); clear htmp))
 
-local macro "p250_sq " k:term:arg hP:ident hcode:ident
-    hprev:ident dst:ident src:ident " => " t:ident ht:ident : tactic =>
-  `(tactic| p250_sq_raw .full $k $hP $hcode ($hprev).1.toWide ($hprev).2 $dst $src => $t $ht)
-
-local macro "p250_ml_raw " dqA:term:arg dqB:term:arg hM:ident hcode:ident
-    hwA:term:arg hwB:term:arg heA:term:arg heB:term:arg hb:term:arg
-    dst:ident srcA:ident srcB:ident " => " t:ident ht:ident : tactic =>
+local macro "step_mul " pl:term "," out:term "," pa:term "," pb:term "," dqa:term "," dqb:term ","
+    va:term "," vb:term "," e':term "," t:ident "," hp:ident "," he1:term "," he2:term ","
+    hwa:term "," hwb:term "," ho:term "," ha:term "," hb:term : tactic =>
   `(tactic| (
-    wp_steps_dag
-    iApply ($hM $dqA $dqB $hwA $hwB)
-    dsimp only [VDec.IR.envGet, VDec.V2.abiValOfVal, AtomSep.ABI.V2.AbiVal.as64]
-    iSplitL []; · iPureIntro; exact $hb
-    iSplitL []; · iExact $hcode:ident
-    iSplitL [$dst:ident]; · iExact $dst:ident
-    iSplitL [$srcA:ident]; · iExact $srcA:ident
-    iSplitL [$srcB:ident]; · iExact $srcB:ident
-    iIntros $t:ident %$ht:ident $dst:ident $srcA:ident $srcB:ident
-    replace $ht:ident := call_mul_pair $heA $heB $ht:ident (by decide)))
+    prog_steps
+    prog_ext_call! (Or.inr ⟨rfl, rfl, $out, $pa, $pb, $dqa, $dqb, $va, $vb, rfl⟩ :
+      (pow22501Ext $pl).calls 1 1 (mulCalleeSpec $out $pa $pb $dqa $dqb $va $vb))
+    · refine ⟨?_, $hwa, $hwb, $ho, $ha, $hb⟩
+      simp only [List.cons.injEq, Val.int.injEq, true_and, and_true]
+      try first | bv_addr | exact ⟨by first | rfl | bv_addr, by first | rfl | bv_addr⟩ |
+        exact ⟨by first | rfl | bv_addr, by first | rfl | bv_addr, by first | rfl | bv_addr⟩
+    refine elim_fe51_post fun $t htmp => ?_; dsimp only [List.reverse_nil, List.nil_append]
+    have $hp := call_mul_pair $e' $he1 $he2 htmp (by decide) (by decide); clear htmp))
 
-local macro "p250_ml " hM:ident hcode:ident hA:ident hB:ident hb:term:arg
-    dst:ident srcA:ident srcB:ident " => " t:ident ht:ident : tactic =>
-  `(tactic| p250_ml_raw .full .full $hM $hcode ($hA).1.toWide ($hB).1.toWide ($hA).2 ($hB).2 $hb $dst $srcA $srcB => $t $ht)
+private theorem pow22501_wpProgCall (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (args : List Val) :
+    (pow22501V4Spec outPtr inPtr dqIn fe).pre args ⊢
+      wpProgCall arm64V4Arch .erased pow22501Prog (pow22501Ext pl) { tlsBase := 0#64 }
+        (fun o _ => onExit o) 2 0 args
+        (fun rets => (pow22501V4Spec outPtr inPtr dqIn fe).post args rets) := by
+  dsimp only [pow22501V4Spec]; rw [← AtomSep.sepConj_pure_swap]
+  apply AtomSep.pure_sepConj_elim_right; rintro ⟨rfl, hFeWide, hOutBnd, hInBnd⟩
+  have hOut40 : outPtr.toNat + 40 ≤ 2 ^ 64 := by omega
+  have hFe0 : fe51ToFp fe = fpPow (fe51ToFp fe) 1 := by rw [fpPow_eq_pow_mod _ _ (by decide), Nat.pow_one, fe51ToFp_mod_p]
+  refine wpProgCall_enter (A := arm64V4Arch) (mf := pow22501MidFn) rfl rfl fun ab _ => ?_
+  change ((ptsToUninit outPtr 80 ∗ ptsTo inPtr dqIn (fe51Bytes fe)) ∗ (⌜(ab 0).toNat + 768 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 768 ∗ emp)) ⊢ _
+  rw [show ((ptsToUninit outPtr 80 ∗ ptsTo inPtr dqIn (fe51Bytes fe)) ∗ (⌜(ab 0).toNat + 768 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 768 ∗ emp)) =
+      ((ptsToUninit outPtr 80 ∗ ptsTo inPtr dqIn (fe51Bytes fe) ∗ ptsToUninit (ab 0) 768) ∗ ⌜(ab 0).toNat + 768 ≤ 2 ^ 64⌝) by sep_perm]
+  apply AtomSep.pure_sepConj_elim_right; intro hAbBnd
+  prog_alloca_split (ab 0) into [8, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40]
+  prog_alloca_split outPtr into [40, 16, 16, 8]
+  dsimp only [pow22501MidFn, c25519Field51Pow22501_l2]; prog_enter
+  let hSlot : ∀ off : Nat, off + 40 ≤ 768 → (ab 0 + BitVec.ofNat 64 off).toNat + 40 ≤ 2 ^ 64 := ab0_slot_bnd hAbBnd
+  -- Block 0 (calls 1..14)
+  step_p2k pl, (ab 0 + 8#64),   inPtr,          dqIn,  fe,  1,   2,                        t0,  hp0,  hFe0,   hFeWide,                 hSlot 8   (by decide), hInBnd
+  step_p2k pl, (ab 0 + 728#64), (ab 0 + 8#64),  .full, t0,  1,   4,                        t1,  hp1,  hp0.2,  fe51Tight_to_wide hp0.1, hSlot 728 (by decide), hSlot 8   (by decide)
+  step_p2k pl, (ab 0 + 48#64),  (ab 0 + 728#64),.full, t1,  1,   8,                        t2,  hp2,  hp1.2,  fe51Tight_to_wide hp1.1, hSlot 48  (by decide), hSlot 728 (by decide)
+  step_mul pl, (ab 0 + 88#64),  inPtr,          (ab 0 + 48#64),  dqIn,  .full, fe,  t2,  9,                        t3a, hp3a, hFe0,   hp2.2,  hFeWide,                  fe51Tight_to_wide hp2.1,  hSlot 88  (by decide), hInBnd,                hSlot 48  (by decide)
+  step_mul pl, (ab 0 + 128#64), (ab 0 + 8#64),  (ab 0 + 88#64),  .full, .full, t0,  t3a, 11,                       t3,  hp3,  hp0.2,  hp3a.2, fe51Tight_to_wide hp0.1,  fe51Tight_to_wide hp3a.1, hSlot 128 (by decide), hSlot 8   (by decide), hSlot 88  (by decide)
+  step_p2k pl, (ab 0 + 168#64), (ab 0 + 128#64),.full, t3,  1,   22,                       t4,  hp4,  hp3.2,  fe51Tight_to_wide hp3.1, hSlot 168 (by decide), hSlot 128 (by decide)
+  step_mul pl, (ab 0 + 208#64), (ab 0 + 88#64), (ab 0 + 168#64), .full, .full, t3a, t4,  (2 ^ 5 - 1),              t5,  hp5,  hp3a.2, hp4.2,  fe51Tight_to_wide hp3a.1, fe51Tight_to_wide hp4.1,  hSlot 208 (by decide), hSlot 88  (by decide), hSlot 168 (by decide)
+  step_p2k pl, (ab 0 + 248#64), (ab 0 + 208#64),.full, t5,  5,   ((2 ^ 5 - 1) * 2 ^ 5),    t6,  hp6,  hp5.2,  fe51Tight_to_wide hp5.1, hSlot 248 (by decide), hSlot 208 (by decide)
+  step_mul pl, (ab 0 + 288#64), (ab 0 + 248#64),(ab 0 + 208#64), .full, .full, t6,  t5,  (2 ^ 10 - 1),             t7,  hp7,  hp6.2,  hp5.2,  fe51Tight_to_wide hp6.1,  fe51Tight_to_wide hp5.1,  hSlot 288 (by decide), hSlot 248 (by decide), hSlot 208 (by decide)
+  step_p2k pl, (ab 0 + 328#64), (ab 0 + 288#64),.full, t7,  10,  ((2 ^ 10 - 1) * 2 ^ 10),  t8,  hp8,  hp7.2,  fe51Tight_to_wide hp7.1, hSlot 328 (by decide), hSlot 288 (by decide)
+  step_mul pl, (ab 0 + 368#64), (ab 0 + 328#64),(ab 0 + 288#64), .full, .full, t8,  t7,  (2 ^ 20 - 1),             t9,  hp9,  hp8.2,  hp7.2,  fe51Tight_to_wide hp8.1,  fe51Tight_to_wide hp7.1,  hSlot 368 (by decide), hSlot 328 (by decide), hSlot 288 (by decide)
+  step_p2k pl, (ab 0 + 408#64), (ab 0 + 368#64),.full, t9,  20,  ((2 ^ 20 - 1) * 2 ^ 20),  t10, hp10, hp9.2,  fe51Tight_to_wide hp9.1, hSlot 408 (by decide), hSlot 368 (by decide)
+  step_mul pl, (ab 0 + 448#64), (ab 0 + 408#64),(ab 0 + 368#64), .full, .full, t10, t9,  (2 ^ 40 - 1),             t11, hp11, hp10.2, hp9.2,  fe51Tight_to_wide hp10.1, fe51Tight_to_wide hp9.1,  hSlot 448 (by decide), hSlot 408 (by decide), hSlot 368 (by decide)
+  step_p2k pl, (ab 0 + 488#64), (ab 0 + 448#64),.full, t11, 10,  ((2 ^ 40 - 1) * 2 ^ 10),  t12, hp12, hp11.2, fe51Tight_to_wide hp11.1, hSlot 488 (by decide), hSlot 448 (by decide)
+  -- Block 1 (calls 15..21)
+  step_mul pl, (ab 0 + 528#64), (ab 0 + 488#64),(ab 0 + 288#64), .full, .full, t12, t7,  (2 ^ 50 - 1),             t13, hp13, hp12.2, hp7.2,  fe51Tight_to_wide hp12.1, fe51Tight_to_wide hp7.1,  hSlot 528 (by decide), hSlot 488 (by decide), hSlot 288 (by decide)
+  step_p2k pl, (ab 0 + 568#64), (ab 0 + 528#64),.full, t13, 50,  ((2 ^ 50 - 1) * 2 ^ 50),  t14, hp14, hp13.2, fe51Tight_to_wide hp13.1, hSlot 568 (by decide), hSlot 528 (by decide)
+  step_mul pl, (ab 0 + 608#64), (ab 0 + 568#64),(ab 0 + 528#64), .full, .full, t14, t13, (2 ^ 100 - 1),            t15, hp15, hp14.2, hp13.2, fe51Tight_to_wide hp14.1, fe51Tight_to_wide hp13.1, hSlot 608 (by decide), hSlot 568 (by decide), hSlot 528 (by decide)
+  step_p2k pl, (ab 0 + 648#64), (ab 0 + 608#64),.full, t15, 100, ((2 ^ 100 - 1) * 2 ^ 100), t16, hp16, hp15.2, fe51Tight_to_wide hp15.1, hSlot 648 (by decide), hSlot 608 (by decide)
+  step_mul pl, (ab 0 + 688#64), (ab 0 + 648#64),(ab 0 + 608#64), .full, .full, t16, t15, (2 ^ 200 - 1),            t17, hp17, hp16.2, hp15.2, fe51Tight_to_wide hp16.1, fe51Tight_to_wide hp15.1, hSlot 688 (by decide), hSlot 648 (by decide), hSlot 608 (by decide)
+  -- Reclaim s18 (ab 0 + 728) before Call 20 overwrites it
+  prog_steps
+  refine AtomSep.Entails.trans ?_
+    (@AtomSep.IPM.ElimBupd.elim_bupd SepProp AtomSep.IPM.instIpmLogicAtomSep _ _)
+  refine AtomSep.Entails.trans (by sep_perm : _ ⊢ ptsTo (ab 0 + 728#64) .full (fe51Bytes t1) ∗ _) ?_
+  refine reclaim_fe51_bupd (AtomSep.Entails.trans ?_ (AtomSep.bupd_intro _))
+  step_p2k pl, (ab 0 + 728#64), (ab 0 + 688#64),.full, t17, 50,  ((2 ^ 200 - 1) * 2 ^ 50), t18, hp18, hp17.2, fe51Tight_to_wide hp17.1, hSlot 728 (by decide), hSlot 688 (by decide)
+  step_mul pl, outPtr,          (ab 0 + 728#64),(ab 0 + 528#64), .full, .full, t18, t13, (2 ^ 250 - 1),            t19, hp19, hp18.2, hp13.2, fe51Tight_to_wide hp18.1, fe51Tight_to_wide hp13.1, hOut40,                hSlot 728 (by decide), hSlot 528 (by decide)
+  -- Copy t3 from ab 0 + 128 to outPtr + 40, fold, reclaim all 19 stack slots, and pack postcondition
+  rw [fe51Bytes_ptsToU128_eq (ab 0 + 128#64) .full t3, show (ab 0 + 128#64) + 32#64 = ab 0 + 160#64 by bv_addr]
+  prog_steps
+  change _ ⊢ |==> ((⌜(ab 0).toNat + 768 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 768 ∗ emp) ∗ _)
+  have hS3Fold : (ptsToU128 (ab 0 + 128#64) .full (t3.l1 ++ t3.l0) ∗ ptsToU128 ((ab 0 + 128#64) + 16#64) .full (t3.l3 ++ t3.l2) ∗
+      ptsToU64 (ab 0 + 160#64) .full t3.l4) = ptsTo (ab 0 + 128#64) .full (fe51Bytes t3) := by
+    rw [show ab 0 + 160#64 = (ab 0 + 128#64) + 32#64 by bv_addr, ← fe51Bytes_ptsToU128_eq]
+  have hOutT3 : (ptsToU128 (outPtr + 40#64) .full (t3.l1 ++ t3.l0) ∗ ptsToU128 (outPtr + 56#64) .full (t3.l3 ++ t3.l2) ∗
+      ptsToU64 (outPtr + 72#64) .full t3.l4) = ptsTo (outPtr + 40#64) .full (fe51Bytes t3) := by
+    rw [fe51Bytes_ptsToU128_eq (outPtr + 40#64) .full t3, show (outPtr + 40#64) + 16#64 = outPtr + 56#64 by bv_addr,
+      show (outPtr + 40#64) + 32#64 = outPtr + 72#64 by bv_addr]
+  let slots : List (BitVec 64 × Fe51) :=
+    [(ab 0 + 8#64, t0), (ab 0 + 48#64, t2), (ab 0 + 88#64, t3a), (ab 0 + 128#64, t3), (ab 0 + 168#64, t4),
+     (ab 0 + 208#64, t5), (ab 0 + 248#64, t6), (ab 0 + 288#64, t7), (ab 0 + 328#64, t8), (ab 0 + 368#64, t9),
+     (ab 0 + 408#64, t10), (ab 0 + 448#64, t11), (ab 0 + 488#64, t12), (ab 0 + 528#64, t13), (ab 0 + 568#64, t14),
+     (ab 0 + 608#64, t15), (ab 0 + 648#64, t16), (ab 0 + 688#64, t17), (ab 0 + 728#64, t18)]
+  have hRejoin : (ptsToUninit (ab 0) 8 ∗ uninitSlots slots) = ptsToUninit (ab 0) 768 := by
+    symm; prog_alloca_split (ab 0) into [8, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40]
+    dsimp only [uninitSlots, slots]; sep_perm
+  let postOut : SepProp := sepExists fun t19' => sepExists fun t3' =>
+    ⌜Fe51Tight t19' ∧ Fe51Tight t3' ∧ fe51ToFp t19' = fpPow (fe51ToFp fe) (2 ^ 250 - 1) ∧ fe51ToFp t3' = fpPow (fe51ToFp fe) 11⌝ ∗
+    ptsTo outPtr .full (fe51Bytes t19') ∗ ptsTo (outPtr + 40#64) .full (fe51Bytes t3')
+  refine AtomSep.Entails.trans (Q := fe51Slots slots ∗ (ptsToUninit (ab 0) 8 ∗ ptsTo outPtr .full (fe51Bytes t19) ∗
+      ptsTo (outPtr + 40#64) .full (fe51Bytes t3) ∗ ptsTo inPtr dqIn (fe51Bytes fe)))
+    (by dsimp only [fe51Slots, slots]; rw [← hS3Fold, ← hOutT3]; sep_perm) ?_
+  refine AtomSep.Entails.trans (AtomSep.bupd_sep_pair (reclaim_fe51Slots slots) (AtomSep.bupd_intro _)) (AtomSep.bupd_mono ?_)
+  rw [← hRejoin]
+  change _ ⊢ ((⌜(ab 0).toNat + 768 ≤ 2 ^ 64⌝ ∗ (ptsToUninit (ab 0) 8 ∗ uninitSlots slots) ∗ emp) ∗ postOut ∗ ptsTo inPtr dqIn (fe51Bytes fe))
+  rw [show ((⌜(ab 0).toNat + 768 ≤ 2 ^ 64⌝ ∗ (ptsToUninit (ab 0) 8 ∗ uninitSlots slots) ∗ emp) ∗ postOut ∗ ptsTo inPtr dqIn (fe51Bytes fe)) =
+      ((uninitSlots slots ∗ ptsToUninit (ab 0) 8 ∗ postOut ∗ ptsTo inPtr dqIn (fe51Bytes fe)) ∗ ⌜(ab 0).toNat + 768 ≤ 2 ^ 64⌝) by sep_perm]
+  apply AtomSep.pure_sepConj_intro_right hAbBnd; sep_frame
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ t19)
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ t3)
+  rw [← AtomSep.sepConj_pure_swap]; exact AtomSep.pure_sepConj_intro_right ⟨hp19.1, hp3.1, hp19.2, hp3.2⟩ (AtomSep.Entails.refl _)
 
 theorem fe51_pow22501_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51)
@@ -532,127 +577,15 @@ theorem fe51_pow22501_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlace
         CodeAtomLoaded rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom pl ∗
         CodeAtomLoaded rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom pl)
       (fe51Pow22501Spec outPtr inPtr dqIn fe) := by
-  let ctx := CodeAtomLoaded pow22501Atom pl ∗ CodeAtomLoaded mulAtom pl ∗ CodeAtomLoaded pow2kAtom pl
-  have hcov : ∀ r ∈ pow22501Atom.relocs,
-      (r.kind = .call26 ∨ r.kind = .jump26) → r.offset ∈ pow22501CallOffsets := by decide
-  have hv2 : ctx ⊢ FnSpecAt onExit (pl.atomAddr pow22501Atom.id)
-      (fe51Pow22501CallSpec outPtr inPtr dqIn fe) := by
-    refine VDec.V2.liftFn_sound_decompiled_withMaxCalleeStack
-      pow22501Atom field51Pow22501MachCFG field51Pow22501Hints field51Pow22501IR
-      (fe51Pow22501CallSpec outPtr inPtr dqIn fe)
-      224 (by dsimp only [ctx]; iStart as [[#h0 _]]; iExact h0)
-      (atomVeneersLoaded_of_offsets pow22501CallOffsets hcov hven)
-      field51Pow22501_decompiled ?_
-      (hstack := by dsimp only [fe51Pow22501CallSpec, CallSpec.fn2_void, CallSig.c, field51Pow22501Hints])
-      (hnonnull := by decide) (hchkShape := by dsimp only [fe51Pow22501CallSpec, CallSpec.fn2_void]; decide)
-    dsimp only [ctx, fe51Pow22501CallSpec]
-    v2_start as [[#hSelf [#hMul #hPow2k]] [[%hp [hout hin]] halloca]]
-    rcases hp with ⟨rfl, rfl, hwide, hout_bnd, hin_bnd⟩
-    have hbnd_ab : (allocaBase 0).toNat + 760 ≤ Arm64.USER_VA_LIMIT := (hab 0 760 rfl).2
-    have sb (off : Nat) (ho : off + 40 ≤ 760 := by decide) :
-        (allocaBase 0 + BitVec.ofNat 64 off).toNat + 40 ≤ 2 ^ 64 :=
-      ab_slot_bnd hbnd_ab (off := off) (sz := 40) ho
-    have b0 : (allocaBase 0).toNat + 40 ≤ 2 ^ 64 := by simpa using sb 0
-    have hout40 : a0.toNat + 40 ≤ 2 ^ 64 := by omega
-    have hchkP : (pow22501Cfg pl).checkCall (some 0) 3 0 (CallSig.sret 2 96 .sysv) false
-        ((pow22501Cfg pl).symSimdSig 0).1 0 = true := by
-      dsimp only [pow22501Cfg, VDec.V2.CallCfg.ofFn, VDec.V2.CallCfg.checkCall, VDec.V2.symSigOfSigs]; rfl
-    have hchkM : (pow22501Cfg pl).checkCall (some 1) 3 0 (CallSig.sret 2 224 .sysv) false
-        ((pow22501Cfg pl).symSimdSig 1).1 0 = true := by
-      dsimp only [pow22501Cfg, VDec.V2.CallCfg.ofFn, VDec.V2.CallCfg.checkCall, VDec.V2.symSigOfSigs]; rfl
-    have hP {i0 i1 i2 rest env K} (dq : Dfrac) {f : Fe51} (k : Nat)
-        (hk1 : 0 < k) (hk2 : k < 2 ^ 32) (hw : Fe51Wide f) :=
-      @wpOps_call_pow2k onExit pl (pow22501Cfg pl) allocaBase 0 i0 i1 i2 rest env K dq f k hsym_pow2k hchkP hk1 hk2 hw
-    have hM {i0 i1 i2 rest env K} (dqA dqB : Dfrac) {a b : Fe51} (hwA : Fe51Wide a) (hwB : Fe51Wide b) :=
-      @wpOps_call_fe51Mul onExit (pow22501Cfg pl) allocaBase 1 i0 i1 i2 rest env K
-        (CodeAtomLoaded mulAtom pl) inferInstance (pl.atomAddr mulAtom.id) dqA dqB a b
-        hsym_mul hchkM (fe51_mul_atom_ok onExit pl) hwA hwB
-    have recl (off : Nat) (t : Fe51) := fe51_reclaim (allocaBase 0 + BitVec.ofNat 64 off) t
-    have efe : fe51ToFp fe = fpPow (fe51ToFp fe) 1 := by
-      rw [fpPow_eq_pow_mod _ 1 (by decide), Nat.pow_one, fe51ToFp_mod_p]
-    iDestruct (AtomSep.Entails.of_eq (uninit760_entry (allocaBase 0))) with [halloca] as
-      [hs0 [hs1 [hs2 [hs3 [hs4 [hMid hs18]]]]]]
-    -- Block 0: 6 calls
-    p250_sq_raw dqIn 1 hP hPow2k hwide efe hs0 hin => t0 ht0
-    p250_sq 1 hP hPow2k ht0 hs18 hs0 => t1 ht1
-    p250_sq 1 hP hPow2k ht1 hs1 hs18 => t1s ht1s
-    p250_ml_raw dqIn .full hM hMul hwide ht1s.1.toWide efe ht1s.2 ⟨sb 80, hin_bnd, sb 40⟩ hs2 hin hs1 => t2 ht2
-    p250_ml hM hMul ht0 ht2 ⟨sb 120, b0, sb 80⟩ hs3 hs0 hs2 => t3 ht3
-    p250_sq 1 hP hPow2k ht3 hs4 hs3 => t4 ht4
-    wp_steps_dag; dsimp only [field51Pow22501_ir_0]; wp_jump
-    -- Reclaim hs0, hs1 and split hMid into slots 5..8 + hMid2
-    iMod (fe51_reclaim (allocaBase 0) t0) with [hs0] as hs0
-    iMod (recl 40 t1s) with [hs1] as hs1
-    iDestruct (AtomSep.Entails.of_eq (uninit_j2 (allocaBase 0)).symm) with [hs0 hs1] as hDead01
-    iDestruct (AtomSep.Entails.of_eq (uninit_4x40 (allocaBase 0) 200 360 (by decide))) with [hMid] as
-      [hs5 [hs6 [hs7 [hs8 hMid2]]]]
-    -- Block 1 (first 4 calls)
-    p250_ml hM hMul ht2 ht4 ⟨sb 200, sb 80, sb 160⟩ hs5 hs2 hs4 => t5 ht5
-    p250_sq 5 hP hPow2k ht5 hs6 hs5 => t6 ht6
-    p250_ml hM hMul ht6 ht5 ⟨sb 280, sb 240, sb 200⟩ hs7 hs6 hs5 => t7 ht7
-    p250_sq 10 hP hPow2k ht7 hs8 hs7 => t8 ht8
-    -- Reclaim hs2, hs4, hs5, hs6 and split hMid2 into slots 9..12 + hTail
-    iMod (recl 80 t2) with [hs2] as hs2
-    iMod (recl 160 t4) with [hs4] as hs4
-    iMod (recl 200 t5) with [hs5] as hs5
-    iMod (recl 240 t6) with [hs6] as hs6
-    iDestruct (AtomSep.Entails.of_eq (uninit_j3 (allocaBase 0) 160).symm) with [hs4 hs5 hs6] as hDead46
-    iDestruct (AtomSep.Entails.of_eq (uninit_4x40 (allocaBase 0) 360 200 (by decide))) with [hMid2] as
-      [hs9 [hs10 [hs11 [hs12 hTail]]]]
-    -- Block 1 (last 4 calls)
-    p250_ml hM hMul ht8 ht7 ⟨sb 360, sb 320, sb 280⟩ hs9 hs8 hs7 => t9 ht9
-    p250_sq 20 hP hPow2k ht9 hs10 hs9 => t10 ht10
-    p250_ml hM hMul ht10 ht9 ⟨sb 440, sb 400, sb 360⟩ hs11 hs10 hs9 => t11 ht11
-    p250_sq 10 hP hPow2k ht11 hs12 hs11 => t12 ht12
-    wp_steps_dag; dsimp only [field51Pow22501_ir_1]; wp_jump
-    -- Reclaim hs8..hs11 and split hTail into slots 13..17
-    iMod (recl 320 t8) with [hs8] as hs8
-    iMod (recl 360 t9) with [hs9] as hs9
-    iMod (recl 400 t10) with [hs10] as hs10
-    iMod (recl 440 t11) with [hs11] as hs11
-    iDestruct (AtomSep.Entails.of_eq (uninit_j4 (allocaBase 0) 320).symm) with [hs8 hs9 hs10 hs11] as hDead811
-    iDestruct (AtomSep.Entails.of_eq (uninit_4x40 (allocaBase 0) 520 40 (by decide))) with [hTail] as
-      [hs13 [hs14 [hs15 [hs16 hs17]]]]
-    -- Block 2: 7 calls + copy t3
-    p250_ml hM hMul ht12 ht7 ⟨sb 520, sb 480, sb 280⟩ hs13 hs12 hs7 => t13 ht13
-    iMod (recl 280 t7) with [hs7] as hs7
-    iMod (recl 480 t12) with [hs12] as hs12
-    p250_sq 50 hP hPow2k ht13 hs14 hs13 => t14 ht14
-    p250_ml hM hMul ht14 ht13 ⟨sb 600, sb 560, sb 520⟩ hs15 hs14 hs13 => t15 ht15
-    p250_sq 100 hP hPow2k ht15 hs16 hs15 => t16 ht16
-    p250_ml hM hMul ht16 ht15 ⟨sb 680, sb 640, sb 600⟩ hs17 hs16 hs15 => t17 ht17
-    iMod (recl 720 t1) with [hs18] as hs18
-    p250_sq 50 hP hPow2k ht17 hs18 hs17 => t18 ht18
-    iDestruct (AtomSep.Entails.of_eq (uninit80_split a0)) with [hout] as [ho0 [ho40 [ho56 ho72]]]
-    p250_ml hM hMul ht18 ht13 ⟨hout40, sb 720, sb 520⟩ ho0 hs18 hs13 => t19 ht19
-    -- Copy t3 from allocaBase 0 + 120 to a0 + 40
-    iDestruct (fe51Bytes_split_q (allocaBase 0 + 120#64) .full t3) with [hs3] as [hq0 [hq16 hq32]]
-    wp_steps_dag; dsimp only [field51Pow22501_ir_2]; wp_jump
-    wp_steps_dag
-    have hq_eq : ptsTo (allocaBase 0 + 120#64) .full (fe51Bytes t3) =
-        (ptsTo (allocaBase 0 + 120#64) .full (Arm64.leBytes128 (t3.l1 ++ t3.l0)) ∗
-         ptsTo (allocaBase 0 + BitVec.ofNat 64 (120 + 16)) .full (Arm64.leBytes128 (t3.l3 ++ t3.l2)) ∗
-         ptsTo (allocaBase 0 + BitVec.ofNat 64 (120 + 32)) .full (Arm64.leBytes64 t3.l4)) := by
-      rw [fe51Bytes_eq_ptsToQ]; dsimp only [fe51PtsToQ]; simp only [BitVec.add_assoc]; rfl
-    iMod (AtomSep.Entails.trans (AtomSep.Entails.of_eq hq_eq.symm) (recl 120 t3)) with [hq0 hq16 hq32] as hs3
-    iMod (recl 520 t13) with [hs13] as hs13
-    iMod (recl 560 t14) with [hs14] as hs14
-    iMod (recl 600 t15) with [hs15] as hs15
-    iMod (recl 640 t16) with [hs16] as hs16
-    iMod (recl 680 t17) with [hs17] as hs17
-    iMod (recl 720 t18) with [hs18] as hs18
-    wp_ret
-    iSplitR [hDead01 hs2 hs3 hDead46 hs7 hDead811 hs12 hs13 hs14 hs15 hs16 hs17 hs18]
-    · iExists t19; iExists t3
-      iSplitL []; · iPureIntro; exact ⟨ht19.1, ht3.1, ht19.2, ht3.2⟩
-      rw [fe51Bytes_eq_ptsToQ (a0 + 40#64) .full t3]; dsimp only [fe51PtsToQ]
-      simp only [BitVec.add_assoc, BitVec.reduceAdd, AtomSep.word128OfBytesLE_leBytes128]
-      iFrame
-    · rw [uninit760_reassemble (allocaBase 0)]; iFrame
-  refine abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => AtomSep.Entails.rfl) hv2
-  dsimp only [fe51Pow22501Spec, fe51Pow22501CallSpec, CallSpec.fn2_void]
-  rw [c2_readArgs]
-  exact AtomSep.Entails.rfl
+  have hSig : callConvToCallSig? c25519Field51Pow22501_cc (pow22501StackOf 2) .sysv = some (CallSig.c 2 0 1040 .sysv) := rfl
+  have hOk := abiCallOk_of_wpProgCall (pow22501_linked onExit pl hven hsym_mul hsym_pow2k) (ccId := 0)
+    (cc := c25519Field51Pow22501_cc) (sym := 2) (sig := CallSig.c 2 0 1040 .sysv)
+    (spec := pow22501V4Spec outPtr inPtr dqIn fe) rfl hSig (pow22501_wpProgCall onExit pl outPtr inPtr dqIn fe)
+  refine AbiCallOk.conseq (spec := (V4CallSpec.toCallSpec (CallSig.c 2 0 1040 .sysv) (pow22501V4Spec outPtr inPtr dqIn fe)).toAbiSpec)
+    (Nat.le_refl _) (fun rb => ?_) (fun _ _ => AtomSep.Entails.refl _) hOk
+  dsimp only [fe51Pow22501Spec, V4CallSpec.toCallSpec, CallSpec.toAbiSpec, CallSig.c, CallSig.readArgs, pow22501V4Spec]
+  rw [← AtomSep.sepConj_pure_swap]; apply AtomSep.pure_sepConj_elim_right; rintro ⟨hx0, hx1, hw, ho, hi⟩
+  subst hx0 hx1; rw [← AtomSep.sepConj_pure_swap]; exact AtomSep.pure_sepConj_intro_right ⟨rfl, hw, ho, hi⟩ (AtomSep.Entails.refl _)
 
 #derive_fn_specs sym "_RNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501"
   from fe51_pow22501_atom_ok as fe51_pow22501_sym_ok

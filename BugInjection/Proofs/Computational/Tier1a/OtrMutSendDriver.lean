@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
@@ -63,8 +63,7 @@ import LibsignalBinary.Proofs.Cli.SpqrSendEncryptPure
 import LibsignalBinary.Proofs.Cli.MainBridge8
 import GeneratedLean.ProtocolAtoms
 import BugInjection.Proofs.Computational.Tier1a.SessionDecode
-import BugInjection.Proofs.Computational.Tier1a.WrongReceiverNewDecomp
-import BugInjection.Proofs.Computational.Tier1a.WrongSenderNewDecomp
+import BugInjection.Proofs.Computational.Tier1a.MutantAtoms
 
 /-!
 # Generalized Zero-Excuse `OtrMutOps` `send` Driver (`OtrMutSendDriver`)
@@ -178,9 +177,8 @@ open LibsignalBinary.Proofs.Cli.LinkExtSpqrSend (
   cli_sha256_compress_of_nonProtocol)
 open LibsignalBinary.Proofs.Cli.MainBridge8 (cliExecEval)
 open BugInjection.Proofs.Computational.Tier1a.SessionDecode (computeMac_length)
-open BugInjection.Proofs.Computational.Tier1a.WrongReceiverNewDecomp (wrongReceiverNewAtom)
+open BugInjection.Proofs.Computational.Tier1a.MutantAtoms (wrongReceiverNewAtom wrongSenderNewAtom)
 open BugInjection.Proofs.Computational.Tier1a.WrongReceiverNew (wrong_receiver_signal_message_new_ok)
-open BugInjection.Proofs.Computational.Tier1a.WrongSenderNewDecomp (wrongSenderNewAtom)
 open BugInjection.Proofs.Computational.Tier1a.WrongSenderNew (wrong_sender_signal_message_new_ok)
 open BugInjection.Proofs.Computational.Tier1a.SignalMsgNewWiring (smNewOfMac_len_le)
 

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Process.FastElf
+public import ProofLib.Arm64.Process.FastElf
 public import BugInjection.Proofs.Spec.CliExec.FastElfSymtab
 public meta import Lean
 public meta import Arm64.Trusted.Process.Loader

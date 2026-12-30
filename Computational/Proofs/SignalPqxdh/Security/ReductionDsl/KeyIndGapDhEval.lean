@@ -2521,7 +2521,7 @@ theorem gdhHandle2_eval_map_eq (S : Setup) (K : Nat) (pa2 : params2Ty.denote) (h
   · exact wrapBase2_map_eq S _ _ _ _ _ _ _ _ pa2 sm eval_swap
   · exact wrapSim2_map_eq S _ _ _ _ _ _ pa2 (roParsedC_congr K eval_swap_expr eval_swap_expr)
   · simp only [rNone]
-    exact ⟨rfl, fun _ hr => by subst hr; rfl⟩
+    exact ⟨rfl, fun _ hr => by simp only [Comp.eval, mem_support_pure_iff] at hr; subst hr; rfl⟩
   · exact wrapBase2_map_eq S _ _ _ _ _ _ _ _ pa2 sm eval_swap
   · exact wrapSim2_map_eq S _ _ _ _ _ _ pa2 eval_swap
   · exact wrapBase2_map_eq S _ _ _ _ _ _ _ _ pa2 sm eval_swap
@@ -3122,7 +3122,7 @@ theorem fgKeyIndGapDh2Prog_evalDist_gapDhExp_eq (P : Primitives)
   refine hCongrBind sampleScalar32 _ _ fun u => hCongrBind sampleScalar32 _ _ fun v =>
     MeasureTheory.Measure.ext_of_singleton fun z => ?_
   let U := P.x25519Base u; let V := P.x25519Base v
-  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
   let impl := primBaseImpl P + ddhImpl
   let contFlat (pa : paramsTy.denote) : ProbComp Bool :=
     ($ᵗ Bool) >>= fun secb =>

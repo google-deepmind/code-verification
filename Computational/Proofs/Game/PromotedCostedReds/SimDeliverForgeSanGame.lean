@@ -116,7 +116,7 @@ theorem simulateQ_nested_eq_runDF {Pt GS α : Type} [DecidableEq Pt] {ℓ : ℕ}
       ((simulateQ (show QueryImpl
           (unifSpec + specDF (SimFig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (SimFig8C Pt))
           (StateT (Mirror (LibsignalMsgPublicPart × Plain ℓ) (SimFig8C Pt) × GS) ProbComp) from
-        fun q s => do
+        QueryImpl.mk fun q s => do
           let ((a, mir'), gs') ←
             (simulateQ baseImpl ((simImplDF'Paper (2 + 1) (qep + 1) q).run s.1)).run s.2
           return (a, (mir', gs'))) oa).run (mir, gs) >>=
@@ -814,7 +814,7 @@ variable {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
 
 @[expose] def cellImplDF : QueryImpl
     (unifSpec + specDF (SimFig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (SimFig8C Pt))
-    (StateT (CellState Pt ℓ) ProbComp) := fun q s => do
+    (StateT (CellState Pt ℓ) ProbComp) := QueryImpl.mk fun q s => do
   let fig := lFig8 Dh encPt P.C P.codec ℓ encT (fun R => if R == Party.A then P.idA else P.idB)
     25000 lam
   let ((a, mir'), gs') ←

@@ -694,7 +694,7 @@ private theorem PolyDecoder.addChunkLoop_ptsNeeded (chunk : Chunk) :
       PolyDecoder.addChunkLoop chunk i rem self = .ok self' → self'.ptsNeeded = self.ptsNeeded
   | _, 0, _, _, h => by rw [PolyDecoder.addChunkLoop] at h; exact (Except.ok.inj h) ▸ rfl
   | i, rem + 1, self, self', h => by
-    rw [PolyDecoder.addChunkLoop] at h
+    rw [PolyDecoder.addChunkLoop] at h; dsimp only at h
     rcases hget : self.pts[(chunk.index.toNat * 16 + i) % 16]? with _ | _
     · rw [hget] at h; contradiction
     · rw [hget] at h; rw [PolyDecoder.addChunkLoop_ptsNeeded chunk (i + 1) rem _ self' h]; split <;> rfl
@@ -712,7 +712,7 @@ private theorem PolyDecoder.decodedMessageLoop_length (self : PolyDecoder)
     rw [PolyDecoder.decodedMessageLoop] at h
     have hinj := (Prod.mk.inj (Except.ok.inj h)).2; subst hinj; omega
   | i, rem + 1, polys, polys', out, out', h => by
-    rw [PolyDecoder.decodedMessageLoop] at h
+    rw [PolyDecoder.decodedMessageLoop] at h; dsimp only at h
     rcases hpts : self.pts[i % 16]? with _ | polyPts
     · rw [hpts] at h; nomatch h
     · rw [hpts] at h; dsimp only [] at h

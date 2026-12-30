@@ -55,7 +55,8 @@ open Symbolic.Swarm.SHARED.SpqrBytes
   (spqrChainKeyB spqrDirOfParams? spqrIdxOfBytes? spqrInitB spqrRecvB spqrRecvKeyB spqrRecvStateB
    spqrSendB spqrSendKeyB spqrSendMsgB spqrSendStateB)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak (forceListBV8 forceListBV8_eq)
-open Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard (sha256CompressFast)
+open Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard
+  (sha256CompressFast hmacPureFast hmacPureFast_eq_fast)
 open Symbolic.BugInjection.Proofs.RealPrims.CryptoEval (sha256CompressFast_eq_spqr)
 open Symbolic.BugInjection.Proofs.RealPrims.KyberEval (defaultKyberFuel)
 open Symbolic.BugInjection.Proofs.RealPrims.Mlkem768Eval
@@ -290,9 +291,15 @@ theorem mlkem768Bounded_decaps_eq_of_ok {maxExtra : Nat}
 
 /-! ## 3. Computable SPQR V1 Evaluators (`Init`, `ChainKey`, `Send`, `Recv`) & Soundness -/
 
+private theorem hmacPureFn_eq_hmacFnOfSha :
+    (fun k d => some (hmacPureFast k d)) = hmacFnOfSha sha256CompressFast := by
+  funext k d
+  unfold hmacFnOfSha
+  exact congrArg some (hmacPureFast_eq_fast k d)
+
 /-- Fast computable `spqrInitB` (0 `SampleNTT` calls, unconditionally equal to real SPQR V1). -/
 @[expose] def spqrInitFast (k p : HwBytes) : HwBytes :=
-  spqrInitB sha256CompressFast (mlkem768Bounded 0) (hmacFnOfSha sha256CompressFast) k p
+  spqrInitB sha256CompressFast (mlkem768Bounded 0) (fun k d => some (hmacPureFast k d)) k p
 
 /-- Fast computable `spqrChainKeyB` (0 `SampleNTT` calls, unconditionally equal to real SPQR V1). -/
 @[expose] def spqrChainKeyFast (k p idxBytes : HwBytes) : HwBytes :=
@@ -310,6 +317,8 @@ private theorem spqrInitFastWith_eq (F : CryptoGames.LibsignalSession.ShaCompres
 
 theorem spqrInitFast_eq_real (k p : HwBytes) :
     spqrInitFast k p = spqrInitB realCrypto.F realPqxdhPrims.K (hmacFnOfSha realCrypto.F) k p :=
+  (congrArg (fun m => spqrInitB sha256CompressFast (mlkem768Bounded 0) m k p)
+      hmacPureFn_eq_hmacFnOfSha).trans <|
   (spqrInitFastWith_eq sha256CompressFast k p).trans <|
     congrArg (fun F => spqrInitB F mlkem768Incremental (hmacFnOfSha F) k p)
       sha256CompressFast_eq_spqr
@@ -346,7 +355,7 @@ eager protobuf varint forcing on `st'` / `m`). -/
 @[expose] def spqrSendFast (maxExtra : Nat) (st coins : HwBytes) :
     Option (HwBytes × HwBytes × HwBytes) :=
   match spqrSendB sha256CompressFast (mlkem768Bounded maxExtra)
-      (hmacFnOfSha sha256CompressFast) st coins with
+      (fun k d => some (hmacPureFast k d)) st coins with
   | some (st', k, m) => some (st', forceListBV8 k id, m)
   | none => none
 
@@ -467,6 +476,8 @@ theorem spqrSendFast_eq_real_of_ok {maxExtra : Nat} {st coins : HwBytes}
     spqrSendFast maxExtra st coins =
       spqrSendB realCrypto.F realPqxdhPrims.K (hmacFnOfSha realCrypto.F) st coins :=
   (forceSendKeyOut_eq _).trans <|
+    (congrArg (fun m => spqrSendB sha256CompressFast (mlkem768Bounded maxExtra) m st coins)
+      hmacPureFn_eq_hmacFnOfSha).trans <|
     (spqrSendB_bounded_eq_of_ok sha256CompressFast hok).trans <|
     congrArg (fun F => spqrSendB F mlkem768Incremental (hmacFnOfSha F) st coins)
       sha256CompressFast_eq_spqr
@@ -545,7 +556,7 @@ theorem spqrSendMsgFast_eq_real_of_ok {maxExtra : Nat} {st coins : HwBytes}
 @[expose] def spqrRecvFast (maxExtra : Nat) (st msg : HwBytes) :
     Option (HwBytes × Option HwBytes) :=
   match spqrRecvB sha256CompressFast (mlkem768Bounded maxExtra)
-      (hmacFnOfSha sha256CompressFast) st msg with
+      (fun k d => some (hmacPureFast k d)) st msg with
   | some (st', some k) => some (st', some (forceListBV8 k id))
   | some (st', none) => some (st', none)
   | none => none
@@ -928,6 +939,8 @@ theorem spqrRecvFast_eq_real_of_ok {maxExtra : Nat} {st msg : HwBytes}
     spqrRecvFast maxExtra st msg =
       spqrRecvB realCrypto.F realPqxdhPrims.K (hmacFnOfSha realCrypto.F) st msg :=
   (forceRecvKeyOut_eq _).trans <|
+    (congrArg (fun m => spqrRecvB sha256CompressFast (mlkem768Bounded maxExtra) m st msg)
+      hmacPureFn_eq_hmacFnOfSha).trans <|
     (spqrRecvB_bounded_eq_of_ok sha256CompressFast hok).trans <|
     congrArg (fun F => spqrRecvB F mlkem768Incremental (hmacFnOfSha F) st msg)
       sha256CompressFast_eq_spqr

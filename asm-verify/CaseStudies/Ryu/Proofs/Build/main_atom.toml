@@ -1,0 +1,18 @@
+# Atom extraction configuration for `CaseStudies/Ryu/Implementation/ryu_cli.c`.
+
+obj_name = "ryu_cli_main"
+title = "`CaseStudies/Ryu/Implementation/ryu_cli.c`"
+namespace_prefix = "CaseStudies.Ryu"
+hashed_inputs = ["build_main.sh", "../../Implementation/ryu_cli.c"]
+build_script = "build_main.sh"
+c_objects = ["build/main.o"]
+
+[native_compiler]
+zig_version = "0.17.1"
+
+[atoms]
+atoms_file = "Generated/RyuCliMainAtoms.lean"
+prefix = "ryuCliMain"
+exports = ["main"]
+bind_strong_exports = false
+cone_only = false

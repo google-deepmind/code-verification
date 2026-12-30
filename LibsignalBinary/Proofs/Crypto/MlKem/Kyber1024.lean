@@ -9,13 +9,16 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Crypto.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.SampleNtt -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsGlue0 -- proof-setup: allow-public-import
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.CryptoV5MlKemKyber10241Decomp
+import GeneratedLean.VDec.CryptoV5MlKemKyber10242Decomp
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon
@@ -82,8 +85,15 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsGlue0 (
   kyberEncapsSpec kyberEncapsSpec_frameX16 kyberEncapsSpec_frameX30
   kyberDecapsSpec kyberDecapsSpec_frameX16 kyberDecapsSpec_frameX30
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsTop (kyber_encapsulate_ok)
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsTop (kyber_decapsulate_ok)
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsTop (kyber_encapsulate_neon_ok)
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsTop (kyber_decapsulate_neon_ok)
+open GeneratedLean.VDec.CryptoV5MlKemKyber10241Decomp (
+  cryptoMlKemKyber10241_cc cryptoMlKemKyber10241_ccTable cryptoMlKemKyber10241_hints
+  cryptoMlKemKyber10241_l2 cryptoMlKemKyber10241_lowerSoundWith
+)
+open GeneratedLean.VDec.CryptoV5MlKemKyber10242Decomp (
+  cryptoMlKemKyber10242_hints cryptoMlKemKyber10242_lowerSoundWith
+)
 
 export LibsignalBinary.Proofs.Crypto.Spec (
   CryptoSampleNttPlacement CryptoSampleNttSymtab kyberEncapsSym kyberDecapsSym
@@ -241,14 +251,139 @@ theorem kyber1024Decaps_len_32 :
 
 /-! ## 3. Verified `+0x0` `AbiCallOk` Theorems for `kyber::encapsulate` & `kyber::decapsulate` -/
 
+private theorem kyberLoadedCtx_encaps_code (pl : LinkPlacement) :
+    Kyber1024LoadedCtx pl ⊢ AtomSep.CodeAtomLoaded kyberEncapsAtom pl :=
+  AtomSep.sepConj_elim_left _ _
+
+private theorem kyberLoadedCtx_decaps_code (pl : LinkPlacement) :
+    Kyber1024LoadedCtx pl ⊢ AtomSep.CodeAtomLoaded kyberDecapsAtom pl :=
+  Entails.trans (AtomSep.sepConj_elim_right _ _)
+    (Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.sepConj_elim_left _ _))
+
+private theorem kyberLoadedCtx_veneers_at12 {pl : LinkPlacement} {atom : AtomSep.ObjLink.CodeAtom}
+    (hall : ∀ x ∈ atom.relocs, x.offset = 12) (hven : pl.veneerAt atom.id 12 = none) :
+    Kyber1024LoadedCtx pl ⊢ AtomSep.ABI.V2.AtomVeneersLoaded atom pl := by
+  refine Entails.trans (by rw [← sepConj_emp (Kyber1024LoadedCtx pl)]; exact AtomSep.sepConj_elim_right _ _)
+    (AtomSep.ABI.V2.atomVeneersLoaded_of_relocs fun r hr _ => ?_)
+  rw [hall r hr]; exact hven
+
+private theorem kyber_sret_tailcall_wrapper_ok
+    {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
+    {wrapAddr neonAddr : BitVec 64} {stackNeed : Nat}
+    {preNeon : List (BitVec 64) → SepProp}
+    {postNeon : List (BitVec 64) → List (BitVec 64) → SepProp}
+    {neonAbiSpec wrapAbiSpec : AbiSpec}
+    (hNeonStack : neonAbiSpec.stackNeed ≤ stackNeed)
+    (hNeonPre : ∀ rb : MachineRegs, preNeon [rb.x0, rb.x1, rb.x2] ⊢ neonAbiSpec.pre rb)
+    (hNeonPost : ∀ rb rb' : MachineRegs, neonAbiSpec.post rb rb' ⊢ postNeon [rb.x0, rb.x1, rb.x2] [])
+    (hNeonOk : AbiCallOk onExit neonAddr ctx neonAbiSpec)
+    (hWrapEq :
+      { stackNeed := stackNeed
+        pre := fun rb => preNeon [rb.x8, rb.x0, rb.x1]
+        post := fun rb _ => postNeon [rb.x8, rb.x0, rb.x1] [] } = wrapAbiSpec)
+    (hLower : ∀ (envCtx : ProofLib.Arm64.V4.Arm64EnvCtx),
+      envCtx.symAddr = (fun s => if s = 0 then neonAddr else wrapAddr) →
+      envCtx.callConvs = cryptoMlKemKyber10241_ccTable →
+      (∀ (s : ProofLib.V4.SymId) (cId : ProofLib.V4.CallConvId)
+          (c : ProofLib.V4.CallConv ProofLib.Arm64.V4.Arm64Loc)
+          (sig : AtomSep.ABI.V2.CallSig) (sp : ProofLib.V4.V4CallSpec SepProp),
+        cryptoMlKemKyber10241_ccTable.lookup cId = some c →
+        ProofLib.Arm64.V4.callConvToCallSig? c stackNeed .sysv = some sig →
+        envCtx.calls s cId sp →
+        ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (envCtx.symAddr s)
+          (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig sp)) →
+      ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidrWith onExit wrapAddr ctx envCtx
+        cryptoMlKemKyber10241_cc stackNeed .sysv
+        (ProofLib.Arm64.V4.FrameChunksAbLayout 0 []) cryptoMlKemKyber10241_l2) :
+    AbiCallOk onExit wrapAddr ctx wrapAbiSpec := by
+  subst hWrapEq
+  let symAddr : ProofLib.V4.SymId → BitVec 64 := fun s =>
+    if s = 0 then neonAddr else wrapAddr
+  let stackOf : ProofLib.V4.SymId → Nat := fun _ => stackNeed
+  let neonSpec := ProofLib.Arm64.V4.Bridges.mkV4GprSpec 1 3 0 preNeon postNeon
+  let ext := (ProofLib.Arm64.V4.Arm64EnvCtx.empty symAddr cryptoMlKemKyber10241_ccTable).withCall
+    0 1 neonSpec
+  let P := ProofLib.Core.V5.MidProg.add ProofLib.Core.V5.MidProg.empty 1
+    { fn := cryptoMlKemKyber10241_l2, cc := 0
+      abPred := ProofLib.Arm64.V4.FrameChunksAbLayout 0 [] }
+  let wrapSpec : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := 0
+      pre := fun args =>
+        match args with
+        | [.int .w64 sretPtr, .int .w64 a0, .int .w64 a1] => preNeon [sretPtr, a0, a1]
+        | _ => ⌜False⌝
+      post := fun args rets =>
+        match args, rets with
+        | [.int .w64 sretPtr, .int .w64 a0, .int .w64 a1], [] => postNeon [sretPtr, a0, a1] []
+        | _, _ => ⌜False⌝ }
+  have hExt : ProofLib.Arm64.V5.Arm64ExtSound onExit ctx ext stackOf .sysv :=
+    ProofLib.Arm64.V5.arm64ExtSound_withCall_abiCallOk_gpr
+      (ProofLib.Arm64.V5.arm64ExtSound_empty symAddr cryptoMlKemKyber10241_ccTable stackOf)
+      (by rfl) hNeonStack hNeonPre hNeonPost hNeonOk
+  have hLinked : ProofLib.Arm64.V5.Arm64ProgLinked onExit ctx P ext stackOf .sysv := by
+    refine ProofLib.Arm64.V5.arm64ProgLinked_add
+      (ProofLib.Arm64.V5.arm64ProgLinked_empty hExt) (by rfl) ?_
+    intro envCtx hSym _ hCc hCalls
+    exact hLower envCtx hSym hCc fun s cId c sig sp hLk hSig hCall => by
+      rw [hSym]; exact hCalls s cId c sig sp hLk hSig hCall
+  have hWp : ∀ args : List ProofLib.V4.Val,
+      wrapSpec.pre args ⊢
+        ProofLib.Core.V5.wpProgCall ProofLib.Arm64.V4.arm64V4Arch .erased P ext
+          { tlsBase := 0#64 } (fun o _ => onExit o) 1 0 args (wrapSpec.post args) := by
+    intro args
+    dsimp only [wrapSpec]
+    split
+    · next sretPtr a0 a1 =>
+      prog_inline; intro ab _
+      prog_enter
+      prog_steps_block
+      refine ProofLib.Arm64.V5.wpProgTerm_tailCall_ext_gpr0 (F := emp)
+        (xs := [sretPtr, a0, a1])
+        rfl (Or.inl ⟨rfl, rfl, rfl⟩) (by rfl) rfl ?_ ?_
+      · simp only [sepConj_emp]; exact Entails.rfl
+      · simp only [sepConj_emp]; exact Entails.rfl
+    · exact AtomSep.pure_elim False.elim
+  exact ProofLib.Arm64.V5.abiCallOk_of_wpProgCall_noTpidr hLinked (by rfl) (by rfl) hWp
+
 /-- `List.Vector` `AbiCallOk` at `pl.atomAddr kyberEncapsAtom.id`. -/
 theorem kyber1024_encapsulate_vec_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hpl : Kyber1024Placement pl) (hkeccak : KeccakNeonPlacement pl)
     (dqPk dqRand : Dfrac)
     (pk : List.Vector (BitVec 8) 1568) (rand : List.Vector (BitVec 8) 32) :
     AbiCallOk onExit (pl.atomAddr kyberEncapsAtom.id)
-      (Kyber1024LoadedCtx pl) (kyberEncapsSpec dqPk dqRand pk rand) :=
-  kyber_encapsulate_ok hpl (keccak_neon_holds hkeccak) dqPk dqRand pk rand
+      (Kyber1024LoadedCtx pl) (kyberEncapsSpec dqPk dqRand pk rand) := by
+  refine kyber_sret_tailcall_wrapper_ok (stackNeed := 34288)
+    (preNeon := fun xs =>
+      match xs with
+      | [sretPtr, pkPtr, randPtr] =>
+        ⌜Kyber1024EncapsTerminates pk.toList⌝ ∗
+        ptsTo pkPtr dqPk pk.toList ∗ ptsTo randPtr dqRand rand.toList ∗ ptsToUninit sretPtr 1600
+      | _ => ⌜False⌝)
+    (postNeon := fun xs _ =>
+      match xs with
+      | [sretPtr, pkPtr, randPtr] =>
+        ptsTo pkPtr dqPk pk.toList ∗ ptsTo randPtr dqRand rand.toList ∗
+        ptsTo sretPtr .full
+          ((kyber1024EncapsVec pk rand).1.toList ++ (kyber1024EncapsVec pk rand).2.toList)
+      | _ => ⌜False⌝)
+    (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+    (kyber_encapsulate_neon_ok hpl (keccak_neon_holds hkeccak) dqPk dqRand pk rand)
+    rfl ?_
+  intro envCtx hSym _ hCalls
+  refine cryptoMlKemKyber10242_lowerSoundWith onExit pl (Kyber1024LoadedCtx pl) envCtx
+    34288 (fun _ => 34288)
+    (kyberLoadedCtx_encaps_code pl) (kyberLoadedCtx_veneers_at12 (by decide) hpl.ven_encaps_wrap)
+    (fun _ _ => Nat.le_refl _) ?_
+  intro desc calleeCc sig sp hMem hLk hSig hCall
+  simp only [cryptoMlKemKyber10242_hints, List.mem_singleton] at hMem
+  subst hMem
+  have hEq := hCalls 0 1 calleeCc sig sp hLk hSig hCall
+  exact ⟨rfl, by
+    simp only [AtomSep.ObjLink.LinkPlacement.resolveTarget,
+      AtomSep.ObjLink.LinkPlacement.targetBase, show BitVec.ofInt 64 0 = 0#64 from rfl,
+      BitVec.add_zero]
+    rw [hSym] at hEq
+    exact hEq⟩
 
 /-- `List.Vector` `AbiCallOk` at `pl.symAddr kyberEncapsSym`. -/
 theorem kyber1024_encapsulate_vec_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -316,8 +451,38 @@ theorem kyber1024_decapsulate_vec_atom_ok {onExit : ProcessOutcome → Prop} {pl
     (dqSk dqCt : Dfrac)
     (sk : List.Vector (BitVec 8) 3168) (ct : List.Vector (BitVec 8) 1568) :
     AbiCallOk onExit (pl.atomAddr kyberDecapsAtom.id)
-      (Kyber1024LoadedCtx pl) (kyberDecapsSpec dqSk dqCt sk ct) :=
-  kyber_decapsulate_ok hpl (keccak_neon_holds hkeccak) dqSk dqCt sk ct
+      (Kyber1024LoadedCtx pl) (kyberDecapsSpec dqSk dqCt sk ct) := by
+  refine kyber_sret_tailcall_wrapper_ok (stackNeed := 36096)
+    (preNeon := fun xs =>
+      match xs with
+      | [sretPtr, skPtr, ctPtr] =>
+        ⌜Kyber1024DecapsTerminates sk.toList⌝ ∗
+        ptsTo skPtr dqSk sk.toList ∗ ptsTo ctPtr dqCt ct.toList ∗ ptsToUninit sretPtr 32
+      | _ => ⌜False⌝)
+    (postNeon := fun xs _ =>
+      match xs with
+      | [sretPtr, skPtr, ctPtr] =>
+        ptsTo skPtr dqSk sk.toList ∗ ptsTo ctPtr dqCt ct.toList ∗
+        ptsTo sretPtr .full (kyber1024DecapsVec sk ct).toList
+      | _ => ⌜False⌝)
+    (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+    (kyber_decapsulate_neon_ok hpl (keccak_neon_holds hkeccak) dqSk dqCt sk ct)
+    rfl ?_
+  intro envCtx hSym _ hCalls
+  refine cryptoMlKemKyber10241_lowerSoundWith onExit pl (Kyber1024LoadedCtx pl) envCtx
+    36096 (fun _ => 36096)
+    (kyberLoadedCtx_decaps_code pl) (kyberLoadedCtx_veneers_at12 (by decide) hpl.ven_decaps_wrap)
+    (fun _ _ => Nat.le_refl _) ?_
+  intro desc calleeCc sig sp hMem hLk hSig hCall
+  simp only [cryptoMlKemKyber10241_hints, List.mem_singleton] at hMem
+  subst hMem
+  have hEq := hCalls 0 1 calleeCc sig sp hLk hSig hCall
+  exact ⟨rfl, by
+    simp only [AtomSep.ObjLink.LinkPlacement.resolveTarget,
+      AtomSep.ObjLink.LinkPlacement.targetBase, show BitVec.ofInt 64 0 = 0#64 from rfl,
+      BitVec.add_zero]
+    rw [hSym] at hEq
+    exact hEq⟩
 
 /-- `List.Vector` `AbiCallOk` at `pl.symAddr kyberDecapsSym`. -/
 theorem kyber1024_decapsulate_vec_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

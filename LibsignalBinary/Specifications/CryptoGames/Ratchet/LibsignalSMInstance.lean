@@ -229,7 +229,7 @@ def lSaltRed {Pt : Type} [DecidableEq Pt] (C : Crypto) (codec : SignalMessagePro
   let ae := lAeadK C codec ℓ encT idOf
   let impl : QueryImpl (unifSpec + otccaSpec (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LibsignalCiphertextWithSalt32)
       (StateT (Option ((ℕ × (Header Pt × LibsignalMsgPublicPart)) × LibsignalCiphertextWithSalt32))
-        (OracleComp (unifSpec + prfSpec Salt32 DerivedMessageKeys))) := fun q => match q with
+        (OracleComp (unifSpec + prfSpec Salt32 DerivedMessageKeys))) := QueryImpl.mk fun q => match q with
     | .inl n => StateT.lift (query (spec := unifSpec + prfSpec Salt32 DerivedMessageKeys) (.inl n))
     | .inr (.inl ⟨a, m⟩) => do
       if (← get).isSome then return none
@@ -276,7 +276,7 @@ def lWireRed {Pt : Type} [DecidableEq Pt] (C : Crypto) (codec : SignalMessagePro
   let _ := (C, codec)
   let impl : QueryImpl (unifSpec + otccaSpec (ℕ × (Header Pt × LibsignalMsgPublicPart)) (Plain ℓ) LibsignalCiphertextWithSalt32)
       (StateT (List Salt32 × List (Salt32 × DerivedMessageKeys) × Bool × Bool) (OracleComp (LibsignalWireOracleSpec ℓ))) :=
-      fun q =>
+      QueryImpl.mk fun q =>
     let slot (salt : Salt32) :
         StateT (List Salt32 × List (Salt32 × DerivedMessageKeys) × Bool × Bool) (OracleComp (LibsignalWireOracleSpec ℓ)) ℕ := do
       let st ← get
@@ -351,7 +351,8 @@ def isSlotChalSalt {Pt : Type}
 def slotSaltImpl {Pt : Type} [DecidableEq Pt] (C : Crypto) (codec : SignalMessageProtoCodec) (ℓ : ℕ)
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (b : Bool) :
     QueryImpl (FSAEAD.Thm5.IndexedOtccaSpec (Header Pt × LibsignalMsgPublicPart) (Plain ℓ)
-      LibsignalCiphertextWithSalt32) (StateT (SaltSlotSt Pt) ProbComp)
+      LibsignalCiphertextWithSalt32) (StateT (SaltSlotSt Pt) ProbComp) where
+  toFun
   | .inl n => (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (SaltSlotSt Pt) ProbComp) n
   | .inr (.inl ⟨a, m⟩) => do
     if (← get).chal.isSome then return none
@@ -371,7 +372,8 @@ def slotSaltImpl {Pt : Type} [DecidableEq Pt] (C : Crypto) (codec : SignalMessag
 def slotSaltImplNF {Pt : Type} [DecidableEq Pt] (C : Crypto) (codec : SignalMessageProtoCodec) (ℓ : ℕ)
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (b : Bool) :
     QueryImpl (FSAEAD.Thm5.IndexedOtccaSpec (Header Pt × LibsignalMsgPublicPart) (Plain ℓ)
-      LibsignalCiphertextWithSalt32) (StateT (SaltSlotSt Pt) ProbComp)
+      LibsignalCiphertextWithSalt32) (StateT (SaltSlotSt Pt) ProbComp) where
+  toFun
   | .inl n => (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (SaltSlotSt Pt) ProbComp) n
   | .inr (.inl ⟨a, m⟩) => do
     if (← get).chal.isSome then return none

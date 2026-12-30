@@ -125,7 +125,7 @@ theorem supportAnsAt_mono {ι : Type} {G : OracleSpec ι}
     {α : Type} (M : OracleComp (unifSpec + G) α) :
     supportAnsAt (spec := G) ans₁ M ⊆ supportAnsAt (spec := G) ans₂ M := by
   induction M using OracleComp.inductionOn with
-  | pure _ => exact Set.Subset.rfl
+  | pure _ => simp only [supportAnsAt, simulateQ_pure, support_pure]; exact Set.Subset.rfl
   | query_bind i _ ih =>
       intro y hy; dsimp only [supportAnsAt] at hy ⊢
       rw [simulateQ_bind, mem_support_bind_iff] at hy ⊢
@@ -2112,7 +2112,7 @@ private theorem np_restrictAnsAt_eq {ι : Type} {spec : OracleSpec ι}
     (ansBudget : spec.Domain → ℕ) :
     Computational.Proofs.WordRAM.Link.NativePhaseReloc.restrictAnsAt (spec := spec) ansBudget =
       restrictAnsAt (spec := spec) ansBudget := by
-  funext t; cases t <;> rfl
+  apply QueryImpl.ext; intro t; cases t <;> rfl
 
 private theorem ramPhaseHaltsStepAt_of_coup {r w T_H' Q Sp : ℕ}
     {p : RAMProgram r} {snap : RAMSnapshot r} {bs : List Bool}

@@ -16,7 +16,7 @@ Computes the transitive definition closure of each headline theorem statement: s
 theorem's type, traverses types and bodies of definitions, abbreviations, instances, and inductive
 declarations without unfolding proofs (`thmInfo` or `Prop`-valued `defnInfo`), while recording
 opaque constants by type only. Source ranges of unfolded declarations are unioned per file and
-grouped into five tiers (`T`, `repo`, `arm64-semantics`, `generated`, `foundations`), alongside
+grouped into five tiers (`T`, `repo`, `asm-verify`, `generated`, `foundations`), alongside
 module import closures, trust banners (`trusted_banners.csv`), and Rule 5 checks.
 
 Invoke after `lake build` via `scripts/trusted-closure.sh` (which merges the split `Arm64`
@@ -82,6 +82,7 @@ def defaultStatementFiles : Array String := #[
   "Computational/Specifications/Game/StatementPqOomFlag.lean",
   "Computational/Specifications/Game/StatementPqOomGame.lean",
   "Computational/Specifications/Game/StatementPqKeygen.lean",
+  "Computational/Specifications/Game/StatementPqKeygenHndl.lean",
   "Computational/Specifications/LibsignalCli/Kyber1024Delta.lean",
   "Computational/Specifications/LibsignalCli/HeadlineClean.lean",
   "Computational/Specifications/LibsignalCli/ConcreteProfiles.lean",
@@ -205,14 +206,14 @@ inductive Tier where
 def Tier.key : Tier → String
   | .statement => "T"
   | .repo => "repo"
-  | .engine => "arm64-semantics"
+  | .engine => "asm-verify"
   | .generated => "generated"
   | .foundations => "foundations"
 
 def Tier.describe : Tier → String
   | .statement => "statement files (T), read in full"
   | .repo => "other definitions from this repository"
-  | .engine => "arm64-semantics: AArch64 semantics and machine model"
+  | .engine => "asm-verify: AArch64 semantics and machine model"
   | .generated => "generated image code (rust-obj2lean output)"
   | .foundations => "VCVio, Mathlib, other Lake packages, Lean core"
 
@@ -300,16 +301,55 @@ partial def dirModules (root dir : String) : IO (Array Name) := do
 def theoremsModules (root : String) : IO (Array Name) :=
   dirModules root theoremsDir
 
+/-- Resolve canonical directories under `sysroot` whose `.olean`s belong to Lean 4 core
+(handling Fast-CI overlays where `$LEAN_SYSROOT/lib` and `$LEAN_SYSROOT/src` symlink to the
+stock `elan` toolchain), returning `(libDirs, srcLeanDirs)`. -/
+def resolveSysrootDirs (sysroot : String) : IO (Array String × Array String) := do
+  let realIfExists (p : String) : IO (Option String) := do
+    try
+      let fp : FilePath := p
+      if ← fp.pathExists then return some (← IO.FS.realPath fp).toString
+      else return none
+    catch _ => return none
+  let mut libDirs : Array String := #[]
+  let mut srcDirs : Array String := #[]
+  for cand in #[sysroot ++ "/lib", sysroot ++ "/lib/lean"] do
+    if let some r ← realIfExists cand then
+      if !libDirs.contains r then libDirs := libDirs.push r
+      -- If `<sysroot>/lib` symlinked into `<elan>/lib`, also probe `<elan>/src/lean`.
+      if cand == sysroot ++ "/lib" then
+        if let some parent := (FilePath.mk r).parent then
+          if let some sr ← realIfExists (parent.toString ++ "/src/lean") then
+            if !srcDirs.contains sr then srcDirs := srcDirs.push sr
+  -- Also handle direct invocation via `fast-ci/bin/lean` where `lib/lean/Init` symlinks into elan.
+  if let some initReal ← realIfExists (sysroot ++ "/lib/lean/Init") then
+    if let some libLean := (FilePath.mk initReal).parent then
+      let s := libLean.toString
+      if !libDirs.contains s then libDirs := libDirs.push s
+      if let some libDir := libLean.parent then
+        if let some elanDir := libDir.parent then
+          if let some sr ← realIfExists (elanDir.toString ++ "/src/lean") then
+            if !srcDirs.contains sr then srcDirs := srcDirs.push sr
+  if let some sr ← realIfExists (sysroot ++ "/src/lean") then
+    if !srcDirs.contains sr then srcDirs := srcDirs.push sr
+  return (libDirs, srcDirs)
+
 /-- Classify `mod` into package, tier, and source file from its `.olean` location (`pkgRoot` is
 the resolved `.lake/packages` path). -/
-def classifyModule (root pkgRoot sysroot : String) (statementMods : NameSet) (mod : Name) :
+def classifyModule (root pkgRoot sysroot : String) (sysrootLibDirs sysrootSrcDirs : Array String)
+    (statementMods : NameSet) (mod : Name) :
     IO ModInfo := do
   let rel := (modToFilePath "" mod "lean").toString
   let rel := (stripPrefix? rel "/").getD rel
+  let rawOlean? ← try
+      some <$> findOLean mod
+    catch _ => pure none
+  let some rawOlean := rawOlean? | return { display := s!"?/{rel}" }
   let olean ← try
-      some <$> (IO.FS.realPath (← findOLean mod))
+      some <$> (IO.FS.realPath rawOlean)
     catch _ => pure none
   let some olean := olean | return { display := s!"?/{rel}" }
+  let rawOlean := rawOlean.toString
   let olean := olean.toString
   let pick (cands : List (FilePath × String)) : IO (Option FilePath × String) := do
     for (p, d) in cands do
@@ -320,14 +360,18 @@ def classifyModule (root pkgRoot sysroot : String) (statementMods : NameSet) (mo
         (stripPrefix? olean (root ++ "/.lake/bug-injection/")).isSome then
       ("crypto-verification",
         [(root ++ "/" ++ rel, rel), (root ++ "/.GeneratedLean/" ++ rel, ".GeneratedLean/" ++ rel)])
-    else if (stripPrefix? olean (root ++ "/arm64-semantics/")).isSome then
-      ("arm64-semantics",
-        [(root ++ "/arm64-semantics/" ++ rel, "arm64-semantics/" ++ rel)])
+    else if (stripPrefix? olean (root ++ "/asm-verify/")).isSome then
+      ("asm-verify",
+        [(root ++ "/asm-verify/" ++ rel, "asm-verify/" ++ rel)])
     else if let some r := stripPrefix? olean (pkgRoot ++ "/") then
       let p := (r.splitOn "/").head!
       (p, [(pkgRoot ++ "/" ++ p ++ "/" ++ rel, p ++ "/" ++ rel)])
-    else if (stripPrefix? olean (sysroot ++ "/")).isSome then
-      ("lean4", [(sysroot ++ "/src/lean/" ++ rel, "lean4/" ++ rel)])
+    else if (stripPrefix? olean (sysroot ++ "/")).isSome ||
+        (stripPrefix? rawOlean (sysroot ++ "/")).isSome ||
+        sysrootLibDirs.any (fun d => (stripPrefix? olean (d ++ "/")).isSome) then
+      let leanSrcs := ((#[sysroot ++ "/src/lean"] ++ sysrootSrcDirs).toList.eraseDups).map fun s =>
+        (FilePath.mk (s ++ "/" ++ rel), "lean4/" ++ rel)
+      ("lean4", leanSrcs)
     else ("?", [])
   let (src?, display) ← pick cands
   let tier :=
@@ -336,7 +380,7 @@ def classifyModule (root pkgRoot sysroot : String) (statementMods : NameSet) (mo
           display.startsWith symbolicTheoremsDir then .statement
       else if mod.getRoot == `GeneratedLean then .generated
       else .repo
-    else if pkg == "arm64-semantics" then
+    else if pkg == "asm-verify" then
       if (mod.components.map toString).contains "Generated" then .generated else .engine
     else .foundations
   let fileLines ← match src? with
@@ -974,13 +1018,14 @@ structure PathStats where
   deriving Inhabited
 
 /-- Writes the report and returns the number of rule 5 violations. -/
-def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
+def run (cfg : Config) (root pkgRoot sysroot : String)
+    (sysrootLibDirs sysrootSrcDirs : Array String) : MetaM Nat := do
   let env ← getEnv
   let statementMods : NameSet := cfg.statementFiles.foldl (·.insert <| fileToModule ·) {}
   let modsRef ← IO.mkRef ({} : Std.HashMap Name ModInfo)
   let modInfo (m : Name) : MetaM ModInfo := do
     if let some mi := (← modsRef.get)[m]? then return mi
-    let mi ← classifyModule root pkgRoot sysroot statementMods m
+    let mi ← classifyModule root pkgRoot sysroot sysrootLibDirs sysrootSrcDirs statementMods m
     modsRef.modify (·.insert m mi)
     return mi
   let ensureCodeMask (m : Name) : MetaM Unit := do
@@ -1496,7 +1541,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
       s := s ++ mdRow ["1", s!"theorem files ({thmDirsTicks thms}), read in full", fmt thms.size,
         "", fmt (thmCodeOf thms), fmt (thmLinesOf thms), fmt (thmLinesOf thms)]
     s := s ++ row "2" "definitions from this repository that T uses (games, schemes, bound terms, reductions)" [.repo]
-    s := s ++ row "3a" "AArch64 semantics and machine model (`arm64-semantics`)" [.engine]
+    s := s ++ row "3a" "AArch64 semantics and machine model (`asm-verify`)" [.engine]
     s := s ++ row "3b" "compiled image as Lean data (`rust-obj2lean` output)" [.generated]
     s := s ++ row "3c" "Lean core, Mathlib, VCVio, other packages" [.foundations]
     return s
@@ -1518,7 +1563,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
     md := md ++ tiersTable (perFile bannerRows mods) thmMods
   md := md ++ "\n## Headlines\n\n"
   md := md ++ mdRow ["headline", "theorem", "constants", "T lines", "repo lines",
-    "arm64-semantics lines", "generated lines", "foundations lines", "axioms"]
+    "asm-verify lines", "generated lines", "foundations lines", "axioms"]
   md := md ++ mdRow ["---", "---", "---:", "---:", "---:", "---:", "---:", "---:", "---"]
   for ((h, _), (_, axs)) in closures.zip axioms do
     let fs := perFile (rowsOf h.label) mods
@@ -1547,7 +1592,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
       fmt a.codeLines, fmt a.lines, fmt a.fileLines]
   md := md ++ mdRow ["total", fmt total.files, fmt total.blocks, fmt total.defs,
     fmt total.proofs, fmt total.codeLines, fmt total.lines, fmt total.fileLines]
-  md := md ++ "\n`arm64-semantics` by directory:\n\n"
+  md := md ++ "\n`asm-verify` by directory:\n\n"
   md := md ++ mdRow ["directory", "files", "constants unfolded", "trusted lines"]
   md := md ++ mdRow ["---", "---:", "---:", "---:"]
   let engDirs := (mainFiles.filterMap fun (m, _) =>
@@ -1732,6 +1777,61 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   IO.eprintln s!"[trusted-closure] wrote {cfg.outDir}"
   return r5.size
 
+private def noIRTopRoots : List String :=
+  ["Computational", "LibsignalBinary", "Symbolic", "GeneratedLean", "VerifiedLibraries"]
+
+private def noIRMathlibSubs : List String :=
+  ["Algebra", "AlgebraicGeometry", "AlgebraicTopology", "Analysis", "Basic", "Dynamics",
+   "FieldTheory", "GroupTheory", "LinearAlgebra", "Logic", "MeasureTheory", "ModelTheory",
+   "NumberTheory", "Order", "Probability", "RepresentationTheory", "RingTheory", "SetTheory"]
+
+private def oleanOnlyArtifacts (p : System.FilePath) : IO ImportArtifacts := do
+  let mut oleanArr : Array System.FilePath := #[p]
+  let sFile := OLeanLevel.server.adjustFileName p
+  if ← sFile.pathExists then oleanArr := oleanArr.push sFile
+  let pFile := OLeanLevel.private.adjustFileName p
+  if ← pFile.pathExists then oleanArr := oleanArr.push pFile
+  return ImportArtifacts.ofArrays #[oleanArr, #[]]
+
+private partial def walkNoIRDir (dir : System.FilePath) (prefixMod : Name)
+    (acc : IO.Ref (NameMap ImportArtifacts)) : IO Unit := do
+  for entry in ← dir.readDir do
+    let p := entry.path
+    if ← p.isDir then
+      walkNoIRDir p (Name.str prefixMod entry.fileName) acc
+    else if entry.fileName.endsWith ".olean" then
+      let stem := (entry.fileName.dropEnd 6).toString
+      let mod := Name.str prefixMod stem
+      if !(← acc.get).contains mod then
+        let art ← oleanOnlyArtifacts p
+        acc.modify fun m => m.insert mod art
+
+/-- Build `ImportArtifacts` mapping pure proof/spec modules to their `.olean*` parts with an empty
+IR array `#[]` so `importModules` skips unused `.ir.sig` / `.ir` mappings while preserving the
+exact kernel environment and extension state. -/
+private def buildNoIRArts : IO (NameMap ImportArtifacts) := do
+  let sp ← searchPathRef.get
+  let acc ← IO.mkRef ({} : NameMap ImportArtifacts)
+  for dir in sp do
+    if ← dir.isDir then
+      for top in noIRTopRoots do
+        let td := dir / top
+        if ← td.isDir then
+          walkNoIRDir td (Name.mkSimple top) acc
+        let tf := dir / (top ++ ".olean")
+        if ← tf.pathExists then
+          let mod := Name.mkSimple top
+          if !(← acc.get).contains mod then
+            let art ← oleanOnlyArtifacts tf
+            acc.modify fun m => m.insert mod art
+      let md := dir / "Mathlib"
+      if ← md.isDir then
+        for sub in noIRMathlibSubs do
+          let sd := md / sub
+          if ← sd.isDir then
+            walkNoIRDir sd (Name.str (Name.mkSimple "Mathlib") sub) acc
+  acc.get
+
 end TrustedClosure
 
 open TrustedClosure in
@@ -1767,12 +1867,14 @@ unsafe def main (args : List String) : IO UInt32 := do
       present := present.push m
     else IO.eprintln s!"[trusted-closure] warning: no .olean for {m}, skipped"
   IO.eprintln s!"[trusted-closure] importing {present.size} modules"
+  let arts ← TrustedClosure.buildNoIRArts
   let env ← importModules (present.map ({ module := · })) {} (trustLevel := 1024)
-    (loadExts := true)
+    (loadExts := true) (arts := arts)
   let root := (← IO.FS.realPath ".").toString
   let pkgRoot := (← IO.FS.realPath (root ++ "/.lake/packages")).toString
   let sysroot := (← IO.FS.realPath sysroot).toString
+  let (sysrootLibDirs, sysrootSrcDirs) ← resolveSysrootDirs sysroot
   let ctx : Core.Context := {
     fileName := "<trusted-closure>", fileMap := default, maxHeartbeats := 0, options := {} }
-  let (r5, _, _) ← (run cfg root pkgRoot sysroot).toIO ctx { env }
+  let (r5, _, _) ← (run cfg root pkgRoot sysroot sysrootLibDirs sysrootSrcDirs).toIO ctx { env }
   return if r5 == 0 then 0 else 1

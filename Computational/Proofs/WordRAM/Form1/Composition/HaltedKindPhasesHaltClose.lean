@@ -77,7 +77,7 @@ import Computational.Proofs.WordRAM.Native.PqPhaseCodec
 import Computational.Proofs.WordRAM.Native.SessQuerySer
 import Computational.Proofs.WordRAM.RamLib.Spec
 import Computational.Proofs.WordRAM.Session.WireTransport
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # `#66` Gap H9 Closers: `KindPhasesHaltInit`, `KindPhasesHaltFin`, & `okAtL_onHT` (`HaltedKindPhasesHaltClose`)

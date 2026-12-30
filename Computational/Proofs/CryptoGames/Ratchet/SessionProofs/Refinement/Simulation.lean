@@ -1593,7 +1593,7 @@ private theorem stepSim_recv_run_eq_none (Q : Party) (w : Bytes) (isDel : Bool) 
 local notation "stepS" => stepSim P ℓ Dh encPt encT decT idOf lam qep
 
 @[expose] def simStepImpl (k : Option ℕ) : QueryImpl (SPec) (StateT (SPair) ProbComp) :=
-  fun q => StateT.mk fun st => stepS k q st
+  QueryImpl.mk fun q => StateT.mk fun st => stepS k q st
 
 local notation "simStepI" => simStepImpl P ℓ Dh encPt encT decT idOf lam qep
 
@@ -1855,7 +1855,7 @@ private theorem evalDist_stepSimEager (k : Option ℕ)
   · exact evalDist_withEagerCoins_unused_pair st.1.mir _ G
 
 @[expose] def simEagerImpl (k : Option ℕ) : QueryImpl (SPec) (StateT ((SPair) × (EC)) ProbComp) :=
-  fun q => StateT.mk fun ⟨st, ec⟩ => stepE k q st ec
+  QueryImpl.mk fun q => StateT.mk fun ⟨st, ec⟩ => stepE k q st ec
 
 local notation "simEagerI" => simEagerImpl P ℓ Dh encPt encT decT idOf lam qep
 
@@ -3155,7 +3155,7 @@ private theorem honestEntryInv_of_lAead_enc (P : Params PQ PQC) (Dh : DHFun BV25
   have hdrop : bytesToWord64LE (w.drop (w.length - 8)) = tag := by rw [hw_sub, hw_eq, List.drop_left, tag8_tagBytes]
   have hsentA : RoundTrip.SentAddrs P pub.addrs := by
     rw [haddrs_pub]; cases Q <;> cases unackA <;> first | exact Or.inl rfl | exact Or.inr (Or.inl rfl)
-  refine ⟨rfl, by rw [hw_eq, List.length_append, htag_len]; change ¬ (ser.length + 8 < 9); change 1 ≤ ser.length at hser_ge1; omega, ht_ge1, by rw [htake, hdrop]; rfl,
+  refine ⟨rfl, by rw [hw_eq, List.length_append, htag_len]; change 1 ≤ ser.length at hser_ge1; omega, ht_ge1, by rw [htake, hdrop]; rfl,
     hi1, hi32, rfl, h_hdr, body,
     by rw [htake]; exact RoundTrip.RtHyp.parse hrt h_hdr body rfl (Or.inr ⟨_, _, _, _, hspqr_send⟩) hsentA (RoundTrip.length_cbcBody _),
     rfl, rfl,

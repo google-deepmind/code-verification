@@ -370,7 +370,8 @@ private def S2Mach.finishPost (M : S2Mach G aOut Out σR σ) :
 variable [∀ t, Inhabited (G.Range t)]
 
 private def S2Mach.loopImpl (M : S2Mach G aOut Out σR σ) :
-    QueryImpl (unifSpec + G) (StateT (S2State Out σR σ) ProbComp)
+    QueryImpl (unifSpec + G) (StateT (S2State Out σR σ) ProbComp) where
+  toFun
   | .inl u => fun
       | .halted o s => (fun v => (v, .halted o s)) <$> ($[0..u] : ProbComp (Fin (u + 1)))
       | .stage1 fuel sR s => (fun p => (p.1, .stage1 fuel sR p.2)) <$> M.coin u s
@@ -383,6 +384,22 @@ private def S2Mach.loopImpl (M : S2Mach G aOut Out σR σ) :
           | .inr (r, sR₂) => (r, .stage2 M.qR sR₂ p.2)) <$> M.stepPre t sR s
       | .stage2 0 sR s => (fun p => (default, .halted p.1 p.2)) <$> M.fin M.dflt sR s
       | .stage2 (fuel' + 1) sR s => (fun p => (p.1.1, .stage2 fuel' p.1.2 p.2)) <$> M.stepPost t sR s
+
+private theorem S2Mach.loopImpl_inl (M : S2Mach G aOut Out σR σ) (u : ℕ) :
+    M.loopImpl (.inl u) = fun
+      | .halted o s => (fun v => (v, .halted o s)) <$> ($[0..u] : ProbComp (Fin (u + 1)))
+      | .stage1 fuel sR s => (fun p => (p.1, .stage1 fuel sR p.2)) <$> M.coin u s
+      | .stage2 fuel sR s => (fun p => (p.1, .stage2 fuel sR p.2)) <$> M.coin u s := rfl
+
+private theorem S2Mach.loopImpl_inr (M : S2Mach G aOut Out σR σ) (t : G.Domain) :
+    M.loopImpl (.inr t) = fun
+      | .halted o s => pure (default, .halted o s)
+      | .stage1 0 sR s => (fun p => (default, .halted p.1 p.2)) <$> M.done1 M.dflt sR s
+      | .stage1 (fuel' + 1) sR s => (fun p => match p.1 with
+          | .inl (r, sR') => (r, .stage1 fuel' sR' p.2)
+          | .inr (r, sR₂) => (r, .stage2 M.qR sR₂ p.2)) <$> M.stepPre t sR s
+      | .stage2 0 sR s => (fun p => (default, .halted p.1 p.2)) <$> M.fin M.dflt sR s
+      | .stage2 (fuel' + 1) sR s => (fun p => (p.1.1, .stage2 fuel' p.1.2 p.2)) <$> M.stepPost t sR s := rfl
 
 private theorem S2Mach.coinUnif_loopImpl (M : S2Mach G aOut Out σR σ)
     (hc : ∀ u s, M.coin u s =ᵈ ((fun v => (v, s)) <$> ($[0..u] : ProbComp (Fin (u + 1))))) :
@@ -405,9 +422,9 @@ private theorem S2Mach.loopImpl_halted (M : S2Mach G aOut Out σR σ)
   | query_bind q k ih =>
     simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query, bind_assoc]
     rcases q with u | t
-    · dsimp only [S2Mach.loopImpl, StateT.run]; rw [bind_map_left]
+    · rw [S2Mach.loopImpl_inl]; dsimp only [StateT.run]; rw [bind_map_left]
       exact (EvalDistEq.rfl.bind fun v => ih v).trans (uniformFin_bind_const u _)
-    · dsimp only [S2Mach.loopImpl, StateT.run]; rw [pure_bind]; exact ih default
+    · rw [S2Mach.loopImpl_inr]; dsimp only [StateT.run]; rw [pure_bind]; exact ih default
 
 private theorem S2Mach.loopImpl_stage2 (M : S2Mach G aOut Out σR σ)
     (run2 : OracleComp (unifSpec + G) aOut → ℕ → σR → σ → ProbComp (Out × σ))
@@ -424,14 +441,14 @@ private theorem S2Mach.loopImpl_stage2 (M : S2Mach G aOut Out σR σ)
   | query_bind q k ih =>
     simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query, bind_assoc]
     rcases q with u | t
-    · rw [hCoin]; dsimp only [S2Mach.loopImpl, StateT.run]; rw [bind_map_left]
+    · rw [hCoin, S2Mach.loopImpl_inl]; dsimp only [StateT.run]; rw [bind_map_left]
       exact EvalDistEq.rfl.bind fun p => ih p.1 fuel sR p.2
     · cases fuel with
       | zero =>
-        rw [hZero]; dsimp only [S2Mach.loopImpl, StateT.run]; rw [bind_map_left]
+        rw [hZero, S2Mach.loopImpl_inr]; dsimp only [StateT.run]; rw [bind_map_left]
         simpa [StateT.run] using (EvalDistEq.rfl.bind fun (p : Out × σ) => M.loopImpl_halted (k default) p.1 p.2)
       | succ fuel' =>
-        rw [hSucc]; dsimp only [S2Mach.loopImpl, StateT.run]; rw [bind_map_left]
+        rw [hSucc, S2Mach.loopImpl_inr]; dsimp only [StateT.run]; rw [bind_map_left]
         exact EvalDistEq.rfl.bind fun p => ih p.1.1 fuel' p.1.2 p.2
 
 private theorem S2Mach.loopImpl_stage1 (M : S2Mach G aOut Out σR σ)
@@ -453,14 +470,14 @@ private theorem S2Mach.loopImpl_stage1 (M : S2Mach G aOut Out σR σ)
   | query_bind q k ih =>
     simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query, bind_assoc]
     rcases q with u | t
-    · rw [hCoin]; dsimp only [S2Mach.loopImpl, StateT.run]; rw [bind_map_left]
+    · rw [hCoin, S2Mach.loopImpl_inl]; dsimp only [StateT.run]; rw [bind_map_left]
       exact EvalDistEq.rfl.bind fun p => ih p.1 fuel sR p.2
     · cases fuel with
       | zero =>
-        rw [hZero]; dsimp only [S2Mach.loopImpl, StateT.run]; rw [bind_map_left]
+        rw [hZero, S2Mach.loopImpl_inr]; dsimp only [StateT.run]; rw [bind_map_left]
         simpa [StateT.run] using (EvalDistEq.rfl.bind fun (p : Out × σ) => M.loopImpl_halted (k default) p.1 p.2)
       | succ fuel' =>
-        rw [hSucc]; dsimp only [S2Mach.loopImpl, StateT.run]; rw [bind_map_left]
+        rw [hSucc, S2Mach.loopImpl_inr]; dsimp only [StateT.run]; rw [bind_map_left]
         refine EvalDistEq.rfl.bind fun ⟨res, s'⟩ => ?_
         rcases res with ⟨r, sR'⟩ | ⟨r, sR₂⟩
         · exact ih r fuel' sR' s'

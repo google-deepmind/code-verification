@@ -78,7 +78,7 @@ theorem loopX_le_mul {α : Type} (K B : ℕ) (xs : List α) (f : α → ℕ)
 private theorem nat_sSup_le_const {S : Set ℕ} {B : ℕ} (h : ∀ v ∈ S, v ≤ B) : sSup S ≤ B := by
   by_cases he : S.Nonempty
   · exact csSup_le he h
-  · rw [Set.not_nonempty_iff_eq_empty.mp he, csSup_empty]
+  · rw [Set.not_nonempty_iff_eq_empty.mp he, sSup_empty]
     exact Nat.zero_le B
 
 section Generic

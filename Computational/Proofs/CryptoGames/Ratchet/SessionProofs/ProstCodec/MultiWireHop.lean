@@ -116,7 +116,7 @@ variable {Pt : Type} [DecidableEq Pt]
 @[expose] def lMultiWireRedOfIdsImpl (C : Crypto) (codec : SignalMessageProtoCodec) (ℓ : ℕ)
     (encT : Pt → PublicKey) :
     QueryImpl (unifSpec + MultiSlotIdsSpec Pt ℓ)
-      (StateT (ℕ → Option Salt32) (OracleComp (LibsignalMultiWireOracleSpec ℓ))) := fun q =>
+      (StateT (ℕ → Option Salt32) (OracleComp (LibsignalMultiWireOracleSpec ℓ))) := QueryImpl.mk fun q =>
   let _ := (C, codec)
   match q with
   | .inl n => StateT.lift (query (spec := LibsignalMultiWireOracleSpec ℓ) (.inl n))
@@ -191,9 +191,9 @@ theorem lMultiWireRedOfIds_isQueryBoundP (C : Crypto) (codec : SignalMessageProt
     · simp only [isQueryBoundP_query_bind_iff, Sum.isRight_inr, ↓reduceIte] at hqb
       have hpos : 0 < n := hqb.1.resolve_left (by simp)
       by_cases hs : (st a.1).isSome = true
-      · simp only [lMultiWireRedOfIdsImpl, StateT.run_bind, StateT.run_get, pure_bind, hs, ↓reduceIte, StateT.run_pure]
+      · simp only [lMultiWireRedOfIdsImpl, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get, pure_bind, hs, ↓reduceIte, StateT.run_pure]
         exact isQueryBoundP_le (ih none st (n - 1) (hqb.2 none)) (Nat.sub_le n 1)
-      · simp only [lMultiWireRedOfIdsImpl, StateT.run_bind, StateT.run_get, pure_bind, hs,
+      · simp only [lMultiWireRedOfIdsImpl, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get, pure_bind, hs,
           Bool.false_eq_true, ↓reduceIte, StateT.run_set, StateT.run_lift, StateT.run_pure, bind_assoc]
         change ((liftM (OracleSpec.query (spec := LibsignalMultiWireOracleSpec ℓ)
           (.inr (.inl (a.1, lIdsPair ids a.2.1.1, lHeader encT a.1 a.2.1 a.2.2, m))))) >>= fun r =>
@@ -205,9 +205,9 @@ theorem lMultiWireRedOfIds_isQueryBoundP (C : Crypto) (codec : SignalMessageProt
       have hpos : 0 < n := hqb.1.resolve_left (by simp)
       have hrej := isQueryBoundP_le (ih none st (n - 1) (hqb.2 none)) (Nat.sub_le n 1)
       by_cases hs : e.2 ≠ a.2.2.salt
-      · simp only [lMultiWireRedOfIdsImpl, hs, ne_eq, not_false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
+      · simp only [lMultiWireRedOfIdsImpl, QueryImpl.mk_apply, hs, ne_eq, not_false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
         exact hrej
-      · simp only [lMultiWireRedOfIdsImpl, hs, ne_eq, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind]
+      · simp only [lMultiWireRedOfIdsImpl, QueryImpl.mk_apply, hs, ne_eq, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind]
         cases st a.1 with
         | none => simp only [StateT.run_pure, pure_bind]; exact hrej
         | some s0 =>
@@ -301,7 +301,7 @@ private theorem evalDist_multiWireBranch_false_aux (C : Crypto) (codec : SignalM
         rw [hst] at hslot; rcases hslot with ⟨_, _, _, _, _, _, _, _, _, _, _, hchal⟩
         have hcs : (sst a.1).chal.isSome = true := by simp [hchal]
         simp only [runMW, prependIdsSlot, simulateQ_bind, simulateQ_spec_query, simulateQ_query_eq,
-          StateT.run_bind, lMultiWireRedOfIdsImpl, StateT.run_get, hst, Option.isSome_some, ↓reduceIte,
+          StateT.run_bind, lMultiWireRedOfIdsImpl, QueryImpl.mk_apply, StateT.run_get, hst, Option.isSome_some, ↓reduceIte,
           StateT.run_pure, pure_bind, slotLift_inr, slotLiftOtcca, slotSaltImplNF, StateT.run_mk, hcs,
           Function.update_eq_self]
         exact ih none stS wst sst (hoff_k none) (hcls_k none) (hshort_k none) hsync
@@ -309,7 +309,7 @@ private theorem evalDist_multiWireBranch_false_aux (C : Crypto) (codec : SignalM
         rw [hst] at hslot; rcases hslot with ⟨hwslot, hchal, htab⟩
         have hcs : (sst a.1).chal.isSome = false := by simp [hchal]
         simp only [runMW, prependIdsSlot, simulateQ_bind, simulateQ_spec_query, simulateQ_query_eq,
-          StateT.run_bind, lMultiWireRedOfIdsImpl, StateT.run_get, hst, Option.isSome_none,
+          StateT.run_bind, lMultiWireRedOfIdsImpl, QueryImpl.mk_apply, StateT.run_get, hst, Option.isSome_none,
           Bool.false_eq_true, ↓reduceIte, StateT.run_set, StateT.run_lift, StateT.run_pure,
           multiWireImpl, QueryImpl.add_apply_inr, QueryImpl.add_apply_inl, multiWireEncrypt,
           multiWireSlotGet, hwslot, hsync.hb, Option.map_some, bind_assoc, pure_bind, map_bind,
@@ -326,7 +326,7 @@ private theorem evalDist_multiWireBranch_false_aux (C : Crypto) (codec : SignalM
       have ha_cls : lCls a = epoch := by simpa [AEADScheme.otQueryADOutsideClass] using hcls_q
       by_cases hs : e.2 ≠ a.2.2.salt
       · simp only [runMW, prependIdsSlot, simulateQ_bind, simulateQ_spec_query, simulateQ_query_eq,
-          lMultiWireRedOfIdsImpl, hs, ne_eq, not_false_eq_true, ↓reduceIte, pure_bind, StateT.run_bind,
+          lMultiWireRedOfIdsImpl, QueryImpl.mk_apply, hs, ne_eq, not_false_eq_true, ↓reduceIte, pure_bind, StateT.run_bind,
           slotLift_inr, slotLiftOtcca, slotSaltImplNF, StateT.run_mk, StateT.run_pure, Function.update_eq_self]
         exact ih none stS wst sst (hoff_k none) (hcls_k none) (hshort_k none) hsync
       · simp only [ne_eq, Decidable.not_not] at hs
@@ -336,7 +336,7 @@ private theorem evalDist_multiWireBranch_false_aux (C : Crypto) (codec : SignalM
           rw [hst] at hslot; rcases hslot with ⟨_, hchal, _⟩
           have hics : isSlotChalSalt (sst a.1).chal a.2.2.salt = false := by simp [isSlotChalSalt, hchal]
           simp only [runMW, prependIdsSlot, simulateQ_bind, simulateQ_spec_query, simulateQ_query_eq,
-            StateT.run_bind, lMultiWireRedOfIdsImpl, hs, ne_eq, not_true_eq_false, ↓reduceIte,
+            StateT.run_bind, lMultiWireRedOfIdsImpl, QueryImpl.mk_apply, hs, ne_eq, not_true_eq_false, ↓reduceIte,
             StateT.run_get, hst, StateT.run_pure, pure_bind, slotLift_inr, slotLiftOtcca, slotSaltImplNF,
             StateT.run_mk, hics, Bool.not_false, Bool.false_or, Bool.true_or, Function.update_eq_self]
           exact ih none stS wst sst (hoff_k none) (hcls_k none) (hshort_k none) hsync
@@ -347,7 +347,7 @@ private theorem evalDist_multiWireBranch_false_aux (C : Crypto) (codec : SignalM
           · have hics : isSlotChalSalt (sst a.1).chal a.2.2.salt = false := by
               simp [isSlotChalSalt, hchal, hs0, beq_eq_false_iff_ne.mpr hne_salt]
             simp only [runMW, prependIdsSlot, simulateQ_bind, simulateQ_spec_query, simulateQ_query_eq,
-              StateT.run_bind, lMultiWireRedOfIdsImpl, hs, ne_eq, not_true_eq_false, ↓reduceIte,
+              StateT.run_bind, lMultiWireRedOfIdsImpl, QueryImpl.mk_apply, hs, ne_eq, not_true_eq_false, ↓reduceIte,
               StateT.run_get, hst, hne_salt, not_false_eq_true, StateT.run_pure, pure_bind,
               slotLift_inr, slotLiftOtcca, slotSaltImplNF, StateT.run_mk, hics, Bool.not_false,
               Bool.false_or, Bool.true_or, Function.update_eq_self]
@@ -389,7 +389,7 @@ private theorem evalDist_multiWireBranch_false_aux (C : Crypto) (codec : SignalM
                 have hchal_true : ((sst a.1).chal == some (a, e)) = true := by
                   rw [hchal, ha, he_eq]; simp [hs0]
                 simp only [hwc_true, ↓reduceIte, simulateQ_bind, simulateQ_spec_query, StateT.run_bind,
-                  slotLift_inr, slotLiftOtcca, slotSaltImplNF, hs, ne_eq, not_true_eq_false, StateT.run_mk,
+                  slotLift_inr, slotLiftOtcca, slotSaltImplNF, QueryImpl.mk_apply, hs, ne_eq, not_true_eq_false, StateT.run_mk,
                   StateT.run_get, pure_bind, hics, Bool.not_true, Bool.false_or, hchal_true, StateT.run_pure,
                   Function.update_eq_self]
                 exact ih none stS wst sst (hoff_k none) (hcls_k none) (hshort_k none) hsync
@@ -407,7 +407,7 @@ private theorem evalDist_multiWireBranch_false_aux (C : Crypto) (codec : SignalM
                     fun hhdr => ha (lHeader_inj hinj hdum hepoch_eq (hne_salt.trans hs0.symm)
                       ha_32 ⟨ha0_lo, ha0_hi⟩ hhdr.symm)
                 simp only [hwc_true, ↓reduceIte, simulateQ_bind, simulateQ_spec_query, StateT.run_bind,
-                  slotLift_inr, slotLiftOtcca, slotSaltImplNF, slotKeyOf, hs, ne_eq, not_true_eq_false,
+                  slotLift_inr, slotLiftOtcca, slotSaltImplNF, QueryImpl.mk_apply, slotKeyOf, hs, ne_eq, not_true_eq_false,
                   StateT.run_mk, StateT.run_get, pure_bind, hics, Bool.not_true, Bool.false_or,
                   hchal_false, Bool.false_eq_true, hlk_salt, hdec_none, StateT.run_pure, Function.update_eq_self]
                 exact ih none stS wst sst (hoff_k none) (hcls_k none) (hshort_k none) hsync
@@ -420,7 +420,7 @@ private theorem evalDist_multiWireBranch_false_aux (C : Crypto) (codec : SignalM
                 rw [hchal]; simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq, Prod.mk.injEq, not_and]
                 exact fun _ he_eq => he1 (congrArg Prod.fst he_eq).symm
               simp only [hwc_false, Bool.false_eq_true, ↓reduceIte, simulateQ_bind, simulateQ_spec_query,
-                StateT.run_bind, slotLift_inr, slotLiftOtcca, slotSaltImplNF, slotKeyOf, hs, ne_eq,
+                StateT.run_bind, slotLift_inr, slotLiftOtcca, slotSaltImplNF, QueryImpl.mk_apply, slotKeyOf, hs, ne_eq,
                 not_true_eq_false, StateT.run_mk, StateT.run_get, pure_bind, hics, Bool.not_true,
                 Bool.false_or, hchal_false, hlk_salt, StateT.run_pure, Function.update_eq_self]
               exact ih _ stS wst sst (hoff_k _) (hcls_k _) (hshort_k _) hsync
@@ -447,7 +447,7 @@ private theorem evalDist_multiWireBranch_true_aux (C : Crypto) (codec : SignalMe
       by_cases hs : (stS a.1).isSome = true
       · have hcs : (sst a.1).chal.isSome = true := hdom.symm.trans hs
         simp only [runMW, prependIdsSlot, simulateQ_bind, simulateQ_spec_query, simulateQ_query_eq,
-          StateT.run_bind, lMultiWireRedOfIdsImpl, StateT.run_get, hs, ↓reduceIte, StateT.run_pure,
+          StateT.run_bind, lMultiWireRedOfIdsImpl, QueryImpl.mk_apply, StateT.run_get, hs, ↓reduceIte, StateT.run_pure,
           pure_bind, slotLift_inr, slotLiftOtcca, slotSaltImpl, StateT.run_mk, hcs, Function.update_eq_self]
         exact ih none stS wst sst hb hslot
       · have hsf := Bool.eq_false_iff.mpr hs
@@ -469,7 +469,7 @@ private theorem evalDist_multiWireBranch_true_aux (C : Crypto) (codec : SignalMe
           · subst hj; simp
           · simp only [hj, ↓reduceIte, Function.update_of_ne hj]; exact hslot j
         simp only [runMW, prependIdsSlot, simulateQ_bind, simulateQ_spec_query, simulateQ_query_eq,
-          StateT.run_bind, lMultiWireRedOfIdsImpl, StateT.run_get, hsf, Bool.false_eq_true, ↓reduceIte,
+          StateT.run_bind, lMultiWireRedOfIdsImpl, QueryImpl.mk_apply, StateT.run_get, hsf, Bool.false_eq_true, ↓reduceIte,
           StateT.run_set, StateT.run_lift, StateT.run_pure, multiWireImpl, QueryImpl.add_apply_inr,
           QueryImpl.add_apply_inl, multiWireEncrypt, multiWireSlotGet, hwn, Option.isSome_none, hb,
           Option.map_some, bind_assoc, pure_bind, map_bind, slotLift_inr, slotLiftOtcca, slotSaltImpl,
@@ -505,7 +505,7 @@ private theorem evalDist_multiWireBranch_true_aux (C : Crypto) (codec : SignalMe
               (.inr (.inr (a, e)))) >>= k)).run sst =
           Prod.fst <$> (simulateQ (slotLift (slotSaltImpl C codec ℓ encT (idsFn ids) true)) (k none)).run sst := by
         simp only [simulateQ_bind, simulateQ_spec_query, StateT.run_bind, slotLift_inr, slotLiftOtcca,
-          slotSaltImpl, StateT.run_mk]
+          slotSaltImpl, QueryImpl.mk_apply, StateT.run_mk]
         by_cases hs : e.2 ≠ a.2.2.salt <;> simp [hs]
       rw [hL, hR]; exact ih none stS wst sst hb hslot
 

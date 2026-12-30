@@ -1718,7 +1718,7 @@ theorem relocCall_step_classify_gen {ιG ιW : Type} (G : OracleSpec ιG) (W : O
               ((OracleSpec.query (spec := unifSpec + G) (.inr gq) : OracleComp (unifSpec + G) _) >>= kAns) := by
             unfold ramStepWithin ramStep; simp only [hp₀_some, ramInstrPreCost, hPreT', ↓reduceIte, hFitQ, hDec, bind_assoc]
             exact OracleComp.bind_congr_of_forall_mem_support _ fun a _ => by
-              dsimp only [kAns, mkCN]; simp only [Nat.add_assoc, Finset.union_assoc]; split_ifs <;> (simp; try omega)
+              dsimp only [kAns, mkCN]; simp only [Nat.add_assoc, Finset.union_assoc]; split_ifs <;> simp <;> omega
           have hFitBoth : Fits w bits.length ∧ Fits w (c₀.data.regs outR + ws.length) := by
             by_contra hNFO; apply hStep .fault; rw [hQSW]
             exact mem_supportAnsAt_inr_c gq kAns ans hShort (by dsimp only [kAns]; rw [ite_eq_right_iff.2 fun h => absurd h hNFO]; exact mem_supportAnsAt_pure_c ansBudget₀ _)
@@ -3324,7 +3324,8 @@ section LiftedKernel
 coins and challenger `W` queries unchanged. -/
 @[expose] def simPrimAdv {ιP ιW : Type} {Prim : OracleSpec ιP} (primImpl : QueryImpl Prim ProbComp)
     (W : OracleSpec ιW) :
-    QueryImpl (unifSpec + (Prim + W)) (OracleComp (unifSpec + W))
+    QueryImpl (unifSpec + (Prim + W)) (OracleComp (unifSpec + W)) where
+  toFun
   | .inl u => (OracleSpec.query (spec := unifSpec + W) (.inl u) :
       OracleComp (unifSpec + W) (unifSpec.Range u))
   | .inr (.inl p) => liftM (primImpl p)
@@ -3333,14 +3334,16 @@ coins and challenger `W` queries unchanged. -/
 
 /-- Stateless `QueryImpl` answering `Prim` via `primImpl` and forwarding coins unchanged. -/
 @[expose] def simPrimCoin {ιP : Type} {Prim : OracleSpec ιP} (primImpl : QueryImpl Prim ProbComp) :
-    QueryImpl (unifSpec + Prim) ProbComp
+    QueryImpl (unifSpec + Prim) ProbComp where
+  toFun
   | .inl u => (OracleSpec.query (spec := unifSpec) u : ProbComp (unifSpec.Range u))
   | .inr p => primImpl p
 
 /-- Lift `unifSpec + (Prim + W)` into `unifSpec + ((Prim₀ + Prim) + W)` along `.inr : Prim → Prim₀ + Prim`. -/
 @[expose] def liftPrimInrAdv {ιP₀ ιP ιW : Type} (Prim₀ : OracleSpec ιP₀) (Prim : OracleSpec ιP)
     (W : OracleSpec ιW) :
-    QueryImpl (unifSpec + (Prim + W)) (OracleComp (unifSpec + ((Prim₀ + Prim) + W)))
+    QueryImpl (unifSpec + (Prim + W)) (OracleComp (unifSpec + ((Prim₀ + Prim) + W))) where
+  toFun
   | .inl u => (OracleSpec.query (spec := unifSpec + ((Prim₀ + Prim) + W)) (.inl u) :
       OracleComp (unifSpec + ((Prim₀ + Prim) + W)) (unifSpec.Range u))
   | .inr (.inl p) =>
@@ -3352,7 +3355,8 @@ coins and challenger `W` queries unchanged. -/
 
 /-- Lift `unifSpec + Prim` into `unifSpec + (Prim₀ + Prim)` along `.inr : Prim → Prim₀ + Prim`. -/
 @[expose] def liftPrimInrCoin {ιP₀ ιP : Type} (Prim₀ : OracleSpec ιP₀) (Prim : OracleSpec ιP) :
-    QueryImpl (unifSpec + Prim) (OracleComp (unifSpec + (Prim₀ + Prim)))
+    QueryImpl (unifSpec + Prim) (OracleComp (unifSpec + (Prim₀ + Prim))) where
+  toFun
   | .inl u => (OracleSpec.query (spec := unifSpec + (Prim₀ + Prim)) (.inl u) :
       OracleComp (unifSpec + (Prim₀ + Prim)) (unifSpec.Range u))
   | .inr p => (OracleSpec.query (spec := unifSpec + (Prim₀ + Prim)) (.inr (.inr p)) :
@@ -3363,7 +3367,7 @@ theorem simulateQ_liftPrimInrAdv_comm {ιP₀ ιP ιW : Type} {Prim₀ : OracleS
     (impl₀ : QueryImpl Prim₀ ProbComp) (impl : QueryImpl Prim ProbComp)
     (X : OracleComp (unifSpec + (Prim + W)) α) :
     simulateQ (simPrimAdv (Prim := Prim₀ + Prim)
-        (fun q => match q with | .inl p₀ => impl₀ p₀ | .inr p => impl p) W)
+        (QueryImpl.mk fun q => match q with | .inl p₀ => impl₀ p₀ | .inr p => impl p) W)
       (simulateQ (liftPrimInrAdv Prim₀ Prim W) X) =
     simulateQ (simPrimAdv impl W) X := by
   induction X using OracleComp.inductionOn with

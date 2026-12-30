@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDir
+import LibsignalBinary.Proofs.SpecLemmas.FsFold
 
 /-!
 # Pure `keygen` Public-Directory ↔ `publicBundleOf` Equivalence & Spec-Domain Preservation
@@ -34,9 +35,9 @@ open CryptoVerification.E2E (
   PEParams PreKeyBundleFields djbKey keyPairOf kyberKey partyAddressName
 )
 open CryptoVerification.SignalSession (
-  Address KeygenPublicDir PqKyberKey PqParty PqSignedKey PqxdhPartyInSpecDomain
-  PublicBundle baseKeysBytes baseKeysFile encodeDir encodePublicDir fileCapBytes filesOf fsView
-  keygenTapeLen kyberRecordBytes le32 oneTimeRecordBytes partyAddress pqKeygenModel
+  Address FsTreeWf KeygenPublicDir PqKyberKey PqParty PqSignedKey PqxdhPartyInSpecDomain
+  PublicBundle baseKeysBytes baseKeysFile encodeDir encodePublicDir fileCapBytes filesFold filesOf fsView
+  initFsState_entries keygenTapeLen kyberRecordBytes le32 oneTimeRecordBytes partyAddress pqKeygenModel
   publicBundleOf publicIdentityKeyFile publicLastResortKyberPreKeyFile
   publicOneTimeKyberPreKeyFile publicOneTimePreKeyFile publicRegistrationIdFile
   publicSignedPreKeyFile signedRecordBytes stdioPaths textBytes
@@ -45,44 +46,59 @@ open CryptoVerification.SignalSession (
 /-! ## 1. `filesOf` Lookup Helpers for Disjoint Flat Public Directories -/
 
 private def addFileEntry (fs : Arm64.FsState) (e : String × List (BitVec 8)) : Arm64.FsState :=
-  let withAnc := ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath e.1)).dropLast).foldl
-    (fun acc pref => acc.setEntry pref (some .dir)) fs
-  withAnc.setFile e.1 (some (.file e.2))
+  let np := Arm64.normalizePath e.1
+  if np.isEmpty then fs
+  else
+    let withAnc := ((Arm64.FsPath.nonEmptyPrefixes np).dropLast).foldl
+      (fun acc pref => acc.setEntry pref (some .dir)) fs
+    withAnc.setEntry np (some (.file e.2))
 
-private theorem initFsState_files_entries (files : List (String × List (BitVec 8))) :
-    (Arm64.Process.initFsState { files := files }).entries =
-      (files.foldl addFileEntry ({} : Arm64.FsState)).entries := rfl
+private theorem filesFold_eq_foldl (files : List (String × List (BitVec 8))) (fs : Arm64.FsState) :
+    filesFold files fs = files.foldl addFileEntry fs := rfl
 
-private theorem foldl_setEntry_entries_ne (prefs : List Arm64.FsPath) (v : Option Arm64.FsEntry)
-    (np : Arm64.FsPath) (fs : Arm64.FsState) (hnot : np ∉ prefs) :
-    (prefs.foldl (fun acc pref => acc.setEntry pref v) fs).entries np = fs.entries np := by
+private theorem foldl_setEntry_entries_ne (prefs : List Arm64.FsPath)
+    (np : Arm64.FsPath) (fs : Arm64.FsState) (hfs : FsTreeWf fs.tree) (hnot : np ∉ prefs) :
+    (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).entries np = fs.entries np := by
   induction prefs generalizing fs with
   | nil => rfl
   | cons hd tl ih =>
     have hne : np ≠ hd := fun h => hnot (by simp [h])
     have htl : np ∉ tl := fun h => hnot (List.mem_cons_of_mem hd h)
-    rw [List.foldl_cons, ih _ htl]
-    simp [Arm64.FsState.setEntry, hne]
+    have hfs' : FsTreeWf (fs.setEntry hd (some .dir)).tree := FsTreeWf.setEntry hfs hd (some .dir)
+    rw [List.foldl_cons, ih _ hfs' htl, FsTreeWf.state_entries_setEntry hfs]
+    simp [hne]
 
-private theorem addFileEntry_entries_self (fs : Arm64.FsState) (p : String) (bs : List (BitVec 8)) :
+private theorem addFileEntry_entries_self (fs : Arm64.FsState) (hfs : FsTreeWf fs.tree)
+    (p : String) (bs : List (BitVec 8)) (hne_nil : (Arm64.normalizePath p).isEmpty = false) :
     (addFileEntry fs (p, bs)).entries (Arm64.normalizePath p) = some (.file bs) := by
-  simp [addFileEntry, Arm64.FsState.setFile, Arm64.FsState.setEntry]
+  dsimp only [addFileEntry]
+  rw [hne_nil]; simp only [Bool.false_eq_true, ↓reduceIte]
+  have hwf := FsTreeWf.foldl_dir hfs ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast)
+  rw [FsTreeWf.state_entries_setEntry hwf]; simp
 
-private theorem setEntry_entries_ne (fs : Arm64.FsState) (p q : Arm64.FsPath)
-    (v : Option Arm64.FsEntry) (hne : q ≠ p) :
-    (fs.setEntry p v).entries q = fs.entries q := by
-  simp [Arm64.FsState.setEntry, hne]
+private theorem addFileEntry_wf (fs : Arm64.FsState) (hfs : FsTreeWf fs.tree)
+    (e : String × List (BitVec 8)) : FsTreeWf (addFileEntry fs e).tree := by
+  dsimp only [addFileEntry]
+  split
+  · exact hfs
+  · exact FsTreeWf.setEntry
+      (FsTreeWf.foldl_dir hfs ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath e.1)).dropLast)) _ _
 
-private theorem addFileEntry_entries_ne (fs : Arm64.FsState) (e : String × List (BitVec 8))
-    (np : Arm64.FsPath)
+private theorem addFileEntry_entries_ne (fs : Arm64.FsState) (hfs : FsTreeWf fs.tree)
+    (e : String × List (BitVec 8)) (np : Arm64.FsPath)
     (hne : np ≠ Arm64.normalizePath e.1)
     (hanc : np ∉ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath e.1)).dropLast) :
     (addFileEntry fs e).entries np = fs.entries np := by
-  rw [addFileEntry, Arm64.FsState.setFile, setEntry_entries_ne _ _ _ _ hne]
-  exact foldl_setEntry_entries_ne _ _ np fs hanc
+  dsimp only [addFileEntry]
+  split
+  · rfl
+  · have hwf := FsTreeWf.foldl_dir hfs ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath e.1)).dropLast)
+    rw [FsTreeWf.state_entries_setEntry hwf]
+    simp only [hne, ↓reduceIte]
+    exact foldl_setEntry_entries_ne _ np fs hfs hanc
 
 private theorem foldl_addFileEntry_entries_preserved (rest : List (String × List (BitVec 8)))
-    (fs : Arm64.FsState) (np : Arm64.FsPath)
+    (fs : Arm64.FsState) (hfs : FsTreeWf fs.tree) (np : Arm64.FsPath)
     (h : ∀ e ∈ rest,
       np ≠ Arm64.normalizePath e.1 ∧
       np ∉ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath e.1)).dropLast) :
@@ -91,8 +107,8 @@ private theorem foldl_addFileEntry_entries_preserved (rest : List (String × Lis
   | nil => rfl
   | cons e tl ih =>
     have he := h e (List.mem_cons_self)
-    rw [List.foldl_cons, ih _ (fun x hx => h x (List.mem_cons_of_mem e hx))]
-    exact addFileEntry_entries_ne fs e np he.1 he.2
+    rw [List.foldl_cons, ih _ (addFileEntry_wf fs hfs e) (fun x hx => h x (List.mem_cons_of_mem e hx))]
+    exact addFileEntry_entries_ne fs hfs e np he.1 he.2
 
 private theorem filesOf_split_eq (l₁ l₂ : List (String × List (BitVec 8)))
     (p : String) (bs : List (BitVec 8))
@@ -103,10 +119,19 @@ private theorem filesOf_split_eq (l₁ l₂ : List (String × List (BitVec 8)))
       Arm64.normalizePath p ∉ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath e.1)).dropLast) :
     filesOf (l₁ ++ (p, bs) :: l₂) p = some bs := by
   unfold filesOf fsView
-  simp only [hnot_stdio, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry, hne_nil,
-    Bool.false_eq_true]
-  rw [initFsState_files_entries, List.foldl_append, List.foldl_cons,
-    foldl_addFileEntry_entries_preserved l₂ _ _ hdisj, addFileEntry_entries_self]
+  simp only [hnot_stdio, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry]
+  have hget_eq : (Arm64.Process.initFsState { files := l₁ ++ (p, bs) :: l₂ }).tree.getEntry (Arm64.normalizePath p) =
+      (Arm64.Process.initFsState { files := l₁ ++ (p, bs) :: l₂ }).entries (Arm64.normalizePath p) := by
+    simp [Arm64.FsState.entries, Arm64.FsTree.entries, Arm64.FsTree.getEntry, hne_nil]
+  rw [hget_eq, initFsState_entries { files := l₁ ++ (p, bs) :: l₂ } (Arm64.normalizePath p) hnot_stdio]
+  change (match (filesFold (l₁ ++ (p, bs) :: l₂) ({} : Arm64.FsState)).entries (Arm64.normalizePath p) with
+    | some (.file data) => some data
+    | _ => none) = some bs
+  rw [filesFold_eq_foldl, List.foldl_append, List.foldl_cons]
+  have hwf1 : FsTreeWf (l₁.foldl addFileEntry ({} : Arm64.FsState)).tree := by
+    rw [← filesFold_eq_foldl]; exact FsTreeWf.filesFold FsTreeWf.base l₁
+  rw [foldl_addFileEntry_entries_preserved l₂ _ (addFileEntry_wf _ hwf1 (p, bs)) _ hdisj,
+    addFileEntry_entries_self _ hwf1 p bs hne_nil]
 
 /-! ## 2. Symbolic Normalization & Injectivity for Key ID Paths -/
 

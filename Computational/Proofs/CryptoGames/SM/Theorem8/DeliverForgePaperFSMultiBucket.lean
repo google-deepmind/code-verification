@@ -25,7 +25,7 @@ import Computational.Proofs.E2E.SessionAuthHooksPot
 import Computational.Proofs.E2E.SessionAuthPubToAD
 import Computational.Proofs.SignalWireRoundTrip
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.ProstCodec.SessionShort.FSAEADRed
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Stage-2 Multi-Session Paper `DeliverForge` Hop-3 (`FSMultiSpec`) Bucket Bridges (`[B7]` × `[B8]`)

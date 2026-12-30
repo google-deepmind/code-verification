@@ -402,9 +402,9 @@ theorem reSampR_eval_eq_of_noSamples {S₀ : Sig} {O : Ops S₀} {ι κ : Type} 
   rw [reSampC_eval_of_noSamples f R_orig.init hi]
   refine bind_congr fun p => ?_
   have hH : handlerImpl (reSampC f R_orig.handle) = handlerImpl R_orig.handle := by
-    funext q; rcases q with _ | t
+    apply QueryImpl.ext; intro q; rcases q with _ | t
     · rfl
-    · simp only [handlerImpl, reSampC_eval_of_noSamples f R_orig.handle hh]
+    · simp only [handlerImpl, QueryImpl.mk_apply, reSampC_eval_of_noSamples f R_orig.handle hh]
   rw [hH]
   exact bind_congr fun r => reSampC_eval_of_noSamples f R_orig.finish hf _
 
@@ -838,6 +838,15 @@ private theorem liftRed_eval_of_untabled {S₀ : Sig} {O : Ops S₀} {P : O.Op �
   rw [liftC_eval_of_untabled I Emb tbl htbl R₀.init hOp.1 hNs.1, simulateQ_bind]
   refine bind_congr fun p => ?_
   rw [simulateQ_bind]
+  have hInlL : ∀ n, handlerImpl (C := Cd) (liftC I Emb tbl (noStbl I) R₀.handle) (.inl n) =
+      StateT.lift (simulateQ Emb.impl (I.fwdU n)) := fun _ => rfl
+  have hInlR : ∀ n, handlerImpl (C := Cd) R₀.handle (.inl n) =
+      StateT.lift (I.fwdU n) := fun _ => rfl
+  have hInr : ∀ {ι''} {T'' : OracleSpec ι''} {I'' : Iface S₀ T''}
+      (h : Comp O I'' [R₀.σ, Cd.Q] (Cd.R.prod R₀.σ)) (t : G.Domain),
+      handlerImpl (C := Cd) h (.inr t) = StateT.mk fun s => do
+        let p ← h.eval (.cons s (.cons (Cd.qenc t) .nil))
+        return (Cd.rdec t p.1, p.2) := fun _ _ => rfl
   have hLoop : ∀ (oa : OracleComp (unifSpec + G) Bool) (s0 : R₀.σ.denote),
       (simulateQ (handlerImpl (liftC I Emb tbl (noStbl I) R₀.handle)) oa).run s0 =
       simulateQ Emb.impl ((simulateQ (handlerImpl R₀.handle) oa).run s0) := by
@@ -846,8 +855,8 @@ private theorem liftRed_eval_of_untabled {S₀ : Sig} {O : Ops S₀} {P : O.Op �
     | pure _ => intro _; simp
     | query_bind q _ ih =>
         intro s0; rcases q with _ | _
-        · simp [handlerImpl, StateT.run_bind, withOpQ]; exact bind_congr fun a => ih a s0
-        · simp [handlerImpl, StateT.run_bind, ih,
+        · simp [hInlL, hInlR, StateT.run_bind]; exact bind_congr fun a => ih a s0
+        · simp [hInr, StateT.run_bind, ih,
             liftC_eval_of_untabled I Emb tbl htbl R₀.handle hOp.2.1 hNs.2.1]
   rw [hLoop (Adv p.1) p.2]
   exact bind_congr fun _ => liftC_eval_of_untabled I Emb tbl htbl R₀.finish hOp.2.2 hNs.2.2 _
@@ -896,7 +905,7 @@ theorem cliAdapterHop1PureSat_eval_eq_pureR (S : Setup) (ℓ : ℕ) (b : QueryBu
         (cliAdapterHop1PureR S ℓ b qStart w hw0).handle =
       handlerImpl (C := e2eBhAdapterCodec S ℓ X25519Pt)
         (cliAdapterHop1PureR S ℓ b qStart w hw0).handle := by
-    funext q; rcases q with _ | ((_ | _) | ⟨idx, sq⟩)
+    apply QueryImpl.ext; intro q; rcases q with _ | ((_ | _) | ⟨idx, sq⟩)
     · rfl
     · rfl
     · rfl

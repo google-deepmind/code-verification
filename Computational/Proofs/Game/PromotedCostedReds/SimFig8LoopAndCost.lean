@@ -1324,7 +1324,8 @@ theorem fig8StTruncSkOpt_eq_self {Pt : Type} (B_skip? : Option ℕ) (st : Fig8St
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (lam : Pt) (qep B : ℕ) (B_skip? : Option ℕ := none) :
     QueryImpl (unifSpec + CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC Bytes)
-      (StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) (Fig8Comp Pt ℓ))
+      (StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) (Fig8Comp Pt ℓ)) where
+  toFun
   | .inl n => StateT.lift
     (query (spec := unifSpec + CryptoGames.SM.spec (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) (.inl n))
@@ -1338,7 +1339,8 @@ theorem fig8StTruncSkOpt_eq_self {Pt : Type} (B_skip? : Option ℕ) (st : Fig8St
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (lam : Pt) (qep B : ℕ) (B_skip? : Option ℕ := none) :
     QueryImpl (unifSpec + CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC Bytes)
-      (StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) (Fig8Comp Pt ℓ))
+      (StateT (LibsignalToModularSchemeSimState PQ Pt ℓ) (Fig8Comp Pt ℓ)) where
+  toFun
   | .inl n => StateT.lift
     (query (spec := unifSpec + CryptoGames.SM.spec (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) (.inl n))

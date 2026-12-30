@@ -247,7 +247,8 @@ theorem kiCoupling1Key (S : Setup) (P : Primitives) (maxLen : ℕ) (A : KeyIndAd
 /-! ## Single-slot KEM correctness reduction -/
 
 def pqxdhKeyIndShCrCachedImpl1Key (checkG2 : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp) where
+  toFun
   | .initPrin u => liftKeyIndShCrBase (pqxdhKeyIndImpl1KeyReal S P (.initPrin u))
   | q => pqxdhKeyIndShCrCachedImpl checkG2 S P q
 

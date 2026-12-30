@@ -693,7 +693,7 @@ theorem visOf_encrypt_wrap_eq (me : Participant) (stateIdx coinsLen pqIdx : Nat)
   have henc : ∀ r, (encDraws r).map (wrapVisEntry tr wrap) = encDraws r := fun r => by
     match r with | [] | [(_, _)] => rfl | (_, _) :: (_, _) :: _ => simp [encDraws, wrapVisEntry, rngEntry]
   have hsend : (encSend tr tr' none).map (wrapVisEntry tr wrap) = encSend tr tr' wrap := by
-    unfold encSend wrapVisEntry; cases wrap <;> cases lastSent tr tr' <;> rfl
+    unfold encSend; cases wrap <;> cases lastSent tr tr' <;> rfl
   have hexp : ∀ l : List VisEntry, (∀ v ∈ l, v.kind = .leak) →
       l.map (wrapVisEntry tr wrap) = l := fun l hl => by
     induction l with

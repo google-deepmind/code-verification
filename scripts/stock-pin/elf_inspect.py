@@ -1180,7 +1180,7 @@ def extract_reloc_section_subset(
 ) -> bytes:
     """Deterministic canonical ELF64 AArch64 `ET_REL` section-subset extractor (`recipe = 'elf_trim'`).
 
-    Mirrors `arm64-semantics/tools/snapshot-link/src/trimmed.rs`:
+    Mirrors `asm-verify/tools/snapshot-link/src/trimmed.rs`:
       - keeps ONLY the sections listed in `keep_sections` (in member section order), rejecting
         `SHF_GROUP` (`0x200`) / `SHF_LINK_ORDER` (`0x80`) or missing/duplicate kept section names;
       - preserves every symbol (local and non-local) in kept sections verbatim (name, bind, type,
@@ -2105,7 +2105,7 @@ def load_musl_strlen_bytes(repo_root: pathlib.Path | None = None) -> bytes:
     """Load and verify the 22 32-bit `muslStrlenWords` (`88` B) from `ProofLib/StdStartup/Strlen.lean`."""
     if repo_root is None:
         return DEFAULT_MUSL_STRLEN_BYTES
-    strlen_lean = repo_root / "arm64-semantics/ProofLib/StdStartup/Strlen.lean"
+    strlen_lean = repo_root / "asm-verify/ProofLib/StdStartup/Strlen.lean"
     if not strlen_lean.is_file():
         return DEFAULT_MUSL_STRLEN_BYTES
     code_only = "\n".join(line for _, line in strip_lean_comments(strlen_lean.read_text(encoding="utf-8")))

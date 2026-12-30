@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhA -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.CollisionsB -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 
@@ -929,7 +929,7 @@ theorem simulateQ_bad_mono {ι : Type} {QSpec : OracleSpec.{0, 0} ι} {St α : T
     ∀ x ∈ support ((simulateQ fullImpl oa).run s), bad x.2 = true := by
   intro fullImpl
   induction oa using OracleComp.inductionOn generalizing s with
-  | pure a => intro x hx; simp only [simulateQ_pure, StateT.run_pure] at hx; supp_norm; subst hx; exact hBad
+  | pure a => intro x hx; simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx; subst hx; exact hBad
   | query_bind q oa ih =>
     intro x hx; dsimp only [fullImpl] at hx
     cases q with

@@ -127,7 +127,7 @@ was already queried. -/
 def cbcRedImpl {M : Type} {n : ℕ} (encode : M → List.Vector Block n) :
     QueryImpl (unifSpec + CipherScheme.indcpaSpec M (List.Vector Block n))
       (StateT Bool (OracleComp (unifSpec + MACScheme.prfSpec Block Block))) :=
-  fun q => match q with
+  QueryImpl.mk fun q => match q with
   | .inl k => StateT.lift (query (spec := unifSpec + MACScheme.prfSpec Block Block) (.inl k))
   | .inr m => do
     let queried ← get

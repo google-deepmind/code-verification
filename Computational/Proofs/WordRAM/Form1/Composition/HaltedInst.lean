@@ -362,7 +362,8 @@ private theorem support_reSampC_subset {S₀ : Sig} {O : Ops S₀} {ι : Type} {
     (hf : ∀ s x, support (f s x) ⊆ support (I.smp.samp s x)) :
     ∀ {Γ : List (Ty S₀)} {t : Ty S₀} (c : Comp O I Γ t) (ρ : Env Γ),
       support ((reSampC f c).eval ρ) ⊆ support (c.eval ρ) := by
-  have hCoin : ∀ {α : Type} (p : ProbComp α), support (simulateQ I.fwdU p) = support p := by
+  have hCoin : ∀ {α : Type} (p : ProbComp α),
+      support (simulateQ (QueryImpl.mk I.fwdU) p) = support p := by
     intro α p; induction p using OracleComp.inductionOn with
     | pure _ => simp only [simulateQ_pure, support_pure]
     | query_bind n _ ih =>

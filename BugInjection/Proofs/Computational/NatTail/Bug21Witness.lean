@@ -359,11 +359,19 @@ private theorem nat21_spqr_step1_and_fixed_aux
       show ((0#8 : BitVec 8) == 0#8) = true from rfl,
       Bool.false_and, Bool.false_eq_true, Bool.and_self, ↓reduceIte, List.isEmpty_nil]
     rfl
-  refine ⟨st1, ?_, ?_, ?_, ?_⟩ <;> (
-    dsimp only [spqrV1Session, CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith]
-    rw [spqrV1_eq]; dsimp only [toSpqrModel, recvPanicsSaltB, recvPanicsB, recvKeyToSalt?,
-      messageKeyToSalt?]
-    (first | rw [hrecv0] | rw [hrecv1]); try simp)
+  refine ⟨st1, ?_, ?_, ?_, ?_⟩
+  · dsimp only [spqrV1Session, CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith]
+    rw [spqrV1_eq]; dsimp only [toSpqrModel, recvPanicsSaltB, recvPanicsB]
+    rw [hrecv0]
+  · dsimp only [spqrV1Session, CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith]
+    rw [spqrV1_eq]; dsimp only [toSpqrModel, recvKeyToSalt?, messageKeyToSalt?]
+    rw [hrecv0]; simp
+  · dsimp only [spqrV1Session, CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith]
+    rw [spqrV1_eq]; dsimp only [toSpqrModel, recvPanicsSaltB, recvPanicsB]
+    rw [hrecv1]
+  · dsimp only [spqrV1Session, CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith]
+    rw [spqrV1_eq]; dsimp only [toSpqrModel, recvKeyToSalt?, messageKeyToSalt?]
+    rw [hrecv1]; simp
 
 /-- Step-1 SPQR receive on `init .a2b pqr0` produces a fixed-point state `st1` that accepts
 `nat35PqMsg` arbitrarily many times without panicking and returns `(st1, none)`. -/

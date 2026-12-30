@@ -550,7 +550,7 @@ theorem toGhostRcsE_poly_sessOK {j : ℕ}
       have hvrSat : SatE (fsRecvStT (ℓ := ℓ) (Pt := Pt)) ((1, 256), (fig8CapNat, (capCr, (fig8CapNat, (1, 256))))) vr := by
         have ht := hstSat.2.2.2.1 g.2.1; rw [hvr] at ht; exact ht
       dsimp only [toGhostRcSomeE, eLet, Expr.v0, Expr.v1, Expr.v2, Expr.eval, env_get_zero, env_get_succ]
-      simp only [eval_sOpPure, AtomicPureOp.eval]; rw [hd]
+      simp only [eval_sOpPure]; dsimp only [AtomicPureOp.eval]; rw [hd]
       have hmk : ∀ (fn : ℕ → List (Ty.denote (.prod BV256 U32)) → List (Ty.denote (.prod BV256 U32))),
           (∀ x acc, (fn x acc).length ≤ acc.length + 1) →
           (∀ x acc, (∀ e ∈ acc, SatE (.prod BV256 U32) ((1, 256), (1, 32)) e) →
@@ -1821,7 +1821,8 @@ private theorem u64LeBytes_poly_sessOK (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
       (lReE (by omega) (sOpPure .u64LeBytes a)) (fun _ bs => bs.length = 8) (Ba + 2 ^ 16) :=
   sOpPure_small_poly_sessOK hw64 hw192 A qc .u64LeBytes (K := 3) (M := 11) (by norm_num) (by norm_num) ha
     fun _ x _ _ => by
-      have hlen : (AtomicPureOp.eval ℓ Pt .u64LeBytes x).length = 8 := by simp [AtomicPureOp.eval, ReductionDsl.toLEBytes]
+      have hlen : (AtomicPureOp.eval ℓ Pt .u64LeBytes x).length = 8 := by
+        dsimp only [AtomicPureOp.eval]; simp [ReductionDsl.toLEBytes]
       have hv : ValFitsW w (aEnc ℓ Pt) (B 8) (AtomicPureOp.eval ℓ Pt .u64LeBytes x) := by
         change (aEnc ℓ Pt (.bytes 8) _).length < 2 ^ w; rw [aEnc_bytes_length, hlen]; exact fits_of_lt64 hw64 (by norm_num)
       have hio : (atomicPureOps ℓ Pt).ioW .u64LeBytes x = 3 := by change 1 + (((AtomicPureOp.eval ℓ Pt .u64LeBytes x).length + 31) / 32 + 1) = 3; rw [hlen]

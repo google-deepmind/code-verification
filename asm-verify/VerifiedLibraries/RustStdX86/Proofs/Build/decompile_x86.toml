@@ -1,0 +1,184 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Declarative ProofLib V5 (`X86AtomCert`) decompilation configuration for
+# `VerifiedLibraries/RustStdX86` (`Proofs/`).
+
+[[target]]
+atoms = "../../Generated/RustStdX86Atoms.lean"
+atoms_module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms"
+atoms_ns = "VerifiedLibraries.RustStdX86"
+module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86BuiltinsCerts"
+out = "../../Generated/RustStdX86BuiltinsCerts.lean"
+fns = [
+  "multi3",
+  "muloti4",
+]
+cc = "sysv6-ret2"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/RustStdX86Atoms.lean"
+atoms_module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms"
+atoms_ns = "VerifiedLibraries.RustStdX86"
+module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86FmtCerts"
+out = "../../Generated/RustStdX86FmtCerts.lean"
+fns = [
+  "rNvXsd_NtNtNtCs9L9tuJX2du2_4core3fmt3num3impyNtB9_7Display3fmt",
+  "rNvNtNtCsiaXzZB6mOEP_3std2io5stdio6_print",
+  "rNvMs_NtNtNtCsiaXzZB6mOEP_3std2io8buffered9bufwriterINtB4_9BufWriterNtNtB8_5stdio9StdoutRawE14write_all_coldBa",
+  "rNvXNvNtCsiaXzZB6mOEP_3std2io17default_write_fmtINtB2_7AdapterNtNtB4_5stdio10StdoutLockENtNtCs9L9tuJX2du2_4core3fmt5Write9write_strB6",
+  "rNvYINtNvNtCsiaXzZB6mOEP_3std2io17default_write_fmt7AdapterNtNtB7_5stdio10StdoutLockENtNtCs9L9tuJX2du2_4core3fmt5Write10write_charB9",
+  "rNvXNvNtCsiaXzZB6mOEP_3std2io17default_write_fmtINtB2_7AdapterINtNtCs8WDM7dFiV1N_5alloc3vec3VechEENtNtCs9L9tuJX2du2_4core3fmt5Write9write_strB6",
+  "rNvXNvNtCsiaXzZB6mOEP_3std2io17default_write_fmtINtB2_7AdapterNtNtNtNtB6_3sys5stdio4unix6StderrENtNtCs9L9tuJX2du2_4core3fmt5Write9write_strB6",
+  "rNvYINtNvNtCsiaXzZB6mOEP_3std2io17default_write_fmt7AdapterNtNtNtNtB9_3sys5stdio4unix6StderrENtNtCs9L9tuJX2du2_4core3fmt5Write10write_charB9",
+  "rNvYINtNtCs8WDM7dFiV1N_5alloc3vec3VechENtNtCsiaXzZB6mOEP_3std2io5Write9write_fmtBF",
+  "rNvYNtNtNtNtCsiaXzZB6mOEP_3std3sys5stdio4unix6StderrNtNtBa_2io5Write9write_fmtBa",
+]
+cc = "sysv6"
+leak_model = "erased"
+stack_need = 8192
+
+[[target]]
+atoms = "../../Generated/RustStdX86Atoms.lean"
+atoms_module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms"
+atoms_ns = "VerifiedLibraries.RustStdX86"
+module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86StdinCerts"
+out = "../../Generated/RustStdX86StdinCerts.lean"
+fns = [
+  "rNvNtNtCs9L9tuJX2du2_4core3str8converts9from_utf8",
+  "rNvNtNtCs9L9tuJX2du2_4core5slice6memchr14memchr_aligned",
+]
+cc = "sysv6-ret2"
+leak_model = "erased"
+
+[[target]]
+atoms = "../../Generated/RustStdX86Atoms.lean"
+atoms_module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms"
+atoms_ns = "VerifiedLibraries.RustStdX86"
+module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86RuntimeCerts"
+out = "../../Generated/RustStdX86RuntimeCerts.lean"
+fns = [
+  "rINvNtCs9L9tuJX2du2_4core3ptr9drop_glueINtNtB4_6result6ResultNtNtNtNtNtCsiaXzZB6mOEP_3std2os4unix3net4addr10SocketAddrNtNtNtB4_2io5error5ErrorEEB17",
+  "rINvNtCs9L9tuJX2du2_4core3ptr9drop_glueINtNtB4_6result6ResultuNtNtNtB4_2io5error5ErrorEECsiaXzZB6mOEP_3std",
+  "rINvNtCs9L9tuJX2du2_4core3ptr9drop_glueINtNtNtNtCsiaXzZB6mOEP_3std2io8buffered10linewriter10LineWriterNtNtBI_5stdio9StdoutRawEEBK",
+  "rINvNtCs9L9tuJX2du2_4core3ptr9drop_glueINtNvNtCsiaXzZB6mOEP_3std2io17default_write_fmt7AdapterINtNtCs8WDM7dFiV1N_5alloc3vec3VechEEEBI",
+  "rINvNtCs9L9tuJX2du2_4core3ptr9drop_glueNtNtNtB4_2io5error5ErrorECsiaXzZB6mOEP_3std",
+  "rNSNvYNCINvMs0_NtNtCsiaXzZB6mOEP_3std4sync4onceNtBd_4Once15call_once_forceNCINvMNtBf_9once_lockINtB1g_8OnceLockNtNtBh_2fs4FileE10initializeNCNvNtNtNtBh_3sys6random5linux9getrandom0NtNtNtCs9L9tuJX2du2_4core2io5error5ErrorE0E0INtNtNtB2Y_3ops8function6FnOnceTRNtBd_9OnceStateEE9call_once6vtableBh",
+  "rNSNvYNCINvMs0_NtNtCsiaXzZB6mOEP_3std4sync4onceNtBd_4Once9call_onceNCNvNtBh_2rt7cleanup0E0INtNtNtCs9L9tuJX2du2_4core3ops8function6FnOnceTRNtBd_9OnceStateEE9call_once6vtableBh",
+]
+cc = "sysv6"
+leak_model = "erased"
+stack_need = 8192
+
+[[target]]
+atoms = "../../Generated/RustStdX86Atoms.lean"
+atoms_module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms"
+atoms_ns = "VerifiedLibraries.RustStdX86"
+module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86OnceCerts"
+out = "../../Generated/RustStdX86OnceCerts.lean"
+fns = [
+  "rNvNtNtCsiaXzZB6mOEP_3std2io5stdio5stdin",
+  "rNvNtNtCsiaXzZB6mOEP_3std2io5stdio6stdout",
+  "rNCINvMs0_NtNtCsiaXzZB6mOEP_3std4sync4onceNtB8_4Once15call_once_forceNCINvMNtBa_9once_lockINtB1b_8OnceLockINtNtNtBa_6poison5mutex5MutexINtNtNtNtBc_2io8buffered9bufreader9BufReaderNtNtB2g_5stdio8StdinRawEEE10initializeNCINvB1a_11get_or_initNCNvB2T_5stdin0E0zE0E0Bc",
+  "rNCINvMs0_NtNtCsiaXzZB6mOEP_3std4sync4onceNtB8_4Once15call_once_forceNCINvMNtBa_9once_lockINtB1b_8OnceLockINtNtBa_14reentrant_lock13ReentrantLockINtNtCs9L9tuJX2du2_4core4cell7RefCellINtNtNtNtBc_2io8buffered10linewriter10LineWriterNtNtB31_5stdio9StdoutRawEEEE10initializeNCINvB1a_11get_or_initNCNvB3I_6stdout0E0zE0E0Bc",
+  "rNCINvMs0_NtNtCsiaXzZB6mOEP_3std4sync4onceNtB8_4Once15call_once_forceNCINvMNtBa_9once_lockINtB1b_8OnceLockINtNtBa_14reentrant_lock13ReentrantLockINtNtCs9L9tuJX2du2_4core4cell7RefCellINtNtNtNtBc_2io8buffered10linewriter10LineWriterNtNtB31_5stdio9StdoutRawEEEE10initializeNCINvB1a_11get_or_initNCNvB3I_7cleanup0E0zE0E0Bc",
+  "rNSNvYNCINvMs0_NtNtCsiaXzZB6mOEP_3std4sync4onceNtBd_4Once15call_once_forceNCINvMNtBf_9once_lockINtB1g_8OnceLockINtNtNtBf_6poison5mutex5MutexINtNtNtNtBh_2io8buffered9bufreader9BufReaderNtNtB2l_5stdio8StdinRawEEE10initializeNCINvB1f_11get_or_initNCNvB2Y_5stdin0E0zE0E0INtNtNtCs9L9tuJX2du2_4core3ops8function6FnOnceTRNtBd_9OnceStateEE9call_once6vtableBh",
+  "rNSNvYNCINvMs0_NtNtCsiaXzZB6mOEP_3std4sync4onceNtBd_4Once15call_once_forceNCINvMNtBf_9once_lockINtB1g_8OnceLockINtNtBf_14reentrant_lock13ReentrantLockINtNtCs9L9tuJX2du2_4core4cell7RefCellINtNtNtNtBh_2io8buffered10linewriter10LineWriterNtNtB36_5stdio9StdoutRawEEEE10initializeNCINvB1f_11get_or_initNCNvB3N_6stdout0E0zE0E0INtNtNtB2t_3ops8function6FnOnceTRNtBd_9OnceStateEE9call_once6vtableBh",
+  "rNSNvYNCINvMs0_NtNtCsiaXzZB6mOEP_3std4sync4onceNtBd_4Once15call_once_forceNCINvMNtBf_9once_lockINtB1g_8OnceLockINtNtBf_14reentrant_lock13ReentrantLockINtNtCs9L9tuJX2du2_4core4cell7RefCellINtNtNtNtBh_2io8buffered10linewriter10LineWriterNtNtB36_5stdio9StdoutRawEEEE10initializeNCINvB1f_11get_or_initNCNvB3N_7cleanup0E0zE0E0INtNtNtB2t_3ops8function6FnOnceTRNtBd_9OnceStateEE9call_once6vtableBh",
+]
+cc = "sysv6"
+leak_model = "erased"
+stack_need = 256
+
+[[target]]
+atoms = "../../Generated/RustStdX86Atoms.lean"
+atoms_module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms"
+atoms_ns = "VerifiedLibraries.RustStdX86"
+module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86RawVecCerts"
+out = "../../Generated/RustStdX86RawVecCerts.lean"
+fns = [
+  "rNvMs5_NtCs8WDM7dFiV1N_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsiaXzZB6mOEP_3std",
+]
+cc = "sysv6"
+leak_model = "erased"
+stack_need = 4096
+
+[[target]]
+atoms = "../../Generated/RustStdX86Atoms.lean"
+atoms_module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms"
+atoms_ns = "VerifiedLibraries.RustStdX86"
+module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86RawVecReserveCerts"
+out = "../../Generated/RustStdX86RawVecReserveCerts.lean"
+fns = [
+  "rINvNvMs2_NtCs8WDM7dFiV1N_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsiaXzZB6mOEP_3std",
+]
+cc = "sysv6"
+leak_model = "erased"
+stack_need = 4608
+
+[[target]]
+atoms = "../../Generated/RustStdX86Atoms.lean"
+atoms_module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms"
+atoms_ns = "VerifiedLibraries.RustStdX86"
+module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86StdoutCerts"
+out = "../../Generated/RustStdX86StdoutCerts.lean"
+fns = [
+  "rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_all",
+  "rNvMs_NtNtNtCsiaXzZB6mOEP_3std2io8buffered9bufwriterINtB4_9BufWriterNtNtB8_5stdio9StdoutRawE9flush_bufBa",
+  "rNvYNtNtNtNtCsiaXzZB6mOEP_3std3sys5stdio4unix6StdoutNtNtBa_2io5Write9write_allBa",
+  "rNvMsf_NtNtNtCs9L9tuJX2du2_4core3fmt3num3impy10_fmt_inner",
+  "rINvNtCs9L9tuJX2du2_4core3ptr9drop_glueNtNvMs_NtNtNtCsiaXzZB6mOEP_3std2io8buffered9bufwriterINtBI_9BufWriterpE9flush_buf8BufGuardEBO",
+]
+cc = "sysv6"
+leak_model = "erased"
+stack_need = 256
+[target.callee_cc]
+memcpy = "sysv6"
+_RNvMs_NtNtNtCsiaXzZB6mOEP_3std2io8buffered9bufwriterINtB4_9BufWriterNtNtB8_5stdio9StdoutRawE14write_all_coldBa_ = "sysv6"
+
+[[target]]
+atoms = "../../Generated/RustStdX86Atoms.lean"
+atoms_module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms"
+atoms_ns = "VerifiedLibraries.RustStdX86"
+module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86MemrchrCerts"
+out = "../../Generated/RustStdX86MemrchrCerts.lean"
+fns = [
+  "rNvNtNtCs9L9tuJX2du2_4core5slice6memchr7memrchr",
+]
+cc = "sysv6-ret2"
+leak_model = "erased"
+stack_need = 128
+
+[[target]]
+atoms = "../../Generated/RustStdX86Atoms.lean"
+atoms_module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms"
+atoms_ns = "VerifiedLibraries.RustStdX86"
+module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86LangStartCerts"
+out = "../../Generated/RustStdX86LangStartCerts.lean"
+fns = [
+  "rNvNtNtNtNtNtCsiaXzZB6mOEP_3std3sys3pal4unix14stack_overflow3imp12make_handler",
+]
+cc = "sysv6"
+leak_model = "erased"
+stack_need = 256
+
+[[target]]
+atoms = "../../Generated/RustStdX86Atoms.lean"
+atoms_module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms"
+atoms_ns = "VerifiedLibraries.RustStdX86"
+module = "VerifiedLibraries.RustStdX86.Generated.RustStdX86PrintTightCerts"
+out = "../../Generated/RustStdX86PrintTightCerts.lean"
+fns = [
+  "rNvXsd_NtNtNtCs9L9tuJX2du2_4core3fmt3num3impyNtB9_7Display3fmt",
+  "rNvNtNtCsiaXzZB6mOEP_3std2io5stdio6_print",
+  "rNvMs_NtNtNtCsiaXzZB6mOEP_3std2io8buffered9bufwriterINtB4_9BufWriterNtNtB8_5stdio9StdoutRawE14write_all_coldBa",
+  "rNvXNvNtCsiaXzZB6mOEP_3std2io17default_write_fmtINtB2_7AdapterNtNtB4_5stdio10StdoutLockENtNtCs9L9tuJX2du2_4core3fmt5Write9write_strB6",
+]
+cc = "sysv6"
+leak_model = "erased"
+stack_need = 256

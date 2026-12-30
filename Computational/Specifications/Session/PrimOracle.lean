@@ -519,7 +519,8 @@ deterministically by `SessOp.eval`. -/
 def sessPrimImpl (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (C : Crypto)
     (K : LibsignalSpqrV1.MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) :
-    QueryImpl (sessPrimSpec ℓ Pt) ProbComp
+    QueryImpl (sessPrimSpec ℓ Pt) ProbComp where
+  toFun
   | ⟨.samplePt, _⟩ => ($ᵗ Pt : ProbComp Pt)
   | ⟨o, x⟩ => pure (SessOp.eval ℓ Pt C K Dh encPt encT decT lam o x)
 

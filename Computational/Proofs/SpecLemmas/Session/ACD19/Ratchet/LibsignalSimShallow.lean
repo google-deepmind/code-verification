@@ -284,21 +284,21 @@ local notation "SimM" => StateT (SimState PQ Pt ℓ) (Fig8Comp Pt ℓ)
 
 @[expose] def simImpl :
     QueryImpl (unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))) SimM :=
-  let c : QueryImpl unifSpec SimM := fun n =>
+  let c : QueryImpl unifSpec SimM := QueryImpl.mk fun n =>
     liftQ (query (spec := unifSpec + SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
       (.inl n))
   let i₁ : QueryImpl ((Party × Plain ℓ × Option PQC) →ₒ Option (List (BitVec 8))) SimM :=
-    fun ⟨Q, m, r⟩ => «guard» (simSend (P := P) (qep := qep) Q m none r)
+    QueryImpl.mk fun ⟨Q, m, r⟩ => «guard» (simSend (P := P) (qep := qep) Q m none r)
   let i₂ : QueryImpl ((Party × Plain ℓ × Plain ℓ × Option PQC) →ₒ Option (List (BitVec 8))) SimM :=
-    fun ⟨Q, m₀, m₁, r⟩ => «guard» (simSend (P := P) (qep := qep) Q m₀ (some m₁) r)
+    QueryImpl.mk fun ⟨Q, m₀, m₁, r⟩ => «guard» (simSend (P := P) (qep := qep) Q m₀ (some m₁) r)
   let i₃ : QueryImpl ((Party × List (BitVec 8)) →ₒ Option (RecvResult (Plain ℓ))) SimM :=
-    fun ⟨Q, w⟩ =>
+    QueryImpl.mk fun ⟨Q, w⟩ =>
       «guard» (simRecv (P := P) (encT := encT) (decT := decT) (qep := qep) (k := k) Q w true)
   let i₄ : QueryImpl ((Party × List (BitVec 8)) →ₒ Option (RecvResult (Plain ℓ))) SimM :=
-    fun ⟨Q, w⟩ =>
+    QueryImpl.mk fun ⟨Q, w⟩ =>
       «guard» (simRecv (P := P) (encT := encT) (decT := decT) (qep := qep) (k := k) Q w false)
   let i₅ : QueryImpl (Party →ₒ Option (GhostState PQ)) SimM :=
-    fun Q => «guard» (simCorr (P := P) (Dh := Dh) (encT := encT) Q)
+    QueryImpl.mk fun Q => «guard» (simCorr (P := P) (Dh := Dh) (encT := encT) Q)
   HAdd.hAdd c (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅)
 
 end Impl

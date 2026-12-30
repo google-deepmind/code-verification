@@ -422,10 +422,10 @@ private theorem stepNR_ite {α : Type} {c : Bool} {x₁ y₁ : EMg α} {x₂ y�
 
 variable [DecidableEq I] [SampleableType I] [SampleableType K] (prng : PRFPRNG KR Sig I K)
 
-@[expose] def eagerProcess : QueryImpl (Option I →ₒ Option K) (EagerM Sig I K) := fun inp =>
+@[expose] def eagerProcess : QueryImpl (Option I →ₒ Option K) (EagerM Sig I K) := QueryImpl.mk fun inp =>
   liftPG (PRFPRNG.processImpl prng inp)
 
-@[expose] def eagerChallPrng : QueryImpl (Option I →ₒ Option K) (EagerM Sig I K) := fun inp => do
+@[expose] def eagerChallPrng : QueryImpl (Option I →ₒ Option K) (EagerM Sig I K) := QueryImpl.mk fun inp => do
   let s ← liftPG get
   let (inp', fresh) ← liftPG (PRFPRNG.samIfNec inp : ProbComp (I × Bool))
   if (s.corr && !fresh) || s.prf then return none
@@ -433,7 +433,7 @@ variable [DecidableEq I] [SampleableType I] [SampleableType K] (prng : PRFPRNG K
   liftPG (set { s with σ := σ', corr := false, prng := true })
   if s.b then let R' ← drawKey; return some R' else return some R
 
-@[expose] def eagerChallPrf : QueryImpl (I →ₒ Option (Sig × K)) (EagerM Sig I K) := fun inp => do
+@[expose] def eagerChallPrf : QueryImpl (I →ₒ Option (Sig × K)) (EagerM Sig I K) := QueryImpl.mk fun inp => do
   let s ← liftPG get
   if s.corr || s.prng then return none
   let (σ', R) := prng.up s.σ inp
@@ -447,7 +447,7 @@ variable [DecidableEq I] [SampleableType I] [SampleableType K] (prng : PRFPRNG K
       return some (σ', R')
   else return some (σ', R)
 
-@[expose] def eagerCorr : QueryImpl (Unit →ₒ Option Sig) (EagerM Sig I K) := fun u =>
+@[expose] def eagerCorr : QueryImpl (Unit →ₒ Option Sig) (EagerM Sig I K) := QueryImpl.mk fun u =>
   liftPG (PRFPRNG.corrImpl u)
 
 @[expose] def eagerOracleImpl : QueryImpl (PRFPRNG.spec Sig I K) (EagerM Sig I K) :=
@@ -1467,7 +1467,7 @@ theorem ActiveInv.inTransit_deliver_t [DecidableEq T] [DecidableEq E]
         ((fun x : ℕ × Header T × E => x.2 == (c.1, c.2)) ∘ fun r => (r.pos.idx, r.ct.1, r.ct.2)) =
         (sR.1.g.trans.filter (fun r => r.pos.epoch == t)).find?
           (fun r => r.pos.sender == P.other && decide (r.ct = c)) :=
-      List.find?_congr fun r hr => by
+      List.find?_congr rfl fun r hr => by
         simp only [List.mem_filter, beq_iff_eq] at hr
         rw [Bool.eq_iff_iff]; simp [(h.trans_wf r hr.1).2.1, hr.2, hPo, Prod.ext_iff]
     dsimp only [inTransit] at hitr

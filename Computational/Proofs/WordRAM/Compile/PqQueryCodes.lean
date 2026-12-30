@@ -14,8 +14,8 @@ public import Computational.Proofs.WordRAM.Compile.LenGuard  -- proof-setup: all
 public import Computational.Proofs.WordRAM.Compile.UnifSamp  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.GsuppFiniteA  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompCompileOn  -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Generic word-capped query code with a global answer-length guard (`PqQueryCodes`) -/
 

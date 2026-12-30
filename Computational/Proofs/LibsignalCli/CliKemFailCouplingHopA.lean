@@ -215,8 +215,9 @@ private theorem cliOracleImplRM_coinLogged_step {S : SignalPqxdh.Setup} {ℓ : �
       · simp only [StateT.run_pure, writerT_run_pure, map_pure, support_pure, Set.mem_singleton_iff] at hz
         subst hz
         exact hGs P'
-      · simp only [StateT.run_bind, StateT.run_lift, StateT.run_set, writerT_run_bind, smSchemeCoinLogged_send_run',
-          writerT_run_pure, pure_bind, map_pure] at hz
+      · simp only [StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure, writerT_run_bind,
+          smSchemeCoinLogged_send_run', writerT_run_pure, pure_bind, map_pure, support_pure,
+          Set.mem_singleton_iff] at hz
         subst hz
         obtain ⟨_, _, hinv'⟩ := cliPqSend_dir_eq_proj hCli ((epMgmt_st_trans hep).1 ▸ hGs P) m.toList hm coins
         exact cliPartyDirInv_update ((epMgmt_st_trans hep).1 ▸ hGs) hinv' P'

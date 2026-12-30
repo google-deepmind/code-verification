@@ -207,8 +207,7 @@ theorem hybGuardProg_ramProgramBits_le {r_A w ℓ kPt abortPC : ℕ}
     refine le_trans (list_sum_map_le ramInstrBits 2000 _ ?_) (by simp; omega)
     cases mode <;> (
       simp only [hybPostCheckCode, List.mem_cons, List.not_mem_nil, or_false]
-      try rintro _ (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
-      try rintro _ (rfl | rfl | rfl | rfl | rfl | rfl | rfl)
+      rintro _ (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
       all_goals exact ramInstrBits_le_of_ltC _ hRegAll (by first | exact True.intro | exact hGpcLt | exact hAfterLt))
   have hSetLe : ∀ (xs : List (RAMInstr (linkRegs rChain (r_A + 16)))) (idx : ℕ) v,
       ((xs.set idx v).map ramInstrBits).sum ≤ (xs.map ramInstrBits).sum + ramInstrBits v := by
@@ -330,8 +329,7 @@ private theorem hybGuard_cfgQueryBudget {ι : Type} (spec : OracleSpec ι)
     have hTG := hTgtGe gPC (by omega)
     rcases hMode with rfl | rfl <;> (
       simp only [hybPostCheckCode, ProgAllowed, List.mem_cons, List.not_mem_nil, or_false]
-      try rintro _ (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
-      try rintro _ (rfl | rfl | rfl | rfl | rfl | rfl | rfl)
+      rintro _ (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
       all_goals simp [InstrAllowed, hTG, hAfterOK, regTmp1, regALen, regTmp2, regCur, regOutLen, hNotProt])
   have hGuardAllow := guardTailCode_progAllowed (r_A := r_A) kind w ℓ kPt gPC
     (modeAfterDPC mode) abortPC hAfterOK (hTgtGe _ hAbortGe) (fun t h1 _ => hTgtGe t (by omega))
@@ -551,13 +549,15 @@ end HybGuardGadgets
 section HybToMPrim
 
 @[expose] def hybToMPrimCoin (w ℓ : ℕ) (Pt : Type) :
-    QueryImpl (unifSpec + HybS0 w ℓ Pt) (OracleComp (unifSpec + MPrimGA ℓ Pt))
+    QueryImpl (unifSpec + HybS0 w ℓ Pt) (OracleComp (unifSpec + MPrimGA ℓ Pt)) where
+  toFun
   | .inl u => (query (spec := unifSpec + MPrimGA ℓ Pt) (.inl u) : OracleComp _ _)
   | .inr (.inl ⟨mpq⟩) => (query (spec := unifSpec + MPrimGA ℓ Pt) (.inr mpq) : OracleComp _ _)
   | .inr (.inr spq) => (query (spec := unifSpec + MPrimGA ℓ Pt) (.inr (.inr spq)) : OracleComp _ _)
 
 @[expose] def hybToMPrimAdv (w ℓ : ℕ) (Pt : Type) {ιW : Type} (W_leaf : OracleSpec ιW) :
-    QueryImpl (unifSpec + (HybS0 w ℓ Pt + W_leaf)) (OracleComp (unifSpec + (MPrimGA ℓ Pt + W_leaf)))
+    QueryImpl (unifSpec + (HybS0 w ℓ Pt + W_leaf)) (OracleComp (unifSpec + (MPrimGA ℓ Pt + W_leaf))) where
+  toFun
   | .inl u => (query (spec := unifSpec + (MPrimGA ℓ Pt + W_leaf)) (.inl u) : OracleComp _ _)
   | .inr (.inl (.inl ⟨mpq⟩)) => (query (spec := unifSpec + (MPrimGA ℓ Pt + W_leaf)) (.inr (.inl mpq)) : OracleComp _ _)
   | .inr (.inl (.inr spq)) => (query (spec := unifSpec + (MPrimGA ℓ Pt + W_leaf)) (.inr (.inl (.inr spq))) : OracleComp _ _)
@@ -639,7 +639,8 @@ structure HybTargetMap {ι₀ ι₁ : Type} (spec₀ : OracleSpec.{0, 0} ι₀) 
     {bCap₀ : spec₀.Domain → ℕ} {bCap₁ bHead₁ : spec₁.Domain → ℕ}
     {w : ℕ} {mode : CapMode} {clsPred₁ : Fin 4 → spec₁.Domain → Bool}
     (M : HybTargetMap spec₀ spec₁ bCap₀ bCap₁ bHead₁ w mode clsPred₁) :
-    QueryImpl (unifSpec + specAnsAt spec₀ bCap₀) (OracleComp (unifSpec + specAnsAt spec₁ bCap₁))
+    QueryImpl (unifSpec + specAnsAt spec₀ bCap₀) (OracleComp (unifSpec + specAnsAt spec₁ bCap₁)) where
+  toFun
   | .inl u => (query (spec := unifSpec + specAnsAt spec₁ bCap₁) (.inl u) : OracleComp _ _)
   | .inr q =>
       (fun a : { a : spec₁.Range (M.mapQ q) // ShortAnsAt spec₁ bCap₁ (M.mapQ q) a } =>

@@ -103,7 +103,7 @@ private abbrev ByteLogM : Type → Type := WriterT (List (List (BitVec 8))) Prob
 @[expose] def dirDrvSMCoinLogged (S : SignalPqxdh.Setup) (ℓ : ℕ) {Pt : Type} (run : CliRun) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt →
       PublicKey) (ext : QueryImpl (cliGameSmSpec ℓ (BitVec 512)) (CliDrvMT S ℓ CoinLogM)) :
-    QueryImpl (cliGameDrSpec ℓ (BitVec 512)) (CliDrvMT S ℓ CoinLogM) := fun ⟨i, q⟩ => do
+    QueryImpl (cliGameDrSpec ℓ (BitVec 512)) (CliDrvMT S ℓ CoinLogM) := QueryImpl.mk fun ⟨i, q⟩ => do
   let ds ← get
   if !bhDrvInstClean ds.toModelDriverState i then return bhSmDefaultWithSpqr q
   else match ds.bhInsts[i]?, ds.instMeta[i]? with
@@ -125,7 +125,7 @@ private abbrev ByteLogM : Type → Type := WriterT (List (List (BitVec 8))) Prob
       PublicKey) (ext : QueryImpl (cliGameSmSpec ℓ (BitVec 512)) (CliDrvM S ℓ)) (mode : BHDrvMode S) :
     QueryImpl (cliGameSpec S ℓ (BitVec 512)) (CliDrvMT S ℓ CoinLogM) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (CliDrvMT S ℓ CoinLogM) +
-    liftQueryImplStateT2 (n := CoinLogM) (fun q => bhLiftCli (bhDrvKeyInd S ℓ P false q)) +
+    liftQueryImplStateT2 (n := CoinLogM) (QueryImpl.mk fun q => bhLiftCli (bhDrvKeyInd S ℓ P false q)) +
     liftQueryImplStateT2 (n := CoinLogM) (Dir.cliDrvCtl S ℓ P run W mode) +
     dirDrvSMCoinLogged S ℓ run qep decT encT (liftQueryImplStateT2 (n := CoinLogM) ext)
 
@@ -435,11 +435,13 @@ private theorem mapLogS2_cliDrvSMM_eq (S : SignalPqxdh.Setup) (ℓ : ℕ) {Pt : 
           cases s.bin.party with
           | A =>
             dsimp only
-            split_ifs <;> (simp [mapLogW, Dir.cliPqRecvM, cliRunLogged]; try rfl)
+            split_ifs
+            · simp [mapLogW]
+            · simp [mapLogW, Dir.cliPqRecvM, cliRunLogged]; rfl
           | B =>
             dsimp only
             cases bhDecodePreKeyMsgE c <;>
-              (dsimp only; split_ifs <;> (simp [mapLogW, Dir.cliPqRecvM, cliRunLogged]; try rfl))
+              (dsimp only; split_ifs <;> simp [mapLogW, Dir.cliPqRecvM, cliRunLogged] <;> rfl)
     unfold Dir.cliRunStdSMM dirRunStdSMCoinLogged
     simp only [mapLogS2_bind sendTapesOfInputs sendTapesOfInputs_append, mapLogS2_lift sendTapesOfInputs,
       mapLogS1_lift sendTapesOfInputs,

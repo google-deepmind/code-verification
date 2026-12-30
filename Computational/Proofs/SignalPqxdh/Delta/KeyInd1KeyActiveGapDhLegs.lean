@@ -600,7 +600,7 @@ theorem FgStepShape.lengths_mono {S : Setup} {q : KeyIndQuery S} {st st' : KeyIn
 @[expose] def pqxdhKeyIndFgPreImpl1KeyOrd (useDh1 : Bool) (uOrd spkOrd : Nat)
     (optUsk optVsk : Option Bytes) (S : Setup) (P : Primitives) :
     QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) :=
-  fun q => StateT.mk fun hst =>
+  QueryImpl.mk fun q => StateT.mk fun hst =>
     (pqxdhKeyIndFgPreImpl1Key useDh1
       (if useDh1 then curPrinSlot uOrd q hst else curSessSlot uOrd q hst)
       (curSpkSlot spkOrd q hst) optUsk optVsk S P q).run hst
@@ -608,14 +608,14 @@ theorem FgStepShape.lengths_mono {S : Setup} {q : KeyIndQuery S} {st st' : KeyIn
 @[expose] def pqxdhKeyIndFgPreImpl1KeyOrdIk (sOrd pOrd : Nat)
     (optIkSk optEkSk : Option Bytes) (S : Setup) (P : Primitives) :
     QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) :=
-  fun q => StateT.mk fun hst =>
+  QueryImpl.mk fun q => StateT.mk fun hst =>
     (pqxdhKeyIndFgPreImpl1KeyIk (curSessSlot sOrd q hst) (curPrinSlot pOrd q hst)
       optIkSk optEkSk S P q).run hst
 
 @[expose] def pqxdhKeyIndFgPreImpl1KeyOrdOpk (sOpkOrd opkOrd : Nat)
     (optUsk optVsk : Option Bytes) (S : Setup) (P : Primitives) :
     QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) :=
-  fun q => StateT.mk fun hst =>
+  QueryImpl.mk fun q => StateT.mk fun hst =>
     (pqxdhKeyIndFgPreImpl1KeyOpk (curSessOpkSlot sOpkOrd q hst) (curOpkSlot opkOrd q hst)
       optUsk optVsk S P q).run hst
 
@@ -625,8 +625,8 @@ private theorem stateT_run_mk {m : Type → Type} {σ α : Type} (f : σ → m (
 theorem pqxdhKeyIndFgPreImpl1KeyOrd_none_none_eq {S : Setup} (useDh1 : Bool)
     (uOrd spkOrd : Nat) (P : Primitives) :
     pqxdhKeyIndFgPreImpl1KeyOrd useDh1 uOrd spkOrd none none S P = pqxdhKeyIndFgImpl1Key S P := by
-  funext q; apply StateT.ext; intro hst
-  rw [pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk]
+  apply QueryImpl.ext; intro q; apply StateT.ext; intro hst
+  rw [pqxdhKeyIndFgPreImpl1KeyOrd, QueryImpl.mk_apply, stateT_run_mk]
   exact congrArg (fun impl => (impl q).run hst)
     (pqxdhKeyIndFgPreImpl1Key_none_none_eq (S := S) useDh1 _ _ P)
 
@@ -634,8 +634,9 @@ theorem pqxdhKeyIndFgPreImpl1KeyOrdIk_none_eq {S : Setup} (sOrd pOrd spkOrd : Na
     (optEkSk : Option Bytes) (P : Primitives) :
     pqxdhKeyIndFgPreImpl1KeyOrdIk sOrd pOrd none optEkSk S P =
       pqxdhKeyIndFgPreImpl1KeyOrd false sOrd spkOrd optEkSk none S P := by
-  funext q; apply StateT.ext; intro hst
-  rw [pqxdhKeyIndFgPreImpl1KeyOrdIk, pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk, stateT_run_mk]
+  apply QueryImpl.ext; intro q; apply StateT.ext; intro hst
+  rw [pqxdhKeyIndFgPreImpl1KeyOrdIk, pqxdhKeyIndFgPreImpl1KeyOrd, QueryImpl.mk_apply,
+    QueryImpl.mk_apply, stateT_run_mk, stateT_run_mk]
   simp only [Bool.false_eq_true, ↓reduceIte]
   rw [congrArg (fun impl => (impl q).run hst)
       (pqxdhKeyIndFgPreImpl1KeyIk_none_eq (curSessSlot sOrd q hst) (curPrinSlot pOrd q hst) optEkSk P)]
@@ -1115,15 +1116,15 @@ theorem evalDist_runKeyIndFgSim1Key_eq_preSample_ord_dh4 {S : Setup}
     (fun secb => by
       have hNone : pqxdhKeyIndFgPreImpl1KeyOrdOpk sOpkOrd opkOrd none none S P =
           pqxdhKeyIndFgImpl1Key S P := by
-        funext q; apply StateT.ext; intro s
-        rw [pqxdhKeyIndFgPreImpl1KeyOrdOpk, stateT_run_mk]
+        apply QueryImpl.ext; intro q; apply StateT.ext; intro s
+        rw [pqxdhKeyIndFgPreImpl1KeyOrdOpk, QueryImpl.mk_apply, stateT_run_mk]
         rw [congrArg (fun impl => (impl q).run s) (pqxdhKeyIndFgPreImpl1KeyOpk_none_eq _ _ none P),
           congrArg (fun impl => (impl q).run s) (pqxdhKeyIndFgPreImpl1Key_none_none_eq false _ _ P)]
       rw [← hNone]
       exact evalDist_preSample_sessGeneric_1Key sOpkOrd 0 true none P
         (fun optU => pqxdhKeyIndFgPreImpl1KeyOrdOpk sOpkOrd opkOrd optU none S P)
         (fun optU q s => by
-          rw [pqxdhKeyIndFgPreImpl1KeyOrdOpk, stateT_run_mk]
+          rw [pqxdhKeyIndFgPreImpl1KeyOrdOpk, QueryImpl.mk_apply, stateT_run_mk]
           simp only [↓reduceIte]
           rw [congrArg (fun impl => (impl q).run s) (pqxdhKeyIndFgPreImpl1KeyOpk_none_eq _ _ optU P)]
           cases q <;> rfl)
@@ -1134,7 +1135,7 @@ theorem evalDist_runKeyIndFgSim1Key_eq_preSample_ord_dh4 {S : Setup}
 @[expose] def fgKeyInd1KeyActiveSimImpl (pa : FgActiveParams) (P : Primitives) (uSk : Bytes)
     (ddh : Bytes → Bytes → Bytes → Bool) (S : Setup) (maxLen : Nat) :
     QueryImpl (keyIndSpec S) (StateT (FgKeyInd1KeyActiveSimState S) ProbComp) :=
-  fun q => StateT.mk fun stA =>
+  QueryImpl.mk fun q => StateT.mk fun stA =>
     simulateQ (gapDhWithSignFullImpl P uSk ddh) (fgKeyInd1KeyActiveStep pa S maxLen q stA)
 
 @[expose] def fgKeyInd1KeyActiveFinishPure (pa : FgActiveParams) (S : Setup) (P : Primitives)

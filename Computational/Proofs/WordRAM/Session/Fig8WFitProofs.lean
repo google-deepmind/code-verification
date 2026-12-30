@@ -33,7 +33,7 @@ import Computational.Proofs.ReductionDsl.SM.Theorem1
 import Computational.Proofs.SessionCostedFig8.BucketCKAEval
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeBase
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeShallow
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthEvalHooks
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthEvalHooksB
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthShallowBase

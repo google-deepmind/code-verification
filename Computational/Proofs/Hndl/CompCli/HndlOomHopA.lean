@@ -110,7 +110,7 @@ used both directly for full-PCS HNDL and after guarding post-compromise non-`cor
     (ext : QueryImpl (cliGameSmSpec l (BitVec 512)) (CliDrvMT S l M)) (mode : BHDrvMode S) :
     QueryImpl (cliGameSpec S l (BitVec 512)) (CliDrvMT S l M) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (CliDrvMT S l M) +
-    (fun q => bhLiftCliM (M := M) (bhHndlDrvKeyInd S l P false q)) +
+    (QueryImpl.mk fun q => bhLiftCliM (M := M) (bhHndlDrvKeyInd S l P false q)) +
     cliDrvCtlM S l P runM W mode + cliDrvSMM S l runM qep decT encT ext
 
 /-- `ProbComp` specialization of `cliHndlDrvImplStdSmM`. -/
@@ -120,7 +120,7 @@ used both directly for full-PCS HNDL and after guarding post-compromise non-`cor
     (ext : QueryImpl (cliGameSmSpec l (BitVec 512)) (CliDrvM S l)) (mode : BHDrvMode S) :
     QueryImpl (cliGameSpec S l (BitVec 512)) (CliDrvM S l) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (CliDrvM S l) +
-    (fun q => bhLiftCli (bhHndlDrvKeyInd S l P false q)) +
+    (QueryImpl.mk fun q => bhLiftCli (bhHndlDrvKeyInd S l P false q)) +
     cliDrvCtlM S l P (cliRunPure run) W mode + cliDrvSMM S l (cliRunPure run) qep decT encT ext
 
 def CorrSync {S : SignalPqxdh.Setup} {l : Nat}
@@ -535,6 +535,28 @@ private theorem stepCorrSync_cliStepLocalSMM {M : Type → Type} [Monad M] [Lawf
              (fun r ds' st' => k₂ (match r with | some .rejected => none | _ => r) ds' st')
              (fun r ds' st' h => hk _ ds' st' h)))
 
+private theorem guardPostCorrCliStep_inl {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC : Type}
+    (q : ((unifSpec + SignalPqxdh.keyIndSpec S) + CryptoVerification.E2E.bhDrCtlSpec S).Domain) :
+    guardPostCorrCliStep (S := S) (ℓ := ℓ) (PQC := PQC) (.inl q) =
+      StateT.lift (query (spec := cliGameSpec S ℓ PQC) (.inl q)) := rfl
+
+private theorem guardPostCorrCliStep_smL {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC : Type}
+    (i : ℕ) (sq : ((Party × Plain ℓ × Option PQC ⊕ Party × Plain ℓ × Plain ℓ × Option PQC) ⊕
+      Party × Bytes) ⊕ Party × Bytes) :
+    guardPostCorrCliStep (S := S) (ℓ := ℓ) (PQC := PQC) (.inr ⟨i, .inl sq⟩) =
+      (do
+        let c ← get
+        if c i then return bhSmDefaultWithSpqr (.inl sq)
+        else StateT.lift (query (spec := cliGameSpec S ℓ PQC) (.inr ⟨i, .inl sq⟩))) := rfl
+
+private theorem guardPostCorrCliStep_smR {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC : Type}
+    (i : ℕ) (P : Party) :
+    guardPostCorrCliStep (S := S) (ℓ := ℓ) (PQC := PQC) (.inr ⟨i, .inr P⟩) =
+      (do
+        let r ← StateT.lift (query (spec := cliGameSpec S ℓ PQC) (.inr ⟨i, .inr P⟩))
+        if r.isSome then modify (fun c => Function.update c i true)
+        return r) := rfl
+
 theorem simulateQ_cliHndlDrvImplM_eq_guardPostCorrCli {M : Type → Type} [Monad M] [LawfulMonad M]
     [MonadLiftT ProbComp M] (hlift : ∀ {α : Type} (a : α), (liftM (pure a : ProbComp α) : M α) = pure a)
     (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
@@ -554,14 +576,14 @@ theorem simulateQ_cliHndlDrvImplM_eq_guardPostCorrCli {M : Type → Type} [Monad
     conv_rhs => rw [StateT.run'_eq, simulateQ_bind, simulateQ_spec_query, StateT.run_bind, map_bind]
     conv_lhs => rw [simulateQ_bind, simulateQ_spec_query, StateT.run_bind, StateT.run_bind]
     rcases q with ((qu | qk) | qc) | ⟨i, qs⟩
-    · dsimp only [guardPostCorrCliStep]
+    · rw [guardPostCorrCliStep_inl]
       rw [StateT.run_lift, bind_assoc, simulateQ_bind, simulateQ_oc_query_hndl, StateT.run_bind, StateT.run_bind]
       change (((liftM (query (spec := unifSpec) qu : ProbComp _) : CliDrvMT S l M _).run ds).run st >>= _) =
         (((liftM (query (spec := unifSpec) qu : ProbComp _) : CliDrvMT S l M _).run ds).run st >>= _)
       rw [cliDrvMT_run_liftM_prob, bind_assoc, bind_assoc]
       exact congrArg (_ >>= ·)
         (funext fun r => by simp only [pure_bind]; simpa only [StateT.run'_eq] using ih r corr ds st hSync)
-    · dsimp only [guardPostCorrCliStep]
+    · rw [guardPostCorrCliStep_inl]
       rw [StateT.run_lift, bind_assoc, simulateQ_bind, simulateQ_oc_query_hndl, StateT.run_bind, StateT.run_bind]
       change (((bhLiftCliM (M := M) (bhHndlDrvKeyInd S l P false qk)).run ds).run st >>= _) =
         (((bhLiftCliM (M := M) (bhHndlDrvKeyInd S l P false qk)).run ds).run st >>= _)
@@ -572,7 +594,7 @@ theorem simulateQ_cliHndlDrvImplM_eq_guardPostCorrCli {M : Type → Type} [Monad
         (funext fun ⟨⟨r, mds'⟩, st'⟩ =>
           by simpa only [StateT.run'_eq] using ih r corr { ds with toModelDriverState := mds' } st' hSync)
     · cases qc with | startDR sid =>
-      dsimp only [guardPostCorrCliStep]
+      rw [guardPostCorrCliStep_inl]
       rw [StateT.run_lift, bind_assoc, simulateQ_bind, simulateQ_oc_query_hndl, StateT.run_bind, StateT.run_bind]
       simp_rw [pure_bind]
       change (((cliDrvStartM S l P runM W mode sid).run ds).run st >>= _) =
@@ -580,13 +602,13 @@ theorem simulateQ_cliHndlDrvImplM_eq_guardPostCorrCli {M : Type → Type} [Monad
       exact stepCorrSync_cliDrvStartM S l P runM W mode sid hSync st _ _ fun r ds' st' hSync' => by
         simpa only [StateT.run'_eq] using ih r corr ds' st' hSync'
     · rcases qs with qn | qp
-      · dsimp only [guardPostCorrCliStep]
+      · rw [guardPostCorrCliStep_smL]
         simp only [StateT.run_bind, StateT.run_get, pure_bind]
         have hci := hSync i
         by_cases hc : corr i = true
         · simp only [hc, ↓reduceIte, StateT.run_pure, pure_bind]
           rw [hc] at hci
-          rcases hget : ds.instGs[i]? with _ | _ | gs <;> try (simp [hget] at hci)
+          rcases hget : ds.instGs[i]? with _ | _ | gs <;> simp [hget] at hci
           have hStep : ((cliHndlDrvImplM S l P runM W qep decT encT ext mode (.inr ⟨i, .inl qn⟩)).run ds).run st =
               pure ((bhSmDefaultWithSpqr (.inl qn), ds), st) := by
             simp only [cliHndlDrvImplM, cliHndlDrvSMM, QueryImpl.add_apply_inr, StateT.run_bind,
@@ -658,7 +680,7 @@ theorem simulateQ_cliHndlDrvImplM_eq_guardPostCorrCli {M : Type → Type} [Monad
             · exact stepCorrSync_cliStepLocalSMM hlift S l runM qep decT encT hSync st i bi im gs hget
                 (.inl qn) (fun _ _ => htL) _ _
                 fun r ds' st' hSync' => by simpa only [StateT.run'_eq] using ih r corr ds' st' hSync'
-      · dsimp only [guardPostCorrCliStep]
+      · rw [guardPostCorrCliStep_smR]
         rw [StateT.run_bind, StateT.run_lift, bind_assoc, bind_assoc]; simp_rw [pure_bind]
         rw [simulateQ_bind, simulateQ_oc_query_hndl, StateT.run_bind, StateT.run_bind]
         change (((cliHndlDrvSMM S l runM qep decT encT ext ⟨i, .inr qp⟩).run ds).run st >>= _) =
@@ -802,25 +824,25 @@ theorem cliFsGuarded_guardPostCorrCli {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC :
     | query_bind q k ih =>
       intro c; rw [StateT.run'_eq, simulateQ_bind, simulateQ_spec_query, StateT.run_bind, map_bind]
       rcases q with ((qu | qk) | qc) | ⟨i, qn | qp⟩
-      · dsimp only [guardPostCorrCliStep]
+      · rw [guardPostCorrCliStep_inl]
         rw [StateT.run_lift, bind_assoc]
         change CliFsGuarded c
           (OracleComp.queryBind (.inl (.inl (.inl qu))) fun r => pure (r, c) >>=
             fun a => (fun x => x.1) <$> (simulateQ guardPostCorrCliStep (k a.1)).run a.2)
         exact fun r => by dsimp only; rw [pure_bind]; simpa only [StateT.run'_eq] using ih r c
-      · dsimp only [guardPostCorrCliStep]
+      · rw [guardPostCorrCliStep_inl]
         rw [StateT.run_lift, bind_assoc]
         change CliFsGuarded c
           (OracleComp.queryBind (.inl (.inl (.inr qk))) fun r => pure (r, c) >>=
             fun a => (fun x => x.1) <$> (simulateQ guardPostCorrCliStep (k a.1)).run a.2)
         exact fun r => by dsimp only; rw [pure_bind]; simpa only [StateT.run'_eq] using ih r c
-      · dsimp only [guardPostCorrCliStep]
+      · rw [guardPostCorrCliStep_inl]
         rw [StateT.run_lift, bind_assoc]
         change CliFsGuarded c
           (OracleComp.queryBind (.inl (.inr qc)) fun r => pure (r, c) >>=
             fun a => (fun x => x.1) <$> (simulateQ guardPostCorrCliStep (k a.1)).run a.2)
         exact fun r => by dsimp only; rw [pure_bind]; simpa only [StateT.run'_eq] using ih r c
-      · dsimp only [guardPostCorrCliStep]
+      · rw [guardPostCorrCliStep_smL]
         simp only [StateT.run_bind, StateT.run_get, pure_bind]
         by_cases hc : c i = true
         · simp only [hc, ↓reduceIte, StateT.run_pure, pure_bind]
@@ -832,7 +854,7 @@ theorem cliFsGuarded_guardPostCorrCli {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC :
             (OracleComp.queryBind (.inr (i, .inl qn)) fun r => pure (r, c) >>=
               fun a => (fun x => x.1) <$> (simulateQ guardPostCorrCliStep (k a.1)).run a.2)
           exact ⟨hcF, fun r => by dsimp only; rw [pure_bind]; simpa only [StateT.run'_eq] using ih r c⟩
-      · dsimp only [guardPostCorrCliStep]
+      · rw [guardPostCorrCliStep_smR]
         simp only [StateT.run_bind, StateT.run_lift, bind_assoc]
         change CliFsGuarded c (OracleComp.queryBind (.inr (i, .inr qp)) fun r => pure (r, c) >>= fun a =>
           ((if a.1.isSome = true then do modify fun (c' : ℕ → Bool) => Function.update c' i true; pure a.1
@@ -872,7 +894,7 @@ theorem isQueryBoundP_guardPostCorrCli {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC 
     · exact hLiftStep rfl
     · exact hLiftStep rfl
     · exact hLiftStep rfl
-    · dsimp only [guardPostCorrCliStep]
+    · rw [guardPostCorrCliStep_smL]
       simp only [StateT.run_bind, StateT.run_get, pure_bind]
       by_cases hc : c i = true
       · simp only [hc, ↓reduceIte, StateT.run_pure, pure_bind]
@@ -885,7 +907,7 @@ theorem isQueryBoundP_guardPostCorrCli {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC 
         change IsQueryBoundP ((liftM ((cliGameSpec S ℓ PQC).query _) : OracleComp _ _) >>= _) _ _
         rw [isQueryBoundP_query_bind_iff]
         exact ⟨hq.1, fun a => by rw [pure_bind]; simpa only [StateT.run'_eq] using ih a _ c (hq.2 a)⟩
-    · dsimp only [guardPostCorrCliStep]
+    · rw [guardPostCorrCliStep_smR]
       simp only [StateT.run_bind, StateT.run_lift, bind_assoc]
       change IsQueryBoundP ((liftM ((cliGameSpec S ℓ PQC).query _) : OracleComp _ _) >>= _) _ _
       rw [isQueryBoundP_query_bind_iff]
@@ -933,7 +955,7 @@ theorem isQueryBoundP_stripCliSmCorr {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC α
     (oa : OracleComp (cliGameSpec S ℓ PQC) α) :
     ∀ n, oa.IsQueryBoundP P_q n →
       IsQueryBoundP (simulateQ
-        (fun (q : (cliGameSpec S ℓ PQC).Domain) => match q with
+        (QueryImpl.mk fun (q : (cliGameSpec S ℓ PQC).Domain) => match q with
           | .inr ⟨_, .inr _⟩ => (pure none : OracleComp (cliGameSpec S ℓ PQC) _)
           | q => query (spec := cliGameSpec S ℓ PQC) q)
         oa) P_q n := by
@@ -1053,7 +1075,7 @@ private theorem isQueryBoundP_simulateQ_bhShallowAdapterImpl
           (liftM ((unifSpec + bhTargetGameSpec S ℓ PQC).query (.inl m)) >>= fun u => pure (u, σ)) P_tgt 0
         rw [isQueryBoundP_query_bind_iff]
         exact ⟨Or.inl (hunif m), fun u =>
-          isQueryBoundP_pure (spec := unifSpec + bhTargetGameSpec S ℓ PQC) P_tgt (u, σ) 0⟩
+          isQueryBoundP_pure (spec := unifSpec + bhTargetGameSpec S ℓ PQC) P_tgt (u, σ) _⟩
       simpa only [Nat.zero_add] using isQueryBoundP_bind hfst fun p _ => ih p.1 n p.2 (by simpa using hq.2 p.1)
     | inr t =>
       have hfst := hstep t σ
@@ -1080,7 +1102,7 @@ private theorem isQueryBoundP_cliGameAdversaryReassoc_of
     (cliGameAdversaryReassoc A).IsQueryBoundP
       (fun q => (match q with | .inl _ => false | .inr t => p_bh t) = true) n := by
   unfold cliGameAdversaryReassoc
-  let reassocImpl : QueryImpl (cliGameSpec S ℓ PQC) (OracleComp (unifSpec + bhGameSpec S ℓ PQC)) := fun
+  let reassocImpl : QueryImpl (cliGameSpec S ℓ PQC) (OracleComp (unifSpec + bhGameSpec S ℓ PQC)) := QueryImpl.mk fun
     | .inl (.inl (.inl n)) => query (spec := unifSpec + bhGameSpec S ℓ PQC) (.inl n)
     | .inl (.inl (.inr kq)) => query (spec := unifSpec + bhGameSpec S ℓ PQC) (.inr (.inl (.inl kq)))
     | .inl (.inr cq) => query (spec := unifSpec + bhGameSpec S ℓ PQC) (.inr (.inl (.inr cq)))
@@ -1234,7 +1256,7 @@ private theorem bhFsGuarded_cliGameAdversaryReassoc {S : SignalPqxdh.Setup} {ℓ
     {corr : ℕ → Bool} {A : CliGameAdversary S ℓ PQC} (hA : CliFsGuarded corr A.run) :
     BhFsGuarded corr (cliGameAdversaryReassoc A) := by
   unfold cliGameAdversaryReassoc
-  let reassocImpl : QueryImpl (cliGameSpec S ℓ PQC) (OracleComp (unifSpec + bhGameSpec S ℓ PQC)) := fun
+  let reassocImpl : QueryImpl (cliGameSpec S ℓ PQC) (OracleComp (unifSpec + bhGameSpec S ℓ PQC)) := QueryImpl.mk fun
     | .inl (.inl (.inl n)) => query (spec := unifSpec + bhGameSpec S ℓ PQC) (.inl n)
     | .inl (.inl (.inr kq)) => query (spec := unifSpec + bhGameSpec S ℓ PQC) (.inr (.inl (.inl kq)))
     | .inl (.inr cq) => query (spec := unifSpec + bhGameSpec S ℓ PQC) (.inr (.inl (.inr cq)))
@@ -1878,7 +1900,7 @@ theorem cliPqHndlAdvantage_le_add_kemFail (S : SignalPqxdh.Setup) (run : CliRun)
     (ext : QueryImpl (cliGameSmSpec ℓ (BitVec 512)) (CliDrvM S ℓ)) (mode : BHDrvMode S) :
     QueryImpl (cliGameSpec S ℓ (BitVec 512)) (CliDrvMT S ℓ CoinLogM) :=
   (QueryImpl.ofLift unifSpec ProbComp).liftTarget (CliDrvMT S ℓ CoinLogM) +
-    liftQueryImplStateT2 (n := CoinLogM) (fun q => bhLiftCli (bhHndlDrvKeyInd S ℓ P false q)) +
+    liftQueryImplStateT2 (n := CoinLogM) (QueryImpl.mk fun q => bhLiftCli (bhHndlDrvKeyInd S ℓ P false q)) +
     liftQueryImplStateT2 (n := CoinLogM) (cliDrvCtl S ℓ P run W mode) +
     dirDrvSMCoinLogged S ℓ run qep decT encT (liftQueryImplStateT2 (n := CoinLogM) ext)
 
@@ -2171,15 +2193,13 @@ private theorem mapLogScheme_cliPqSchemeM_eq (run : CliRun) (ℓ : ℕ)
     · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       cases s.bin.party
       · dsimp only
-        split_ifs <;> (
-          simp [mapLogW, cliPqRecvM, cliRunLogged]
-          try rfl)
+        split_ifs
+        · simp [mapLogW]
+        · simp [mapLogW, cliPqRecvM, cliRunLogged, CryptoVerification.E2E.Dir.cliPqRecv]
       · dsimp only
         cases bhDecodePreKeyMsgE c <;> (
           dsimp only
-          split_ifs <;> (
-            simp [mapLogW, cliPqRecvM, cliRunLogged]
-            try rfl))
+          split_ifs <;> simp [mapLogW, cliPqRecvM, cliRunLogged, CryptoVerification.E2E.Dir.cliPqRecv])
 
 private theorem mapLogS2_cliDrvSMM_eq (S : SignalPqxdh.Setup) (ℓ : ℕ) {Pt : Type}
     (run : CliRun) (qep : ℕ)
@@ -3194,7 +3214,7 @@ private theorem dirHndlDrvImplCoinLogged_step_proj {S : SignalPqxdh.Setup} {ℓ 
     obtain ⟨_, _, rfl⟩ := hz
     exact hInv
   · exact liftQueryImplStateT2_coinLogged_step_proj
-      (hDir := fun q => bhLiftCli (bhHndlDrvKeyInd S ℓ P false q))
+      (hDir := QueryImpl.mk fun q => bhLiftCli (bhHndlDrvKeyInd S ℓ P false q))
       (hProj := bhHndlDrvKeyInd S ℓ P false)
       (bhHndlDrvKeyInd_step_proj P t_ki cds kst hInv)
   · cases t_ctl with

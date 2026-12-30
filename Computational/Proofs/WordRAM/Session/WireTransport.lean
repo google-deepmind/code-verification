@@ -69,7 +69,8 @@ variable {ιS ιS' : Type} {S : OracleSpec ιS} {S' : OracleSpec ιS'}
 /-- The renaming as a query implementation: coins pass through, `S`-queries become renamed
 `S'`-queries with pulled-back answers. -/
 @[expose] def WireIso.impl (e : WireIso S S') :
-    QueryImpl (unifSpec + S) (OracleComp (unifSpec + S'))
+    QueryImpl (unifSpec + S) (OracleComp (unifSpec + S')) where
+  toFun
   | .inl u => (query (spec := unifSpec + S') (.inl u) :
       OracleComp (unifSpec + S') (unifSpec.Range u))
   | .inr q => e.ansBack q <$>
@@ -251,7 +252,7 @@ theorem eval_transport
     R.eval wd M w A x qFuel = R.eval wd M (w.withBridge b) A x qFuel := by
   unfold MainSecurity.OracleRAMTransducer.eval
   rw [evalKernel_transport e, ← QueryImpl.simulateQ_compose]
-  exact congrArg (fun f => simulateQ f _) (funext hcompat)
+  exact congrArg (fun f => simulateQ f _) (QueryImpl.ext hcompat)
 
 end Kernel
 
@@ -356,7 +357,7 @@ theorem eval1_transport
     R.eval1 wd M w A x₁ qFuel₁ = R.eval1 wd M (w.withBridges b₁ b₂) A x₁ qFuel₁ := by
   unfold MainSecurity.TwoStageRAMTransducer.eval1
   rw [eval1Kernel_transport e₁ R wd M w b₁ b₂, ← QueryImpl.simulateQ_compose]
-  exact congrArg (fun f => simulateQ f _) (funext hcompat)
+  exact congrArg (fun f => simulateQ f _) (QueryImpl.ext hcompat)
 
 omit [BitCodec S₁.Domain] [BitCodec (Σ q : S₁.Domain, S₁.Range q)] [BitCodec S₁'.Domain]
     [BitCodec (Σ q : S₁'.Domain, S₁'.Range q)] in
@@ -366,7 +367,7 @@ theorem eval2_transport
     R.eval2 wd M w mid x₂ qFuel₂ = R.eval2 wd M (w.withBridges b₁ b₂) mid x₂ qFuel₂ := by
   unfold MainSecurity.TwoStageRAMTransducer.eval2
   rw [eval2Kernel_transport e₂ R wd M w b₁ b₂, ← QueryImpl.simulateQ_compose]
-  exact congrArg (fun f => simulateQ f _) (funext hcompat)
+  exact congrArg (fun f => simulateQ f _) (QueryImpl.ext hcompat)
 
 end TwoStage
 

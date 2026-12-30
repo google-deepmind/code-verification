@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsHkdf -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.SessionBuild1 -- proof-setup: allow-public-import
@@ -181,10 +181,7 @@ private theorem toUTF8_eq_flatMap (s : String) :
     s.toUTF8.toList = s.toList.flatMap String.utf8EncodeChar := by
   conv_lhs => rw [← String.ofList_toList (s := s)]
   rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode]
-  have h1 : (s.toList.flatMap String.utf8EncodeChar).toByteArray =
-      ⟨(s.toList.flatMap String.utf8EncodeChar).toArray⟩ := by
-    ext1; exact List.data_toByteArray
-  rw [byteArray_toList_eq_data_toList, h1]
+  rw [byteArray_toList_eq_data_toList]
 
 theorem pqxdhInfoBytes_eq_ofU8 :
     pqxdhInfoBytes = ofU8 SignalPqxdh.INFO_PQXDH := by

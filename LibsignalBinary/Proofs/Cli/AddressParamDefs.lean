@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Core.SyscallFsDefs -- proof-setup: allow-public-import
+public import ProofLib.Arm64.Core.SyscallFsDefs -- proof-setup: allow-public-import
 public import VerifiedLibraries.RustStd.Proofs.Pure.Memrchr -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import LibsignalBinary.UntrustedSpecs.Cli.AddressParamsDefs
@@ -384,8 +384,9 @@ theorem utf8_eq_bytesOfString_of_ascii {s : String} (h : ∀ c ∈ s.toList, c.t
     utf8 s = bytesOfString s := by
   have hto : s.toUTF8.toList = s.toList.flatMap String.utf8EncodeCharFast := by
     rw [String.toUTF8_eq_toByteArray, ← String.utf8Encode_toList, List.utf8Encode.eq_1,
-      byteArray_toList_eq_data, List.toList_data_toByteArray,
-      String.utf8EncodeChar_eq_utf8EncodeCharFast]
+      byteArray_toList_eq_data]
+    dsimp only
+    rw [String.utf8EncodeChar_eq_utf8EncodeCharFast]
   unfold utf8 bytesOfString
   rw [hto, flatMap_utf8EncodeCharFast_ascii h, List.map_map]
   refine List.map_congr_left fun c hc => ?_

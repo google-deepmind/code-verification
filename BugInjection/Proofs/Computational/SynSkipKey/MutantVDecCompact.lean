@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib.VDec.Lift.FnSound
-public import ProofLib.VDec.Lift.FnCert
+public import ProofLib.Arm64.VDec.Lift.FnSound
+public import ProofLib.Arm64.VDec.Lift.FnCert
 public import BugInjection.Proofs.Computational.Tier1a.VDecCompact
 
 /-!

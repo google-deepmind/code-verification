@@ -21,7 +21,7 @@ import Mathlib.Tactic.Ring
 public import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
 import Computational.Proofs.ReductionDsl.Bridge
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Tracker-Halted Promoted `CostedReduction` for `spkLeakRed`
@@ -247,7 +247,7 @@ private theorem spkLeakRedHaltedTier1_eval (ℓ q qep : ℕ) (s : BitVec 256)
   let spkImpl : QueryImpl (unifSpec +
       CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
       (SpkTrackHaltedM C.F Pt ℓ) := spkOracleImplTrackHalted P K ℓ Dh encT decT qep s
-  let so := fun qy => uncurryStateT (spkImpl qy)
+  let so := QueryImpl.mk fun qy => uncurryStateT (spkImpl qy)
   let enc := spkHaltedEnc (ℓ := ℓ) (Pt := Pt) (F := C.F) s
   let Inv : ℕ → GameState (GhostState Bytes) (Plain ℓ) Bytes × KemFailSessionTrack C.F Bytes → Prop :=
     fun m gst => m ≤ q ∧ SpkHaltedStepInv (ℓ := ℓ) C K (q - m) gst
@@ -293,7 +293,7 @@ private theorem spkLeakRedHaltedTier1_eval (ℓ q qep : ℕ) (s : BitVec 256)
   let initSt : GameState (GhostState Bytes) (Plain ℓ) Bytes :=
     { st := fun Q => match Q with | .A => stA | .B => P.initB ⟨0, ck0, s, rest.1, rest.2⟩, b := b }
   let tr₀ : KemFailSessionTrack C.F Bytes := (initKemFailTrack C.F rest.2, [])
-  change ((simulateQ (fun qy => uncurryStateT (spkImpl qy)) A).run (initSt, tr₀) >>=
+  change ((simulateQ (QueryImpl.mk fun qy => uncurryStateT (spkImpl qy)) A).run (initSt, tr₀) >>=
       fun z => pure (z.2.1.b == z.1 || z.2.1.win)) = _
   rw [simulateQ_uncurryStateT_run spkImpl A initSt tr₀]
   simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]

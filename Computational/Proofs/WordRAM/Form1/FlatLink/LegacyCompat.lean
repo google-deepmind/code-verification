@@ -992,7 +992,8 @@ theorem shortAnsNonemptyAt_hybS0Cap {w ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inh
 
 /-- Real `ProbComp` implementation of `HybS0 w ℓ Pt` (re-homed from `PrefixChainEnvGuardCore`). -/
 @[expose] def hybImpl {w ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    [BitCodec Pt] (MP : ModelPrimBundle ℓ Pt) : QueryImpl (HybS0 w ℓ Pt) ProbComp
+    [BitCodec Pt] (MP : ModelPrimBundle ℓ Pt) : QueryImpl (HybS0 w ℓ Pt) ProbComp where
+  toFun
   | .inl ⟨.inl pq₀⟩ => primImpl MP.P pq₀
   | .inl ⟨.inr spq⟩ =>
       SessionPrim.sessPrimImpl ℓ Pt MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt MP.sP.encT MP.sP.decT
@@ -1223,14 +1224,35 @@ theorem simPrimAdv_hybImpl_liftMPrimToHybS0 {w ℓ : ℕ} {Pt : Type}
   | pure _ => rfl
   | query_bind q mx ih =>
       rcases q with u | (pq | sq)
-      · simp only [liftMPrimToHybS0, OracleComp.construct_query_bind, simulateQ_bind,
-          simulateQ_spec_query, simPrimAdv, simMPrimAdv]
+      · have h1 : simPrimAdv (hybImpl (w := w) MP) (SessGA ℓ) (.inl u) =
+            (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inl u) :
+              OracleComp (unifSpec + SessGA ℓ) _) := rfl
+        have h2 : simMPrimAdv ℓ Pt MP (SessGA ℓ) (.inl u) =
+            (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inl u) :
+              OracleComp (unifSpec + SessGA ℓ) _) := rfl
+        simp only [liftMPrimToHybS0, OracleComp.construct_query_bind, simulateQ_bind,
+          simulateQ_spec_query, h1, h2]
         exact bind_congr ih
-      · simp only [liftMPrimToHybS0, OracleComp.construct_query_bind, simulateQ_bind,
-          simulateQ_spec_query, simMPrimAdv]
-        rcases pq with pq₀ | spq <;> exact bind_congr ih
-      · simp only [liftMPrimToHybS0, OracleComp.construct_query_bind, simulateQ_bind,
-          simulateQ_spec_query, simPrimAdv, simMPrimAdv]
+      · rcases pq with pq₀ | spq
+        · have h2 : simMPrimAdv ℓ Pt MP (SessGA ℓ) (.inr (.inl (.inl pq₀))) =
+              liftM (primImpl MP.P pq₀) := rfl
+          simp only [liftMPrimToHybS0, OracleComp.construct_query_bind, simulateQ_bind,
+            simulateQ_spec_query, h2]
+          exact bind_congr ih
+        · have h2 : simMPrimAdv ℓ Pt MP (SessGA ℓ) (.inr (.inl (.inr spq))) =
+              liftM (SessionPrim.sessPrimImpl ℓ Pt MP.sP.C MP.sP.K MP.sP.Dh MP.sP.encPt
+                MP.sP.encT MP.sP.decT MP.sP.lam spq) := rfl
+          simp only [liftMPrimToHybS0, OracleComp.construct_query_bind, simulateQ_bind,
+            simulateQ_spec_query, h2]
+          exact bind_congr ih
+      · have h1 : simPrimAdv (hybImpl (w := w) MP) (SessGA ℓ) (.inr (.inr sq)) =
+            (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inr sq) :
+              OracleComp (unifSpec + SessGA ℓ) _) := rfl
+        have h2 : simMPrimAdv ℓ Pt MP (SessGA ℓ) (.inr (.inr sq)) =
+            (OracleSpec.query (spec := unifSpec + SessGA ℓ) (.inr sq) :
+              OracleComp (unifSpec + SessGA ℓ) _) := rfl
+        simp only [liftMPrimToHybS0, OracleComp.construct_query_bind, simulateQ_bind,
+          simulateQ_spec_query, h1, h2]
         exact bind_congr ih
 
 @[expose] def hybLiftMP_adv {Pt : Type} (w ℓ : ℕ) {ιW : Type} (W_leaf : OracleSpec ιW)
@@ -1262,7 +1284,12 @@ theorem liftMPrimToHybS0_zero_inr {w ℓ nAns : ℕ} {Pt : Type} [BitCodec Pt] {
             ((OracleSpec.query (spec := unifSpec + (HybS0 w ℓ Pt + SessGA ℓ)) (.inl u) :
                 OracleComp (unifSpec + (HybS0 w ℓ Pt + SessGA ℓ)) (Fin (u + 1))) >>=
               fun v => liftMPrimToHybS0 w ℓ (mx v))) _ 0
-        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt]
+        have hR : restrictAnsAt (spec := HybS0 w ℓ Pt + SessGA ℓ)
+            (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns)) (.inl u) =
+            (liftM (OracleSpec.query (spec := unifSpec + specAnsAt (HybS0 w ℓ Pt + SessGA ℓ)
+              (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns))) (Sum.inl u)) :
+              OracleComp _ (Fin (u + 1))) := rfl
+        simp only [simulateQ_bind, simulateQ_spec_query, hR]
         exact (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inl (by simp), fun v => by simpa using ih v⟩
       · change IsQueryBoundP
           (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + SessGA ℓ)
@@ -1270,7 +1297,12 @@ theorem liftMPrimToHybS0_zero_inr {w ℓ nAns : ℕ} {Pt : Type} [BitCodec Pt] {
             ((OracleSpec.query (spec := unifSpec + (HybS0 w ℓ Pt + SessGA ℓ)) (.inr (.inl (.inl ⟨pq⟩))) :
                 OracleComp (unifSpec + (HybS0 w ℓ Pt + SessGA ℓ)) ((MPrimGA ℓ Pt).Range pq)) >>=
               fun a => liftMPrimToHybS0 w ℓ (mx a))) _ 0
-        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc]
+        have hR : restrictAnsAt (spec := HybS0 w ℓ Pt + SessGA ℓ)
+            (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns)) (.inr (.inl (.inl ⟨pq⟩))) =
+            Subtype.val <$> (liftM (OracleSpec.query (spec := unifSpec + specAnsAt (HybS0 w ℓ Pt + SessGA ℓ)
+              (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns))) (Sum.inr (Sum.inl (Sum.inl ⟨pq⟩)))) :
+              OracleComp _ _) := rfl
+        simp only [simulateQ_bind, simulateQ_spec_query, hR, map_eq_bind_pure_comp, bind_assoc]
         exact (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inl (by simp), fun a => by simpa using ih a.1⟩
       · change IsQueryBoundP
           (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + SessGA ℓ)
@@ -1278,7 +1310,12 @@ theorem liftMPrimToHybS0_zero_inr {w ℓ nAns : ℕ} {Pt : Type} [BitCodec Pt] {
             ((OracleSpec.query (spec := unifSpec + (HybS0 w ℓ Pt + SessGA ℓ)) (.inr (.inr sq)) :
                 OracleComp (unifSpec + (HybS0 w ℓ Pt + SessGA ℓ)) ((SessGA ℓ).Range sq)) >>=
               fun a => liftMPrimToHybS0 w ℓ (mx a))) _ 0
-        simp only [simulateQ_bind, simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc]
+        have hR : restrictAnsAt (spec := HybS0 w ℓ Pt + SessGA ℓ)
+            (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns)) (.inr (.inr sq)) =
+            Subtype.val <$> (liftM (OracleSpec.query (spec := unifSpec + specAnsAt (HybS0 w ℓ Pt + SessGA ℓ)
+              (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns))) (Sum.inr (Sum.inr sq))) :
+              OracleComp _ _) := rfl
+        simp only [simulateQ_bind, simulateQ_spec_query, hR, map_eq_bind_pure_comp, bind_assoc]
         exact (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inl (by simp), fun a => by simpa using ih a.1⟩
 
 end HybridAmbientSpecs

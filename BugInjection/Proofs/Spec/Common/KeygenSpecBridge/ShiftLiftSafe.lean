@@ -1060,7 +1060,7 @@ private theorem bobDoneBaseKeys_append_nonPq {E : Type} [ExecTraceTypes.Has E]
       · omega
       · rw [hnone] at hp; cases hp
   rw [hlast]; simp only [List.append_nil]
-  refine List.filterMap_congr fun i hi => ?_
+  refine List.filterMap_congr rfl fun i hi => ?_
   rw [List.mem_range] at hi; rw [getEventAt_eq_map, getEventAt_eq_map, at?_append_of_lt trX e hi]
 
 private theorem bobDoneBaseKeys_append_pq (trX : ExecTrace) (ev : PQXDHEvent) :
@@ -1071,7 +1071,7 @@ private theorem bobDoneBaseKeys_append_pq (trX : ExecTrace) (ev : PQXDHEvent) :
   have hlast : (trX.append (EvE ev)).getEventAt PQXDHEvent trX.length = some ev := by
     rw [getEventAt_eq_map, at?_append_eq trX (EvE ev)]; rfl
   rw [hlast]; congr 1
-  · refine List.filterMap_congr fun i hi => ?_
+  · refine List.filterMap_congr rfl fun i hi => ?_
     rw [List.mem_range] at hi; rw [getEventAt_eq_map, getEventAt_eq_map, at?_append_of_lt trX _ hi]
   · cases ev <;> rfl
 

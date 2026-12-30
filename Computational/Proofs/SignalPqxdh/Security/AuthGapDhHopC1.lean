@@ -269,7 +269,7 @@ theorem simulateQ_gapDhFullImpl_extractCdhFromAuthSimState (S : Setup) (P : Prim
     (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ)
     (S : Setup) (maxLen : ℕ) (U V : Bytes) :
     QueryImpl (authSpec S) (StateT (FgAuthSimState S) ProbComp) :=
-  fun gq => StateT.mk (fun st =>
+  QueryImpl.mk fun gq => StateT.mk (fun st =>
     simulateQ (gapDhFullImpl P ddh)
       (fgAuthStepHalt useDh1 targetIdx targetSpkIdx S maxLen U V gq st))
 /-! ## Cutoff bad events and union bound -/

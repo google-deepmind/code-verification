@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd
@@ -30,6 +30,8 @@ public import LibsignalBinary.Proofs.Cli.RatchetDefs -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.Cli.SmallClonePool1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDrops3 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 -- proof-setup: allow-public-import
 public import BugInjection.Proofs.Computational.Bug16.StoreSession -- proof-setup: allow-public-import
 public import GeneratedLean.BugInjectionMutantAtoms -- proof-setup: allow-public-import
@@ -55,8 +57,9 @@ open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoaded RODataAtomLoaded
-  Reaches emp ptsTo ptsToU8 ptsToU64 ptsToUninit
-  sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right pers_dup
+  MachineRegs CalleeSavedPreserved Reaches emp ptsTo ptsToU8 ptsToU64 ptsToUninit
+  emp_sepConj sepConj_emp sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
+  sepConj_elim_left sepConj_elim_right pers_dup
 )
 open AtomSep.ObjLink (AtomId CodeAtom LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -105,9 +108,6 @@ open LibsignalBinary.Proofs.Cli.SmallClonePool1 (
   SMALL_POOL_ENTRY_PHYS SMALL_POOL_ENTRY_SLOTS
 )
 open LibsignalBinary.Proofs.Protocol.DropGlue (dropGlueSessionStructureSpec)
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1 (
-  MdpFrontArgs HasCtx StripMdpSub
-)
 open BugInjection.Proofs.Computational.Bug16.StoreSession (
   bug16StoreSessionPollAtom bug16StoreSessionPollSpec
 )
@@ -138,6 +138,57 @@ abbrev bug16MdpClosureAtom :=
 
 abbrev bug16DecryptPrekeyAtom :=
   rNvCsluRIhIFoUaA_23libsignal_cli_handshake14decrypt_prekeyAtom
+
+abbrev MdpFrontArgs := LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1.MdpArgs
+
+class SepJoin (A B : SepProp) (C : outParam SepProp) where eq : A ∗ B = C
+instance (priority := 100) sepJoin_emp_l {B : SepProp} : SepJoin emp B B := ⟨emp_sepConj B⟩
+instance (priority := 90) sepJoin_emp_r {A : SepProp} : SepJoin A emp A := ⟨sepConj_emp A⟩
+instance (priority := 10) sepJoin_def {A B : SepProp} : SepJoin A B (A ∗ B) := ⟨rfl⟩
+
+class HasCtx (ctx P : SepProp) where dup : P ⊢ ctx ∗ P
+instance (priority := 100) hasCtx_self {ctx : SepProp} [SepPersistent ctx] : HasCtx ctx ctx :=
+  ⟨Entails.of_eq (pers_dup ctx)⟩
+instance (priority := 90) hasCtx_l {ctx A B : SepProp} [h : HasCtx ctx A] : HasCtx ctx (A ∗ B) :=
+  ⟨Entails.trans (sepConj_mono_left B h.dup) (Entails.of_eq (sepConj_assoc _ _ _))⟩
+instance (priority := 80) hasCtx_r {ctx A B : SepProp} [h : HasCtx ctx B] : HasCtx ctx (A ∗ B) :=
+  ⟨Entails.trans (sepConj_mono_right A h.dup) (by sep_perm)⟩
+
+class StripMdpSub (ctx P : SepProp) (Q : outParam SepProp) where entails : P ⊢ Q
+instance (priority := 100) stripMdpSub_sep {ctx A B A' B' C : SepProp}
+    [ha : StripMdpSub ctx A A'] [hb : StripMdpSub ctx B B'] [hj : SepJoin A' B' C] :
+    StripMdpSub ctx (A ∗ B) C := ⟨hj.eq ▸ sepConj_mono ha.entails hb.entails⟩
+instance (priority := 90) stripMdpSub_ctx {ctx : SepProp} [SepPersistent ctx] :
+    StripMdpSub ctx ctx emp := ⟨by sep_cancel⟩
+instance (priority := 90) stripMdpSub_atom {ctx : SepProp} {a : CodeAtom} {p : LinkPlacement} :
+    StripMdpSub ctx (CodeAtomLoaded a p) emp := ⟨by sep_cancel⟩
+instance (priority := 90) stripMdpSub_emp {ctx : SepProp} : StripMdpSub ctx emp emp := ⟨Entails.rfl⟩
+instance (priority := 90) stripMdpSub_disc64 {ctx : SepProp} {p v : BitVec 64} :
+    StripMdpSub ctx (ptsToU64 p .discarded v) emp := ⟨by dsimp only [ptsToU64]; sep_cancel⟩
+instance (priority := 89) stripMdpSub_disc {ctx : SepProp} {p : BitVec 64} {bs : List (BitVec 8)} :
+    StripMdpSub ctx (ptsTo p .discarded bs) emp := ⟨by sep_cancel⟩
+instance (priority := 10) stripMdpSub_keep {ctx P : SepProp} : StripMdpSub ctx P P := ⟨Entails.rfl⟩
+
+theorem cs_of_fields {r r' : MachineRegs}
+    (h19 : r'.x19 = r.x19 := by rfl) (h20 : r'.x20 = r.x20 := by rfl)
+    (h21 : r'.x21 = r.x21 := by rfl) (h22 : r'.x22 = r.x22 := by rfl)
+    (h23 : r'.x23 = r.x23 := by rfl) (h24 : r'.x24 = r.x24 := by rfl)
+    (h25 : r'.x25 = r.x25 := by rfl) (h26 : r'.x26 = r.x26 := by rfl)
+    (h27 : r'.x27 = r.x27 := by rfl) (h28 : r'.x28 = r.x28 := by rfl)
+    (h29 : r'.x29 = r.x29 := by rfl) (hsp : r'.sp = r.sp := by rfl)
+    (hd8 : r'.simd.v8.truncate 64 = r.simd.v8.truncate 64 := by rfl)
+    (hd9 : r'.simd.v9.truncate 64 = r.simd.v9.truncate 64 := by rfl)
+    (hd10 : r'.simd.v10.truncate 64 = r.simd.v10.truncate 64 := by rfl)
+    (hd11 : r'.simd.v11.truncate 64 = r.simd.v11.truncate 64 := by rfl)
+    (hd12 : r'.simd.v12.truncate 64 = r.simd.v12.truncate 64 := by rfl)
+    (hd13 : r'.simd.v13.truncate 64 = r.simd.v13.truncate 64 := by rfl)
+    (hd14 : r'.simd.v14.truncate 64 = r.simd.v14.truncate 64 := by rfl)
+    (hd15 : r'.simd.v15.truncate 64 = r.simd.v15.truncate 64 := by rfl) :
+    CalleeSavedPreserved r r' :=
+  { x19_eq := h19, x20_eq := h20, x21_eq := h21, x22_eq := h22, x23_eq := h23,
+    x24_eq := h24, x25_eq := h25, x26_eq := h26, x27_eq := h27, x28_eq := h28,
+    x29_eq := h29, sp_eq := hsp, d8_eq := hd8, d9_eq := hd9, d10_eq := hd10,
+    d11_eq := hd11, d12_eq := hd12, d13_eq := hd13, d14_eq := hd14, d15_eq := hd15 }
 
 abbrev b16Cst16Off20Atom :=
   libsignal_cli_handshake_858b7acd910a81fd_libsignal_cli_handshake_fa6610a61f9b0302_cgu_0_rcgu_cst16_off20Atom
@@ -387,10 +438,10 @@ structure Bug16MdpDeps {onExit : ProcessOutcome → Prop} (pl : LinkPlacement) (
         pa sa sops.pollPhys sops.pollSlots sops.pollStack)
   store_session_ok : ∀ s a r pa sa,
     AbiCallOk onExit (pl.symAddr storeSessionSym) ctx (storeSessionSpec m s a r pa sa)
-  bug16_poll_store_session_ok : ∀ sr fp sp pp ap rp dqD dqA dqR e dBs nm dv pr cu ser pa sa,
+  bug16_poll_store_session_ok : ∀ sr fp sp pp ap rp dqD dqA dqR tr dBs nm dv pr cu ser outBs errBs pa sa,
     AbiCallOk onExit (pl.atomAddr bug16StoreSessionPollAtom.id) ctx
       (bug16StoreSessionPollSpec m sops.sessEnc sops.sessSerBounded sr fp sp pp ap rp
-        dqD dqA dqR e dBs nm dv pr cu ser pa sa sops.sessPollPhys sops.sessPollSlots)
+        dqD dqA dqR tr dBs nm dv pr cu ser outBs errBs pa sa sops.sessPollPhys sops.sessPollSlots)
   -- Runtime & local handshake helpers
   memcpy_uninit_ok : ∀ dq bs,
     AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq bs)

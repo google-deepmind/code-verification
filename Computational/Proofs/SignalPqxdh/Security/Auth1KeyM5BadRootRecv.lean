@@ -347,7 +347,7 @@ abbrev AuthM5B2RecvSchedRes (S : Setup) :=
 @[expose] def pqxdhAuthM5B2ImplCore (lazyB2 : Bool) (targetSrc : Option ℕ)
     (sampRk : ProbComp Bytes) (S : Setup) (P : Primitives) :
     QueryImpl (authSpec S) (StateT (AuthM5B2TraceState S) ProbComp) :=
-  fun q => StateT.mk (authM5B2StepCore lazyB2 targetSrc sampRk S P q)
+  QueryImpl.mk fun q => StateT.mk (authM5B2StepCore lazyB2 targetSrc sampRk S P q)
 
 @[expose] def runAuthM5B2TraceCore (lazyB2 : Bool) (targetSrc : Option ℕ)
     (sampRk : ProbComp Bytes) (S : Setup) (P : Primitives) (A : AuthAdversary S) :
@@ -374,7 +374,12 @@ abbrev AuthM5B2RecvSchedRes (S : Setup) :=
 @[expose] def pqxdhAuthM5B2ImplStop (lazyB2 : Bool) (targetSrc : Option ℕ)
     (sampRk : ProbComp Bytes) (S : Setup) (P : Primitives) :
     QueryImpl (authSpec S) (StateT (AuthM5B2TraceState S) ProbComp) :=
-  fun q => StateT.mk (authM5B2StepStop lazyB2 targetSrc sampRk S P q)
+  QueryImpl.mk fun q => StateT.mk (authM5B2StepStop lazyB2 targetSrc sampRk S P q)
+
+private theorem pqxdhAuthM5B2ImplStop_apply (lazyB2 : Bool) (targetSrc : Option ℕ)
+    (sampRk : ProbComp Bytes) (S : Setup) (P : Primitives) (q : AuthQuery S) :
+    (pqxdhAuthM5B2ImplStop lazyB2 targetSrc sampRk S P) q =
+      StateT.mk (authM5B2StepStop lazyB2 targetSrc sampRk S P q) := rfl
 
 @[expose] def runAuthM5B2TraceStopCore (lazyB2 : Bool) (targetSrc : Option ℕ)
     (sampRk : ProbComp Bytes) (S : Setup) (P : Primitives) (A : AuthAdversary S) :
@@ -1341,8 +1346,8 @@ private theorem evalDist_simulateQ_b2_stop_rootCacheRel {S : Setup} (P : Primiti
     intro bs f c2 hR fin hFin; rcases t with uq | gq
     · simp only [runB2Stop, simulateQ_run_query_inl, bind_assoc]
       exact evalDist_swap_congr mu _ _ _ fun u _ => ih u bs f c2 hR fin hFin
-    · simp only [runB2Stop, simulateQ_run_query_inr, bind_assoc, pqxdhAuthM5B2ImplStop, StateT.run_mk,
-        authM5B2StepStop]
+    · simp only [runB2Stop, simulateQ_run_query_inr, bind_assoc, pqxdhAuthM5B2ImplStop_apply,
+        StateT.run_mk, authM5B2StepStop]
       by_cases hStop : (!bs.b2RootHitAtRec.isEmpty) = true
       · have hS1 : ∀ v, (!(withB2RootCache (f v) bs).b2RootHitAtRec.isEmpty) = true := fun _ => hStop
         have hS2 : (!(withB2RootCache c2 bs).b2RootHitAtRec.isEmpty) = true := hStop
@@ -1372,8 +1377,8 @@ private theorem evalDist_simulateQ_b2_stop_real_eq_lazy {S : Setup} (P : Primiti
     intro bs fin hFin; rcases t with uq | gq
     · simp only [runB2Stop, simulateQ_run_query_inl, bind_assoc]
       exact OracleComp.evalDist_bind_congr_of_support _ _ _ fun u _ => ih u bs fin hFin
-    · simp only [runB2Stop, simulateQ_run_query_inr, bind_assoc, pqxdhAuthM5B2ImplStop, StateT.run_mk,
-        authM5B2StepStop]
+    · simp only [runB2Stop, simulateQ_run_query_inr, bind_assoc, pqxdhAuthM5B2ImplStop_apply,
+        StateT.run_mk, authM5B2StepStop]
       by_cases hStop : (!bs.b2RootHitAtRec.isEmpty) = true
       · simp only [hStop, ↓reduceIte, pure_bind]; exact ih .noneResp bs fin hFin
       · simp only [hStop, Bool.false_eq_true, ↓reduceIte]
@@ -1522,7 +1527,8 @@ private theorem simulateQ_b2_stop_eq_of_gt {S : Setup} (lazyB2 : Bool) (srcSlot 
   | query_bind t mx ih =>
     intro bs hGt; rcases t with uq | gq
     · simp only [runB2Stop, simulateQ_run_query_inl]; exact bind_congr fun u => ih u bs hGt
-    · simp only [runB2Stop, simulateQ_run_query_inr, pqxdhAuthM5B2ImplStop, StateT.run_mk, authM5B2StepStop]
+    · simp only [runB2Stop, simulateQ_run_query_inr, pqxdhAuthM5B2ImplStop_apply,
+        StateT.run_mk, authM5B2StepStop]
       by_cases hStop : (!bs.b2RootHitAtRec.isEmpty) = true
       · simp only [hStop, ↓reduceIte, pure_bind]; exact ih .noneResp bs hGt
       · simp only [hStop, Bool.false_eq_true, ↓reduceIte]
@@ -1550,8 +1556,8 @@ private theorem evalDist_preSample_b2_stop_rkStar_eq {S : Setup} (P : Primitives
     · rcases t with uq | gq
       · simp only [runB2Stop, simulateQ_run_query_inl, bind_assoc]
         exact evalDist_swap_congr sampleBytes32 _ _ _ fun u _ => ih u bs fin
-      · simp only [runB2Stop, simulateQ_run_query_inr, bind_assoc, pqxdhAuthM5B2ImplStop, StateT.run_mk,
-          authM5B2StepStop]
+      · simp only [runB2Stop, simulateQ_run_query_inr, bind_assoc, pqxdhAuthM5B2ImplStop_apply,
+          StateT.run_mk, authM5B2StepStop]
         by_cases hStop : (!bs.b2RootHitAtRec.isEmpty) = true
         · simp only [hStop, ↓reduceIte, pure_bind]; exact ih .noneResp bs fin
         · simp only [hStop, Bool.false_eq_true, ↓reduceIte]

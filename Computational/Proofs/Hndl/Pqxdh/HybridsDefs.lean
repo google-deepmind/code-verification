@@ -479,7 +479,7 @@ secret with `tbl.randSs (pairFlatIdx S b sSlot)`. -/
 
 /-- Oracle handler for KEM hybrid `H_k` parameterized by pre-sampled `tbl : HndlTables S`. -/
 @[expose] def hndlKemHybridImpl (S : Setup) (P : Primitives) (k : Nat) (tbl : HndlTables S) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q => do
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q => do
   let st ← get
   match q with
   | .initPrin u => pqxdhKeyIndImpl1KeyReal S P (.initPrin u)
@@ -777,7 +777,7 @@ PQSPK bundles `b`, slots with `(pairFlatIdx S b sSlot).val < k` evaluate `evalPr
 
 /-- Oracle handler for HKDF-PRF hybrid `F_k` parameterized by pre-sampled `tbl : HndlTables S`. -/
 @[expose] def hndlPrfHybridImpl (S : Setup) (P : Primitives) (k : Nat) (tbl : HndlTables S) :
-    QueryImpl (keyIndSpec S) (StateT (HndlPrfState S) ProbComp) := fun q => do
+    QueryImpl (keyIndSpec S) (StateT (HndlPrfState S) ProbComp) := QueryImpl.mk fun q => do
   let pst ← get
   let st := pst.base
   match q with

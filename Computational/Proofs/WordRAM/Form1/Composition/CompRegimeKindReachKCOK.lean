@@ -22,7 +22,7 @@ import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase
 import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Core
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase
 import Computational.Proofs.WordRAM.Session.SessLiftSOK
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Unified Kind In-Transit / Inject `KCOK` & `KindReach` Core (`CompRegimeKindReachKCOK`)

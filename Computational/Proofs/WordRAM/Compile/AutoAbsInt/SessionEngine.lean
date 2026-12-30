@@ -17,8 +17,8 @@ public import Computational.Proofs.WordRAM.Compile.DynSites -- proof-setup: allo
 public import Computational.Proofs.WordRAM.Compile.NatRange -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.ReSamp -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Spec -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # `NatRange.Shp` ↔ `AbsVal` Bridge & `renameM`/`reSampC` Invariance (`SessionEngine`) -/
 

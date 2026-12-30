@@ -40,7 +40,7 @@ variable {ι : Type} {spec : OracleSpec ι} {α : Type}
 theorem isQueryBoundP_false (oa : OracleComp spec α) (n : ℕ) :
     IsQueryBoundP oa (fun _ => False) n := by
   induction oa using OracleComp.inductionOn with
-  | pure x => trivial
+  | pure x => exact isQueryBoundP_pure _ _ _
   | query_bind t mx ih =>
     rw [isQueryBoundP_query_bind_iff]
     exact ⟨Or.inl not_false, fun u => by simp [ih u]⟩

@@ -31,24 +31,29 @@ public section
 
 namespace Computational.Proofs.LibsignalCli.Keygen.DirBridgeBase
 
-open OracleComp OracleSpec
-open _root_.SignalPqxdh (QueryBudget Setup)
-open _root_.CryptoGames.HMAC (keyToBytes32)
-open _root_.CryptoGames.LibsignalSession (GhostState PublicKey)
-open CryptoVerification.LibsignalProtoCodec (WireType decodeKey decodeVarint encodeKey encodeVarint)
-open LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec (decodeKey_encodeKey decodeVarint_encodeVarint encodeVarint_ne_nil)
 open CryptoVerification.E2E (
   Bytes CliGameAdversary CliGameAdversaryPerInstanceBounded PEParams PreKeyBundleFields
   PreKeyMessageFields RecordExtras bhDecodePreKeyMsgE bhDrvSessionInitPrin? bhExpectedPreKeyMsg
-  bhInitRegId bhPartneredInnerBytes bytesField cliGameSpec encPendingKyberX encPendingPreKeyX
-  encReceiverChain encSenderChain encStateUnderExtras encodeRecordUnderExtras initiateTapeLen
-  kyberKey lenField msgField shortCiphertext u8Vec uint32Field wirePrekey wireWhisper
+  bhInitRegId bhIsInstQueryWithSpqr bhPartneredInnerBytes bytesField cliGameSpec encPendingKyberX
+  encPendingPreKeyX encReceiverChain encSenderChain encStateUnderExtras encodeRecordUnderExtras
+  initiateTapeLen kyberKey lenField msgField shortCiphertext u8Vec uint32Field wirePrekey
+  wireWhisper
 )
+open CryptoVerification.LibsignalProtoCodec (WireType decodeKey decodeVarint encodeKey encodeVarint)
 open CryptoVerification.SignalSession (
   CliRun FsReadEquiv Inputs InputsFsValid OutcomeDirReadEquiv PksmRejectedAt PqParty PqSessionMatches
   PqxdhPartyInSpecDomain cliProcessInputs filesOf pqInitInputs pqRecvInputs pqSendInputs
   stdinCapBytes
 )
+open LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec (
+  decodeKey_encodeKey decodeVarint_encodeVarint encodeVarint_ne_nil
+)
+open OracleComp (
+  isQueryBoundP_bind isQueryBoundP_pure isQueryBoundP_query_bind_iff isQueryBoundP_query_iff
+)
+open _root_.CryptoGames.HMAC (keyToBytes32)
+open _root_.CryptoGames.LibsignalSession (GhostState IdentityKey PublicKey ReceiverChain)
+open _root_.SignalPqxdh (QueryBudget Setup)
 
 /-! ## 1. Total `FsReadEquiv` specification seam -/
 
@@ -138,206 +143,121 @@ open CryptoVerification.SignalSession (
 private def ScanTo (bs : Bytes) (acc r : Bytes × Bool × Bytes) : Prop :=
   ∀ n, bs.length ≤ n → scanSessionFields n bs acc = some r
 
-private theorem scanTo_nil (acc : Bytes × Bool × Bytes) : ScanTo [] acc acc := by
-  intro n _
-  cases n <;> rfl
+private def scanStepAcc (t : ℕ) (f : Bytes) (acc : Bytes × Bool × Bytes) : Bytes × Bool × Bytes :=
+  if f.isEmpty then acc
+  else if t ≤ 7 then (acc.1 ++ f, acc.2.1, acc.2.2)
+  else if t == 9 then (acc.1, true, acc.2.2)
+  else if t ≤ 14 then acc
+  else (acc.1, acc.2.1, acc.2.2 ++ f)
 
-private theorem scanTo_varint_field (t : ℕ) (h1 : 1 ≤ t) (h2 : t < 2 ^ 28) (v : BitVec 64)
-    (rest : Bytes) (acc r : Bytes × Bool × Bytes) :
-    let f := encodeKey t .varint ++ encodeVarint v
-    let acc' :=
-      if t ≤ 7 then (acc.1 ++ f, acc.2.1, acc.2.2)
-      else if t == 9 then (acc.1, true, acc.2.2)
-      else if t ≤ 14 then acc
-      else (acc.1, acc.2.1, acc.2.2 ++ f)
-    ScanTo rest acc' r → ScanTo (f ++ rest) acc r := by
-  intro f acc' hrest n hn
-  have hkey_ne : encodeKey t .varint ≠ [] := encodeVarint_ne_nil _
-  have hf_ne : f ≠ [] := by
-    intro h
-    exact hkey_ne (List.append_eq_nil_iff.mp h).1
+private theorem scanTo_field_core (t : ℕ) (wt : WireType) (f rest rest0 : Bytes)
+    (hf_ne : f ≠ [])
+    (hnext :
+      (match wt with
+      | .varint => (decodeVarint rest0).map Prod.snd
+      | .lengthDelimited =>
+          match decodeVarint rest0 with
+          | none => none
+          | some (len, rest1) =>
+              if rest1.length < len.toNat then none
+              else some (rest1.drop len.toNat)
+      | _ => none) = some rest)
+    (hkey : decodeKey (f ++ rest) = some ((t, wt), rest0))
+    (acc r : Bytes × Bool × Bytes)
+    (hrest : ScanTo rest (scanStepAcc t f acc) r) :
+    ScanTo (f ++ rest) acc r := by
+  intro n hn
   have hf_pos : 1 ≤ f.length := List.length_pos_iff.mpr hf_ne
+  have hne : f.isEmpty = false := by
+    cases f with
+    | nil => exact absurd rfl hf_ne
+    | cons _ _ => rfl
   cases n with
   | zero =>
       simp only [List.length_append] at hn
       omega
   | succ fuel =>
       cases hbs : f ++ rest with
-      | nil =>
-          exact absurd (List.append_eq_nil_iff.mp hbs).1 hf_ne
+      | nil => exact absurd (List.append_eq_nil_iff.mp hbs).1 hf_ne
       | cons b tl =>
+          have htake : (f ++ rest).take ((f ++ rest).length - rest.length) = f := by simp
+          have hfuel : rest.length ≤ fuel := by
+            simp only [List.length_append] at hn
+            omega
           unfold scanSessionFields
-          rw [← hbs]
-          have hassoc : f ++ rest = encodeKey t .varint ++ (encodeVarint v ++ rest) := by
-            simp [f, List.append_assoc]
-          rw [hassoc, decodeKey_encodeKey t .varint (encodeVarint v ++ rest) h1 h2]
+          rw [← hbs, hkey]
           dsimp only
-          rw [decodeVarint_encodeVarint v rest]
-          simp only [Option.map_some]
-          rw [← hassoc]
-          have htake : (f ++ rest).take ((f ++ rest).length - rest.length) = f := by
-            simp
-          rw [htake]
-          exact hrest fuel (by simp only [List.length_append] at hn; omega)
+          cases wt with
+          | varint | lengthDelimited =>
+              dsimp only at hnext ⊢
+              rw [hnext]
+              dsimp only
+              rw [htake]
+              simpa [scanStepAcc, hne] using hrest fuel hfuel
+          | _ => simp at hnext
+
+private theorem lenField_ne_nil (t : ℕ) (payload : Bytes) : lenField t payload ≠ [] := fun h =>
+  encodeVarint_ne_nil _ (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h).1).1
 
 private theorem scanTo_len_field (t : ℕ) (h1 : 1 ≤ t) (h2 : t < 2 ^ 28)
     (payload rest : Bytes) (hlen : payload.length < 2 ^ 64)
-    (acc r : Bytes × Bool × Bytes) :
-    let f := lenField t payload
-    let acc' :=
-      if t ≤ 7 then (acc.1 ++ f, acc.2.1, acc.2.2)
-      else if t == 9 then (acc.1, true, acc.2.2)
-      else if t ≤ 14 then acc
-      else (acc.1, acc.2.1, acc.2.2 ++ f)
-    ScanTo rest acc' r → ScanTo (f ++ rest) acc r := by
-  intro f acc' hrest n hn
-  have hkey_ne : encodeKey t .lengthDelimited ≠ [] := encodeVarint_ne_nil _
-  have hf_ne : f ≠ [] := by
-    intro h
-    have h1' := (List.append_eq_nil_iff.mp h).1
-    exact hkey_ne (List.append_eq_nil_iff.mp h1').1
-  have hf_pos : 1 ≤ f.length := List.length_pos_iff.mpr hf_ne
-  cases n with
-  | zero =>
-      simp only [List.length_append] at hn
+    (acc r : Bytes × Bool × Bytes)
+    (hrest : ScanTo rest (scanStepAcc t (lenField t payload) acc) r) :
+    ScanTo (lenField t payload ++ rest) acc r := by
+  refine scanTo_field_core t .lengthDelimited (lenField t payload) rest
+    (encodeVarint (BitVec.ofNat 64 payload.length) ++ (payload ++ rest)) (lenField_ne_nil t payload) ?_ ?_ acc r hrest
+  · dsimp only
+    rw [decodeVarint_encodeVarint _ (payload ++ rest)]
+    dsimp only
+    have htoNat : (BitVec.ofNat 64 payload.length).toNat = payload.length := by
+      rw [BitVec.toNat_ofNat]
+      exact Nat.mod_eq_of_lt hlen
+    rw [htoNat]
+    have hnotlt : ¬ ((payload ++ rest).length < payload.length) := by
+      rw [List.length_append]
       omega
-  | succ fuel =>
-      cases hbs : f ++ rest with
-      | nil =>
-          exact absurd (List.append_eq_nil_iff.mp hbs).1 hf_ne
-      | cons b tl =>
-          unfold scanSessionFields
-          rw [← hbs]
-          have hassoc : f ++ rest =
-              encodeKey t .lengthDelimited ++
-                (encodeVarint (BitVec.ofNat 64 payload.length) ++ (payload ++ rest)) := by
-            simp [f, lenField, List.append_assoc]
-          rw [hassoc, decodeKey_encodeKey t .lengthDelimited _ h1 h2]
-          dsimp only
-          rw [decodeVarint_encodeVarint _ (payload ++ rest)]
-          dsimp only
-          have htoNat : (BitVec.ofNat 64 payload.length).toNat = payload.length := by
-            rw [BitVec.toNat_ofNat]
-            exact Nat.mod_eq_of_lt hlen
-          rw [htoNat]
-          have hnotlt : ¬ ((payload ++ rest).length < payload.length) := by
-            rw [List.length_append]; omega
-          simp only [hnotlt, ↓reduceIte, List.drop_left]
-          rw [← hassoc]
-          have htake : (f ++ rest).take ((f ++ rest).length - rest.length) = f := by
-            simp
-          rw [htake]
-          exact hrest fuel (by simp only [List.length_append] at hn; omega)
+    simp only [hnotlt, ↓reduceIte, List.drop_left]
+  · simp only [lenField, List.append_assoc]
+    rw [decodeKey_encodeKey t .lengthDelimited _ h1 h2]
 
-private theorem scanTo_uint32Field_le7 (t : ℕ) (h1 : 1 ≤ t) (h7 : t ≤ 7) (v : BitVec 32)
-    (rest : Bytes) (pre : Bytes) (pend : Bool) (suf : Bytes) (r : Bytes × Bool × Bytes)
-    (hrest : ScanTo rest (pre ++ uint32Field t v, pend, suf) r) :
-    ScanTo (uint32Field t v ++ rest) (pre, pend, suf) r := by
+private theorem scanTo_uint32Field (t : ℕ) (h1 : 1 ≤ t) (h2 : t < 2 ^ 28)
+    (v : BitVec 32) (rest : Bytes) (acc r : Bytes × Bool × Bytes)
+    (hrest : ScanTo rest (scanStepAcc t (uint32Field t v) acc) r) :
+    ScanTo (uint32Field t v ++ rest) acc r := by
   unfold uint32Field at hrest ⊢
   by_cases hv : v = 0
-  · simpa [hv] using hrest
+  · simpa [hv, scanStepAcc] using hrest
   · simp only [hv, ↓reduceIte] at hrest ⊢
-    have hstep := scanTo_varint_field t h1 (by omega) (v.setWidth 64) rest (pre, pend, suf) r
-    simp only [h7, ↓reduceIte] at hstep
-    exact hstep hrest
+    refine scanTo_field_core t .varint _ rest (encodeVarint (v.setWidth 64) ++ rest) ?_ ?_ ?_ acc r hrest
+    · intro h
+      exact encodeVarint_ne_nil _ (List.append_eq_nil_iff.mp h).1
+    · rw [decodeVarint_encodeVarint _ rest]
+      rfl
+    · rw [List.append_assoc, decodeKey_encodeKey t .varint _ h1 h2]
 
-private theorem scanTo_uint32Field_drop (t : ℕ) (h10 : 10 ≤ t) (h14 : t ≤ 14) (v : BitVec 32)
-    (rest : Bytes) (acc r : Bytes × Bool × Bytes)
-    (hrest : ScanTo rest acc r) :
-    ScanTo (uint32Field t v ++ rest) acc r := by
-  unfold uint32Field
-  by_cases hv : v = 0
-  · simpa [hv] using hrest
-  · simp only [hv, ↓reduceIte]
-    have hstep := scanTo_varint_field t (by omega) (by omega) (v.setWidth 64) rest acc r
-    have hnot7 : ¬ (t ≤ 7) := by omega
-    have hne9 : (t == 9) = false := beq_eq_false_iff_ne.mpr (by omega)
-    simp only [hnot7, hne9, h14, Bool.false_eq_true, ↓reduceIte] at hstep
-    exact hstep hrest
-
-private theorem scanTo_bytesField_le7 (t : ℕ) (h1 : 1 ≤ t) (h7 : t ≤ 7) (v rest : Bytes)
-    (hlen : v.length < 2 ^ 64) (pre : Bytes) (pend : Bool) (suf : Bytes) (r : Bytes × Bool × Bytes)
-    (hrest : ScanTo rest (pre ++ bytesField t v, pend, suf) r) :
-    ScanTo (bytesField t v ++ rest) (pre, pend, suf) r := by
-  unfold bytesField at hrest ⊢
-  by_cases hv : v = []
-  · simpa [hv] using hrest
-  · simp only [hv, ↓reduceIte] at hrest ⊢
-    have hstep := scanTo_len_field t h1 (by omega) v rest hlen (pre, pend, suf) r
-    simp only [h7, ↓reduceIte] at hstep
-    exact hstep hrest
-
-private theorem scanTo_bytesField_drop (t : ℕ) (h10 : 10 ≤ t) (h14 : t ≤ 14) (v rest : Bytes)
-    (hlen : v.length < 2 ^ 64) (acc r : Bytes × Bool × Bytes)
-    (hrest : ScanTo rest acc r) :
+private theorem scanTo_bytesField (t : ℕ) (h1 : 1 ≤ t) (h2 : t < 2 ^ 28)
+    (v rest : Bytes) (hlen : v.length < 2 ^ 64) (acc r : Bytes × Bool × Bytes)
+    (hrest : ScanTo rest (scanStepAcc t (bytesField t v) acc) r) :
     ScanTo (bytesField t v ++ rest) acc r := by
-  unfold bytesField
-  by_cases hv : v = []
-  · simpa [hv] using hrest
-  · simp only [hv, ↓reduceIte]
-    have hstep := scanTo_len_field t (by omega) (by omega) v rest hlen acc r
-    have hnot7 : ¬ (t ≤ 7) := by omega
-    have hne9 : (t == 9) = false := beq_eq_false_iff_ne.mpr (by omega)
-    simp only [hnot7, hne9, h14, Bool.false_eq_true, ↓reduceIte] at hstep
-    exact hstep hrest
-
-private theorem scanTo_bytesField_ge15 (t : ℕ) (h15 : 15 ≤ t) (h28 : t < 2 ^ 28) (v rest : Bytes)
-    (hlen : v.length < 2 ^ 64) (pre : Bytes) (pend : Bool) (suf : Bytes) (r : Bytes × Bool × Bytes)
-    (hrest : ScanTo rest (pre, pend, suf ++ bytesField t v) r) :
-    ScanTo (bytesField t v ++ rest) (pre, pend, suf) r := by
   unfold bytesField at hrest ⊢
   by_cases hv : v = []
-  · simpa [hv] using hrest
+  · simpa [hv, scanStepAcc] using hrest
   · simp only [hv, ↓reduceIte] at hrest ⊢
-    have hstep := scanTo_len_field t (by omega) h28 v rest hlen (pre, pend, suf) r
-    have hnot7 : ¬ (t ≤ 7) := by omega
-    have hne9 : (t == 9) = false := beq_eq_false_iff_ne.mpr (by omega)
-    have hnot14 : ¬ (t ≤ 14) := by omega
-    simp only [hnot7, hne9, hnot14, Bool.false_eq_true, ↓reduceIte] at hstep
-    exact hstep hrest
+    exact scanTo_len_field t h1 h2 v rest hlen acc r hrest
 
-private theorem scanTo_msgField_le7 (t : ℕ) (h1 : 1 ≤ t) (h7 : t ≤ 7) (opt : Option Bytes)
-    (rest : Bytes) (hlen : ∀ b, opt = some b → b.length < 2 ^ 64)
-    (pre : Bytes) (pend : Bool) (suf : Bytes) (r : Bytes × Bool × Bytes)
-    (hrest : ScanTo rest (pre ++ msgField t opt, pend, suf) r) :
-    ScanTo (msgField t opt ++ rest) (pre, pend, suf) r := by
-  cases opt with
-  | none => simpa [msgField] using hrest
-  | some b =>
-      simp only [msgField] at hrest ⊢
-      have hstep := scanTo_len_field t h1 (by omega) b rest (hlen b rfl) (pre, pend, suf) r
-      simp only [h7, ↓reduceIte] at hstep
-      exact hstep hrest
-
-private theorem scanTo_msgField_tag9 (opt : Option Bytes) (rest : Bytes)
-    (hlen : ∀ b, opt = some b → b.length < 2 ^ 64)
-    (pre suf : Bytes) (r : Bytes × Bool × Bytes)
-    (hrest : ScanTo rest (pre, opt.isSome, suf) r) :
-    ScanTo (msgField 9 opt ++ rest) (pre, false, suf) r := by
-  cases opt with
-  | none => simpa [msgField] using hrest
-  | some b =>
-      simp only [msgField, Option.isSome_some] at hrest ⊢
-      have hstep := scanTo_len_field 9 (by omega) (by omega) b rest (hlen b rfl) (pre, false, suf) r
-      simp only [show ¬ (9 ≤ 7) by omega, ↓reduceIte, beq_self_eq_true] at hstep
-      exact hstep hrest
-
-private theorem scanTo_msgField_drop (t : ℕ) (h10 : 10 ≤ t) (h14 : t ≤ 14) (opt : Option Bytes)
-    (rest : Bytes) (hlen : ∀ b, opt = some b → b.length < 2 ^ 64)
-    (acc r : Bytes × Bool × Bytes) (hrest : ScanTo rest acc r) :
+private theorem scanTo_msgField (t : ℕ) (h1 : 1 ≤ t) (h2 : t < 2 ^ 28)
+    (opt : Option Bytes) (rest : Bytes) (hlen : ∀ b, opt = some b → b.length < 2 ^ 64)
+    (acc r : Bytes × Bool × Bytes)
+    (hrest : ScanTo rest (scanStepAcc t (msgField t opt) acc) r) :
     ScanTo (msgField t opt ++ rest) acc r := by
   cases opt with
-  | none => simpa [msgField] using hrest
+  | none => simpa [msgField, scanStepAcc] using hrest
   | some b =>
-      simp only [msgField]
-      have hstep := scanTo_len_field t (by omega) (by omega) b rest (hlen b rfl) acc r
-      have hnot7 : ¬ (t ≤ 7) := by omega
-      have hne9 : (t == 9) = false := beq_eq_false_iff_ne.mpr (by omega)
-      simp only [hnot7, hne9, h14, Bool.false_eq_true, ↓reduceIte] at hstep
-      exact hstep hrest
+      simp only [msgField] at hrest ⊢
+      exact scanTo_len_field t h1 h2 b rest (hlen b rfl) acc r hrest
 
 private theorem scanTo_receiverChains
-    (cs : List CryptoGames.LibsignalSession.ReceiverChain) (rest : Bytes)
+    (cs : List ReceiverChain) (rest : Bytes)
     (hlen : (cs.map fun c => lenField 7 (encReceiverChain c)).flatten.length < 2 ^ 64)
     (pre : Bytes) (pend : Bool) (suf : Bytes) (r : Bytes × Bool × Bytes)
     (hrest : ScanTo rest
@@ -348,32 +268,16 @@ private theorem scanTo_receiverChains
   | nil => simpa using hrest
   | cons c cs ih =>
       simp only [List.map_cons, List.flatten_cons, List.append_assoc] at hlen hrest ⊢
-      have hc_lt : (encReceiverChain c).length < 2 ^ 64 := by
-        simp only [lenField, List.length_append] at hlen
-        omega
-      have hcs_lt : (cs.map fun c => lenField 7 (encReceiverChain c)).flatten.length < 2 ^ 64 := by
-        simp only [List.length_append] at hlen
-        omega
-      have hstep := scanTo_len_field 7 (by omega) (by omega) (encReceiverChain c)
-        ((cs.map fun c => lenField 7 (encReceiverChain c)).flatten ++ rest) hc_lt
-        (pre, pend, suf) r
-      simp only [le_refl, ↓reduceIte] at hstep
-      exact hstep (ih hcs_lt (pre ++ lenField 7 (encReceiverChain c)) (by
-        simpa [List.append_assoc] using hrest))
-
-private theorem bytesField_inner_length_le (t : ℕ) (v : Bytes) :
-    v.length ≤ (bytesField t v).length := by
-  unfold bytesField
-  by_cases hv : v = []
-  · simp [hv]
-  · simp only [hv, ↓reduceIte, lenField, List.length_append]
-    omega
-
-private theorem msgField_inner_length_le (t : ℕ) {opt : Option Bytes} {b : Bytes}
-    (h : opt = some b) : b.length ≤ (msgField t opt).length := by
-  subst h
-  simp only [msgField, lenField, List.length_append]
-  omega
+      have hne : (lenField 7 (encReceiverChain c)).isEmpty = false :=
+        List.isEmpty_eq_false_iff.mpr (lenField_ne_nil 7 _)
+      refine scanTo_len_field 7 (by omega) (by omega) (encReceiverChain c) _
+        (by
+          simp only [lenField, List.length_append] at hlen
+          omega) (pre, pend, suf) r ?_
+      simpa [scanStepAcc, hne] using ih
+        (by
+          simp only [List.length_append] at hlen
+          omega) (pre ++ lenField 7 (encReceiverChain c)) (by simpa [List.append_assoc] using hrest)
 
 theorem rewrapSessionRecord_encodeRecordUnderExtras (x0 x1 : RecordExtras)
     (g : GhostState Bytes) (hlen : (encStateUnderExtras x0 g.session).length < 2 ^ 64) :
@@ -384,127 +288,81 @@ theorem rewrapSessionRecord_encodeRecordUnderExtras (x0 x1 : RecordExtras)
   set pre :=
     uint32Field 1 st.sessionVersion ++
     bytesField 2 st.localIdentity.serialize ++
-    bytesField 3 ((st.remoteIdentity.map CryptoGames.LibsignalSession.IdentityKey.serialize).getD []) ++
+    bytesField 3 ((st.remoteIdentity.map IdentityKey.serialize).getD []) ++
     bytesField 4 (keyToBytes32 st.rootKey) ++
     uint32Field 5 st.previousCounter ++
     msgField 6 (st.senderChain.map encSenderChain) ++
     (st.receiverChains.map fun c => lenField 7 (encReceiverChain c)).flatten
   set suf := bytesField 15 st.pqRatchetState
-  have hs0_len : s0.length < 2 ^ 64 := hlen
-  have hL2 : st.localIdentity.serialize.length < 2 ^ 64 := by
-    have h1 := bytesField_inner_length_le 2 st.localIdentity.serialize
-    have h2 : (bytesField 2 st.localIdentity.serialize).length ≤ s0.length := by
-      simp only [s0, encStateUnderExtras, List.length_append]; omega
+  have hBytesLen : ∀ t (v : Bytes), (bytesField t v).length ≤ s0.length → v.length < 2 ^ 64 := fun t v hle => by
+    unfold bytesField at hle
+    split_ifs at hle with hv
+    · simp [hv]
+    · simp only [lenField, List.length_append] at hle
+      omega
+  have hMsgLen : ∀ t (opt : Option Bytes), (msgField t opt).length ≤ s0.length →
+      ∀ b, opt = some b → b.length < 2 ^ 64 := fun t _ hle _ hb => by
+    subst hb
+    simp only [msgField, lenField, List.length_append] at hle
     omega
-  have hL3 : ((st.remoteIdentity.map CryptoGames.LibsignalSession.IdentityKey.serialize).getD []).length < 2 ^ 64 := by
-    have h1 := bytesField_inner_length_le 3
-      ((st.remoteIdentity.map CryptoGames.LibsignalSession.IdentityKey.serialize).getD [])
-    have h2 : (bytesField 3 ((st.remoteIdentity.map CryptoGames.LibsignalSession.IdentityKey.serialize).getD [])).length ≤ s0.length := by
-      simp only [s0, encStateUnderExtras, List.length_append]; omega
-    omega
-  have hL4 : (keyToBytes32 st.rootKey).length < 2 ^ 64 := by
-    have h1 := bytesField_inner_length_le 4 (keyToBytes32 st.rootKey)
-    have h2 : (bytesField 4 (keyToBytes32 st.rootKey)).length ≤ s0.length := by
-      simp only [s0, encStateUnderExtras, List.length_append]; omega
-    omega
-  have hL6 : ∀ b, st.senderChain.map encSenderChain = some b → b.length < 2 ^ 64 := by
-    intro b hb
-    have h1 := msgField_inner_length_le 6 hb
-    have h2 : (msgField 6 (st.senderChain.map encSenderChain)).length ≤ s0.length := by
-      simp only [s0, encStateUnderExtras, List.length_append]; omega
-    omega
-  have hL7 : (st.receiverChains.map fun c => lenField 7 (encReceiverChain c)).flatten.length < 2 ^ 64 := by
-    have h2 : (st.receiverChains.map fun c => lenField 7 (encReceiverChain c)).flatten.length ≤ s0.length := by
-      simp only [s0, encStateUnderExtras, List.length_append]; omega
-    omega
-  have hL9 : ∀ b, (if st.pendingPreKey then some (encPendingPreKeyX x0.pending) else none) = some b →
-      b.length < 2 ^ 64 := by
-    intro b hb
-    have h1 := msgField_inner_length_le 9 hb
-    have h2 : (msgField 9 (if st.pendingPreKey then some (encPendingPreKeyX x0.pending) else none)).length ≤ s0.length := by
-      simp only [s0, encStateUnderExtras, List.length_append]; omega
-    omega
-  have hL13 : x0.aliceBaseKey.length < 2 ^ 64 := by
-    have h1 := bytesField_inner_length_le 13 x0.aliceBaseKey
-    have h2 : (bytesField 13 x0.aliceBaseKey).length ≤ s0.length := by
-      simp only [s0, encStateUnderExtras, List.length_append]; omega
-    omega
-  have hL14 : ∀ b, (if st.pendingPreKey then x0.kyber.map encPendingKyberX else none) = some b →
-      b.length < 2 ^ 64 := by
-    intro b hb
-    have h1 := msgField_inner_length_le 14 hb
-    have h2 : (msgField 14 (if st.pendingPreKey then x0.kyber.map encPendingKyberX else none)).length ≤ s0.length := by
-      simp only [s0, encStateUnderExtras, List.length_append]; omega
-    omega
-  have hL15 : st.pqRatchetState.length < 2 ^ 64 := by
-    have h1 := bytesField_inner_length_le 15 st.pqRatchetState
-    have h2 : (bytesField 15 st.pqRatchetState).length ≤ s0.length := by
-      simp only [s0, encStateUnderExtras, List.length_append]; omega
-    omega
-  have hPend : (if st.pendingPreKey then some (encPendingPreKeyX x0.pending) else none).isSome =
-      st.pendingPreKey := by
-    cases st.pendingPreKey <;> rfl
+  have hAccLow : ∀ t (f : Bytes) (acc : Bytes × Bool × Bytes), t ≤ 7 →
+      scanStepAcc t f acc = (acc.1 ++ f, acc.2.1, acc.2.2) := fun t f acc ht => by
+    cases f with
+    | nil => simp [scanStepAcc]
+    | cons _ _ => simp [scanStepAcc, ht]
+  have hAccDrop : ∀ t (f : Bytes) (acc : Bytes × Bool × Bytes), 10 ≤ t → t ≤ 14 →
+      scanStepAcc t f acc = acc := fun t f acc h1 h2 => by
+    have h7 : ¬ (t ≤ 7) := by omega
+    have h9 : (t == 9) = false := beq_eq_false_iff_ne.mpr (by omega)
+    cases f with
+    | nil => simp [scanStepAcc]
+    | cons _ _ => simp [scanStepAcc, h7, h9, h2]
   have hScan : ScanTo s0 ([], false, []) (pre, st.pendingPreKey, suf) := by
-    have hs0_eq : s0 =
-        uint32Field 1 st.sessionVersion ++
-        (bytesField 2 st.localIdentity.serialize ++
-        (bytesField 3 ((st.remoteIdentity.map CryptoGames.LibsignalSession.IdentityKey.serialize).getD []) ++
-        (bytesField 4 (keyToBytes32 st.rootKey) ++
-        (uint32Field 5 st.previousCounter ++
-        (msgField 6 (st.senderChain.map encSenderChain) ++
-        ((st.receiverChains.map fun c => lenField 7 (encReceiverChain c)).flatten ++
-        (msgField 9 (if st.pendingPreKey then some (encPendingPreKeyX x0.pending) else none) ++
-        (uint32Field 10 x0.remoteRegistrationId ++
-        (uint32Field 11 x0.localRegistrationId ++
-        (bytesField 13 x0.aliceBaseKey ++
-        (msgField 14 (if st.pendingPreKey then x0.kyber.map encPendingKyberX else none) ++
-        (bytesField 15 st.pqRatchetState ++ [])))))))))))) := by
-      simp only [s0, encStateUnderExtras, List.append_assoc, List.append_nil]
-    rw [hs0_eq]
-    refine scanTo_uint32Field_le7 1 (by omega) (by omega) _ _ _ _ _ _ ?_
-    refine scanTo_bytesField_le7 2 (by omega) (by omega) _ _ hL2 _ _ _ _ ?_
-    refine scanTo_bytesField_le7 3 (by omega) (by omega) _ _ hL3 _ _ _ _ ?_
-    refine scanTo_bytesField_le7 4 (by omega) (by omega) _ _ hL4 _ _ _ _ ?_
-    refine scanTo_uint32Field_le7 5 (by omega) (by omega) _ _ _ _ _ _ ?_
-    refine scanTo_msgField_le7 6 (by omega) (by omega) _ _ hL6 _ _ _ _ ?_
-    refine scanTo_receiverChains _ _ hL7 _ _ _ _ ?_
-    simp only [List.nil_append]
-    have hpre_eq :
-        ((((((uint32Field 1 st.sessionVersion ++ bytesField 2 st.localIdentity.serialize) ++
-          bytesField 3 ((st.remoteIdentity.map CryptoGames.LibsignalSession.IdentityKey.serialize).getD [])) ++
-          bytesField 4 (keyToBytes32 st.rootKey)) ++
-          uint32Field 5 st.previousCounter) ++
-          msgField 6 (st.senderChain.map encSenderChain)) ++
-          (st.receiverChains.map fun c => lenField 7 (encReceiverChain c)).flatten) = pre := rfl
-    rw [hpre_eq]
-    refine scanTo_msgField_tag9 _ _ hL9 pre [] _ ?_
-    rw [hPend]
-    refine scanTo_uint32Field_drop 10 (by omega) (by omega) _ _ _ _ ?_
-    refine scanTo_uint32Field_drop 11 (by omega) (by omega) _ _ _ _ ?_
-    refine scanTo_bytesField_drop 13 (by omega) (by omega) _ _ hL13 _ _ ?_
-    refine scanTo_msgField_drop 14 (by omega) (by omega) _ _ hL14 _ _ ?_
-    refine scanTo_bytesField_ge15 15 (by omega) (by omega) _ _ hL15 _ _ _ _ ?_
-    simpa [suf] using scanTo_nil (pre, st.pendingPreKey, suf)
-  have hOuter :
-      rewrapSessionRecord x1 (lenField 1 s0) =
-        msgField 1 (some (pre ++
-          msgField 9 (if st.pendingPreKey then some (encPendingPreKeyX x1.pending) else none) ++
-          uint32Field 10 x1.remoteRegistrationId ++
-          uint32Field 11 x1.localRegistrationId ++
-          bytesField 13 x1.aliceBaseKey ++
-          msgField 14 (if st.pendingPreKey then x1.kyber.map encPendingKyberX else none) ++
-          suf)) := by
-    unfold rewrapSessionRecord lenField
-    rw [List.append_assoc, decodeKey_encodeKey 1 .lengthDelimited _ (by omega) (by omega)]
-    simp only [decodeVarint_encodeVarint]
-    have htoNat : (BitVec.ofNat 64 s0.length).toNat = s0.length := by
-      rw [BitVec.toNat_ofNat]
-      exact Nat.mod_eq_of_lt hs0_len
-    simp only [htoNat, beq_self_eq_true, ↓reduceIte, hScan s0.length le_rfl]
+    have hle_s0 : (encStateUnderExtras x0 st).length = s0.length := rfl
+    simp only [encStateUnderExtras, List.length_append] at hle_s0
+    rw [← List.append_nil s0]
+    simp only [s0, encStateUnderExtras, List.append_assoc]
+    refine scanTo_uint32Field 1 (by omega) (by omega) _ _ _ _ ?_
+    refine scanTo_bytesField 2 (by omega) (by omega) _ _ (hBytesLen 2 _ (by omega)) _ _ ?_
+    refine scanTo_bytesField 3 (by omega) (by omega) _ _ (hBytesLen 3 _ (by omega)) _ _ ?_
+    refine scanTo_bytesField 4 (by omega) (by omega) _ _ (hBytesLen 4 _ (by omega)) _ _ ?_
+    refine scanTo_uint32Field 5 (by omega) (by omega) _ _ _ _ ?_
+    refine scanTo_msgField 6 (by omega) (by omega) _ _ (hMsgLen 6 _ (by omega)) _ _ ?_
+    simp only [hAccLow 1 _ _ (by omega), hAccLow 2 _ _ (by omega), hAccLow 3 _ _ (by omega),
+      hAccLow 4 _ _ (by omega), hAccLow 5 _ _ (by omega), hAccLow 6 _ _ (by omega), List.nil_append]
+    refine scanTo_receiverChains _ _ (by omega) _ _ _ _ ?_
+    change ScanTo _ (pre, false, []) _
+    refine scanTo_msgField 9 (by omega) (by omega) _ _ (hMsgLen 9 _ (by omega)) _ _ ?_
+    have htag9 :
+        scanStepAcc 9 (msgField 9 (if st.pendingPreKey then some (encPendingPreKeyX x0.pending) else none))
+          (pre, false, []) = (pre, st.pendingPreKey, []) := by
+      cases st.pendingPreKey with
+      | false => rfl
+      | true => simp [msgField, scanStepAcc, List.isEmpty_eq_false_iff.mpr (lenField_ne_nil 9 _)]
+    rw [htag9]
+    refine scanTo_uint32Field 10 (by omega) (by omega) _ _ _ _ ?_
+    refine scanTo_uint32Field 11 (by omega) (by omega) _ _ _ _ ?_
+    refine scanTo_bytesField 13 (by omega) (by omega) _ _ (hBytesLen 13 _ (by omega)) _ _ ?_
+    refine scanTo_msgField 14 (by omega) (by omega) _ _ (hMsgLen 14 _ (by omega)) _ _ ?_
+    refine scanTo_bytesField 15 (by omega) (by omega) _ _ (hBytesLen 15 _ (by omega)) _ _ ?_
+    rw [hAccDrop 10 _ _ (by omega) (by omega), hAccDrop 11 _ _ (by omega) (by omega),
+      hAccDrop 13 _ _ (by omega) (by omega), hAccDrop 14 _ _ (by omega) (by omega)]
+    have h15 : scanStepAcc 15 suf (pre, st.pendingPreKey, []) = (pre, st.pendingPreKey, suf) := by
+      cases suf with
+      | nil => simp [scanStepAcc]
+      | cons _ _ => simp [scanStepAcc]
+    rw [h15]
+    intro n _
+    cases n with
+    | zero | succ _ => rfl
   change rewrapSessionRecord x1 (lenField 1 s0) = _
-  rw [hOuter]
-  simp only [encodeRecordUnderExtras, msgField, lenField, encStateUnderExtras, pre, suf, st,
-    List.append_assoc]
+  unfold rewrapSessionRecord lenField
+  rw [List.append_assoc, decodeKey_encodeKey 1 .lengthDelimited _ (by omega) (by omega)]
+  have htoNat : (BitVec.ofNat 64 s0.length).toNat = s0.length := by
+    rw [BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt hlen
+  simp only [decodeVarint_encodeVarint, htoNat, beq_self_eq_true, ↓reduceIte, hScan s0.length le_rfl,
+    encodeRecordUnderExtras, msgField, lenField, encStateUnderExtras, pre, suf, st, List.append_assoc]
 
 /-! ## 3. Black-box `keygen` ↔ legacy CLI adversary wrapper `wkgAdv` -/
 
@@ -646,7 +504,7 @@ structure WkgState (S : Setup) where
 
 @[expose] def wkgLiftUnif {S : Setup} {ℓ : ℕ} {α : Type} (c : ProbComp α) :
     OracleComp (cliGameSpec S ℓ (BitVec 512)) α :=
-  simulateQ (fun n => query (spec := cliGameSpec S ℓ (BitVec 512)) (.inl (.inl (.inl n)))) c
+  simulateQ (QueryImpl.mk fun n => query (spec := cliGameSpec S ℓ (BitVec 512)) (.inl (.inl (.inl n)))) c
 
 @[expose] def wkgWithInst {S : Setup} {ℓ : ℕ} {α : Type}
     (qStart i : ℕ) (defaultVal : α)
@@ -660,10 +518,10 @@ structure WkgState (S : Setup) where
     | none => return defaultVal
     | some im => f σ im
 
-@[expose] def wkgHandle (S : Setup) (ℓ qStart : ℕ)
-    (q : (cliGameSpec S ℓ (BitVec 512)).Domain) :
-    StateT (WkgState S) (OracleComp (cliGameSpec S ℓ (BitVec 512)))
-      ((cliGameSpec S ℓ (BitVec 512)).Range q) :=
+@[expose] def wkgHandle (S : Setup) (ℓ qStart : ℕ) :
+    QueryImpl (cliGameSpec S ℓ (BitVec 512))
+      (StateT (WkgState S) (OracleComp (cliGameSpec S ℓ (BitVec 512)))) :=
+  QueryImpl.mk fun q =>
   match q with
   | .inl (.inl (.inl n)) =>
       StateT.lift (query (spec := cliGameSpec S ℓ (BitVec 512)) (.inl (.inl (.inl n))))
@@ -845,51 +703,16 @@ private theorem simulateQ_run_stateT_of_step_le_kg
   induction oa using OracleComp.inductionOn generalizing n s with
   | pure a => simp [simulateQ_pure]
   | query_bind q cont ih =>
-    rw [isQueryBoundP_query_bind_iff] at hoa
-    rw [simulateQ_query_bind, StateT.run_bind]
-    by_cases hp : P_src q
-    · have hpos : 0 < n := hoa.1.resolve_left (not_not.mpr hp)
-      have hcont : ∀ u, (cont u).IsQueryBoundP P_src (n - 1) := fun u => by
-        simpa [hp] using hoa.2 u
-      refine (isQueryBoundP_bind (hstep q s) fun z _ => ih z.1 (hcont z.1) z.2).mono ?_
-      simp only [hp, ↓reduceIte]
-      omega
-    · have hcont : ∀ u, (cont u).IsQueryBoundP P_src n := fun u => by
-        simpa [hp] using hoa.2 u
-      refine (isQueryBoundP_bind (hstep q s) fun z _ => ih z.1 (hcont z.1) z.2).mono ?_
-      simp only [hp, ↓reduceIte]
-      omega
-
-private theorem isQueryBoundP_query_lift {ι : Type} {spec : OracleSpec ι}
-    {P : ι → Prop} [DecidablePred P] (q : ι) {n : ℕ} (hn : P q → 1 ≤ n) :
-    (query (spec := spec) q : OracleComp spec (spec.Range q)).IsQueryBoundP P n := by
-  change (liftM (OracleSpec.query q) : OracleComp spec (spec.Range q)).IsQueryBoundP P n
-  rw [isQueryBoundP_query_iff]
-  intro hq
-  have := hn hq
-  omega
-
-private theorem wkgLiftUnif_isQueryBoundP_zero {S : Setup} {ℓ : ℕ} {α : Type}
-    {P : (cliGameSpec S ℓ (BitVec 512)).Domain → Prop} [DecidablePred P]
-    (hUnif : ∀ n, ¬ P (.inl (.inl (.inl n)))) (c : ProbComp α) :
-    (wkgLiftUnif (S := S) (ℓ := ℓ) c).IsQueryBoundP P 0 := by
-  unfold wkgLiftUnif
-  induction c using OracleComp.inductionOn with
-  | pure a => simp [simulateQ_pure]
-  | query_bind n cont ih =>
-    rw [simulateQ_query_bind]
-    exact (isQueryBoundP_bind
-      (isQueryBoundP_query_lift (spec := cliGameSpec S ℓ (BitVec 512)) (.inl (.inl (.inl n)))
-        (n := 0) (fun h => absurd h (hUnif n)))
-      (m := 0) (fun u _ => ih u)).mono (by omega)
-
-private theorem isQueryBoundP_lift_query {ι σ : Type} {spec : OracleSpec ι}
-    {P : ι → Prop} [DecidablePred P] (q : ι) {n : ℕ} (hn : P q → 1 ≤ n) (s : σ) :
-    ((StateT.lift (query (spec := spec) q) :
-      StateT σ (OracleComp spec) (spec.Range q)).run s).IsQueryBoundP P n := by
-  simp only [StateT.run_lift]
-  exact (isQueryBoundP_bind (isQueryBoundP_query_lift (spec := spec) q hn) (m := 0)
-    (fun _ _ => by simp)).mono (by omega)
+      rw [isQueryBoundP_query_bind_iff] at hoa
+      rw [simulateQ_query_bind, StateT.run_bind]
+      by_cases hp : P_src q
+      · have hpos : 0 < n := hoa.1.resolve_left (not_not.mpr hp)
+        refine (isQueryBoundP_bind (hstep q s) fun z _ => ih z.1 (by simpa [hp] using hoa.2 z.1) z.2).mono ?_
+        simp only [hp, ↓reduceIte]
+        omega
+      · refine (isQueryBoundP_bind (hstep q s) fun z _ => ih z.1 (by simpa [hp] using hoa.2 z.1) z.2).mono ?_
+        simp only [hp, ↓reduceIte]
+        omega
 
 private theorem isQueryBoundP_lift_query_bind {ι σ α : Type} {spec : OracleSpec ι}
     {P : ι → Prop} [DecidablePred P] (q : ι) {n : ℕ} (hn : P q → 1 ≤ n)
@@ -898,23 +721,13 @@ private theorem isQueryBoundP_lift_query_bind {ι σ α : Type} {spec : OracleSp
     (((StateT.lift (query (spec := spec) q) :
       StateT σ (OracleComp spec) (spec.Range q)) >>= k).run s).IsQueryBoundP P n := by
   simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-  exact (isQueryBoundP_bind (isQueryBoundP_query_lift (spec := spec) q hn) (m := 0)
-    (fun x _ => hk x)).mono (by omega)
-
-private theorem isQueryBoundP_wkgWithInst {S : Setup} {ℓ : ℕ} {α : Type}
-    {P : (cliGameSpec S ℓ (BitVec 512)).Domain → Prop} [DecidablePred P]
-    {qStart i n : ℕ} {defaultVal : α} {σ : WkgState S}
-    {f : WkgState S → WkgInstMeta →
-      StateT (WkgState S) (OracleComp (cliGameSpec S ℓ (BitVec 512))) α}
-    (hf : ∀ im, ((f σ im).run σ).IsQueryBoundP P n) :
-    ((wkgWithInst qStart i defaultVal f).run σ).IsQueryBoundP P n := by
-  unfold wkgWithInst
-  split_ifs
-  · simp [StateT.run_pure]
-  · simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases σ.insts i with
-    | none => simp [StateT.run_pure]
-    | some im => exact hf im
+  have hq : (query (spec := spec) q : OracleComp spec (spec.Range q)).IsQueryBoundP P n := by
+    change (liftM (OracleSpec.query q) : OracleComp spec (spec.Range q)).IsQueryBoundP P n
+    rw [isQueryBoundP_query_iff]
+    intro h
+    have := hn h
+    omega
+  exact (isQueryBoundP_bind hq (m := 0) (fun x _ => hk x)).mono (by omega)
 
 theorem wkgHandle_step_queryBound {S : Setup} {ℓ qStart : ℕ}
     {P : (cliGameSpec S ℓ (BitVec 512)).Domain → Prop} [DecidablePred P]
@@ -923,127 +736,157 @@ theorem wkgHandle_step_queryBound {S : Setup} {ℓ qStart : ℕ}
     (hSm : ∀ i sq₁ sq₂, P (.inr ⟨i, sq₁⟩) → P (.inr ⟨i, sq₂⟩)) :
     ∀ q σ, ((wkgHandle S ℓ qStart q).run σ).IsQueryBoundP P (if P q then 1 else 0) := by
   intro q σ
+  have hSame : ∀ (q' : (cliGameSpec S ℓ (BitVec 512)).Domain), P q' → 1 ≤ if P q' then 1 else 0 :=
+    fun _ h => by simp [h]
+  have hLiftQ : ∀ (q' : (cliGameSpec S ℓ (BitVec 512)).Domain) {m : ℕ}, (P q' → 1 ≤ m) →
+      ((StateT.lift (query (spec := cliGameSpec S ℓ (BitVec 512)) q') :
+        StateT (WkgState S) (OracleComp (cliGameSpec S ℓ (BitVec 512))) _).run σ).IsQueryBoundP P m :=
+    fun q' _ hm => by
+      simpa [bind_pure] using isQueryBoundP_lift_query_bind (spec := cliGameSpec S ℓ (BitVec 512))
+        (k := pure) q' hm σ fun _ => by simp [StateT.run_pure]
+  have hWithInst : ∀ {α : Type} {i m : ℕ} {defaultVal : α}
+      {f : WkgState S → WkgInstMeta → StateT (WkgState S) (OracleComp (cliGameSpec S ℓ (BitVec 512))) α},
+      (∀ im, ((f σ im).run σ).IsQueryBoundP P m) → ((wkgWithInst qStart i defaultVal f).run σ).IsQueryBoundP P m :=
+    fun hf => by
+      unfold wkgWithInst
+      split_ifs
+      · simp [StateT.run_pure]
+      · simp only [StateT.run_bind, StateT.run_get, pure_bind]
+        cases σ.insts _ with
+        | none => simp [StateT.run_pure]
+        | some im => exact hf im
   rcases q with ((n | kq) | cq) | ⟨i, sq⟩
-  · exact isQueryBoundP_lift_query _ (fun h => absurd h (hUnif n)) σ
+  · exact hLiftQ _ (fun h => absurd h (hUnif n))
   · cases kq with
-    | roQuery secrets =>
-        exact isQueryBoundP_lift_query _ (fun h => by simp [h]) σ
+    | roQuery secrets => exact hLiftQ _ (hSame _)
     | genOPK u j o =>
-        simp only [wkgHandle, StateT.run_bind, StateT.run_get, pure_bind]
-        by_cases hpr : (!σ.prins.any fun x => x.1 == u) = true
-        · simp [hpr, StateT.run_pure]
-        · simp only [hpr, Bool.false_eq_true, ↓reduceIte]
-          exact isQueryBoundP_lift_query_bind _ (fun h => by simp [h]) σ fun _ => by
-            simp [StateT.run_set]
+        simp only [wkgHandle, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get, pure_bind]
+        split
+        · simp [StateT.run_pure]
+        · exact isQueryBoundP_lift_query_bind _ (hSame _) σ fun _ => by simp [StateT.run_set]
     | initPrin u =>
-        exact isQueryBoundP_lift_query_bind _ (fun h => by simp [h]) σ fun kr => by
+        exact isQueryBoundP_lift_query_bind _ (hSame _) σ fun kr => by
           cases kr with
           | initPrinResp ikPk ikSignPk =>
               simp only [StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind]
-              exact (isQueryBoundP_bind (wkgLiftUnif_isQueryBoundP_zero hUnif _) (m := 0)
-                fun _ _ => by
-                  simp [StateT.run_modify]).mono (by omega)
+              have hUnifZ : ∀ {α : Type} (c : ProbComp α),
+                  (wkgLiftUnif (S := S) (ℓ := ℓ) c).IsQueryBoundP P 0 := by
+                intro α c
+                unfold wkgLiftUnif
+                induction c using OracleComp.inductionOn with
+                | pure a => simp [simulateQ_pure]
+                | query_bind m cont ih =>
+                    rw [simulateQ_query_bind]
+                    have h0 : (query (spec := cliGameSpec S ℓ (BitVec 512)) (.inl (.inl (.inl m))) :
+                        OracleComp (cliGameSpec S ℓ (BitVec 512)) _).IsQueryBoundP P 0 := by
+                      change (liftM (OracleSpec.query _) : OracleComp _ _).IsQueryBoundP P 0
+                      rw [isQueryBoundP_query_iff]
+                      exact fun h => absurd h (hUnif m)
+                    exact (isQueryBoundP_bind h0 (m := 0) (fun u _ => ih u)).mono (by omega)
+              exact (isQueryBoundP_bind (hUnifZ _) (m := 0) fun _ _ => by
+                simp [StateT.run_modify]).mono (by omega)
           | _ => simp [StateT.run_pure]
     | _ =>
-        exact isQueryBoundP_lift_query_bind _ (fun h => by have := hKi _ h; simp [this]) σ fun _ => by
-          simp [StateT.run_modify]
+        refine isQueryBoundP_lift_query_bind _ ?_ σ fun _ => by simp [StateT.run_modify]
+        intro h
+        have := hKi _ h
+        simp [this]
   · cases cq with
     | startDR sid =>
-        exact isQueryBoundP_lift_query_bind _ (fun h => by simp [h]) σ fun optIdx => by
+        exact isQueryBoundP_lift_query_bind _ (hSame _) σ fun optIdx => by
           cases optIdx with
           | none => simp [StateT.run_pure]
           | some idx =>
               simp only [StateT.run_bind, StateT.run_get, pure_bind]
-              cases guardPromoteWkg σ sid <;> simp [StateT.run_set, StateT.run_pure]
-  · rcases sq with (((⟨p, m, r⟩ | ⟨p, m0, m1, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p
-    · exact isQueryBoundP_wkgWithInst fun im =>
-        isQueryBoundP_lift_query_bind _ (fun h => by simp [h]) σ fun optC0 => by
-          cases optC0 with
-          | none => simp [StateT.run_pure]
-          | some c0 =>
-              by_cases hp : (p == .B || im.aliceAcked) = true
-              · simp [hp, StateT.run_pure]
-              · simp only [hp, Bool.false_eq_true, ↓reduceIte]
-                cases bhDecodePreKeyMsgE c0 <;> simp [StateT.run_pure]
-    · exact isQueryBoundP_wkgWithInst fun im =>
-        isQueryBoundP_lift_query_bind _ (fun h => by simp [h]) σ fun optC0 => by
-          cases optC0 with
-          | none => simp [StateT.run_pure]
-          | some c0 =>
-              by_cases hp : (p == .B || im.aliceAcked) = true
-              · simp [hp, StateT.run_pure]
-              · simp only [hp, Bool.false_eq_true, ↓reduceIte]
-                cases bhDecodePreKeyMsgE c0 <;> simp [StateT.run_pure]
+              cases guardPromoteWkg σ sid with
+              | none => simp [StateT.run_pure]
+              | some _ => simp [StateT.run_set]
+  · have hSmLe : ∀ sq', P (.inr ⟨i, sq'⟩) → 1 ≤ if P (.inr ⟨i, sq⟩) then 1 else 0 := fun sq' h => by
+      have hq : P (.inr ⟨i, sq⟩) := hSm i sq' sq h
+      simp [hq]
+    have hSmPure : ∀ sq' {α : Type} (v : α),
+        (((StateT.lift (query (spec := cliGameSpec S ℓ (BitVec 512)) (.inr ⟨i, sq'⟩)) >>=
+          fun _ => (pure v : StateT (WkgState S) (OracleComp (cliGameSpec S ℓ (BitVec 512))) α)).run σ)).IsQueryBoundP
+          P (if P (.inr ⟨i, sq⟩) then 1 else 0) := fun sq' _ _ =>
+      isQueryBoundP_lift_query_bind _ (hSmLe sq') σ fun _ => by simp [StateT.run_pure]
+    have hP0 : ∀ {α : Type} (v : α),
+        ((pure v : StateT (WkgState S) (OracleComp (cliGameSpec S ℓ (BitVec 512))) α).run σ).IsQueryBoundP P 0 :=
+      fun _ => by simp [StateT.run_pure]
+    rcases sq with (((⟨p, m, r⟩ | ⟨p, m0, m1, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p
+    · exact hWithInst fun _ => isQueryBoundP_lift_query_bind _ (hSame _) σ fun optC0 => by
+        cases optC0 with
+        | none => exact hP0 _
+        | some c0 =>
+            dsimp only
+            split
+            · exact hP0 _
+            · cases bhDecodePreKeyMsgE c0 with
+              | none | some _ => exact hP0 _
+    · exact hWithInst fun _ => isQueryBoundP_lift_query_bind _ (hSame _) σ fun optC0 => by
+        cases optC0 with
+        | none => exact hP0 _
+        | some c0 =>
+            dsimp only
+            split
+            · exact hP0 _
+            · cases bhDecodePreKeyMsgE c0 with
+              | none | some _ => exact hP0 _
     · cases p with
       | A =>
-          exact isQueryBoundP_wkgWithInst fun im =>
-            isQueryBoundP_lift_query_bind _ (fun h => by simp [h]) σ fun optRr => by
-              cases optRr with
-              | none => simp [StateT.run_pure]
-              | some rr => cases rr <;> simp [StateT.run_set, StateT.run_pure]
+          exact hWithInst fun _ => isQueryBoundP_lift_query_bind _ (hSame _) σ fun optRr => by
+            cases optRr with
+            | none => exact hP0 _
+            | some rr =>
+                cases rr with
+                | rejected => exact hP0 _
+                | accepted _ _ _ => simp [StateT.run_set]
       | B =>
-          refine isQueryBoundP_wkgWithInst fun im => ?_
+          refine hWithInst fun im => ?_
           cases bhDecodePreKeyMsgE c with
-          | none => exact isQueryBoundP_lift_query _ (fun h => by simp [h]) σ
+          | none => exact hLiftQ _ (hSame _)
           | some m =>
               cases bhPartneredInnerBytes im.bobAcc im.randRegIdA im.hdr1 c with
-              | none =>
-                  exact isQueryBoundP_lift_query_bind _
-                    (fun h => by split_ifs with hq; exact le_rfl; exact absurd (hSm i _ _ h) hq) σ fun _ => by simp [StateT.run_pure]
+              | none => exact hSmPure _ none
               | some inner =>
-                  by_cases he : inner.isEmpty = true
-                  · simp only [he, ↓reduceIte]
-                    exact isQueryBoundP_lift_query_bind _
-                      (fun h => by split_ifs with hq; exact le_rfl; exact absurd (hSm i _ _ h) hq) σ fun _ => by simp [StateT.run_pure]
-                  · simp only [he, Bool.false_eq_true, ↓reduceIte]
-                    by_cases hba : (!im.bobAcc) = true
-                    · simp only [hba, ↓reduceIte]
-                      exact isQueryBoundP_lift_query_bind _
-                        (fun h => by split_ifs with hq; exact le_rfl; exact absurd (hSm i _ _ h) hq) σ fun optRr => by
-                          cases optRr with
-                          | none => simp [StateT.run_pure]
-                          | some rr => cases rr <;> simp [StateT.run_set, StateT.run_pure]
-                    · simp only [hba, Bool.false_eq_true, ↓reduceIte]
-                      by_cases hpk : (bhDecodePreKeyMsgE inner).isSome = true
-                      · simp only [hpk, ↓reduceIte]
-                        exact isQueryBoundP_lift_query_bind _
-                          (fun h => by split_ifs with hq; exact le_rfl; exact absurd (hSm i _ _ h) hq) σ fun _ => by simp [StateT.run_pure]
-                      · simp only [hpk, Bool.false_eq_true, ↓reduceIte]
-                        exact isQueryBoundP_lift_query _
-                          (fun h => by split_ifs with hq; exact le_rfl; exact absurd (hSm i _ _ h) hq) σ
+                  dsimp only
+                  split
+                  · exact hSmPure _ none
+                  · split
+                    · exact isQueryBoundP_lift_query_bind _ (hSmLe _) σ fun optRr => by
+                        cases optRr with
+                        | none => exact hP0 _
+                        | some rr =>
+                            cases rr with
+                            | rejected => exact hP0 _
+                            | accepted _ _ _ => simp [StateT.run_set]
+                    · split
+                      · exact hSmPure _ none
+                      · exact hLiftQ _ (hSmLe _)
     · cases p with
       | A =>
-          exact isQueryBoundP_wkgWithInst fun im =>
-            isQueryBoundP_lift_query_bind _ (fun h => by simp [h]) σ fun optRr => by
-              cases optRr with
-              | none => simp [StateT.run_pure]
-              | some rr => cases rr <;> simp [StateT.run_set, StateT.run_pure]
+          exact hWithInst fun _ => isQueryBoundP_lift_query_bind _ (hSame _) σ fun optRr => by
+            cases optRr with
+            | none => exact hP0 _
+            | some rr =>
+                cases rr with
+                | rejected => exact hP0 _
+                | accepted _ _ _ => simp [StateT.run_set]
       | B =>
-          refine isQueryBoundP_wkgWithInst fun im => ?_
+          refine hWithInst fun im => ?_
           cases bhDecodePreKeyMsgE c with
-          | none => exact isQueryBoundP_lift_query _ (fun h => by simp [h]) σ
+          | none => exact hLiftQ _ (hSame _)
           | some m =>
-              by_cases hba : (!im.bobAcc) = true
-              · simp only [hba, ↓reduceIte]
-                exact isQueryBoundP_lift_query_bind _
-                  (fun h => by split_ifs with hq; exact le_rfl; exact absurd (hSm i _ _ h) hq) σ fun _ => by simp [StateT.run_pure]
-              · simp only [hba, Bool.false_eq_true, ↓reduceIte]
-                by_cases hsc : (decide (c.length ≤ stdinCapBytes) && shortCiphertext c &&
-                    decide (m.inner.length + 2048 < 2 ^ 32)) = true
-                · simp only [hsc, ↓reduceIte]
-                  cases bhPartneredInnerBytes true im.randRegIdA im.hdr1 c with
-                  | none =>
-                      exact isQueryBoundP_lift_query_bind _
-                        (fun h => by split_ifs with hq; exact le_rfl; exact absurd (hSm i _ _ h) hq) σ fun _ => by simp [StateT.run_pure]
-                  | some inner =>
-                      exact isQueryBoundP_lift_query _
-                        (fun h => by split_ifs with hq; exact le_rfl; exact absurd (hSm i _ _ h) hq) σ
-                · simp only [hsc, Bool.false_eq_true, ↓reduceIte]
-                  exact isQueryBoundP_lift_query_bind _
-                    (fun h => by split_ifs with hq; exact le_rfl; exact absurd (hSm i _ _ h) hq) σ fun _ => by simp [StateT.run_pure]
-    · exact isQueryBoundP_wkgWithInst fun im =>
-        isQueryBoundP_lift_query_bind _ (fun h => by simp [h]) σ fun optBs => by
-          cases optBs <;> simp [StateT.run_pure]
+              dsimp only
+              split
+              · exact hSmPure _ none
+              · split
+                · cases bhPartneredInnerBytes true im.randRegIdA im.hdr1 c with
+                  | none => exact hSmPure _ none
+                  | some _ => exact hLiftQ _ (hSmLe _)
+                · exact hSmPure _ none
+    · exact hWithInst fun _ => isQueryBoundP_lift_query_bind _ (hSame _) σ fun optBs => by
+        cases optBs with
+        | none | some _ => exact hP0 _
 
 theorem wkgAdv_isQueryBoundP {S : Setup} {ℓ qStart n : ℕ}
     {P : (cliGameSpec S ℓ (BitVec 512)).Domain → Prop} [DecidablePred P]
@@ -1063,31 +906,102 @@ theorem wkgAdv_perInstanceBounded {S : Setup} {ℓ : ℕ} {b : QueryBudget}
     (hA : CliGameAdversaryPerInstanceBounded A b qStart qs) :
     CliGameAdversaryPerInstanceBounded (wkgAdv S ℓ qStart A) b qStart qs := by
   rcases hA with ⟨⟨h1, h2, h3, h4, h5, h6, h7⟩, h8, h9⟩
-  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, fun k hk => ?_⟩
-  · exact wkgAdv_isQueryBoundP (fun _ => by simp)
-      (fun kq h => by cases kq <;> (dsimp only [translateKeyIndQDown] at h; exact h))
-      (fun _ _ _ h => h) h1
-  · exact wkgAdv_isQueryBoundP (fun _ => by simp)
-      (fun kq h => by cases kq <;> (dsimp only [translateKeyIndQDown] at h; exact h))
-      (fun _ _ _ h => h) h2
-  · exact wkgAdv_isQueryBoundP (fun _ => by simp)
-      (fun kq h => by cases kq <;> (dsimp only [translateKeyIndQDown] at h; exact h))
-      (fun _ _ _ h => h) h3
-  · exact wkgAdv_isQueryBoundP (fun _ => by simp)
-      (fun kq h => by cases kq <;> (dsimp only [translateKeyIndQDown] at h; exact h))
-      (fun _ _ _ h => h) h4
-  · exact wkgAdv_isQueryBoundP (fun _ => by simp)
-      (fun kq h => by cases kq <;> (dsimp only [translateKeyIndQDown] at h; exact h))
-      (fun _ _ _ h => h) h5
-  · exact wkgAdv_isQueryBoundP (fun _ => by simp)
-      (fun _ h => h) (fun _ _ _ h => h) h6
-  · exact wkgAdv_isQueryBoundP (fun _ => by simp)
-      (fun _ h => h) (fun _ _ _ h => h) h7
-  · exact wkgAdv_isQueryBoundP (fun _ => by simp)
-      (fun _ h => h) (fun _ _ _ h => h) h8
-  · exact wkgAdv_isQueryBoundP (fun _ => by simp [CryptoVerification.E2E.bhIsInstQueryWithSpqr])
-      (fun _ h => h)
-      (fun _ _ _ h => by simpa [CryptoVerification.E2E.bhIsInstQueryWithSpqr] using h)
-      (h9 k hk)
+  have hKiId : ∀ {P : (cliGameSpec S ℓ (BitVec 512)).Domain → Prop} [DecidablePred P] {n : ℕ},
+      (∀ m, ¬ P (.inl (.inl (.inl m)))) →
+      (∀ i sq, ¬ P (.inr ⟨i, sq⟩)) →
+      (∀ kq, P (.inl (.inl (.inr (translateKeyIndQDown kq)))) → P (.inl (.inl (.inr kq)))) →
+      A.run.IsQueryBoundP P n → (wkgAdv S ℓ qStart A).run.IsQueryBoundP P n := fun hu hsm hk h =>
+    wkgAdv_isQueryBoundP hu hk (fun i sq₁ _ h' => absurd h' (hsm i sq₁)) h
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_,
+      wkgAdv_isQueryBoundP (fun _ => by simp) (fun _ h => h) (fun _ _ _ h => h) h7⟩, ?_,
+    fun k hk => wkgAdv_isQueryBoundP (fun _ => by simp [bhIsInstQueryWithSpqr]) (fun _ h => h)
+      (fun _ _ _ h => by simpa [bhIsInstQueryWithSpqr] using h) (h9 k hk)⟩
+  all_goals exact hKiId (fun _ => by simp) (fun _ _ => by simp) (fun kq h => by
+    cases kq
+    all_goals exact h) (by assumption)
+
+/-! ## 4. HNDL `.revealDhSecrets` RFC 7748 clamping wrapper (`clampRevDhCli`) -/
+
+/-- Clamp the three RFC 7748 long-term/pre-key scalar lists returned by `.revealDhSecrets`
+(leaving `ekSks` raw, matching `keygen`'s on-disk storage in `StatementPqKeygen` and `liftKst`). -/
+@[expose] def clampDhSecretsResp : SignalPqxdh.KeyIndResponse → SignalPqxdh.KeyIndResponse
+  | .dhSecretsResp iks spks opks eks =>
+      .dhSecretsResp (iks.map clampScalar25519_32) (spks.map clampScalar25519_32)
+        (opks.map clampScalar25519_32) eks
+  | r => r
+
+/-- Stateless query interceptor applying `clampDhSecretsResp` strictly to `.revealDhSecrets`
+responses and forwarding every other query untouched. -/
+@[expose] def clampRevDhCliStep {S : Setup} {ℓ : ℕ} :
+    QueryImpl (cliGameSpec S ℓ (BitVec 512)) (OracleComp (cliGameSpec S ℓ (BitVec 512))) where
+  toFun
+  | .inl (.inl (.inr .revealDhSecrets)) =>
+      clampDhSecretsResp <$>
+        query (spec := cliGameSpec S ℓ (BitVec 512)) (.inl (.inl (.inr .revealDhSecrets)))
+  | q => query (spec := cliGameSpec S ℓ (BitVec 512)) q
+
+/-- Stateless CLI adversary wrapper that RFC 7748-clamps `.revealDhSecrets` responses (matching
+`keygen`'s clamped `ik`/`spk`/`opk` storage and `liftKst`), allowing HNDL Hop A3 and Hop B to reuse
+`wkgAdv` and `cliDslBA_hop1Keygen` verbatim. -/
+@[expose] def clampRevDhCli {S : Setup} {ℓ : ℕ}
+    (A : CliGameAdversary S ℓ (BitVec 512)) : CliGameAdversary S ℓ (BitVec 512) :=
+  ⟨simulateQ clampRevDhCliStep A.run⟩
+
+theorem clampRevDhCli_isQueryBoundP {S : Setup} {ℓ n : ℕ}
+    {P : (cliGameSpec S ℓ (BitVec 512)).Domain → Prop} [DecidablePred P]
+    {A : CliGameAdversary S ℓ (BitVec 512)} (hA : A.run.IsQueryBoundP P n) :
+    (clampRevDhCli A).run.IsQueryBoundP P n := by
+  have hAux : ∀ {α : Type} (oa : OracleComp (cliGameSpec S ℓ (BitVec 512)) α) {m : ℕ},
+      oa.IsQueryBoundP P m → (simulateQ clampRevDhCliStep oa).IsQueryBoundP P m := by
+    intro α oa
+    induction oa using OracleComp.inductionOn with
+    | pure a =>
+        intro m _
+        exact isQueryBoundP_pure P a m
+    | query_bind q k ih =>
+        intro m hm
+        rw [isQueryBoundP_query_bind_iff] at hm
+        rw [simulateQ_query_bind]
+        dsimp only [OracleQuery.input_query, OracleQuery.cont_query, id_map]
+        have hstep : ∃ f : (cliGameSpec S ℓ (BitVec 512)).Range q → (cliGameSpec S ℓ (BitVec 512)).Range q,
+            clampRevDhCliStep q = f <$> query (spec := cliGameSpec S ℓ (BitVec 512)) q := by
+          rcases q with ((_ | kq) | _) | _
+          · exact ⟨id, by simp [clampRevDhCliStep, id_map]⟩
+          · cases kq with
+            | revealDhSecrets => exact ⟨clampDhSecretsResp, rfl⟩
+            | _ => exact ⟨id, by simp [clampRevDhCliStep, id_map]⟩
+          · exact ⟨id, by simp [clampRevDhCliStep, id_map]⟩
+          · exact ⟨id, by simp [clampRevDhCliStep, id_map]⟩
+        obtain ⟨f, hf⟩ := hstep
+        rw [hf]
+        change (f <$> query (spec := cliGameSpec S ℓ (BitVec 512)) q >>=
+            fun r => simulateQ clampRevDhCliStep (k r)).IsQueryBoundP P m
+        rw [bind_map_left]
+        change ((liftM (OracleSpec.query (spec := cliGameSpec S ℓ (BitVec 512)) q) :
+            OracleComp (cliGameSpec S ℓ (BitVec 512)) _) >>=
+            fun r => simulateQ clampRevDhCliStep (k (f r))).IsQueryBoundP P m
+        rw [isQueryBoundP_query_bind_iff]
+        exact ⟨hm.1, fun r => ih (f r) (hm.2 (f r))⟩
+  exact hAux A.run hA
+
+theorem clampRevDhCli_perInstanceBounded {S : Setup} {ℓ : ℕ} {b : QueryBudget}
+    {qStart : ℕ} {qs : ℕ → ℕ} {A : CliGameAdversary S ℓ (BitVec 512)}
+    (hA : CliGameAdversaryPerInstanceBounded A b qStart qs) :
+    CliGameAdversaryPerInstanceBounded (clampRevDhCli A) b qStart qs :=
+  ⟨⟨clampRevDhCli_isQueryBoundP hA.1.1,
+    clampRevDhCli_isQueryBoundP hA.1.2.1,
+    clampRevDhCli_isQueryBoundP hA.1.2.2.1,
+    clampRevDhCli_isQueryBoundP hA.1.2.2.2.1,
+    clampRevDhCli_isQueryBoundP hA.1.2.2.2.2.1,
+    clampRevDhCli_isQueryBoundP hA.1.2.2.2.2.2.1,
+    clampRevDhCli_isQueryBoundP hA.1.2.2.2.2.2.2⟩,
+   clampRevDhCli_isQueryBoundP hA.2.1,
+   fun k hk => clampRevDhCli_isQueryBoundP (hA.2.2 k hk)⟩
+
+theorem clampRevDhCli_honestSendCoins {S : Setup} {ℓ : ℕ}
+    {A : CliGameAdversary S ℓ (BitVec 512)}
+    (hHC : CryptoVerification.E2E.CliHonestSendCoins A) :
+    CryptoVerification.E2E.CliHonestSendCoins (clampRevDhCli A) :=
+  clampRevDhCli_isQueryBoundP hHC
 
 end Computational.Proofs.LibsignalCli.Keygen.DirBridgeBase

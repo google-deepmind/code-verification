@@ -134,7 +134,7 @@ abbrev libsignalSessionPqrOf (k : RootKey × BitVec 256 × BitVec 256 × BitVec 
     (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Option (BitVec 512)) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (KemFailSessionTrack F C) ProbComp)) :=
-  fun ⟨P, m, r⟩ => do
+  QueryImpl.mk fun ⟨P, m, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -158,7 +158,7 @@ abbrev libsignalSessionPqrOf (k : RootKey × BitVec 256 × BitVec 256 × BitVec 
     (Δ qep : ℕ) (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × Msg × Msg × Option (BitVec 512)) →ₒ Option C)
       (StateT (GameState St Msg C) (StateT (KemFailSessionTrack F C) ProbComp)) :=
-  fun ⟨P, m₀, m₁, r⟩ => do
+  QueryImpl.mk fun ⟨P, m₀, m₁, r⟩ => do
     let s ← get
     if !(cfg.sendOK s P) then return none
     if s.win then return none
@@ -185,7 +185,7 @@ abbrev libsignalSessionPqrOf (k : RootKey × BitVec 256 × BitVec 256 × BitVec 
     (cfg : ConfigR St Msg C) :
     QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
       (StateT (GameState St Msg C) (StateT (KemFailSessionTrack F C) ProbComp)) :=
-  fun ⟨Q, w⟩ => do
+  QueryImpl.mk fun ⟨Q, w⟩ => do
     let (_, hw) ← StateT.lift get
     let j? := hw.reverse.findIdx? (fun wp => wp.1 == w && wp.2 == Q.other)
     let res ← liftStateT (deliverR sm cfg (Q, w))
@@ -205,10 +205,10 @@ abbrev libsignalSessionPqrOf (k : RootKey × BitVec 256 × BitVec 256 × BitVec 
   transmitRSessionTrackHalted F K sm Δ qep cfg +
     challRSessionTrackHalted F K sm Δ qep cfg +
     deliverRSessionTrackHalted F K sm cfg +
-    ((fun q => liftStateT (injectR sm Δ qep cfg q)) :
+    ((QueryImpl.mk fun q => liftStateT (injectR sm Δ qep cfg q)) :
       QueryImpl ((Party × C) →ₒ Option (RecvResult Msg))
         (StateT (GameState St Msg C) (StateT (KemFailSessionTrack F C) ProbComp))) +
-    ((fun P => liftStateT (corrR cfg P)) :
+    ((QueryImpl.mk fun P => liftStateT (corrR cfg P)) :
       QueryImpl (Party →ₒ Option St)
         (StateT (GameState St Msg C) (StateT (KemFailSessionTrack F C) ProbComp)))
 
@@ -993,7 +993,8 @@ theorem haltedSessionRed_eval_core
   let MRef := StateT GS (StateT TrS ProbComp)
   let impl2 : QueryImpl (unifSpec + SmSpec) MRef :=
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget MRef + oracleImplRSessionTrackHalted C.F K sm 3 qep cfg
-  let so : QueryImpl (unifSpec + SmSpec) (StateT (GS × TrS) ProbComp) := fun qy => flatSt2 (impl2 qy)
+  let so : QueryImpl (unifSpec + SmSpec) (StateT (GS × TrS) ProbComp) :=
+    QueryImpl.mk fun qy => flatSt2 (impl2 qy)
   have hsim := eval_eq_simulateQ_of_enc R encH
     (fun m s => m ≤ q ∧ SmReachBounded C K (q - m) s.1 ∧
       KemTrackDeliverInv C.F K (q - m) (kemTrackEnc s.2.1) ∧ s.2.2.length ≤ q - m)
@@ -1183,7 +1184,7 @@ private theorem simulateQ_refToBridgeTrack {Key St Msg RCoins C0 α : Type}
           map_bind, bind_assoc, pure_bind]
         refine bind_congr fun ⟨res, s'⟩ => ?_
         generalize (List.findIdx? _ hw.reverse) = j?
-        rcases res with _ | (_ | ⟨_, _, _⟩) <;> try simp
+        rcases res with _ | (_ | ⟨_, _, _⟩) <;> simp
         rcases j? with _ | j <;>
           simp [StateT.run_map, StateT.run_lift, StateT.run_modify, ← refToBridgeTrack_stepDeliver (K := K) tr Q]
       · change (((liftStateT (injectR sm Δ qep cfg (Q, w)) : M1 _).run s).run (refToBridgeTrack tr, hw)) =

@@ -96,7 +96,7 @@ reduction chain; promoted one-key headline handlers (`pqxdhKeyIndImpl1KeyReal`,
 `pqxdhKeyIndImpl1KeyRo`) override `.initPrin` to derive both identity keys from a single scalar
 and delegate all other queries here. -/
 def pqxdhKeyIndImpl (useRo : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := fun q => do
+    QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp) := QueryImpl.mk fun q => do
   let st ← get
   match q with
   | .initPrin u =>

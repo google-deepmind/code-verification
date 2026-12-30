@@ -95,8 +95,8 @@ theorem coinUnif_capChalS_prim0
     (ps : Fin k → ℕ ⊕ PrimQuery → Bool) (d : (i : ℕ ⊕ PrimQuery) → PrimBaseSpec.Range i)
     (hps : ∀ j n, ps j (Sum.inl n) = false)
     {σ : Type} (impl : QueryImpl PrimBaseSpec (StateT σ ProbComp))
-    (hc : CoinUnif (fun n => query (spec := PrimBaseSpec) (Sum.inl n)) impl) :
-    CoinUnif (fun n => query (spec := PrimBaseSpec) (Sum.inl n))
+    (hc : CoinUnif (QueryImpl.mk fun n => query (spec := PrimBaseSpec) (Sum.inl n)) impl) :
+    CoinUnif (QueryImpl.mk fun n => query (spec := PrimBaseSpec) (Sum.inl n))
       (AdvTransfer.capChalS ps d impl) :=
   coinUnif_capChalS_of_query ps d _ (fun n _ impl' b s =>
     capChalS_query_uncapped ps d (Sum.inl n) (fun j => hps j n) impl' b s) impl hc
@@ -106,8 +106,8 @@ theorem coinUnif_capChalS_primL
     (d : (i : (ℕ ⊕ PrimQuery) ⊕ ιX) → (PrimBaseSpec + X).Range i)
     (hps : ∀ j n, ps j (Sum.inl (Sum.inl n)) = false)
     {σ : Type} (impl : QueryImpl (PrimBaseSpec + X) (StateT σ ProbComp))
-    (hc : CoinUnif (fun n => query (spec := PrimBaseSpec + X) (Sum.inl (Sum.inl n))) impl) :
-    CoinUnif (fun n => query (spec := PrimBaseSpec + X) (Sum.inl (Sum.inl n)))
+    (hc : CoinUnif (QueryImpl.mk fun n => query (spec := PrimBaseSpec + X) (Sum.inl (Sum.inl n))) impl) :
+    CoinUnif (QueryImpl.mk fun n => query (spec := PrimBaseSpec + X) (Sum.inl (Sum.inl n)))
       (AdvTransfer.capChalS ps d impl) :=
   coinUnif_capChalS_of_query ps d _ (fun n _ impl' b s =>
     capChalS_query_uncapped ps d (Sum.inl (Sum.inl n)) (fun j => hps j n) impl' b s) impl hc
@@ -148,7 +148,7 @@ theorem runEqD2_reSampR2 {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {
     (hf : ∀ s x, f s x =ᵈ I.smp.samp s x)
     {Good₁ : QueryImpl T ProbComp → Prop} {Good₂ : ImplClass T} {YOK : rIn2.denote → Prop}
     (hc₁ : ∀ impl, Good₁ impl → ∀ n, simulateQ impl (I.fwdU n) =ᵈ $[0..n])
-    (hc₂ : ∀ σ impl s, Good₂ σ impl s → CoinUnif (fun n => I.fwdU n) impl)
+    (hc₂ : ∀ σ impl s, Good₂ σ impl s → CoinUnif (QueryImpl.mk fun n => I.fwdU n) impl)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
     (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote)
     (fuel₁ fuel₂ : ℕ) (dflt : aOut.denote) :

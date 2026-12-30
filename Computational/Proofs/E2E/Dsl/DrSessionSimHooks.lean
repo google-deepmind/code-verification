@@ -539,8 +539,8 @@ theorem eval_findChainWithIdx5E {Γ} (rcs : Expr OO Γ (.list drRecvChainT))
     match (rcs.eval ρ).findIdx? (fun c => c.1 == their.eval ρ) with
     | none => ((findChainWithIdx5E rcs their).eval ρ).2 = none
     | some i => (findChainWithIdx5E rcs their).eval ρ = (i, (rcs.eval ρ)[i]?) := by
-  simp only [findChainWithIdx5E, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
-    Expr.v0, Expr.v1, Expr.v2, Env.get]
+  simp only [findChainWithIdx5E, Expr.eval, eval_e2ePureOp, Expr.v0, Expr.v1, Expr.v2, Env.get]
+  dsimp only [E2EPureOp.eval]
   rw [List.take_of_length_le hlen]
   exact foldr_findWithIdxStep (fun c => c.1 == their.eval ρ) (rcs.eval ρ)
 
@@ -589,8 +589,8 @@ theorem eval_replaceFirstChain5E {Γ} (rcs : Expr OO Γ (.list drRecvChainT))
     (hlen : (rcs.eval ρ).length ≤ 5)
     {i : ℕ} (hidx : (rcs.eval ρ).findIdx? (fun c => c.1 == their.eval ρ) = some i) :
     (replaceFirstChain5E rcs their newRc).eval ρ = (rcs.eval ρ).set i (newRc.eval ρ) := by
-  simp only [replaceFirstChain5E, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
-    Expr.v0, Expr.v1, Expr.v2, Env.get]
+  simp only [replaceFirstChain5E, Expr.eval, eval_e2ePureOp, Expr.v0, Expr.v1, Expr.v2, Env.get]
+  dsimp only [E2EPureOp.eval]
   rw [List.take_of_length_le hlen]
   exact foldr_replaceFirstStep_snd (fun c => c.1 == their.eval ρ) (newRc.eval ρ) (rcs.eval ρ) hidx
 
@@ -660,8 +660,8 @@ theorem eval_takeSkippedFromListE {Γ} (mks : Expr OO Γ (.list (.prod BV256 U32
     | some pos =>
       (takeSkippedFromListE mks targetCtr).eval ρ =
         ((mks.eval ρ)[pos]?, (mks.eval ρ).eraseIdx pos) := by
-  simp only [takeSkippedFromListE, Expr.eval, eval_e2ePureOp, E2EPureOp.eval,
-    Expr.v0, Expr.v1, Expr.v2, Env.get]
+  simp only [takeSkippedFromListE, Expr.eval, eval_e2ePureOp, Expr.v0, Expr.v1, Expr.v2, Env.get]
+  dsimp only [E2EPureOp.eval]
   rw [List.take_of_length_le hlen]
   have h := foldr_takeFirstMatchStep (fun mk : BitVec 256 × BitVec 32 => mk.2 == targetCtr.eval ρ)
     (mks.eval ρ)
@@ -793,7 +793,8 @@ theorem advanceSingleChainC_eval_iterate {ι : Type} {T : OracleSpec ι} (I : If
       pure ((chainAdvStepFn C.F (targetCtr.eval ρ))^[25000]
         (some (ckInit.eval ρ, mksInit.eval ρ))) := by
   simp only [advanceSingleChainC, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    Env.get, pure_bind, eval_e2ePureOp, eval_e2eCryptoOp, E2EPureOp.eval]
+    Env.get, pure_bind, eval_e2ePureOp, eval_e2eCryptoOp]
+  dsimp only [E2EPureOp.eval]
   rw [← iterM_pure (chainAdvStepFn C.F (targetCtr.eval ρ)) 25000
     (some (ckInit.eval ρ, mksInit.eval ρ))]
   congr 1

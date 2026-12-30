@@ -9,45 +9,51 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
-public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
-import ProofLib.VDec
-import GeneratedLean.VDec.ProtoEncodeVarintDecomp
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.ProtoV5EncodeVarintDecomp
 
 /-!
 # `prost::encoding::varint::encode_varint` Pre-Reserved (`Protocol.CodecsProst1`)
 
 Proves pure LEB128 helpers, shared `VecU8CapOwn` buffer-splitting lemmas, and the `0-sorry`
 pre-reserved `AbiCallOk` contract `prost_encode_varint_cap_atom_ok` (`prostEncodeVarintCapSpec`)
-for `prostEncodeVarintVecAtom` (`P039`) in [LibsignalBinary](../../../README.md).
+for `prostEncodeVarintVecAtom` (`P039`) in [LibsignalBinary](../../../README.md), verified via
+ProofLib V5 Tier-1 (`BufReaches` + `v5_cfg_cases` + `arm64AtomBridge_abiLowerSoundTermNoTpidr_liveVeneers`).
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LibsignalBinary.Proofs.Protocol.CodecsProst1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  AbiCallOk SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
+  AbiCallOk AbiSpec Dfrac SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU64 ptsToUninit Reaches StackBelow regsOwn
-  ptsTo_append ptsToUninit_add sepConj_mono_right pure_sepConj_intro_left
+  ptsTo_append ptsToUninit_add sepConj_mono_left sepConj_mono_right
+  pure_sepConj_intro_left pure_sepConj_elim_left
   sepExists_sepConj_left sepExists_sepConj_right
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
-open VDec.IR (IRReaches)
-open VDec.Lift (
-  abiCallSpec calleeEnvOfList calleeAbiEnv_ofList
-  liftFnAtom_abi_sound_withMaxCalleeStack
+open ProofLib.V4 (V4Fn BlockId Val MemW V4CallSpec)
+open ProofLib.Arm64.V4 (
+  Arm64Loc Arm64AtomHints Arm64EnvCtx Arm64AbiLowerSoundTermNoTpidr
+  checkArm64Atom fnUsesTlsBase AtomLiveVeneersLoaded atomLiveVeneersLoaded_of_relocs
+  arm64AtomBridge_abiLowerSoundTermNoTpidr_liveVeneers readCallConvArgs
 )
-open VDec.High (fuse_sub_CC fuse_sub_CS fuse_sub_EQ)
-open GeneratedLean.VDec.ProtoEncodeVarintDecomp (
-  protoEncodeVarintMachCFG protoEncodeVarintHints protoEncodeVarintIR protoEncodeVarint_decompiled
+open ProofLib.Core.V5 (
+  BufCell BufMem BufReaches RegEnv Mem2RegPlan checkMem2Reg_empty
+  promoteFn initRegs interpBufMem updateBytes
+)
+open ProofLib.Arm64.V5 (
+  BufWitness bufWitness_intro abiCallOk_of_funcIR_buf_noTpidr
+)
+open GeneratedLean.VDec.ProtoV5EncodeVarintDecomp (
+  protoEncodeVarint_cc protoEncodeVarint_ccTable protoEncodeVarint_hints protoEncodeVarint_l1
 )
 open CryptoVerification.LibsignalSpqrV1.Proto (
   encodeVarint encodeVarintAux
@@ -56,6 +62,8 @@ open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromC
 open LibsignalBinary.Proofs.Protocol.CodecsProstSpecs (
   prostEncodeVarintVecAtom VecU8CapOwn prostEncodeVarintCapSpec
 )
+
+public section
 
 /-! ## 1. Framing & Shared Buffer-Splitting Helpers -/
 
@@ -333,6 +341,9 @@ theorem encVarintSavedRegs_step {rb rCur rNext : MachineRegs}
     d12_eq := hnext.d12_eq.trans hcs.d12_eq, d13_eq := hnext.d13_eq.trans hcs.d13_eq,
     d14_eq := hnext.d14_eq.trans hcs.d14_eq, d15_eq := hnext.d15_eq.trans hcs.d15_eq }⟩
 
+end
+
+/-! ## 4. ProofLib V5 Tier-1 Helpers & Dead-Block Certificate -/
 
 private theorem trunc8_of_or32 (w : BitVec 32) :
     (w ||| 0xffffff80#32).truncate 8 = w.truncate 8 ||| 0x80#8 := by
@@ -365,227 +376,576 @@ private theorem cont_byte64_eq (val : BitVec 64) (k : Nat) :
   congr 1; apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.truncate, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and, show i < 32 by omega]
 
+private theorem bv64_sub_ne_zero {cap n : Nat} (hlt : n < cap) (hcap : cap < 2 ^ 63) :
+    (BitVec.ofNat 64 cap - BitVec.ofNat 64 n == 0#64) = false := by
+  rw [beq_eq_false_iff_ne]
+  intro heq
+  have h1 : BitVec.ofNat 64 cap = BitVec.ofNat 64 n := by
+    rw [← BitVec.sub_add_cancel (BitVec.ofNat 64 cap) (BitVec.ofNat 64 n), heq, BitVec.zero_add]
+  exact bv64_cap_ne_len hlt hcap (beq_iff_eq.mpr h1)
 
-private theorem bv64_cap_beq_len {cap n : Nat} (hlt : n < cap) (hcap : cap < 2 ^ 63) :
-    (BitVec.ofNat 64 cap == BitVec.ofNat 64 n) = false :=
-  Bool.eq_false_iff.mpr (bv64_cap_ne_len hlt hcap)
+private theorem ule_true_iff_not_lt {c v : BitVec 64} : c.ule v = true ↔ ¬ v < c := by
+  rw [BitVec.ule_iff_le, BitVec.le_def, BitVec.lt_def]; omega
+
+private theorem not_ule_true_iff_lt {c v : BitVec 64} : ¬ c.ule v = true ↔ v < c := by
+  rw [ule_true_iff_not_lt, Classical.not_not]
+
+private theorem and_msb_bne_zero_iff (v : BitVec 64) :
+    ((v &&& 9223372036854775808#64) != 0#64) = v.getLsbD 63 := by
+  bv_solve
+
+private theorem bufCell_read_u64 (base : BitVec 64) (dq : Dfrac) (v : BitVec 64) :
+    (BufCell.init base dq (AsmCore.leBytes64 v)).read base .w64 = some (.int .w64 v) := by
+  rw [BufCell.read_init_zero base dq (AsmCore.leBytes64 v) .w64 (by simp) (by simp)]
+  have htake : (AsmCore.leBytes64 v).take MemW.w64.bytes = AsmCore.leBytes64 v :=
+    List.take_of_length_le (by simp)
+  rw [htake, ProofLib.V4.Tactics.val_decodeLE_w64]
+
+private theorem bufCell_write_u64 (base vOld vNew : BitVec 64) :
+    (BufCell.init base .full (AsmCore.leBytes64 vOld)).write base .w64 (.int .w64 vNew) =
+      some [.init base .full (AsmCore.leBytes64 vNew)] := by
+  rw [BufCell.write_init_zero base (AsmCore.leBytes64 vOld) .w64 (.int .w64 vNew) (by simp) (by simp)]
+  simp [updateBytes, ProofLib.V4.Tactics.val_encodeLE_w64]
+
+private def evRetVal (val : BitVec 64) : BitVec 64 :=
+  BitVec.zeroExtend 64 ((encodeVarint val).getLastD 0#8)
+
+private def evTail (val : BitVec 64) (n : Nat) : List (BitVec 8) :=
+  encodeVarintAux (10 - n) (val >>> (7 * n))
+
+private def evAtByte (val : BitVec 64) (n : Nat) : Prop :=
+  encodeVarint val = (encodeVarint val).take n ++ evTail val n ∧ n < (encodeVarint val).length
+
+private theorem evAtByte_zero (val : BitVec 64) : evAtByte val 0 :=
+  ⟨rfl, encodeVarint_len_pos val⟩
+
+private theorem evAtByte_step {val : BitVec 64} {n : Nat} (hn : n < 9)
+    (hat : evAtByte val n) (hcont : ¬ (val >>> (7 * n)) < 0x80#64) :
+    evAtByte val (n + 1) ∧
+      (encodeVarint val).take (n + 1) =
+        (encodeVarint val).take n ++ [(val >>> (7 * n)).truncate 8 ||| 0x80#8] := by
+  rcases hat with ⟨heq, hlt⟩
+  have h10 : 10 - n = (10 - (n + 1)) + 1 := by omega
+  have htail : evTail val n =
+      ((val >>> (7 * n)).truncate 8 ||| 0x80#8) :: evTail val (n + 1) := by
+    unfold evTail
+    rw [h10, encodeVarint_step hcont, bv_shr_shr, show 7 * n + 7 = 7 * (n + 1) by omega]
+  have htake_len : ((encodeVarint val).take n).length = n := List.length_take_of_le (by omega)
+  have heq' : encodeVarint val =
+      ((encodeVarint val).take n ++ [(val >>> (7 * n)).truncate 8 ||| 0x80#8]) ++
+        evTail val (n + 1) := by
+    conv_lhs => rw [heq, htail]
+    simp [List.append_assoc]
+  have htake1 : (encodeVarint val).take (n + 1) =
+      (encodeVarint val).take n ++ [(val >>> (7 * n)).truncate 8 ||| 0x80#8] := by
+    conv_lhs => rw [heq']
+    rw [List.take_left' (by simp [htake_len])]
+  have hlen_rem : 1 ≤ (evTail val (n + 1)).length := rem_pos _ _
+  have hlen_gt : n + 1 < (encodeVarint val).length := by
+    have := congrArg List.length heq'
+    simp [htake_len] at this; omega
+  exact ⟨⟨by rw [htake1]; exact heq', hlen_gt⟩, htake1⟩
+
+private theorem evAtByte_term {val : BitVec 64} {n : Nat} (hn : n ≤ 9)
+    (hat : evAtByte val n) (hterm : (val >>> (7 * n)) < 0x80#64) :
+    (encodeVarint val).length - 1 = n ∧
+      evRetVal val = val >>> (7 * n) := by
+  rcases hat with ⟨heq, hlt⟩
+  have h10 : 10 - n = (9 - n) + 1 := by omega
+  have htail : evTail val n = [(val >>> (7 * n)).truncate 8] := by
+    unfold evTail; rw [h10, encodeVarint_term hterm]
+  have heq' : encodeVarint val = (encodeVarint val).take n ++ [(val >>> (7 * n)).truncate 8] := by
+    conv_lhs => rw [heq, htail]
+  have htake_len : ((encodeVarint val).take n).length = n := List.length_take_of_le (by omega)
+  have hlen : (encodeVarint val).length = n + 1 := by
+    have := congrArg List.length heq'
+    simp [htake_len] at this; exact this
+  refine ⟨by omega, ?_⟩
+  unfold evRetVal
+  rw [heq', List.getLastD_concat]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.lt_def] at hterm
+  simp only [BitVec.zeroExtend, BitVec.truncate, BitVec.toNat_setWidth]
+  change (val >>> (7 * n)).toNat < 128 at hterm
+  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+
+private theorem buf_set_step {val : BitVec 64} {bs tail : List (BitVec 8)} {n : Nat} {b : BitVec 8}
+    (htail : tail.length = (encodeVarint val).length)
+    (hlt : n < (encodeVarint val).length)
+    (htake : (encodeVarint val).take (n + 1) = (encodeVarint val).take n ++ [b]) :
+    (bs ++ (encodeVarint val).take n ++ tail.drop n).set (bs.length + n) b =
+      bs ++ (encodeVarint val).take (n + 1) ++ tail.drop (n + 1) := by
+  have hdrop : tail.drop n = tail[n]'(by omega) :: tail.drop (n + 1) :=
+    List.drop_eq_getElem_cons (by omega)
+  have htake_len : ((encodeVarint val).take n).length = n := List.length_take_of_le (by omega)
+  have hlen_l : (bs ++ (encodeVarint val).take n).length = bs.length + n := by
+    simp [htake_len]
+  rw [hdrop, List.set_append, ite_eq_right (by omega), hlen_l, Nat.sub_self, List.set_cons_zero, htake]
+  simp [List.append_assoc]
+
+private theorem buf_set_final {val : BitVec 64} {bs tail : List (BitVec 8)}
+    (htail : tail.length = (encodeVarint val).length) :
+    (bs ++ (encodeVarint val).take ((encodeVarint val).length - 1) ++
+      tail.drop ((encodeVarint val).length - 1)).set
+      (bs.length + ((encodeVarint val).length - 1)) ((evRetVal val).truncate 8) =
+      bs ++ encodeVarint val := by
+  have hpos := encodeVarint_len_pos val
+  have hne : encodeVarint val ≠ [] := List.ne_nil_of_length_pos (by omega)
+  have hb : (evRetVal val).truncate 8 = (encodeVarint val).getLastD 0#8 := by
+    unfold evRetVal
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp [BitVec.truncate, BitVec.zeroExtend, hi]
+  have hlastD : (encodeVarint val).getLastD 0#8 = (encodeVarint val).getLast hne := by
+    generalize encodeVarint val = l at hne ⊢
+    cases l with
+    | nil => exact absurd rfl hne
+    | cons x xs =>
+      induction xs generalizing x with
+      | nil => rfl
+      | cons y ys ih => exact ih y (by simp)
+  have hfull : (encodeVarint val).take ((encodeVarint val).length - 1) ++
+      [(encodeVarint val).getLastD 0#8] = encodeVarint val := by
+    rw [hlastD, ← List.dropLast_eq_take]
+    exact List.dropLast_append_getLast hne
+  have hstep := buf_set_step (val := val) (bs := bs) (tail := tail)
+    (n := (encodeVarint val).length - 1) (b := (encodeVarint val).getLastD 0#8) htail (by omega)
+    (by rw [show (encodeVarint val).length - 1 + 1 = (encodeVarint val).length by omega,
+            List.take_length, hfull])
+  rw [hb, hstep, show (encodeVarint val).length - 1 + 1 = (encodeVarint val).length by omega,
+      List.take_length, List.drop_of_length_le (by omega), List.append_nil]
+
+private def evDeadBlocks : List Nat := [4, 8, 12, 16, 22, 23, 31, 32, 33, 34, 35, 38]
+
+private def evHintsDead : Arm64AtomHints :=
+  { protoEncodeVarint_hints with
+    callees := []
+    blocks := protoEncodeVarint_hints.blocks.mapIdx fun i b =>
+      if evDeadBlocks.contains i then { b with dead := true } else b }
+
+private def evFnDead : V4Fn :=
+  { protoEncodeVarint_l1 with
+    blocks := protoEncodeVarint_l1.blocks.mapIdx fun i b =>
+      if evDeadBlocks.contains i then { params := b.params, ops := [], term := .unreachable } else b }
+
+private theorem evAtom_ok :
+    checkArm64Atom prostEncodeVarintVecAtom protoEncodeVarint_ccTable evHintsDead evFnDead = true := by
+  decide +kernel
+
+private theorem evFn_noTls : fnUsesTlsBase evFnDead = false := by
+  decide
+
+private theorem evLiveVeneers_ok (pl : LinkPlacement) :
+    emp ⊢ AtomLiveVeneersLoaded prostEncodeVarintVecAtom evHintsDead pl := by
+  apply atomLiveVeneersLoaded_of_relocs
+  intro r hr _ hlive
+  have hall : prostEncodeVarintVecAtom.relocs.all (fun r =>
+      !(evHintsDead.blocks.any fun b =>
+        !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4))) = true := by
+    decide +kernel
+  have hnot := List.all_eq_true.mp hall r hr
+  simp only [Bool.not_eq_true', List.any_eq_false, Bool.and_eq_true, Bool.not_eq_true',
+    decide_eq_true_eq] at hnot
+  rcases hlive with ⟨b, hbmem, hbdead, hlo, hhi⟩
+  exact False.elim ((hnot b hbmem) ⟨⟨hbdead, hlo⟩, hhi⟩)
+
+private theorem evLowerSound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hCode : ctx ⊢ CodeAtomLoaded prostEncodeVarintVecAtom pl) :
+    Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr prostEncodeVarintVecAtom.id) ctx
+      (Arm64EnvCtx.empty (fun _ => 0#64) protoEncodeVarint_ccTable)
+      protoEncodeVarint_cc 48 .sysv evFnDead :=
+  arm64AtomBridge_abiLowerSoundTermNoTpidr_liveVeneers onExit prostEncodeVarintVecAtom pl ctx
+    protoEncodeVarint_ccTable protoEncodeVarint_cc evHintsDead evFnDead
+    (Arm64EnvCtx.empty (fun _ => 0#64) protoEncodeVarint_ccTable)
+    rfl (fun _ h => h) evFn_noTls hCode
+    (Entails.trans (by sep_cancel : ctx ⊢ emp) (evLiveVeneers_ok pl)) evAtom_ok
+    (fun _ _ _ _ hmem => nomatch hmem)
+
+private def evM (val vecPtr bufPtr : BitVec 64) (cap : Nat) (bs tail : List (BitVec 8)) (n : Nat) : BufMem :=
+  [ .init vecPtr .full (AsmCore.leBytes64 (BitVec.ofNat 64 cap)),
+    .init (vecPtr + 8#64) .full (AsmCore.leBytes64 bufPtr),
+    .init (vecPtr + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 (bs.length + n))),
+    .init bufPtr .full (bs ++ (encodeVarint val).take n ++ tail.drop n) ]
+
+private theorem ev_step_mem {val vecPtr bufPtr : BitVec 64} {cap : Nat} {bs tail : List (BitVec 8)}
+    {n : Nat} {b b' : BitVec 8}
+    (hfit : bs.length + (encodeVarint val).length ≤ cap) (hcap63 : cap < 2 ^ 63)
+    (htail : tail.length = (encodeVarint val).length)
+    (hlt : n < (encodeVarint val).length) (hb : b = b')
+    (htake : (encodeVarint val).take (n + 1) = (encodeVarint val).take n ++ [b']) :
+    [ .init vecPtr .full (AsmCore.leBytes64 (BitVec.ofNat 64 cap)),
+      .init (vecPtr + 8#64) .full (AsmCore.leBytes64 bufPtr),
+      .init (vecPtr + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 (bs.length + n) + 1#64)),
+      .init bufPtr .full ((bs ++ (encodeVarint val).take n ++ tail.drop n).set (bs.length + n) b) ] =
+      evM val vecPtr bufPtr cap bs tail (n + 1) := by
+  unfold evM
+  rw [bv64_ofNat_add_one (by omega), hb, buf_set_step htail hlt htake, Nat.add_assoc]
+
+private def evInv (val vecPtr bufPtr : BitVec 64) (cap : Nat) (bs tail : List (BitVec 8))
+    (b : BlockId) (vs : List Val) (_rs : RegEnv) (m : BufMem) (k : Nat) : Prop :=
+  let vCap : Val := .int .w64 (BitVec.ofNat 64 cap)
+  let vVec : Val := .int .w64 vecPtr
+  let vBuf : Val := .int .w64 bufPtr
+  let vVal : Val := .int .w64 val
+  let vLen := fun n => Val.int .w64 (BitVec.ofNat 64 (bs.length + n))
+  let vC := fun (x : BitVec 64) => Val.int .w64 (BitVec.zeroExtend 64 (x.truncate 32 ||| 0xffffff80#32))
+  let vC32 := fun (sh : Nat) => Val.int .w64 (BitVec.zeroExtend 64 ((val.truncate 32 >>> sh) ||| 0xffffff80#32))
+  let finLen := (encodeVarint val).length - 1
+  match b with
+  | 0  => k = 20 ∧ vs = [vVal, vVec] ∧ m = evM val vecPtr bufPtr cap bs tail 0
+  | 1  => k = 19 ∧ vs = [vVal, vVec, vLen 0, vCap] ∧ m = evM val vecPtr bufPtr cap bs tail 0 ∧ ¬ val < 0x80#64
+  | 2  => k = 18 ∧ vs = [vVal, vVec, vLen 0, vCap, vC val] ∧ m = evM val vecPtr bufPtr cap bs tail 0 ∧ ¬ val < 0x80#64
+  | 3  => k = 2  ∧ vs = [vVal, vVec, vLen 1, vCap] ∧ m = evM val vecPtr bufPtr cap bs tail 1 ∧ evAtByte val 1 ∧ (val >>> 7) < 0x80#64
+  | 5  => k = 17 ∧ vs = [vVal, vVec, vLen 1, vCap, vBuf] ∧ m = evM val vecPtr bufPtr cap bs tail 1 ∧ evAtByte val 1 ∧ ¬ (val >>> 7) < 0x80#64
+  | 6  => k = 16 ∧ vs = [vVal, vVec, vLen 1, vCap, vBuf, vC32 7] ∧ m = evM val vecPtr bufPtr cap bs tail 1 ∧ evAtByte val 1 ∧ ¬ (val >>> 7) < 0x80#64
+  | 7  => k = 2  ∧ vs = [vVal, vVec, vLen 2, vCap] ∧ m = evM val vecPtr bufPtr cap bs tail 2 ∧ evAtByte val 2 ∧ (val >>> 14) < 0x80#64
+  | 9  => k = 15 ∧ vs = [vVal, vVec, vLen 2, vCap, vBuf] ∧ m = evM val vecPtr bufPtr cap bs tail 2 ∧ evAtByte val 2 ∧ ¬ (val >>> 14) < 0x80#64
+  | 10 => k = 14 ∧ vs = [vVal, vVec, vLen 2, vC32 14, vBuf] ∧ m = evM val vecPtr bufPtr cap bs tail 2 ∧ evAtByte val 2 ∧ ¬ (val >>> 14) < 0x80#64
+  | 11 => k = 2  ∧ vs = [vVal, vVec, vLen 3, vCap] ∧ m = evM val vecPtr bufPtr cap bs tail 3 ∧ evAtByte val 3 ∧ (val >>> 21) < 0x80#64
+  | 13 => k = 13 ∧ vs = [vVal, vVec, vLen 3, vCap, .int .w64 (val >>> 28)] ∧ m = evM val vecPtr bufPtr cap bs tail 3 ∧ evAtByte val 3 ∧ ¬ (val >>> 21) < 0x80#64
+  | 14 => k = 12 ∧ vs = [vVal, vVec, vLen 3, vCap, vC32 21, .int .w64 (val >>> 28)] ∧ m = evM val vecPtr bufPtr cap bs tail 3 ∧ evAtByte val 3 ∧ ¬ (val >>> 21) < 0x80#64
+  | 15 => k = 2  ∧ vs = [vVec, vLen finLen, vCap, .int .w64 (evRetVal val)] ∧ m = evM val vecPtr bufPtr cap bs tail finLen
+  | 17 => k = 11 ∧ vs = [vVal, vVec, vLen 4, vCap, vBuf, .int .w64 (val >>> 35), .int .w64 (val >>> 28)] ∧ m = evM val vecPtr bufPtr cap bs tail 4 ∧ evAtByte val 4 ∧ ¬ (val >>> 28) < 0x80#64
+  | 18 => k = 10 ∧ vs = [vVal, vVec, vLen 4, vCap, vC (val >>> 28), vBuf, .int .w64 (val >>> 35)] ∧ m = evM val vecPtr bufPtr cap bs tail 4 ∧ evAtByte val 4 ∧ ¬ (val >>> 28) < 0x80#64
+  | 19 => k = 2  ∧ vs = [vVec, vLen finLen, vCap, .int .w64 (evRetVal val)] ∧ m = evM val vecPtr bufPtr cap bs tail finLen
+  | 20 => k = 1  ∧ vs = [.int .w64 (evRetVal val), vVec, vLen finLen, vCap] ∧ m = evM val vecPtr bufPtr cap bs tail finLen
+  | 21 => k = 0  ∧ vs = [.int .w64 (evRetVal val), vVec, vLen finLen] ∧ m = evM val vecPtr bufPtr cap bs tail finLen
+  | 24 => k = 9  ∧ vs = [vVal, vVec, vLen 5, vCap, vBuf, .int .w64 (val >>> 35), .int .w64 (val >>> 42)] ∧ m = evM val vecPtr bufPtr cap bs tail 5 ∧ evAtByte val 5 ∧ ¬ (val >>> 35) < 0x80#64
+  | 25 => k = 8  ∧ vs = [vVal, vVec, vLen 5, vC (val >>> 35), vBuf, .int .w64 (val >>> 42)] ∧ m = evM val vecPtr bufPtr cap bs tail 5 ∧ evAtByte val 5 ∧ ¬ (val >>> 35) < 0x80#64
+  | 26 => k = 7  ∧ vs = [vVal, vVec, vLen 6, vCap, .int .w64 (val >>> 49), .int .w64 (val >>> 42)] ∧ m = evM val vecPtr bufPtr cap bs tail 6 ∧ evAtByte val 6 ∧ ¬ (val >>> 42) < 0x80#64
+  | 27 => k = 6  ∧ vs = [vVal, vVec, vLen 6, vCap, vC (val >>> 42), .int .w64 (val >>> 49)] ∧ m = evM val vecPtr bufPtr cap bs tail 6 ∧ evAtByte val 6 ∧ ¬ (val >>> 42) < 0x80#64
+  | 28 => k = 5  ∧ vs = [vVal, vVec, vLen 7, vCap, .int .w64 (val >>> 56), .int .w64 (val >>> 49), vBuf] ∧ m = evM val vecPtr bufPtr cap bs tail 7 ∧ evAtByte val 7 ∧ ¬ (val >>> 49) < 0x80#64
+  | 29 => k = 4  ∧ vs = [vVal, vVec, vLen 7, vCap, vC (val >>> 49), .int .w64 (val >>> 56), vBuf] ∧ m = evM val vecPtr bufPtr cap bs tail 7 ∧ evAtByte val 7 ∧ ¬ (val >>> 49) < 0x80#64
+  | 30 => k = 2  ∧ vs = [vVec, vLen 8, vCap, .int .w64 (val >>> 56)] ∧ m = evM val vecPtr bufPtr cap bs tail 8 ∧ evAtByte val 8 ∧ (val >>> 56) < 0x80#64
+  | 36 => k = 3  ∧ vs = [vVec, vLen 8, vCap, .int .w64 (val >>> 56), vBuf] ∧ m = evM val vecPtr bufPtr cap bs tail 8 ∧ evAtByte val 8 ∧ val.getLsbD 63 = true
+  | 37 => k = 2  ∧ vs = [vVec, vLen 8, .int .w64 (val >>> 56), vBuf] ∧ m = evM val vecPtr bufPtr cap bs tail 8 ∧ evAtByte val 8 ∧ val.getLsbD 63 = true
+  | _  => False
+
+private theorem ev_bufReaches (val vecPtr bufPtr : BitVec 64) (cap : Nat)
+    (bs tail : List (BitVec 8)) (ab : ProofLib.V4.AllocaId → BitVec 64)
+    (hfit : bs.length + (encodeVarint val).length ≤ cap)
+    (hcap63 : cap < 2 ^ 63)
+    (htail : tail.length = (encodeVarint val).length) :
+    BufReaches (promoteFn evFnDead Mem2RegPlan.empty) (fun _ => 0#64) ab 0#64
+      (fun out m' =>
+        (∃ nrs, out = .ret [.int .w64 (evRetVal val)] nrs) ∧
+        m' = evM val vecPtr bufPtr cap bs tail (encodeVarint val).length)
+      0 [.int .w64 val, .int .w64 vecPtr] (initRegs Mem2RegPlan.empty)
+      (evM val vecPtr bufPtr cap bs tail 0) := by
+  have hpos := encodeVarint_len_pos val
+  have hlen_buf : ∀ n, n ≤ (encodeVarint val).length →
+      (bs ++ (encodeVarint val).take n ++ tail.drop n).length = bs.length + (encodeVarint val).length := by
+    intro n hn; simp [List.length_take_of_le hn, htail]; omega
+  have hw8 : ∀ n < (encodeVarint val).length, ∀ b : BitVec 8,
+      (BufCell.init bufPtr .full (bs ++ (encodeVarint val).take n ++ tail.drop n)).write
+        (bufPtr + BitVec.ofNat 64 (bs.length + n)) .w8 (.int .w8 b) =
+        some [.init bufPtr .full ((bs ++ (encodeVarint val).take n ++ tail.drop n).set (bs.length + n) b)] :=
+    fun n hn b => BufCell.write_init_w8 _ _ (bs.length + n) b
+      (by rw [hlen_buf n (by omega)]; omega) (by rw [hlen_buf n (by omega)]; omega)
+  have hstep : ∀ {n : Nat} {b b' : BitVec 8}, n < (encodeVarint val).length → b = b' →
+      (encodeVarint val).take (n + 1) = (encodeVarint val).take n ++ [b'] →
+      [ .init vecPtr .full (AsmCore.leBytes64 (BitVec.ofNat 64 cap)),
+        .init (vecPtr + 8#64) .full (AsmCore.leBytes64 bufPtr),
+        .init (vecPtr + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 (bs.length + n) + 1#64)),
+        .init bufPtr .full ((bs ++ (encodeVarint val).take n ++ tail.drop n).set (bs.length + n) b) ] =
+        evM val vecPtr bufPtr cap bs tail (n + 1) :=
+    fun hlt hb htake => ev_step_mem (vecPtr := vecPtr) (bufPtr := bufPtr) hfit hcap63 htail hlt hb htake
+  have hlen1 : ∀ {n : Nat}, n < (encodeVarint val).length →
+      BitVec.ofNat 64 (bs.length + n) + 1#64 = BitVec.ofNat 64 (bs.length + (n + 1)) :=
+    fun hn => bv64_ofNat_add_one (by omega)
+  refine BufReaches.of_cfgTable_blocks
+    [0, 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 17, 18, 19, 20, 21, 24, 25, 26, 27, 28, 29, 30, 36, 37]
+    (evInv val vecPtr bufPtr cap bs tail) ?_ 0 (by decide) _ _ _ 20 ⟨rfl, rfl, rfl⟩
+  v5_cfg_cases [0, 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 17, 18, 19, 20, 21, 24, 25, 26, 27, 28, 29, 30, 36, 37]
+  · -- block 0
+    rcases hInv with ⟨rfl, rfl, rfl⟩
+    buf_enter; buf_pure
+    buf_load 2; · exact bufCell_read_u64 _ _ _
+    buf_load 0; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_branch
+    · rename_i hlt0
+      obtain ⟨hfin, hret⟩ := evAtByte_term (n := 0) (by decide) (evAtByte_zero val)
+        (not_ule_true_iff_lt.mp (by simpa [Bool.not_eq_true'] using hlt0))
+      exact hJump 20 (by decide) _ _ _ 1 (by omega) ⟨rfl, by simp [hfin, hret], by simp [hfin]⟩
+    · rename_i hge0
+      exact hJump 1 (by decide) _ _ _ 19 (by omega)
+        ⟨rfl, rfl, rfl, ule_true_iff_not_lt.mp (by simpa [Bool.not_eq_true'] using hge0)⟩
+  · -- block 1
+    rcases hInv with ⟨rfl, rfl, rfl, hv0⟩; buf_enter; buf_pure; buf_branch
+    · rename_i hEq; rw [bv64_sub_ne_zero (by omega) hcap63] at hEq; exact Bool.noConfusion hEq
+    · exact hJump 2 (by decide) _ _ _ 18 (by omega) ⟨rfl, rfl, rfl, hv0⟩
+  · -- block 2
+    rcases hInv with ⟨rfl, rfl, rfl, hv0⟩
+    obtain ⟨hat1, htake1⟩ := evAtByte_step (n := 0) (by decide) (evAtByte_zero val) hv0
+    buf_enter; buf_pure; buf_load 1; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_store 3; · exact hw8 0 (by omega) _
+    buf_pure; buf_store 2; · exact bufCell_write_u64 _ _ _
+    have hm1 := hstep (n := 0) (b := BitVec.truncate 8 (BitVec.zeroExtend 64 (val.truncate 32 ||| 4294967168#32)))
+      (b' := val.truncate 8 ||| 0x80#8) (by omega) (by simp) (by simpa using htake1)
+    buf_branch
+    · rename_i hge1
+      exact hJump 5 (by decide) _ _ _ 17 (by omega) ⟨rfl, by rw [hlen1 (n := 0) (by omega)], hm1, hat1, (hs_4000_iff val).mp (ule_true_iff_not_lt.mp hge1)⟩
+    · rename_i hlt1
+      exact hJump 3 (by decide) _ _ _ 2 (by omega) ⟨rfl, by rw [hlen1 (n := 0) (by omega)], hm1, hat1, (shr7_lt_80_iff val).mpr (not_ule_true_iff_lt.mp hlt1)⟩
+  · -- block 3
+    rcases hInv with ⟨rfl, rfl, rfl, hat1, hv1⟩
+    obtain ⟨hfin, hret⟩ := evAtByte_term (n := 1) (by decide) hat1 hv1
+    buf_enter; buf_pure; exact hJump 20 (by decide) _ _ _ 1 (by omega) ⟨rfl, by simp [hfin, hret], by simp [hfin]⟩
+  · -- block 5
+    rcases hInv with ⟨rfl, rfl, rfl, hat1, hv1⟩; buf_enter; buf_pure; buf_branch
+    · rename_i hEq; rw [bv64_sub_ne_zero (by have := hat1.2; omega) hcap63] at hEq; exact Bool.noConfusion hEq
+    · exact hJump 6 (by decide) _ _ _ 16 (by omega) ⟨rfl, by simp, rfl, hat1, hv1⟩
+  · -- block 6
+    rcases hInv with ⟨rfl, rfl, rfl, hat1, hv1⟩
+    obtain ⟨hat2, htake2⟩ := evAtByte_step (n := 1) (by decide) hat1 hv1
+    buf_enter; buf_pure; buf_store 3; · exact hw8 1 hat1.2 _
+    buf_pure; buf_store 2; · exact bufCell_write_u64 _ _ _
+    have hm2 := hstep hat1.2 (cont_byte_eq val 7 (by decide)) (by simpa using htake2)
+    buf_branch
+    · rename_i hge2
+      exact hJump 9 (by decide) _ _ _ 15 (by omega) ⟨rfl, by rw [hlen1 hat1.2], hm2, hat2, (hs_200000_iff val).mp (ule_true_iff_not_lt.mp hge2)⟩
+    · rename_i hlt2
+      exact hJump 7 (by decide) _ _ _ 2 (by omega) ⟨rfl, by rw [hlen1 hat1.2], hm2, hat2, (shr14_lt_80_iff val).mpr (not_ule_true_iff_lt.mp hlt2)⟩
+  · -- block 7
+    rcases hInv with ⟨rfl, rfl, rfl, hat2, hv2⟩
+    obtain ⟨hfin, hret⟩ := evAtByte_term (n := 2) (by decide) hat2 hv2
+    buf_enter; buf_pure; exact hJump 20 (by decide) _ _ _ 1 (by omega) ⟨rfl, by simp [hfin, hret], by simp [hfin]⟩
+  · -- block 9
+    rcases hInv with ⟨rfl, rfl, rfl, hat2, hv2⟩; buf_enter; buf_pure; buf_branch
+    · rename_i hEq; rw [bv64_sub_ne_zero (by have := hat2.2; omega) hcap63] at hEq; exact Bool.noConfusion hEq
+    · exact hJump 10 (by decide) _ _ _ 14 (by omega) ⟨rfl, by simp, rfl, hat2, hv2⟩
+  · -- block 10
+    rcases hInv with ⟨rfl, rfl, rfl, hat2, hv2⟩
+    obtain ⟨hat3, htake3⟩ := evAtByte_step (n := 2) (by decide) hat2 hv2
+    buf_enter; buf_pure; buf_store 3; · exact hw8 2 hat2.2 _
+    buf_pure; buf_load 0; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_store 2; · exact bufCell_write_u64 _ _ _
+    have hm3 := hstep hat2.2 (cont_byte_eq val 14 (by decide)) (by simpa using htake3)
+    buf_pure; buf_branch
+    · rename_i hnz3
+      exact hJump 13 (by decide) _ _ _ 13 (by omega) ⟨rfl, by rw [hlen1 hat2.2], hm3, hat3, mt (shr_lt_80_iff_next_zero val 21 (by decide)).mp (bne_iff_ne.mp hnz3)⟩
+    · rename_i hz3
+      exact hJump 11 (by decide) _ _ _ 2 (by omega) ⟨rfl, by rw [hlen1 hat2.2], hm3, hat3, (shr_lt_80_iff_next_zero val 21 (by decide)).mpr (bne_eq_false_iff_eq.mp (Bool.eq_false_iff.mpr hz3))⟩
+  · -- block 11
+    rcases hInv with ⟨rfl, rfl, rfl, hat3, hv3⟩
+    obtain ⟨hfin, hret⟩ := evAtByte_term (n := 3) (by decide) hat3 hv3
+    buf_enter; buf_pure; exact hJump 20 (by decide) _ _ _ 1 (by omega) ⟨rfl, by simp [hfin, hret], by simp [hfin]⟩
+  · -- block 13
+    rcases hInv with ⟨rfl, rfl, rfl, hat3, hv3⟩; buf_enter; buf_pure; buf_branch
+    · rename_i hEq; rw [bv64_sub_ne_zero (by have := hat3.2; omega) hcap63] at hEq; exact Bool.noConfusion hEq
+    · exact hJump 14 (by decide) _ _ _ 12 (by omega) ⟨rfl, by simp, rfl, hat3, hv3⟩
+  · -- block 14
+    rcases hInv with ⟨rfl, rfl, rfl, hat3, hv3⟩
+    obtain ⟨hat4, htake4⟩ := evAtByte_step (n := 3) (by decide) hat3 hv3
+    buf_enter; buf_pure; buf_load 1; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_store 3; · exact hw8 3 hat3.2 _
+    buf_pure; buf_store 2; · exact bufCell_write_u64 _ _ _
+    have hm4 := hstep hat3.2 (cont_byte_eq val 21 (by decide)) (by simpa using htake4)
+    buf_pure; buf_branch
+    · rename_i hnz4
+      exact hJump 17 (by decide) _ _ _ 11 (by omega) ⟨rfl, by rw [hlen1 hat3.2], hm4, hat4, mt (shr_lt_80_iff_next_zero val 28 (by decide)).mp (bne_iff_ne.mp hnz4)⟩
+    · rename_i hz4
+      obtain ⟨hfin, hret⟩ := evAtByte_term (n := 4) (by decide) hat4 ((shr_lt_80_iff_next_zero val 28 (by decide)).mpr (bne_eq_false_iff_eq.mp (Bool.eq_false_iff.mpr hz4)))
+      exact hJump 15 (by decide) _ _ _ 2 (by omega) ⟨rfl, by rw [hlen1 hat3.2, hfin, hret], by rw [hfin]; exact hm4⟩
+  · -- block 15
+    rcases hInv with ⟨rfl, rfl, rfl⟩; buf_enter; buf_pure
+    exact hJump 20 (by decide) _ _ _ 1 (by omega) ⟨rfl, by simp, rfl⟩
+  · -- block 17
+    rcases hInv with ⟨rfl, rfl, rfl, hat4, hv4⟩; buf_enter; buf_pure; buf_branch
+    · rename_i hEq; rw [bv64_sub_ne_zero (by have := hat4.2; omega) hcap63] at hEq; exact Bool.noConfusion hEq
+    · exact hJump 18 (by decide) _ _ _ 10 (by omega) ⟨rfl, rfl, rfl, hat4, hv4⟩
+  · -- block 18
+    rcases hInv with ⟨rfl, rfl, rfl, hat4, hv4⟩
+    obtain ⟨hat5, htake5⟩ := evAtByte_step (n := 4) (by decide) hat4 hv4
+    buf_enter; buf_pure; buf_store 3; · exact hw8 4 hat4.2 _
+    buf_pure; buf_store 2; · exact bufCell_write_u64 _ _ _
+    have hm5 := hstep hat4.2 (cont_byte64_eq val 28) (by simpa using htake5)
+    buf_pure; buf_branch
+    · rename_i hnz5
+      exact hJump 24 (by decide) _ _ _ 9 (by omega) ⟨rfl, by rw [hlen1 hat4.2], hm5, hat5, mt (shr_lt_80_iff_next_zero val 35 (by decide)).mp (bne_iff_ne.mp hnz5)⟩
+    · rename_i hz5
+      obtain ⟨hfin, hret⟩ := evAtByte_term (n := 5) (by decide) hat5 ((shr_lt_80_iff_next_zero val 35 (by decide)).mpr (bne_eq_false_iff_eq.mp (Bool.eq_false_iff.mpr hz5)))
+      exact hJump 19 (by decide) _ _ _ 2 (by omega) ⟨rfl, by rw [hlen1 hat4.2, hfin, hret], by rw [hfin]; exact hm5⟩
+  · -- block 19
+    rcases hInv with ⟨rfl, rfl, rfl⟩; buf_enter; buf_pure
+    exact hJump 20 (by decide) _ _ _ 1 (by omega) ⟨rfl, by simp, rfl⟩
+  · -- block 20
+    rcases hInv with ⟨rfl, rfl, rfl⟩; buf_enter; buf_pure; buf_branch
+    · rename_i hEq; rw [bv64_sub_ne_zero (by omega) hcap63] at hEq; exact Bool.noConfusion hEq
+    · exact hJump 21 (by decide) _ _ _ 0 (by omega) ⟨rfl, rfl, rfl⟩
+  · -- block 21
+    rcases hInv with ⟨rfl, rfl, rfl⟩
+    buf_enter; buf_pure; buf_load 1; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_store 3; · exact hw8 ((encodeVarint val).length - 1) (by omega) _
+    buf_pure; buf_store 2; · exact bufCell_write_u64 _ _ _
+    buf_ret
+    refine ⟨⟨_, rfl⟩, ?_⟩
+    unfold evM
+    simp only [ProofLib.Core.V5.BufMem.replaceAt_singleton_succ,
+      ProofLib.Core.V5.BufMem.replaceAt_singleton_zero]
+    rw [bv64_ofNat_add_one (by omega),
+        show bs.length + ((encodeVarint val).length - 1) + 1 = bs.length + (encodeVarint val).length by omega,
+        buf_set_final htail, List.take_length, List.drop_of_length_le (Nat.le_of_eq htail), List.append_nil]
+  · -- block 24
+    rcases hInv with ⟨rfl, rfl, rfl, hat5, hv5⟩; buf_enter; buf_pure; buf_branch
+    · rename_i hEq; rw [bv64_sub_ne_zero (by have := hat5.2; omega) hcap63] at hEq; exact Bool.noConfusion hEq
+    · exact hJump 25 (by decide) _ _ _ 8 (by omega) ⟨rfl, rfl, rfl, hat5, hv5⟩
+  · -- block 25
+    rcases hInv with ⟨rfl, rfl, rfl, hat5, hv5⟩
+    obtain ⟨hat6, htake6⟩ := evAtByte_step (n := 5) (by decide) hat5 hv5
+    buf_enter; buf_pure; buf_store 3; · exact hw8 5 hat5.2 _
+    buf_pure; buf_load 0; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_store 2; · exact bufCell_write_u64 _ _ _
+    have hm6 := hstep hat5.2 (cont_byte64_eq val 35) (by simpa using htake6)
+    buf_pure; buf_branch
+    · rename_i hz6
+      obtain ⟨hfin, hret⟩ := evAtByte_term (n := 6) (by decide) hat6 ((shr_lt_80_iff_next_zero val 42 (by decide)).mpr (beq_iff_eq.mp hz6))
+      exact hJump 15 (by decide) _ _ _ 2 (by omega) ⟨rfl, by rw [hlen1 hat5.2, hfin, hret], by rw [hfin]; exact hm6⟩
+    · rename_i hnz6
+      exact hJump 26 (by decide) _ _ _ 7 (by omega) ⟨rfl, by rw [hlen1 hat5.2], hm6, hat6, mt (shr_lt_80_iff_next_zero val 42 (by decide)).mp (beq_eq_false_iff_ne.mp (Bool.eq_false_iff.mpr hnz6))⟩
+  · -- block 26
+    rcases hInv with ⟨rfl, rfl, rfl, hat6, hv6⟩; buf_enter; buf_pure; buf_branch
+    · rename_i hEq; rw [bv64_sub_ne_zero (by have := hat6.2; omega) hcap63] at hEq; exact Bool.noConfusion hEq
+    · exact hJump 27 (by decide) _ _ _ 6 (by omega) ⟨rfl, rfl, rfl, hat6, hv6⟩
+  · -- block 27
+    rcases hInv with ⟨rfl, rfl, rfl, hat6, hv6⟩
+    obtain ⟨hat7, htake7⟩ := evAtByte_step (n := 6) (by decide) hat6 hv6
+    buf_enter; buf_pure; buf_load 1; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_store 3; · exact hw8 6 hat6.2 _
+    buf_pure; buf_store 2; · exact bufCell_write_u64 _ _ _
+    have hm7 := hstep hat6.2 (cont_byte64_eq val 42) (by simpa using htake7)
+    buf_pure; buf_branch
+    · rename_i hz7
+      obtain ⟨hfin, hret⟩ := evAtByte_term (n := 7) (by decide) hat7 ((shr_lt_80_iff_next_zero val 49 (by decide)).mpr (beq_iff_eq.mp hz7))
+      exact hJump 19 (by decide) _ _ _ 2 (by omega) ⟨rfl, by rw [hlen1 hat6.2, hfin, hret], by rw [hfin]; exact hm7⟩
+    · rename_i hnz7
+      exact hJump 28 (by decide) _ _ _ 5 (by omega) ⟨rfl, by rw [hlen1 hat6.2], hm7, hat7, mt (shr_lt_80_iff_next_zero val 49 (by decide)).mp (beq_eq_false_iff_ne.mp (Bool.eq_false_iff.mpr hnz7))⟩
+  · -- block 28
+    rcases hInv with ⟨rfl, rfl, rfl, hat7, hv7⟩; buf_enter; buf_pure; buf_branch
+    · rename_i hEq; rw [bv64_sub_ne_zero (by have := hat7.2; omega) hcap63] at hEq; exact Bool.noConfusion hEq
+    · exact hJump 29 (by decide) _ _ _ 4 (by omega) ⟨rfl, rfl, rfl, hat7, hv7⟩
+  · -- block 29
+    rcases hInv with ⟨rfl, rfl, rfl, hat7, hv7⟩
+    obtain ⟨hat8, htake8⟩ := evAtByte_step (n := 7) (by decide) hat7 hv7
+    buf_enter; buf_pure; buf_store 3; · exact hw8 7 hat7.2 _
+    buf_pure; buf_store 2; · exact bufCell_write_u64 _ _ _
+    have hm8 := hstep hat7.2 (cont_byte64_eq val 49) (by simpa using htake8)
+    buf_pure; buf_branch
+    · rename_i hnz8
+      exact hJump 36 (by decide) _ _ _ 3 (by omega) ⟨rfl, by rw [hlen1 hat7.2], hm8, hat8, by rwa [and_msb_bne_zero_iff] at hnz8⟩
+    · rename_i hz8
+      exact hJump 30 (by decide) _ _ _ 2 (by omega) ⟨rfl, by rw [hlen1 hat7.2], hm8, hat8, (shr56_lt_80_iff_msb_false val).mpr (Bool.eq_false_iff.mpr (by rwa [and_msb_bne_zero_iff] at hz8))⟩
+  · -- block 30
+    rcases hInv with ⟨rfl, rfl, rfl, hat8, hv8⟩
+    obtain ⟨hfin, hret⟩ := evAtByte_term (n := 8) (by decide) hat8 hv8
+    buf_enter; buf_pure; exact hJump 20 (by decide) _ _ _ 1 (by omega) ⟨rfl, by simp [hfin, hret], by simp [hfin]⟩
+  · -- block 36
+    rcases hInv with ⟨rfl, rfl, rfl, hat8, hmsb⟩; buf_enter; buf_pure; buf_branch
+    · rename_i hEq; rw [bv64_sub_ne_zero (by have := hat8.2; omega) hcap63] at hEq; exact Bool.noConfusion hEq
+    · exact hJump 37 (by decide) _ _ _ 2 (by omega) ⟨rfl, rfl, rfl, hat8, hmsb⟩
+  · -- block 37
+    rcases hInv with ⟨rfl, rfl, rfl, hat8, hmsb⟩
+    have hv8 : ¬ (val >>> 56) < 0x80#64 := fun h => by
+      have := (shr56_lt_80_iff_msb_false val).mp h; rw [hmsb] at this; exact Bool.noConfusion this
+    obtain ⟨hat9, htake9⟩ := evAtByte_step (n := 8) (by decide) hat8 hv8
+    obtain ⟨hfin, hret⟩ := evAtByte_term (n := 9) (by decide) hat9 (by rw [shr63_of_msb_true val hmsb]; decide)
+    rw [shr63_of_msb_true val hmsb] at hret
+    buf_enter; buf_pure; buf_store 3; · exact hw8 8 hat8.2 _
+    buf_pure; buf_load 0; · exact bufCell_read_u64 _ _ _
+    buf_pure; buf_store 2; · exact bufCell_write_u64 _ _ _
+    buf_br
+    exact hJump 20 (by decide) _ _ _ 1 (by omega)
+      ⟨rfl, by rw [hlen1 hat8.2, hfin, hret],
+       by rw [hfin]; exact hstep hat8.2 (byte9_msb_true_eq val hmsb) (by simpa using htake9)⟩
+
+private def evMatV4Spec (val vecPtr bufPtr : BitVec 64) (cap : Nat)
+    (bs tail : List (BitVec 8)) : V4CallSpec SepProp :=
+  { cc := 0
+    pre := fun args =>
+      ⌜args = [.int .w64 val, .int .w64 vecPtr] ∧
+        bs.length + (encodeVarint val).length ≤ cap ∧
+        cap < 2 ^ 63 ∧ tail.length = (encodeVarint val).length⌝ ∗
+      interpBufMem ProofLib.Arm64.V4.arm64V4Arch.logic (evM val vecPtr bufPtr cap bs tail 0)
+    post := fun _ _ =>
+      interpBufMem ProofLib.Arm64.V4.arm64V4Arch.logic
+        (evM val vecPtr bufPtr cap bs tail (encodeVarint val).length) }
+
+private theorem ev_mat_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (val vecPtr bufPtr : BitVec 64) (cap : Nat) (bs tail : List (BitVec 8))
+    (hctx : ctx ⊢ CodeAtomLoaded prostEncodeVarintVecAtom pl) :
+    AbiCallOk onExit (pl.atomAddr prostEncodeVarintVecAtom.id) ctx
+      (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec protoEncodeVarint_cc 48
+        (evMatV4Spec val vecPtr bufPtr cap bs tail)) .sysv := by
+  refine abiCallOk_of_funcIR_buf_noTpidr (checkMem2Reg_empty evFnDead) rfl
+    (evLowerSound hctx) (evMatV4Spec val vecPtr bufPtr cap bs tail) ?_
+  intro args ab
+  dsimp only [evMatV4Spec]
+  refine pure_sepConj_elim_left ?_
+  rintro ⟨rfl, hfit, hcap63, htail⟩
+  exact bufWitness_intro (F := emp) (hLe := ProofLib.Core.V5.instBufRawLeEmpty _)
+    (ev_bufReaches val vecPtr bufPtr cap bs tail ab hfit hcap63 htail)
+    (by sep_perm) (by sep_perm)
 
 /-- Core `CodeAtomLoaded` contract for `prostEncodeVarintVecAtom` (`P039`). -/
-theorem prost_encode_varint_cap_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+public theorem prost_encode_varint_cap_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (val vecPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8))
     (hctx : ctx ⊢ CodeAtomLoaded prostEncodeVarintVecAtom pl) :
     AbiCallOk onExit (pl.atomAddr prostEncodeVarintVecAtom.id) ctx
       (prostEncodeVarintCapSpec val vecPtr bufPtr cap bs) := by
-  let callees := calleeEnvOfList pl protoEncodeVarintMachCFG.symSigs []
-  refine liftFnAtom_abi_sound_withMaxCalleeStack
-    prostEncodeVarintVecAtom protoEncodeVarintMachCFG protoEncodeVarintHints protoEncodeVarintIR
-    callees (prostEncodeVarintCapSpec val vecPtr bufPtr cap bs) 2 1 0
-    hctx protoEncodeVarint_decompiled (by decide) rfl (by decide) (by decide)
-    (by rfl)
-    ⟨fun _ => rfl, fun _ _ => rfl⟩
-    (calleeAbiEnv_ofList fun _ _ h => by cases h) ?_
-  intro ab args
-  rcases hpack : VDec.Lift.packArgsAux {} 0 2 args with _ | rb0
-  · change IRReaches _ _ _ _ _ _ (Option.elim (VDec.Lift.packArgsAux {} 0 2 args) ⌜False⌝ _ ∗ _) _
-    rw [hpack]; dsimp only [Option.elim]; ir_pure_left h; exact h.elim
-  rcases args with _ | ⟨v0, r0⟩; · simp [VDec.Lift.packArgsAux] at hpack
-  cases v0 <;> try simp [VDec.Lift.packArgsAux] at hpack
-  rcases r0 with _ | ⟨v1, r1⟩; · simp [VDec.Lift.packArgsAux] at hpack
-  cases v1 <;> try simp [VDec.Lift.packArgsAux] at hpack
-  rcases r1 with _ | _ <;> try simp [VDec.Lift.packArgsAux] at hpack
-  rename_i x0Arg x1Arg
-  change IRReaches _ _ _ _ _ _ ((prostEncodeVarintCapSpec val vecPtr bufPtr cap bs).pre { x0 := x0Arg, x1 := x1Arg } ∗ emp) _
+  apply AbiCallOk.of_exact_stack; intro rb0 hsp
   dsimp only [prostEncodeVarintCapSpec, VecU8CapOwn]
-  ir_pure_left ⟨hx0, hx1, hfit⟩; subst x0Arg x1Arg
-  ir_pure_left ⟨hvec24, _, hcap_pos, hcap63, hbufNe, hbufBd⟩
-  let post := fun rv => (abiCallSpec 2 1 (prostEncodeVarintCapSpec val vecPtr bufPtr cap bs)).post [.i64 val, .i64 vecPtr] rv ∗ VDec.IR.allocasUninit ab protoEncodeVarintIR.allocas 0
-  change IRReaches protoEncodeVarintIR callees ab post 0 _ _ post
-  have hB20 : ∀ (bVal : BitVec 64) (pref : List (BitVec 8)),
-      bs.length + pref.length + 1 ≤ cap →
-      bs ++ encodeVarint val = bs ++ pref ++ [bVal.truncate 8] →
-      IRReaches protoEncodeVarintIR callees ab post 20
-        [.i64 (BitVec.ofNat 64 cap), .i64 (BitVec.ofNat 64 (bs ++ pref).length), .i64 bVal, .i64 vecPtr]
-        (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
-         ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 (bs ++ pref).length) ∗
-         ptsTo bufPtr .full (bs ++ pref) ∗
-         ptsToUninit (bufPtr + BitVec.ofNat 64 (bs ++ pref).length) (cap - (bs ++ pref).length)) post := by
-    intro bVal pref hlt heq
-    have hlen_p : (bs ++ pref).length = bs.length + pref.length := List.length_append
-    ir_enter; rw [fuse_sub_EQ, bv64_cap_beq_len (by omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
-    refine IRReaches.conseq (by rw [uninit_split_at bufPtr (bs ++ pref).length 1 cap (by omega) hbufBd]; sep_perm) ?_
-    ir_enter; ir_steps
-    dsimp only [post, abiCallSpec, VDec.Lift.abiCallPost, prostEncodeVarintCapSpec, VDec.IR.allocasUninit, protoEncodeVarintIR, VecU8CapOwn]
-    simp only []
-    have h1 : BitVec.ofNat 64 (bs ++ pref).length + 1#64 = BitVec.ofNat 64 (bs ++ pref ++ [bVal.truncate 8]).length := by
-      rw [bv64_ofNat_add_one (by omega)]; simp [Nat.add_assoc]
-    have h2 : (bs ++ pref).length + 1 = (bs ++ pref ++ [bVal.truncate 8]).length := by simp; omega
-    rw [heq, h1, h2]
-    dsimp only [AtomSep.ptsToU8]
-    sep_rw [Entails.of_eq (store_byte_merge bufPtr (bs ++ pref) (bVal.truncate 8) (by omega))]
-    exact Entails.trans (by sep_perm) (AtomSep.sepConj_mono_left _
-      (pure_sepConj_intro_left ⟨hvec24, by simp; omega, hcap_pos, hcap63, hbufNe, hbufBd⟩ Entails.rfl))
-  have hStep : ∀ (pref : List (BitVec 8)) (b : BitVec 8), (bs ++ pref).length + 1 ≤ cap →
-      BitVec.ofNat 64 (bs ++ pref).length + 1#64 = BitVec.ofNat 64 (bs ++ (pref ++ [b])).length ∧
-      (bs ++ pref).length + 1 = (bs ++ (pref ++ [b])).length ∧
-      (ptsTo bufPtr .full (bs ++ pref) ∗ AtomSep.ptsToU8 (bufPtr + BitVec.ofNat 64 (bs ++ pref).length) .full b) =
-        ptsTo bufPtr .full (bs ++ (pref ++ [b])) := by
-    intro pref b hlt
-    refine ⟨by rw [bv64_ofNat_add_one (by omega)]; simp [Nat.add_assoc], by simp; omega,
-      by dsimp only [AtomSep.ptsToU8]; rw [store_byte_merge bufPtr (bs ++ pref) b (by omega), List.append_assoc]⟩
-  let finB20 := fun (sh k : Nat) (p : List (BitVec 8)) (hv : (val >>> sh) < 0x80#64)
-      (hfit_k : bs.length + p.length + (encodeVarintAux (k + 1) (val >>> sh)).length ≤ cap)
-      (henc_k : encodeVarint val = p ++ encodeVarintAux (k + 1) (val >>> sh)) =>
-    hB20 (val >>> sh) p (by have := rem_pos (k + 1) (val >>> sh); omega)
-      (by rw [henc_k, encodeVarint_term hv]; simp [List.append_assoc])
-  -- B0: val < 0x80 ? B20 : B1
-  refine IRReaches.conseq (Entails.of_eq (AtomSep.sepConj_emp _)) ?_
-  ir_enter; ir_steps; rw [fuse_sub_CC]; constructor <;> intro hlt0
-  · rw [show bs = bs ++ [] by simp]
-    exact IRReaches.conseq (by sep_perm) (hB20 val [] (by have := encodeVarint_len_pos val; simp; omega)
-      (by rw [encodeVarint_1 (decide_eq_true_eq.mp hlt0)]; simp))
-  · have hv0 : ¬ val < 0x80#64 := decide_eq_false_iff_not.mp hlt0
-    let p1 := [val.truncate 8 ||| 0x80#8]
-    have hp1l : p1.length = 1 := rfl
-    have henc1 : encodeVarint val = p1 ++ encodeVarintAux 9 (val >>> 7) := by unfold encodeVarint; simp [p1, encodeVarint_step hv0]
-    have hfit1 : bs.length + p1.length + (encodeVarintAux 9 (val >>> 7)).length ≤ cap := by
-      have : (encodeVarint val).length = p1.length + (encodeVarintAux 9 (val >>> 7)).length := by rw [henc1, List.length_append]
-      omega
-    ir_enter; rw [fuse_sub_EQ, bv64_cap_beq_len (by have := rem_pos 9 (val >>> 7); omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
-    obtain ⟨hl1, hp1, hm1⟩ := hStep [] (val.truncate 8 ||| 0x80#8) (by have := rem_pos 9 (val >>> 7); simp; omega)
-    simp only [List.nil_append] at hl1 hp1 hm1
-    refine IRReaches.conseq (by rw [uninit_split_at bufPtr bs.length 1 cap (by have := rem_pos 9 (val >>> 7); omega) hbufBd]; sep_perm) ?_
-    ir_enter; ir_steps; rw [fuse_sub_CS, zext64_trunc8, trunc8_of_or32,
-      show BitVec.truncate 8 (BitVec.truncate 32 val) = val.truncate 8 by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.truncate, hi]]
-    rw [show bs = bs ++ [] by simp]
-    constructor <;> intro hge1
-    · -- Byte 1 (sh=7, k=8)
-      have hv1 : ¬ (val >>> 7) < 0x80#64 := (hs_4000_iff val).mp (Nat.not_lt.mpr (BitVec.le_def.mp (decide_eq_true_eq.mp hge1)))
-      let p2 := p1 ++ [(val >>> 7).truncate 8 ||| 0x80#8]
-      have hp2l : p2.length = 2 := by simp [p2, hp1l]
-      have henc2 : encodeVarint val = p2 ++ encodeVarintAux 8 (val >>> 14) := by rw [henc1, encodeVarint_step hv1, bv_shr_shr val 7 7]; simp [p2]
-      have hfit2 : bs.length + p2.length + (encodeVarintAux 8 (val >>> 14)).length ≤ cap := by
-        have : (encodeVarint val).length = p2.length + (encodeVarintAux 8 (val >>> 14)).length := by rw [henc2, List.length_append]
-        omega
-      ir_enter; rw [hl1, fuse_sub_EQ, bv64_cap_beq_len (by have := rem_pos 8 (val >>> 14); simp; omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
-      obtain ⟨hl2, hp2, hm2⟩ := hStep p1 ((val >>> 7).truncate 8 ||| 0x80#8) (by have := rem_pos 8 (val >>> 14); simp [hp1l]; omega)
-      refine IRReaches.conseq (by sep_rw [Entails.of_eq hm1]; rw [hp1, uninit_split_at bufPtr (bs ++ p1).length 1 cap (by have := rem_pos 8 (val >>> 14); simp [hp1l]; omega) hbufBd]; sep_perm) ?_
-      ir_enter; ir_steps; rw [fuse_sub_CS, cont_byte_eq val 7 (by decide)]; constructor <;> intro hge2
-      · -- Byte 2 (sh=14, k=7)
-        have hv2 : ¬ (val >>> 14) < 0x80#64 := (hs_200000_iff val).mp (Nat.not_lt.mpr (BitVec.le_def.mp (decide_eq_true_eq.mp hge2)))
-        let p3 := p2 ++ [(val >>> 14).truncate 8 ||| 0x80#8]
-        have hp3l : p3.length = 3 := by simp [p3, hp2l]
-        have henc3 : encodeVarint val = p3 ++ encodeVarintAux 7 (val >>> 21) := by rw [henc2, encodeVarint_step hv2, bv_shr_shr val 14 7]; simp [p3]
-        have hfit3 : bs.length + p3.length + (encodeVarintAux 7 (val >>> 21)).length ≤ cap := by
-          have : (encodeVarint val).length = p3.length + (encodeVarintAux 7 (val >>> 21)).length := by rw [henc3, List.length_append]
-          omega
-        ir_enter; rw [hl2, fuse_sub_EQ, bv64_cap_beq_len (by have := rem_pos 7 (val >>> 21); simp; omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
-        obtain ⟨hl3, hp3, hm3⟩ := hStep p2 ((val >>> 14).truncate 8 ||| 0x80#8) (by have := rem_pos 7 (val >>> 21); simp [hp2l]; omega)
-        refine IRReaches.conseq (by sep_rw [Entails.of_eq hm2]; rw [hp2, uninit_split_at bufPtr (bs ++ p2).length 1 cap (by have := rem_pos 7 (val >>> 21); simp [hp2l]; omega) hbufBd]; sep_perm) ?_
-        ir_enter; ir_steps; rw [cont_byte_eq val 14 (by decide)]; constructor <;> intro hnz3
-        · -- Byte 3 (sh=21, k=6)
-          have hv3 : ¬ (val >>> 21) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 21 (by decide)).mp (bne_iff_ne.mp hnz3)
-          let p4 := p3 ++ [(val >>> 21).truncate 8 ||| 0x80#8]
-          have hp4l : p4.length = 4 := by simp [p4, hp3l]
-          have henc4 : encodeVarint val = p4 ++ encodeVarintAux 6 (val >>> 28) := by rw [henc3, encodeVarint_step hv3, bv_shr_shr val 21 7]; simp [p4]
-          have hfit4 : bs.length + p4.length + (encodeVarintAux 6 (val >>> 28)).length ≤ cap := by
-            have : (encodeVarint val).length = p4.length + (encodeVarintAux 6 (val >>> 28)).length := by rw [henc4, List.length_append]
-            omega
-          ir_enter; rw [hl3, fuse_sub_EQ, bv64_cap_beq_len (by have := rem_pos 6 (val >>> 28); simp; omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
-          obtain ⟨hl4, hp4, hm4⟩ := hStep p3 ((val >>> 21).truncate 8 ||| 0x80#8) (by have := rem_pos 6 (val >>> 28); simp [hp3l]; omega)
-          refine IRReaches.conseq (by sep_rw [Entails.of_eq hm3]; rw [hp3, uninit_split_at bufPtr (bs ++ p3).length 1 cap (by have := rem_pos 6 (val >>> 28); simp [hp3l]; omega) hbufBd]; sep_perm) ?_
-          ir_enter; ir_steps; rw [cont_byte_eq val 21 (by decide)]; constructor <;> intro hnz4
-          · -- Byte 4 (sh=28, k=5)
-            have hv4 : ¬ (val >>> 28) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 28 (by decide)).mp (bne_iff_ne.mp hnz4)
-            let p5 := p4 ++ [(val >>> 28).truncate 8 ||| 0x80#8]
-            have hp5l : p5.length = 5 := by simp [p5, hp4l]
-            have henc5 : encodeVarint val = p5 ++ encodeVarintAux 5 (val >>> 35) := by rw [henc4, encodeVarint_step hv4, bv_shr_shr val 28 7]; simp [p5]
-            have hfit5 : bs.length + p5.length + (encodeVarintAux 5 (val >>> 35)).length ≤ cap := by
-              have : (encodeVarint val).length = p5.length + (encodeVarintAux 5 (val >>> 35)).length := by rw [henc5, List.length_append]
-              omega
-            ir_enter; rw [hl4, fuse_sub_EQ, bv64_cap_beq_len (by have := rem_pos 5 (val >>> 35); simp; omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
-            obtain ⟨hl5, hp5, hm5⟩ := hStep p4 ((val >>> 28).truncate 8 ||| 0x80#8) (by have := rem_pos 5 (val >>> 35); simp [hp4l]; omega)
-            refine IRReaches.conseq (by sep_rw [Entails.of_eq hm4]; rw [hp4, uninit_split_at bufPtr (bs ++ p4).length 1 cap (by have := rem_pos 5 (val >>> 35); simp [hp4l]; omega) hbufBd]; sep_perm) ?_
-            ir_enter; ir_steps; rw [cont_byte64_eq val 28]; constructor <;> intro hnz5
-            · -- Byte 5 (sh=35, k=4)
-              have hv5 : ¬ (val >>> 35) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 35 (by decide)).mp (bne_iff_ne.mp hnz5)
-              let p6 := p5 ++ [(val >>> 35).truncate 8 ||| 0x80#8]
-              have hp6l : p6.length = 6 := by simp [p6, hp5l]
-              have henc6 : encodeVarint val = p6 ++ encodeVarintAux 4 (val >>> 42) := by rw [henc5, encodeVarint_step hv5, bv_shr_shr val 35 7]; simp [p6]
-              have hfit6 : bs.length + p6.length + (encodeVarintAux 4 (val >>> 42)).length ≤ cap := by
-                have : (encodeVarint val).length = p6.length + (encodeVarintAux 4 (val >>> 42)).length := by rw [henc6, List.length_append]
-                omega
-              ir_enter; rw [hl5, fuse_sub_EQ, bv64_cap_beq_len (by have := rem_pos 4 (val >>> 42); simp; omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
-              obtain ⟨hl6, hp6, hm6⟩ := hStep p5 ((val >>> 35).truncate 8 ||| 0x80#8) (by have := rem_pos 4 (val >>> 42); simp [hp5l]; omega)
-              refine IRReaches.conseq (by sep_rw [Entails.of_eq hm5]; rw [hp5, uninit_split_at bufPtr (bs ++ p5).length 1 cap (by have := rem_pos 4 (val >>> 42); simp [hp5l]; omega) hbufBd]; sep_perm) ?_
-              ir_enter; ir_steps; rw [cont_byte64_eq val 35]; constructor <;> intro hz6
-              · ir_enter; rw [hl6]
-                exact IRReaches.conseq (by sep_rw [Entails.of_eq hm6]; rw [hp6]; sep_perm)
-                  (finB20 42 3 p6 ((shr_lt_80_iff_next_zero val 42 (by decide)).mpr (beq_iff_eq.mp hz6)) hfit6 henc6)
-              · -- Byte 6 (sh=42, k=3)
-                have hv6 : ¬ (val >>> 42) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 42 (by decide)).mp (beq_eq_false_iff_ne.mp hz6)
-                let p7 := p6 ++ [(val >>> 42).truncate 8 ||| 0x80#8]
-                have hp7l : p7.length = 7 := by simp [p7, hp6l]
-                have henc7 : encodeVarint val = p7 ++ encodeVarintAux 3 (val >>> 49) := by rw [henc6, encodeVarint_step hv6, bv_shr_shr val 42 7]; simp [p7]
-                have hfit7 : bs.length + p7.length + (encodeVarintAux 3 (val >>> 49)).length ≤ cap := by
-                  have : (encodeVarint val).length = p7.length + (encodeVarintAux 3 (val >>> 49)).length := by rw [henc7, List.length_append]
-                  omega
-                ir_enter; rw [hl6, fuse_sub_EQ, bv64_cap_beq_len (by have := rem_pos 3 (val >>> 49); simp; omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
-                obtain ⟨hl7, hp7, hm7⟩ := hStep p6 ((val >>> 42).truncate 8 ||| 0x80#8) (by have := rem_pos 3 (val >>> 49); simp [hp6l]; omega)
-                refine IRReaches.conseq (by sep_rw [Entails.of_eq hm6]; rw [hp6, uninit_split_at bufPtr (bs ++ p6).length 1 cap (by have := rem_pos 3 (val >>> 49); simp [hp6l]; omega) hbufBd]; sep_perm) ?_
-                ir_enter; ir_steps; rw [cont_byte64_eq val 42]; constructor <;> intro hz7
-                · ir_enter; rw [hl7]
-                  exact IRReaches.conseq (by sep_rw [Entails.of_eq hm7]; rw [hp7]; sep_perm)
-                    (finB20 49 2 p7 ((shr_lt_80_iff_next_zero val 49 (by decide)).mpr (beq_iff_eq.mp hz7)) hfit7 henc7)
-                · -- Byte 7 (sh=49, k=2)
-                  have hv7 : ¬ (val >>> 49) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 49 (by decide)).mp (beq_eq_false_iff_ne.mp hz7)
-                  let p8 := p7 ++ [(val >>> 49).truncate 8 ||| 0x80#8]
-                  have hp8l : p8.length = 8 := by simp [p8, hp7l]
-                  have henc8 : encodeVarint val = p8 ++ encodeVarintAux 2 (val >>> 56) := by rw [henc7, encodeVarint_step hv7, bv_shr_shr val 49 7]; simp [p8]
-                  have hfit8 : bs.length + p8.length + (encodeVarintAux 2 (val >>> 56)).length ≤ cap := by
-                    have : (encodeVarint val).length = p8.length + (encodeVarintAux 2 (val >>> 56)).length := by rw [henc8, List.length_append]
-                    omega
-                  ir_enter; rw [hl7, fuse_sub_EQ, bv64_cap_beq_len (by have := rem_pos 2 (val >>> 56); simp; omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
-                  obtain ⟨hl8, hp8, hm8⟩ := hStep p7 ((val >>> 49).truncate 8 ||| 0x80#8) (by have := rem_pos 2 (val >>> 56); simp [hp7l]; omega)
-                  refine IRReaches.conseq (by sep_rw [Entails.of_eq hm7]; rw [hp7, uninit_split_at bufPtr (bs ++ p7).length 1 cap (by have := rem_pos 2 (val >>> 56); simp [hp7l]; omega) hbufBd]; sep_perm) ?_
-                  ir_enter; ir_steps; rw [cont_byte64_eq val 49]; constructor <;> intro hmsb
-                  · -- Byte 8 -> B20 (Byte 9 = 1)
-                    have hv8 : ¬ (val >>> 56) < 0x80#64 := fun h => by have := (shr56_lt_80_iff_msb_false val).mp h; rw [hmsb] at this; exact Bool.noConfusion this
-                    let p9 := p8 ++ [(val >>> 56).truncate 8 ||| 0x80#8]
-                    have hp9l : p9.length = 9 := by simp [p9, hp8l]
-                    have henc9 : encodeVarint val = p9 ++ [1#8] := by
-                      rw [henc8, encodeVarint_step hv8, bv_shr_shr val 56 7, shr63_of_msb_true val hmsb, encodeVarint_term (by decide)]; simp [p9]
-                    have hfit9 : bs.length + 10 ≤ cap := by
-                      have : (encodeVarint val).length = 10 := by rw [henc9]; simp [hp9l]
-                      omega
-                    ir_enter; rw [hl8, fuse_sub_EQ, bv64_cap_beq_len (by simp; omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
-                    obtain ⟨hl9, hp9, hm9⟩ := hStep p8 ((val >>> 56).truncate 8 ||| 0x80#8) (by simp [hp8l]; omega)
-                    refine IRReaches.conseq (by sep_rw [Entails.of_eq hm8]; rw [hp8, uninit_split_at bufPtr (bs ++ p8).length 1 cap (by simp [hp8l]; omega) hbufBd]; sep_perm) ?_
-                    ir_enter; ir_steps; rw [byte9_msb_true_eq val hmsb, hl9, show BitVec.zeroExtend 64 1#32 = 1#64 by decide]
-                    exact IRReaches.conseq (by sep_rw [Entails.of_eq hm9]; rw [hp9]; sep_perm)
-                      (hB20 1#64 p9 (by omega) (by rw [henc9]; simp [List.append_assoc]))
-                  · ir_enter; rw [hl8]
-                    exact IRReaches.conseq (by sep_rw [Entails.of_eq hm8]; rw [hp8]; sep_perm)
-                      (finB20 56 1 p8 ((shr56_lt_80_iff_msb_false val).mpr hmsb) hfit8 henc8)
-            · ir_enter; rw [hl5]
-              exact IRReaches.conseq (by sep_rw [Entails.of_eq hm5]; rw [hp5]; sep_perm)
-                (finB20 35 4 p5 ((shr_lt_80_iff_next_zero val 35 (by decide)).mpr (bne_eq_false_iff_eq.mp hnz5)) hfit5 henc5)
-          · ir_enter; rw [hl4]
-            exact IRReaches.conseq (by sep_rw [Entails.of_eq hm4]; rw [hp4]; sep_perm)
-              (finB20 28 5 p4 ((shr_lt_80_iff_next_zero val 28 (by decide)).mpr (bne_eq_false_iff_eq.mp hnz4)) hfit4 henc4)
-        · ir_enter; rw [hl3]
-          exact IRReaches.conseq (by sep_rw [Entails.of_eq hm3]; rw [hp3]; sep_perm)
-            (finB20 21 6 p3 ((shr_lt_80_iff_next_zero val 21 (by decide)).mpr (bne_eq_false_iff_eq.mp hnz3)) hfit3 henc3)
-      · ir_enter; rw [hl2]
-        exact IRReaches.conseq (by sep_rw [Entails.of_eq hm2]; rw [hp2]; sep_perm)
-          (finB20 14 7 p2 ((shr14_lt_80_iff val).mpr (by have h := decide_eq_false_iff_not.mp hge2; simp only [BitVec.le_def, BitVec.lt_def] at h ⊢; omega)) hfit2 henc2)
-    · ir_enter; rw [hl1]
-      exact IRReaches.conseq (by sep_rw [Entails.of_eq hm1]; rw [hp1]; sep_perm)
-        (finB20 7 8 p1 ((shr7_lt_80_iff val).mpr (by have h := decide_eq_false_iff_not.mp hge1; simp only [BitVec.le_def, BitVec.lt_def] at h ⊢; omega)) hfit1 henc1)
+  apply reaches_pull_pure_4; intro ⟨hx0, hx1, hfit⟩
+  apply reaches_pull_pure_4; intro ⟨hvec24, hlen_le, hcap_pos, hcap63, hbufNe, hbufBd⟩
+  have hsplit := uninit_split_at bufPtr bs.length (encodeVarint val).length cap hfit hbufBd
+  refine Reaches.mono_pre (by rw [hsplit]; sep_perm : _ ⊢
+    ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (encodeVarint val).length ∗
+    (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 48 ∗
+      ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
+      ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
+      ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
+      ptsTo bufPtr .full bs ∗
+      ptsToUninit (bufPtr + BitVec.ofNat 64 (bs.length + (encodeVarint val).length))
+        (cap - (bs.length + (encodeVarint val).length)))) ?_
+  apply Reaches.materialize_uninit
+  intro tail htailLen
+  let F := ptsToUninit (bufPtr + BitVec.ofNat 64 (bs.length + (encodeVarint val).length))
+    (cap - (bs.length + (encodeVarint val).length))
+  have hmat := AbiCallOk.def_iff.mp
+    ((ev_mat_ok (onExit := onExit) val vecPtr bufPtr cap bs tail hctx).frame F)
+    rb0 48 hsp (le_refl _)
+  refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hmat)
+  · dsimp only [AbiSpec.frame, ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, evMatV4Spec, evM, F]
+    simp only [Nat.add_zero, List.take_zero, List.drop_zero, List.append_nil,
+      ProofLib.Arm64.V5.interpBufMem_arm64_init, ProofLib.Arm64.V5.interpBufMem_arm64_nil]
+    have hargs : readCallConvArgs protoEncodeVarint_cc rb0 = [.int .w64 val, .int .w64 vecPtr] := by
+      simp [readCallConvArgs, protoEncodeVarint_cc, Arm64Loc.readMachineRegs,
+        MachineRegs.readGpr, hx0, hx1]
+    have hmerge := ptsTo_append_at bufPtr bs tail (by omega)
+    dsimp only [ptsToU64]
+    refine Entails.trans (by sep_rw [Entails.of_eq hmerge]; sep_perm : _ ⊢
+      ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 48 ∗
+        ((ptsTo vecPtr .full (AsmCore.leBytes64 (BitVec.ofNat 64 cap)) ∗
+          ptsTo (vecPtr + 8#64) .full (AsmCore.leBytes64 bufPtr) ∗
+          ptsTo (vecPtr + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 bs.length)) ∗
+          ptsTo bufPtr .full (bs ++ tail) ∗ emp) ∗ F)) ?_
+    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+    exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨hargs, hfit, hcap63, htailLen⟩ Entails.rfl)
+  · intro pc'
+    dsimp only [AbiSpec.frame, ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, evMatV4Spec, evM, F]
+    simp only [List.take_length, List.drop_of_length_le (Nat.le_of_eq htailLen), List.append_nil,
+      ProofLib.Arm64.V5.interpBufMem_arm64_init, ProofLib.Arm64.V5.interpBufMem_arm64_nil]
+    refine sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
+    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+    dsimp only [ptsToU64]
+    rw [show (bs ++ encodeVarint val).length = bs.length + (encodeVarint val).length by simp]
+    exact Entails.trans (by sep_perm)
+      (pure_sepConj_intro_left ⟨hvec24, by omega, hcap_pos, hcap63, hbufNe, hbufBd⟩ Entails.rfl)
 
 /-- `0-sorry` pre-reserved `prost::encoding::varint::encode_varint` (`prostEncodeVarintVecAtom`, `P039`)
 under `ProtocolCodecsCoreNoTryFromCtx`. -/
-theorem prost_encode_varint_cap_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+public theorem prost_encode_varint_cap_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (val vecPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8))
     (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) :

@@ -422,24 +422,25 @@ private theorem compNodes_liftC_elimDynComp_le {ιW : Type} (W : OracleSpec ιW)
       dsimp only [elimDynComp, instDynComp]; unfold liftC
       split_ifs <;> simp [Comp.wk1, compNodes_renameM, compNodes, exprNodes] <;> omega
 
-private theorem elimDynRedSess_lifted_sums {w n qep q qep' : ℕ}
-    (hle : qep' ≤ qep + 1) (hWin : RAMWordWindow w)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+/-- Generic lifted 3-phase `compNodes` and `compLitW` bounds for `elimDynRed` on `atomicSessionOps`
+from pre-lifted source-phase node and literal-width sums. -/
+theorem elimDynRedSess_lifted_sums_of_src_sums
     {ιW : Type} {W : OracleSpec ιW} {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
     {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
     {rIn aIn aOut out : Ty (atomicSig ℓ Pt)} (idA idB : IdentityKey)
     {R_ext : CostedReduction (dynExtOps (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam))
       (withAtomicSmp I) G Cd rIn aIn aOut out}
-    {wT : (withAtomicSmp I).Tag → ℕ} {wS : (withAtomicSmp I).smp.Samp → ℕ} {qOut : ℕ}
-    (hB : GRedBounded
-      (instDynRed (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB R_ext)
-      wT wS q qOut (ratchetCostBudget q qep')) :
+    (hnSum :
+      let R_inst := instDynRed (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB R_ext
+      compNodes R_inst.init + compNodes R_inst.handle + compNodes R_inst.finish ≤ fig8SrcNodes)
+    (hlSum :
+      let R_inst := instDynRed (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB R_ext
+      compLitW R_inst.init + compLitW R_inst.handle + compLitW R_inst.finish ≤ 4 * fig8SrcNodes) :
     let RL := liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
       (elimDynRed (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) R_ext)
     compNodes RL.init + compNodes RL.handle + compNodes RL.finish ≤ 32 * (fig8SrcNodes + 9) ∧
     compLitW RL.init + compLitW RL.handle + compLitW RL.finish ≤ 12 * fig8SrcNodes := by
   intro RL
-  obtain ⟨hnSum, hlSum⟩ := gRedBounded_src_sums hle hWin hW hB
   dsimp only [instDynRed] at hnSum hlSum
   have hNI_c := compNodes_liftC_elimDynComp_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam) W I idA idB R_ext.init
@@ -495,6 +496,25 @@ private theorem elimDynRedSess_lifted_sums {w n qep q qep' : ℕ}
     simp only [compLitW, exprLitW, Expr.v0, Expr.v2, compLitW_renameM,
       compLitW_elimDynComp_eq idA idB]; omega
   exact ⟨by omega, by omega⟩
+
+private theorem elimDynRedSess_lifted_sums {w n qep q qep' : ℕ}
+    (hle : qep' ≤ qep + 1) (hWin : RAMWordWindow w)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    {ιW : Type} {W : OracleSpec ιW} {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
+    {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {rIn aIn aOut out : Ty (atomicSig ℓ Pt)} (idA idB : IdentityKey)
+    {R_ext : CostedReduction (dynExtOps (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam))
+      (withAtomicSmp I) G Cd rIn aIn aOut out}
+    {wT : (withAtomicSmp I).Tag → ℕ} {wS : (withAtomicSmp I).smp.Samp → ℕ} {qOut : ℕ}
+    (hB : GRedBounded
+      (instDynRed (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) idA idB R_ext)
+      wT wS q qOut (ratchetCostBudget q qep')) :
+    let RL := liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+      (elimDynRed (pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam) R_ext)
+    compNodes RL.init + compNodes RL.handle + compNodes RL.finish ≤ 32 * (fig8SrcNodes + 9) ∧
+    compLitW RL.init + compLitW RL.handle + compLitW RL.finish ≤ 12 * fig8SrcNodes := by
+  obtain ⟨hnSum, hlSum⟩ := gRedBounded_src_sums hle hWin hW hB
+  exact elimDynRedSess_lifted_sums_of_src_sums idA idB hnSum hlSum
 
 end SessElimSums
 

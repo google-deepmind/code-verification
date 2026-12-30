@@ -36,12 +36,6 @@ open Arm64.Process (ElfImage ProcessInputs STACK_BASE_MIN)
 open AtomSep (SepProp memPool)
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslRustTlsPhdrLayout)
-open CryptoVerification.SignalSession (
-  CliReachesSampleNttStuck CliReachesSampleNttStuckKeygen CliRunsTo Inputs cliRun
-)
-open LibsignalBinary.Proofs.SignalSession.Cli.Parity (
-  FilesVisibleRaw InputsEquivRaw LoadableFile loadState_eq_of_inputsEquiv_of_visible_of_loadable
-)
 open LibsignalBinary.Proofs.Crypto.Spec (CryptoSampleNttSymtab)
 open LibsignalBinary.Proofs.Cli.Base (CliPlacement)
 open LibsignalBinary.Proofs.LinkBase (
@@ -54,41 +48,9 @@ export LibsignalBinary.UntrustedSpecs.Cli (
   pqSessionOf SessMatchesPm instDecidableSessMatchesPm pqRecvMatchingPmModel noMatchRecordBytes
   NoMatchSessionFilePure ofLe32 readU32LE splitId splitSigned normDjbKey normKyberKey
   parseBundleDir bundleReadNames BundleReadWithinCap instDecidableBundleReadWithinCap
-  BundleFilesFlatRaw pqInitInputsFRaw IsFsTwin CliExtendedForTwins CliExtendedElfCorrect
-  CliExtendedBinaryCorrect
+  BundleFilesFlatRaw pqInitInputsFRaw IsFsTwin CliExtendedForTwins CliExtendedForInputsEquiv
+  CliExtendedElfCorrect CliExtendedBinaryCorrect
 )
-
-/-! ## `InputsEquivRaw` Extensionality for `cliRun` and `CliReachesSampleNttStuck` -/
-
-/-- Under `InputsEquivRaw`, `FilesVisibleRaw`, and `LoadableFile`, `cliRun elf` produces identical
-outcomes on `i` and `i'`. -/
-theorem cliRun_eq_of_inputsEquivRaw (elf : ElfImage) {i i' : Inputs}
-    (heq : InputsEquivRaw i i') (hvis : FilesVisibleRaw i.files) (hvis' : FilesVisibleRaw i'.files)
-    (hload : ∀ f ∈ i.files, LoadableFile f) (hload' : ∀ f ∈ i'.files, LoadableFile f) :
-    cliRun elf i = cliRun elf i' := by
-  have hls := loadState_eq_of_inputsEquiv_of_visible_of_loadable elf heq hvis hvis' hload hload'
-  unfold cliRun CliRunsTo
-  rw [hls]
-
-/-- Under `InputsEquivRaw`, `FilesVisibleRaw`, and `LoadableFile`, `CliReachesSampleNttStuck elf`
-is invariant between `i` and `i'`. -/
-theorem cliReachesSampleNttStuck_iff_of_inputsEquivRaw (elf : ElfImage) {i i' : Inputs}
-    (heq : InputsEquivRaw i i') (hvis : FilesVisibleRaw i.files) (hvis' : FilesVisibleRaw i'.files)
-    (hload : ∀ f ∈ i.files, LoadableFile f) (hload' : ∀ f ∈ i'.files, LoadableFile f) :
-    CliReachesSampleNttStuck elf i ↔ CliReachesSampleNttStuck elf i' := by
-  have hls := loadState_eq_of_inputsEquiv_of_visible_of_loadable elf heq hvis hvis' hload hload'
-  unfold CliReachesSampleNttStuck
-  simp only [hls]
-
-/-- Under `InputsEquivRaw`, `FilesVisibleRaw`, and `LoadableFile`,
-`CliReachesSampleNttStuckKeygen elf` is invariant between `i` and `i'`. -/
-theorem cliReachesSampleNttStuckKeygen_iff_of_inputsEquivRaw (elf : ElfImage) {i i' : Inputs}
-    (heq : InputsEquivRaw i i') (hvis : FilesVisibleRaw i.files) (hvis' : FilesVisibleRaw i'.files)
-    (hload : ∀ f ∈ i.files, LoadableFile f) (hload' : ∀ f ∈ i'.files, LoadableFile f) :
-    CliReachesSampleNttStuckKeygen elf i ↔ CliReachesSampleNttStuckKeygen elf i' := by
-  have hls := loadState_eq_of_inputsEquiv_of_visible_of_loadable elf heq hvis hvis' hload hload'
-  unfold CliReachesSampleNttStuckKeygen
-  simp only [hls]
 
 /-! ## Subsystem Contract (`CliSatisfiesModule`) -/
 

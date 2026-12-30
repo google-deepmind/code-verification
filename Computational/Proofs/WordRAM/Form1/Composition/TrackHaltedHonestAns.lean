@@ -202,7 +202,7 @@ private theorem fixedSpk_send_wire_and_epoch_le (C : Crypto) (K : MlKem)
                 unfold SessionState.encryptAddresses at ha; split_ifs at ha
                 · cases hp : g.party <;> (rw [hp] at ha; exact serializedPartyAddresses_length_le_128 _ _ _ a ha)
                 · cases ha
-      · simp only [hpan, ↓reduceIte] at henc; try rw [hmut_bind] at henc
+      · simp only [hpan, ↓reduceIte] at henc; rw [hmut_bind] at henc
         rw [show ∀ e s0, (throw e : Mut _ _).exec s0 = (.error e, s0) from fun _ _ => rfl] at henc
         cases henc
 
@@ -555,7 +555,7 @@ private theorem sessNoneDflt_honest (ℓ : ℕ) (q : (SessG ℓ).Domain) :
 private def implCapped {ι σ₁ σ₂ : Type} {spec : OracleSpec ι}
     (impl : QueryImpl spec (StateT σ₁ (StateT σ₂ ProbComp)))
     (dflt : (q : spec.Domain) → spec.Range q) (qMax : ℕ) :
-    QueryImpl spec (StateT (σ₁ × σ₂ × ℕ) ProbComp) := fun q ⟨s₁, s₂, used⟩ =>
+    QueryImpl spec (StateT (σ₁ × σ₂ × ℕ) ProbComp) := QueryImpl.mk fun q ⟨s₁, s₂, used⟩ =>
   if used + 1 ≤ qMax then (fun x => (x.1.1, (x.1.2, x.2, used + 1))) <$> (((impl q).run s₁).run s₂)
   else pure (dflt q, (s₁, s₂, used))
 
@@ -747,7 +747,7 @@ private theorem simulateQ_unifBridge_id {ι : Type} {W : OracleSpec ι} {α : Ty
 private theorem restrictHonest_eq_restrictAnsPred {ι : Type} {W : OracleSpec ι}
     (P : (q : W.Domain) → W.Range q → Prop) :
     restrictHonest (spec := W) P = restrictAnsPred (spec := W) P := by
-  funext t; rcases t with _ | _ <;> rfl
+  apply QueryImpl.ext; intro t; rcases t with _ | _ <;> rfl
 
 /-- Answer-predicate-guarded `capImpl` stripping over `StateT σ ProbComp`. -/
 private theorem simulateQ_stateT_run_capImpl_eq_of_restrictAnsPred {ι σ : Type} {W : OracleSpec ι}
@@ -952,15 +952,16 @@ theorem prefixStage_runTrack_deq_of_deqOnAnsPred {Pt : Type} [DecidableEq Pt] [Z
   have hMpShort := mprim_tightShortAnsAt ℓ Pt hPt MP_bun hP hSpqr
   let cls := modelCls ℓ Pt (SessG ℓ).Domain
   let dflt := modelDflt ℓ Pt (SessG ℓ) bhModelSmDefault
-  let mpImpl : QueryImpl (MPrimG ℓ Pt) ProbComp | .inl p => primImpl MP.P p | .inr p => MP.sp.impl p
+  let mpImpl : QueryImpl (MPrimG ℓ Pt) ProbComp := QueryImpl.mk fun
+    | .inl p => primImpl MP.P p | .inr p => MP.sp.impl p
   have hMpFit : ∀ {σ : Type} (mp : (MPrimG ℓ Pt).Domain) (st : σ) (x : (MPrimG ℓ Pt).Range mp × σ),
       x ∈ support ((StateT.lift (mpImpl mp)).run st) → MPrimSessHonest ℓ (.inl mp) x.1 ∧ x.2 = st := by
     intro _ mp st x hx; rw [StateT.run_lift, mem_support_bind_iff] at hx
-    obtain ⟨a, ha, hx'⟩ := hx; simp only [pure] at hx'; subst hx'
+    obtain ⟨a, ha, hx'⟩ := hx; simp only [support_pure, Set.mem_singleton_iff] at hx'; subst hx'
     rcases mp with p | p
     · exact ⟨hMpShort (.inl p) a ha, rfl⟩
     · exact ⟨hMpShort (.inr p) a ha, rfl⟩
-  let impl1W : QueryImpl W (StateT Unit ProbComp)
+  let impl1W : QueryImpl W (StateT Unit ProbComp) := QueryImpl.mk fun
     | .inl mp => StateT.lift (mpImpl mp) | .inr smq => pure (bhModelSmDefault smq)
   have hFit1W : ∀ q (st : Unit), True → ∀ x ∈ support ((impl1W q).run st), MPrimSessHonest ℓ q x.1 ∧ True := by
     intro q st _ x hx; rcases q with mp | smq
@@ -970,7 +971,7 @@ theorem prefixStage_runTrack_deq_of_deqOnAnsPred {Pt : Type} [DecidableEq Pt] [Z
   let run1W {α : Type} (X : OracleComp (unifSpec + W) α) : ProbComp α :=
     Prod.fst <$> (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT Unit ProbComp) + impl1W) X).run ()
   have hLift1_prob : ∀ {β : Type} (py : ProbComp β),
-      simulateQ (QueryImpl.ofLift unifSpec ProbComp + (fun q => pure (bhModelSmDefault q) : QueryImpl (SessG ℓ) ProbComp))
+      simulateQ (QueryImpl.ofLift unifSpec ProbComp + (QueryImpl.mk fun q => pure (bhModelSmDefault q) : QueryImpl (SessG ℓ) ProbComp))
         (liftM py : OracleComp (unifSpec + SessG ℓ) β) = py := fun py => by
     induction py using OracleComp.inductionOn with
     | pure _ => simp
@@ -997,7 +998,7 @@ theorem prefixStage_runTrack_deq_of_deqOnAnsPred {Pt : Type} [DecidableEq Pt] [Z
   let TrackTri := GameState (GhostState Bytes) (Plain ℓ) Bytes × KemFailSessionTrack C.F Bytes × ℕ
   let M2 := StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) (StateT (KemFailSessionTrack C.F Bytes) ProbComp)
   let smOf (ctx : PrefixCtx) := sessionSchemeFixedSpk (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) ctx.1 ctx.2.1) ℓ ctx.2.2
-  let impl2W (ctx : PrefixCtx) : QueryImpl W (StateT TrackTri ProbComp)
+  let impl2W (ctx : PrefixCtx) : QueryImpl W (StateT TrackTri ProbComp) := QueryImpl.mk fun
     | .inl mp => StateT.lift (mpImpl mp)
     | .inr smq => implCapped (oracleImplRTrackHalted C.F K (smOf ctx) 3 qep cfg) (sessNoneDflt ℓ) qMax smq
   let Inv2W : TrackTri → Prop := fun st => st.2.2 ≤ qMax ∧ TrackReachInv C K ℓ st.2.2 st.1
@@ -1148,7 +1149,7 @@ theorem prefixStage_runTrack_deq_of_deqOnAnsPred {Pt : Type} [DecidableEq Pt] [Z
   let kindOf (t : (BhG S ℓ).Domain) : Fin 2 := ⟨wire.game.kind t % 2, Nat.mod_lt _ (by decide)⟩
   have hKindEq : ∀ t : (BhG S ℓ).Domain, wire.game.kind t = (kindOf t).val := fun t =>
     (Nat.mod_eq_of_lt (CryptoVerification.E2E.bhQueryKind t).isLt).symm
-  let implBh : QueryImpl (BhG S ℓ) (StateT ChalT ProbComp) := fun t st => match st with
+  let implBh : QueryImpl (BhG S ℓ) (StateT ChalT ProbComp) := QueryImpl.mk fun t st => match st with
     | .pre fuel₁ rem snap =>
       let k := kindOf t
       if 0 < fuel₁ ∧ 0 < rem k ∧ (wire.game.encQ t).length ≤ nIO then do

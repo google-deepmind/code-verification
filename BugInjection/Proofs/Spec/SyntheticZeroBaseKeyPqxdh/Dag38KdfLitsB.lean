@@ -89,10 +89,8 @@ private def spqrNextPrkLit : HwBytes := [
 ]
 
 private theorem hmacWith_eq_fast (k m : HwBytes) :
-    CryptoGames.HMAC.hmacWith sha256CompressFast k m = hmacSha256Fast k m := by
-  change ByteSpecs.hmacWith sha256CompressFast k m = hmacSha256Fast k m
-  unfold hmacSha256Fast
-  simp only [forceListBV8_eq, id_eq]
+    CryptoGames.HMAC.hmacWith sha256CompressFast k m = hmacSha256Fast k m :=
+  (Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.hmacSha256Fast_eq_hmacWith k m).symm
 
 private theorem spqrStartPrk_eq : hmacSha256Fast zeroSaltBytes pqr0Lit = spqrStartPrkLit := by
   decide +kernel

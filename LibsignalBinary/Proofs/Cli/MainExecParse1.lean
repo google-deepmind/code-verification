@@ -9,28 +9,18 @@ limitations under the License.
 
 module
 
-public import ProofLib
-public import VerifiedLibraries.Mallocng
-public import VerifiedLibraries.RustStd
+public import ProofLib.Arm64
 public import LibsignalBinary.Proofs.SpecLemmas.SignalSession.RunProofDefs
 public import LibsignalBinary.Proofs.Runtime.Defs
-public import LibsignalBinary.Proofs.Runtime.Spec
-public import LibsignalBinary.Proofs.Cli.IoDefs
-public import LibsignalBinary.Proofs.Cli.ParseAlloc -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Cli.MainExecDefs
-import GeneratedLean.CliAtoms
 
 /-!
-# `libsignal-cli` `main` Prologue & `argv` Collection (`Cli.MainExecParse1`)
+# `libsignal-cli` `main` `argv` UTF-8 & Slice-Descriptor Invariants (`Cli.MainExecParse1`)
 
-Proves:
-1. Printable-ASCII UTF-8 validation (`utf8Validate (bytesOfString s) = none`) and initial-stack
-   `ExecveStackLayout` extraction to persistent `CliArgvCstrsOwn`,
-2. `mainAtom` prologue (`+0x00..+0xa0`), `strlen` loop (`+0xa4..+0xc0`), initial `from_utf8` +
-   `Vec<&str>` allocation (`+0xc0..+0x114`), and geometric `from_utf8` + `do_reserve` push loop
-   (`+0x120..+0x2f0`), unifying all `0 ≤ args.length ≤ 2048` into `MainVecCollected` at
-   `if args.length = 2 then +0x2f4 else +0x1b0` in
-   [LibsignalBinary](../../../README.md).
+Defines printable-ASCII UTF-8 validation (`utf8Validate_eq_none_of_ascii`,
+`printableAsciiArg_bytesOfString`, `argvFitsInitialStack_count_and_len`), geometric growth-step
+counting (`remArgvGrowSteps`), persistent `CliArgvCstrsOwn`, flat slice-descriptor byte images
+(`sliceDescsBytes`), and `MainCstrBufOwn` / `MainStrVecOwn` heap ownership for
+[LibsignalBinary](../../../README.md).
 -/
 
 set_option autoImplicit false
@@ -40,54 +30,18 @@ public section
 namespace LibsignalBinary.Proofs.Cli.MainExecParse1
 
 open Arm64 ProofLib
-open Arm64.Process (ProcessOutcome bytesOfString)
+open Arm64.Process (bytesOfString)
 open AtomSep (
-  SepProp SepPersistent Dfrac Entails AbiCallOk CodeAtomLoaded MachineRegs StackBelow Reaches
-  emp ptsTo ptsToU64 ptsToUninit regsOwn
+  SepProp SepPersistent Dfrac Entails
+  emp ptsTo ptsToU64 ptsToUninit
   ptsTo_append sepExists_elim
   pure_sepConj_elim_left pure_sepConj_intro_left
-  sepConj_mono_left sepConj_elim_left sepConj_elim_right
-  pers_dup
-)
-open AtomSep.ObjLink (LinkPlacement)
-open VerifiedLibraries.Mallocng (MallocngIface)
-open VerifiedLibraries.Mallocng.Pure (
-  MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
-)
-open VerifiedLibraries.RustStd (
-  rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
-  rdlAllocSpec_frameX16 rdlAllocSpec_frameX30
-  doReserveGrowSpec doReserveGrowSpec_frameX16 doReserveGrowSpec_frameX30
-  rawVecGrowCapGen rawVecGrowCapGen_ge_double
+  sepConj_elim_left sepConj_elim_right
 )
 open CryptoVerification.SignalSession (PrintableAsciiArg ArgvFitsInitialStack)
 open LibsignalBinary.Proofs.Runtime.Defs (
-  cstrPaddedPtsTo strlenPaddedSpec_frameX16 strlenPaddedSpec_frameX30
-  utf8StepChar utf8ValidateAux utf8Validate FromUtf8ResultOwn
-  fromUtf8Spec_frameX16 fromUtf8Spec_frameX30
+  cstrPaddedPtsTo utf8StepChar utf8ValidateAux utf8Validate
 )
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainCoreLoadedCtx)
-open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_mainCore cliAllLoadedCtx_to_parse)
-open LibsignalBinary.Proofs.Cli.IoDefs (
-  IO_STEP_PHYS IO_STEP_SLOTS
-  reaches_inspect_regs reaches_extract_pure
-  bv_add_nat64
-  readSlice_zero_leBytes64_pair readSlice_zero_leBytes64_pair_append
-)
-open LibsignalBinary.Proofs.Cli.ParseAlloc (cliDoReserveAtom cli_do_reserve_grow_atom_ok)
-open LibsignalBinary.Proofs.Cli.MainExecDefs (
-  MainCalleeDeps MainSimdPreserved mainSimdPreserved_refl mainSimdPreserved_trans
-  mainSimdPreserved_of_cs mainStackNeed
-)
-open LibsignalBinary.Generated.Cli (mainAtom)
-
-attribute [local simp]
-  rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
-  rdlAllocSpec_frameX16 rdlAllocSpec_frameX30
-  strlenPaddedSpec_frameX16 strlenPaddedSpec_frameX30
-  fromUtf8Spec_frameX16 fromUtf8Spec_frameX30
-  doReserveGrowSpec_frameX16 doReserveGrowSpec_frameX30
-  readSlice_zero_leBytes64_pair readSlice_zero_leBytes64_pair_append
 
 /-! ## 1. Printable ASCII, `utf8Validate`, & Growth-Step Arithmetic -/
 
@@ -388,201 +342,5 @@ theorem mainStrVecOwn_dealloc (block : BitVec 64 → Nat → SepProp)
   refine Entails.trans ?_
     (AtomSep.bupd_mono (pure_sepConj_intro_left ⟨hnz, h4, hmax⟩ Entails.rfl))
   sep_frame
-
-/-! ## 3. `main` `strlen` Loop (`+0xa4..+0xc0`), Push Loop (`+0x120..+0x2dc`), & Entry (`+0x00`) -/
-
-theorem main_strlen_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
-    {rd re rp rs rstk abortEnv}
-    (deps : MainCalleeDeps onExit pl ctx m rd re rp rs rstk abortEnv)
-    {argvPtr cstrBufPtr spF : BitVec 64}
-    {pairs : List (BitVec 64 × List (BitVec 8))}
-    {rest : SepProp} {post : BitVec 64 → SepProp}
-    (hspF_al : spF.toNat % 16 = 0)
-    (hn_le : pairs.length ≤ 2048)
-    (hargv_bnd : argvPtr.toNat + 8 * pairs.length ≤ 2 ^ 64)
-    (hcstr_bnd : cstrBufPtr.toNat + 16 * pairs.length ≤ 2 ^ 64)
-    (hctx_argv : ctx ⊢ CliArgvCstrsOwn argvPtr pairs) :
-    ∀ (k : Nat) (rb : MachineRegs),
-      k < pairs.length →
-      rb.sp = spF →
-      rb.x19 = cstrBufPtr →
-      rb.x21 = argvPtr →
-      rb.x22 = cstrBufPtr + BitVec.ofNat 64 (16 * k) →
-      rb.x23 = BitVec.ofNat 64 pairs.length →
-      rb.x24 = BitVec.ofNat 64 pairs.length →
-      rb.x25 = BitVec.ofNat 64 k →
-      (∀ rbOut : MachineRegs,
-        rbOut.sp = spF →
-        rbOut.x19 = cstrBufPtr →
-        rbOut.x22 = cstrBufPtr + BitVec.ofNat 64 (16 * pairs.length) →
-        rbOut.x24 = BitVec.ofNat 64 pairs.length →
-        rbOut.x25 = BitVec.ofNat 64 pairs.length →
-        rbOut.x29 = rb.x29 →
-        MainSimdPreserved rb rbOut →
-        Reaches onExit (pl.atomAddr mainAtom.id + 0xc0#64)
-          (ctx ∗ regsOwn rbOut ∗ StackBelow spF 64 ∗
-            ptsTo cstrBufPtr .full (sliceDescsBytes pairs) ∗ rest) post) →
-      Reaches onExit (pl.atomAddr mainAtom.id + 0xa4#64)
-        (ctx ∗ regsOwn rb ∗ StackBelow spF 64 ∗
-          ptsTo cstrBufPtr .full (sliceDescsBytes (pairs.take k)) ∗
-          ptsToUninit (cstrBufPtr + BitVec.ofNat 64 (16 * k)) (16 * (pairs.length - k)) ∗
-          rest) post := by
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
-  have hven_ac := deps.placement.hrm.no_veneers mainAtom.id 0xac
-  intro k
-  induction hrem : pairs.length - k generalizing k with
-  | zero => intro _ hlt; omega
-  | succ d ih =>
-    intro rb hlt hsp h19 h21 h22 h23 h24 h25 hk
-    have hget_ctx := Entails.trans hctx_argv (cliArgvCstrsOwn_getElem hlt hargv_bnd)
-    refine Reaches.mono_pre
-      (P' := ∃ₛ pad : List (BitVec 8),
-          ctx ∗ regsOwn rb ∗ StackBelow spF 64 ∗
-          ptsTo cstrBufPtr .full (sliceDescsBytes (pairs.take k)) ∗
-          ptsToUninit (cstrBufPtr + BitVec.ofNat 64 (16 * k)) (16 * (pairs.length - k)) ∗
-          ptsToU64 (argvPtr + BitVec.ofNat 64 (8 * k)) .discarded pairs[k].1 ∗
-          cstrPaddedPtsTo pairs[k].1 .discarded pairs[k].2 pad ∗
-          rest)
-      (by
-        rw [hrem]
-        conv_lhs => rw [pers_dup ctx, AtomSep.sepConj_assoc]
-        refine Entails.trans (sepConj_mono_left _ hget_ctx) ?_
-        rw [AtomSep.sepExists_sepConj_left]
-        exact AtomSep.sepExists_mono fun pad => by sep_perm) ?_
-    refine Reaches.exists_left fun pad => ?_
-    have hrb_eq : rb = { rb with
-        sp := spF, x19 := cstrBufPtr, x21 := argvPtr,
-        x22 := cstrBufPtr + BitVec.ofNat 64 (16 * k),
-        x23 := BitVec.ofNat 64 pairs.length,
-        x24 := BitVec.ofNat 64 pairs.length,
-        x25 := BitVec.ofNat 64 k } := by
-      cases rb; dsimp only at hsp h19 h21 h22 h23 h24 h25
-      subst hsp h19 h21 h22 h23 h24 h25; rfl
-    rw [show regsOwn rb = regsOwn _ from congrArg regsOwn hrb_eq]; clear hrb_eq
-    have hshl3 : (BitVec.ofNat 64 k) <<< 3 = BitVec.ofNat 64 (8 * k) := by
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-      omega
-    have huninit_split :
-        ptsToUninit (cstrBufPtr + BitVec.ofNat 64 (16 * k)) (16 * (pairs.length - k)) =
-          (ptsToUninit (cstrBufPtr + BitVec.ofNat 64 (16 * k)) 16 ∗
-            ptsToUninit (cstrBufPtr + BitVec.ofNat 64 (16 * (k + 1)))
-              (16 * (pairs.length - (k + 1)))) := by
-      have heq : 16 * (pairs.length - k) = 16 + 16 * (pairs.length - (k + 1)) := by omega
-      have haddr : (cstrBufPtr + BitVec.ofNat 64 (16 * k)) + 16#64 =
-          cstrBufPtr + BitVec.ofNat 64 (16 * (k + 1)) := by
-        rw [BitVec.add_assoc]; congr 1
-        rw [show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl, ← BitVec.ofNat_add]
-        exact congrArg (BitVec.ofNat 64) (by omega)
-      rw [heq, AtomSep.ptsToUninit_add (m := 16) (n := 16 * (pairs.length - (k + 1))) (by omega), haddr]
-    rw [huninit_split, ← hshl3]
-    let ctxPad : SepProp :=
-      ctx ∗
-        ptsToU64 (argvPtr + BitVec.ofNat 64 k <<< 3) .discarded pairs[k].1 ∗
-        cstrPaddedPtsTo pairs[k].1 .discarded pairs[k].2 pad
-    have hctxPad_to_ctx : ctxPad ⊢ ctx := sepConj_elim_left _ _
-    have hcodePad : ctxPad ⊢ CodeAtomLoaded mainAtom pl :=
-      Entails.trans hctxPad_to_ctx hcode
-    sym_steps 3
-    sym_call (AbiCallOk.mono_ctx hctxPad_to_ctx
-      (deps.runtime.strlen_ok pairs[k].1 .discarded pairs[k].2 pad deps.runtimeCtx))
-    have hcs1 := mainSimdPreserved_of_cs hcs
-    refine reaches_extract_pure (P := ⌜rb_ret.x0 = BitVec.ofNat 64 pairs[k].2.length⌝)
-      (by sep_cancel; exact Entails.rfl) Entails.rfl fun hx0_r => ?_
-    sym_steps 3
-    have hk1_eq : BitVec.ofNat 64 k + 1#64 = BitVec.ofNat 64 (k + 1) :=
-      bv_add_nat64 (by omega)
-    have hx22_next : cstrBufPtr + BitVec.ofNat 64 (16 * k + 16) =
-        cstrBufPtr + BitVec.ofNat 64 (16 * (k + 1)) :=
-      congrArg (cstrBufPtr + BitVec.ofNat 64 ·) (by omega)
-    have htake_len : (pairs.take k).length = k := List.length_take_of_le (Nat.le_of_lt hlt)
-    have hmerge_take :
-        (ptsTo cstrBufPtr .full (sliceDescsBytes (pairs.take k)) ∗
-          ptsTo (cstrBufPtr + BitVec.ofNat 64 (16 * k)) .full
-            (leBytes64 pairs[k].1 ++ leBytes64 (BitVec.ofNat 64 pairs[k].2.length))) =
-        ptsTo cstrBufPtr .full (sliceDescsBytes (pairs.take (k + 1))) := by
-      have hl2 : (leBytes64 pairs[k].1 ++ leBytes64 (BitVec.ofNat 64 pairs[k].2.length)).length = 16 := rfl
-      rw [sliceDescsBytes_take_succ pairs hlt,
-          ptsTo_append (bs1 := sliceDescsBytes (pairs.take k))
-            (by rw [sliceDescsBytes_length, htake_len, hl2]; omega),
-          sliceDescsBytes_length, htake_len]
-    sym_branch hbr_ne
-    · -- `k + 1 ≠ pairs.length`: continue loop
-      have hne_nat : k + 1 ≠ pairs.length := by
-        intro heq
-        rw [hk1_eq, heq, bne_self_eq_false] at hbr_ne
-        cases hbr_ne
-      refine reaches_inspect_regs fun rbNext hrbNext => ?_
-      refine Reaches.mono_pre
-        (P' := ctx ∗ regsOwn rbNext ∗ StackBelow spF 64 ∗
-          ptsTo cstrBufPtr .full (sliceDescsBytes (pairs.take (k + 1))) ∗
-          ptsToUninit (cstrBufPtr + BitVec.ofNat 64 (16 * (k + 1)))
-            (16 * (pairs.length - (k + 1))) ∗ rest)
-        (by
-          rw [hx0_r]
-          refine Entails.trans
-            (Q := (ctx ∗ regsOwn rbNext ∗ StackBelow spF 64 ∗
-              (ptsTo cstrBufPtr .full (sliceDescsBytes (pairs.take k)) ∗
-                ptsTo (cstrBufPtr + BitVec.ofNat 64 (16 * k)) .full
-                  (leBytes64 pairs[k].1 ++ leBytes64 (BitVec.ofNat 64 pairs[k].2.length))) ∗
-              ptsToUninit (cstrBufPtr + BitVec.ofNat 64 (16 * (k + 1)))
-                (16 * (pairs.length - (k + 1))) ∗ rest) ∗
-              (ptsToU64 (argvPtr + BitVec.ofNat 64 k <<< 3) .discarded pairs[k].1 ∗
-                cstrPaddedPtsTo pairs[k].1 .discarded pairs[k].2 pad))
-            (by sep_perm) ?_
-          rw [hmerge_take]
-          exact sepConj_elim_left _ _) ?_
-      have hd_eq : pairs.length - (k + 1) = d := by omega
-      rw [hd_eq]
-      exact ih (k := k + 1) hd_eq rbNext (by omega)
-        (by rw [hrbNext])
-        (by rw [hrbNext])
-        (by rw [hrbNext])
-        (by rw [hrbNext]; dsimp only; rw [hx22_next])
-        (by rw [hrbNext])
-        (by rw [hrbNext])
-        (by rw [hrbNext]; dsimp only; rw [hk1_eq])
-        (fun rbOut ho1 ho2 ho3 ho4 ho5 ho29 hosimd =>
-          hk rbOut ho1 ho2 ho3 ho4 ho5
-            (ho29.trans (by rw [hrbNext]))
-            (mainSimdPreserved_trans (by rw [hrbNext]; exact hcs1) hosimd))
-    · -- `k + 1 == pairs.length`: loop finished at `+0xc0`
-      have heq_nat : k + 1 = pairs.length := by
-        rw [hk1_eq] at hbr_ne
-        have hb_eq : BitVec.ofNat 64 pairs.length = BitVec.ofNat 64 (k + 1) :=
-          bne_eq_false_iff_eq.mp hbr_ne
-        have htn := congrArg BitVec.toNat hb_eq
-        rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at htn
-        exact htn.symm
-      refine reaches_inspect_regs fun rbOut hrbOut => ?_
-      refine Reaches.mono_pre
-        (P' := ctx ∗ regsOwn rbOut ∗ StackBelow spF 64 ∗
-          ptsTo cstrBufPtr .full (sliceDescsBytes pairs) ∗ rest)
-        (by
-          have htake_all : pairs.take (k + 1) = pairs := by
-            rw [heq_nat, List.take_length]
-          have hrem0 : 16 * (pairs.length - (k + 1)) = 0 := by omega
-          rw [hx0_r, hrem0, AtomSep.ptsToUninit_zero]
-          refine Entails.trans
-            (Q := (ctx ∗ regsOwn rbOut ∗ StackBelow spF 64 ∗
-              (ptsTo cstrBufPtr .full (sliceDescsBytes (pairs.take k)) ∗
-                ptsTo (cstrBufPtr + BitVec.ofNat 64 (16 * k)) .full
-                  (leBytes64 pairs[k].1 ++ leBytes64 (BitVec.ofNat 64 pairs[k].2.length))) ∗
-              rest) ∗
-              (ptsToU64 (argvPtr + BitVec.ofNat 64 k <<< 3) .discarded pairs[k].1 ∗
-                cstrPaddedPtsTo pairs[k].1 .discarded pairs[k].2 pad))
-            (by sep_perm) ?_
-          rw [hmerge_take, htake_all]
-          exact sepConj_elim_left _ _) ?_
-      exact hk rbOut
-        (by rw [hrbOut])
-        (by rw [hrbOut])
-        (by rw [hrbOut]; dsimp only; rw [hx22_next, heq_nat])
-        (by rw [hrbOut])
-        (by rw [hrbOut]; dsimp only; rw [hk1_eq, heq_nat])
-        (by rw [hrbOut])
-        (by rw [hrbOut]; exact hcs1)
 
 end LibsignalBinary.Proofs.Cli.MainExecParse1

@@ -62,7 +62,7 @@ import Computational.Proofs.WordRAM.Session.FsSim1Inst
 import Computational.Proofs.WordRAM.Session.FsSim2Ops
 import Computational.Proofs.WordRAM.Session.FsSimSlotAeadOps
 import Computational.Proofs.WordRAM.Session.LiftCompileJ
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Shared Regime Core for `#22` Slice `s2` Dynamic `Adv1` Closers (`BankedRegimeS2Adv1Core`)

@@ -185,7 +185,7 @@ def compCoinImpl {κ ι : Type} {G : OracleSpec.{0, 0} κ} {T : OracleSpec.{0, 0
     {σ₁ σ₂ : Type}
     (h : QueryImpl G (StateT σ₁ (OracleComp T)))
     (impl : QueryImpl T (StateT σ₂ ProbComp)) :
-    QueryImpl G (StateT (σ₁ × σ₂) ProbComp) := fun q =>
+    QueryImpl G (StateT (σ₁ × σ₂) ProbComp) := QueryImpl.mk fun q =>
   StateT.mk fun s => do
     let z ← (simulateQ impl ((h q).run s.1)).run s.2
     pure (z.1.1, (z.1.2, z.2))
@@ -241,7 +241,7 @@ theorem validCoinSim_compCoinImpl {S : Sig} {O : Ops S} {ι κ : Type}
   simpa only [bind_assoc, pure_bind] using hb⟩
 
 private def idCoinImpl : QueryImpl unifSpec (StateT Unit ProbComp) :=
-  fun n => StateT.lift (query (m := ProbComp) (spec := unifSpec) n)
+  QueryImpl.mk fun n => StateT.lift (query (m := ProbComp) (spec := unifSpec) n)
 
 private theorem simulateQ_idCoinImpl_run {α : Type} (oa : ProbComp α) :
     (simulateQ idCoinImpl oa).run () = (·, ()) <$> oa := by

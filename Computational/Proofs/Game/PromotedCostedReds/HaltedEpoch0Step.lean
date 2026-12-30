@@ -776,14 +776,15 @@ theorem simulateQ_run_flatSt2 {ι : Type} {ospec : OracleSpec.{0, 0} ι} {S₁ S
     (oa : OracleComp ospec α) (s₁ : S₁) (s₂ : S₂) :
     ((simulateQ impl oa).run s₁).run s₂ =
       (fun ⟨a, ⟨s₁', s₂'⟩⟩ => ((a, s₁'), s₂')) <$>
-        (simulateQ (fun q => flatSt2 (impl q)) oa).run (s₁, s₂) := by
+        (simulateQ (QueryImpl.mk fun q => flatSt2 (impl q)) oa).run (s₁, s₂) := by
   induction oa using OracleComp.inductionOn generalizing s₁ s₂ with
   | pure a => simp
   | query_bind q k ih =>
     have hflat : (flatSt2 (impl q)).run (s₁, s₂) =
         (fun ⟨⟨a, s₁'⟩, s₂'⟩ => (a, (s₁', s₂'))) <$> (((impl q).run s₁).run s₂) := rfl
-    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-      StateT.run_bind, hflat, map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query,
+      OracleQuery.cont_query, StateT.run_bind, hflat, map_eq_bind_pure_comp, Function.comp_def,
+      bind_assoc, pure_bind]
     refine congrArg (((impl q).run s₁).run s₂ >>= ·) (funext fun ⟨⟨u, s₁'⟩, s₂'⟩ => ?_)
     simpa only [map_eq_bind_pure_comp, Function.comp_def, id_eq] using ih u s₁' s₂'
 

@@ -134,10 +134,10 @@ theorem simulateQ_runWithChalStepM5_stateT
     (fun x => ((x.1, x.2.1), x.2.2)) <$>
       (simulateQ
         ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (St × CSt) ProbComp) +
-         (fun q => StateT.mk fun s =>
+         QueryImpl.mk fun q => StateT.mk fun s =>
            (fun y => (y.1.1, (y.1.2, y.2))) <$>
              (simulateQ ((primBaseImpl P).liftTarget (StateT CSt ProbComp) + chalImpl)
-               (step q s.1)).run s.2))
+               (step q s.1)).run s.2)
         oa).run (st, cst) := by
   induction oa using OracleComp.inductionOn generalizing st cst with
   | pure a =>
@@ -166,7 +166,7 @@ private theorem simulateQ_runWithChalStepM5_stateless
     (oa : OracleComp (unifSpec + QSpec) α) (st : St) :
     simulateQ (primBaseImpl P + chalImpl) (runWithChalStepM5 step oa st) =
     (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT St ProbComp) +
-      (fun q => StateT.mk fun s => simulateQ (primBaseImpl P + chalImpl) (step q s))) oa).run st := by
+      QueryImpl.mk fun q => StateT.mk fun s => simulateQ (primBaseImpl P + chalImpl) (step q s)) oa).run st := by
   induction oa using OracleComp.inductionOn generalizing st with
   | pure a => rw [runWithChalStepM5_pure]; simp only [simulateQ_pure, StateT.run_pure]
   | query_bind q mx ih =>
@@ -767,7 +767,7 @@ private abbrev authM5MkCutStep (S : Setup) (P : Primitives) (idx : Nat) := authM
 
 private def authM5MkCutImpl (S : Setup) (P : Primitives) (idx : Nat) :
     QueryImpl (authSpec S) (StateT (AuthM5MkState S) ProbComp) :=
-  fun q => StateT.mk fun s => authM5MkCutStep S P idx q s
+  QueryImpl.mk fun q => StateT.mk fun s => authM5MkCutStep S P idx q s
 
 private def authM5MkCutExp (S : Setup) (P : Primitives) (idx : Nat)
     (A : AuthAdversary S) : ProbComp Bool := do
@@ -988,7 +988,7 @@ private theorem pqxdhAuthImpl1KeyG_other_usedSend_eq {S : Setup} (P : Primitives
     dsimp only at hy; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
       monadLift_self, StateT.run_set, StateT.run_pure, MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
     rcases hy with ⟨_, _, _, rfl, rfl⟩; rfl
-  | revealDhSecrets => dsimp only at hy; subst hy; rfl
+  | revealDhSecrets => dsimp only at hy; simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hy; subst hy; rfl
 
 private theorem mkSlotInv_other {S : Setup} {P : Primitives} {st : AuthM5MkState S} (hI : MkSlotInv st)
     (q : AuthQuery S) (hOther : ¬isAuthSendQuery (.inr q) ∧ ¬isAuthRecvQuery (.inr q)) :
@@ -1367,7 +1367,7 @@ private abbrev MkPrfCache := List (List.Vector UInt8 32 × MessageKeys)
 private abbrev MkSaltCache (S : Setup) := List ((SessionId S × List.Vector UInt8 32) × MessageKeys)
 
 private def mkRealChal (P : Primitives) (mkSeedChal : Bytes) : QueryImpl prfMsgKeysSpec ProbComp :=
-  fun (.derive salt) => pure (P.deriveMsgKeys mkSeedChal (some salt.toList))
+  QueryImpl.mk fun (.derive salt) => pure (P.deriveMsgKeys mkSeedChal (some salt.toList))
 
 private abbrev projMkCache {S : Setup} (P : Primitives) (x : AuthM5MkState S) : AuthM5MkState S :=
   { x with mst := cacheAuthAdvKeysM5 P x.mst }
@@ -1817,14 +1817,14 @@ private theorem prfMkSend_real_step_recv {S : Setup} (P : Primitives) (hWF : Wel
 private theorem authM5MkStepCore_strip_cache (S : Setup) (P : Primitives) (idx : Nat)
     (ms? : Option Bytes) (A : AuthAdversary S) (secb : Bool) :
     ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5MkState S) ProbComp) +
-         (fun q => StateT.mk fun s => Prod.map id (projMkCache P) <$> authM5MkStepCore S P idx ms? q s))
+         QueryImpl.mk (spec := authSpec S) fun q => StateT.mk fun s => Prod.map id (projMkCache P) <$> authM5MkStepCore S P idx ms? q s)
         A.run).run (AuthM5MkState.empty S secb) >>= fun x => finalizeAuthM5 S P true secb x.1 x.2.mst) =
     ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5MkState S) ProbComp) +
-         (fun q => StateT.mk fun s => authM5MkStepCore S P idx ms? q s))
+         QueryImpl.mk (spec := authSpec S) fun q => StateT.mk fun s => authM5MkStepCore S P idx ms? q s)
         A.run).run (AuthM5MkState.empty S secb) >>= fun x => finalizeAuthM5 S P true secb x.1 x.2.mst) := by
   refine simulateQ_proj_inv_obs_m5 (projMkCache P) (fun _ => True)
-    (fun q => StateT.mk fun s => authM5MkStepCore S P idx ms? q s)
-    (fun q => StateT.mk fun s => Prod.map id (projMkCache P) <$> authM5MkStepCore S P idx ms? q s)
+    (QueryImpl.mk fun q => StateT.mk fun s => authM5MkStepCore S P idx ms? q s)
+    (QueryImpl.mk fun q => StateT.mk fun s => Prod.map id (projMkCache P) <$> authM5MkStepCore S P idx ms? q s)
     (fun gq s _ => ⟨?_, fun _ _ => trivial⟩) A.run (AuthM5MkState.empty S secb) trivial
     (fun x => finalizeAuthM5 S P true secb x.1 x.2.mst) (fun x => finalizeAuthM5 S P true secb x.1 x.2.mst)
     (fun _ _ => by unfold finalizeAuthM5 projMkCache cacheAuthAdvKeysM5; rfl)
@@ -1902,7 +1902,7 @@ private theorem prfMkSend_real_branch_step1 (S : Setup) (P : Primitives)
       simulateQ (primBaseImpl P) (finalizeAuthM5Prim S true secb b' finalSt.mst)) =
     ((simulateQ
         ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5MkState S) ProbComp) +
-         (fun q => StateT.mk fun s => authM5MkEagerRealStep S P idx mkSeedChal q s))
+         QueryImpl.mk (spec := authSpec S) fun q => StateT.mk fun s => authM5MkEagerRealStep S P idx mkSeedChal q s)
         A.run).run (AuthM5MkState.empty S secb) >>=
       fun x => finalizeAuthM5 S P true secb x.1 x.2.mst) := by
   rw [simulateQ_runWithChalStepM5_stateless P (mkRealChal P mkSeedChal)]
@@ -1910,8 +1910,8 @@ private theorem prfMkSend_real_branch_step1 (S : Setup) (P : Primitives)
   symm
   refine simulateQ_proj_inv_obs_m5 (setSlotMkSeed P idx mkSeedChal)
     (fun s => ValidAuthM5 S P s.mst ∧ ValidAdvKeysPow8 P s.mst.hyb.base.advKeys ∧ MkSlotInv s)
-    (fun q => StateT.mk fun s => simulateQ (primBaseImpl P + mkRealChal P mkSeedChal) (prfMkSendStepChal S idx q s))
-    (fun q => StateT.mk fun s => Prod.map id (projMkCache P) <$> authM5MkEagerRealStep S P idx mkSeedChal q s)
+    (QueryImpl.mk fun q => StateT.mk fun s => simulateQ (primBaseImpl P + mkRealChal P mkSeedChal) (prfMkSendStepChal S idx q s))
+    (QueryImpl.mk fun q => StateT.mk fun s => Prod.map id (projMkCache P) <$> authM5MkEagerRealStep S P idx mkSeedChal q s)
     (fun gq s ⟨hV, hAdv, hSlot⟩ => ?_) A.run (AuthM5MkState.empty S secb)
     ⟨validAuthM5_empty S P secb, (fun _ h => by cases h), mkSlotInv_empty S secb⟩
     (fun x => simulateQ (primBaseImpl P) (finalizeAuthM5Prim S true secb x.1 x.2.mst))
@@ -1972,7 +1972,7 @@ private theorem prfMkSend_real_branch_eq (S : Setup) (P : Primitives) (hWF : Wel
   apply OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool); intro secb _
   rw [bind_congr (prfMkSend_real_branch_step1 S P hWF idx A secb)]
   refine evalDist_defer_once_sendCount_m5 sampleBytes32 AuthM5MkState.sendCount idx
-    (fun mkSeedChal q => StateT.mk fun s => authM5MkEagerRealStep S P idx mkSeedChal q s)
+    (fun mkSeedChal => QueryImpl.mk fun q => StateT.mk fun s => authM5MkEagerRealStep S P idx mkSeedChal q s)
     (authM5MkCutImpl S P idx)
     (fun c q s => authM5MkStepCore_sendCount_eq S P idx (some c) q s)
     (fun q s => authM5MkStepCore_sendCount_eq S P idx none q s)
@@ -2052,7 +2052,7 @@ private theorem MkRandRel.t_eq_mkc {S : Setup} {P : Primitives} {idx : Nat}
   cases smst; cases hR.hyb_eq; cases hR.irc_eq; cases hR.sc_eq; cases hR.slot_eq; rfl
 
 private def prfMkRandChal : QueryImpl prfMsgKeysSpec (StateT MkPrfCache ProbComp) :=
-  fun (.derive salt) => do
+  QueryImpl.mk fun (.derive salt) => do
     let cache ← get
     match cache.find? (fun (s, _) => s == salt) with
     | some (_, out) => return out
@@ -2222,7 +2222,7 @@ private theorem prfMkSend_rand_branch_recv {S : Setup} (P : Primitives) (idx : N
             cases hSame : sameSaltKey spqrSalt? sess.spqrSalt?
             · have hNeSalt : (salt != effectiveHkdfSaltBytes sess.spqrSalt?) = true := by
                 simp only [sameSaltKey, beq_eq_false_iff_ne] at hSame; exact bne_iff_ne.mpr hSame
-              simp only [Bool.false_eq_true, ↓reduceIte, prfMkRandChal, StateT.run_bind, StateT.run_get, StateT.run_pure, simulateQ_pure, bind_assoc, pure_bind]
+              simp only [Bool.false_eq_true, ↓reduceIte, prfMkRandChal, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get, StateT.run_pure, simulateQ_pure, bind_assoc, pure_bind]
               have hLookupEq : (tMkc.find? (fun e => e.1 == (sess.sid, salt))).map Prod.snd =
                   (prfCache.find? (fun e => e.1 == salt)).map Prod.snd := by
                 have hF := congrFun hR.fn_eq (sess.sid, salt); unfold listToMkSaltFn randMkSaltFn at hF
@@ -2250,7 +2250,7 @@ private theorem prfMkSend_rand_branch_recv {S : Setup} (P : Primitives) (idx : N
               · rw [hFp, hFt] at hLookupEq; injection hLookupEq with hVal; simp only [StateT.run_pure, pure_bind, hVal]; exact hCloseDec _ mkc0 tMkc prfCache hInv hR.fn_eq
             · have hHit := hInv.has_salt0 sess hsMem hcSlot; rw [← beq_iff_eq.mp hSame] at hHit
               change prfCache.find? (fun e => e.1 == salt) = some (salt, sess.deriveMessageKeys) at hHit
-              simp only [↓reduceIte, prfMkRandChal, StateT.run_bind, StateT.run_get, StateT.run_pure, hHit, simulateQ_pure, pure_bind]
+              simp only [↓reduceIte, prfMkRandChal, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get, StateT.run_pure, hHit, simulateQ_pure, pure_bind]
               exact hCloseDec sess.deriveMessageKeys mkc0 tMkc prfCache hInv hR.fn_eq
           · simp only [hLt, show ¬ c < idx + 1 by omega, beq_false_of_ne hEq, Bool.false_eq_true, ↓reduceIte, simulateQ_bind, StateT.run_bind]
             rw [simulateQ_embedPrim_stateT P prfMkRandChal, simulateQ_primQ_deriveMsgKeys_m5, map_pure]
@@ -2361,7 +2361,7 @@ private theorem prfMkSend_rand_step_send {S : Setup} (P : Primitives) (idx : Nat
               simp only [hId, ↓reduceIte, hIdAll, hMkcEq, List.find?_cons]
               rw [show lookupMkSlot ((p.sid, s.sendCount) :: s.slotOfSid) p.sid = some s.sendCount by simp [lookupMkSlot],
                 show (some s.sendCount == some idx) = false by simp [hEq]]; dsimp only
-              rw [List.find?_congr (fun x hx => congrArg (· == some idx) (hOldSlot x hx).symm)])
+              rw [List.find?_congr rfl (fun x hx => congrArg (· == some idx) (hOldSlot x hx).symm)])
       by_cases hId : p.isIdealSend = true
       · by_cases hEq : s.sendCount = idx
         · subst hEq
@@ -2370,7 +2370,7 @@ private theorem prfMkSend_rand_step_send {S : Setup} (P : Primitives) (idx : Nat
           have hFindNone : s.mst.hyb.idealSessions.find? (fun sess => lookupMkSlot s.slotOfSid sess.sid == some s.sendCount) = none :=
             List.find?_eq_none.mpr (fun sess hsess hEqB => hNoTarget sess hsess (beq_iff_eq.mp hEqB))
           simp only [hId, Nat.lt_irrefl, Nat.lt_succ_self, decide_true, Bool.true_and, beq_self_eq_true, ↓reduceIte,
-            sampleMkSendPure, hInv.empty_if hNoTarget, prfMkRandChal, StateT.run_bind, StateT.run_get, StateT.run_set,
+            sampleMkSendPure, hInv.empty_if hNoTarget, prfMkRandChal, QueryImpl.mk_apply, StateT.run_bind, StateT.run_get, StateT.run_set,
             StateT.run_monadLift, monadLift_self, StateT.run_pure, List.find?_nil, bind_assoc, pure_bind, Prod.map, id_eq]
           refine bind_congr fun mk => ?_
           obtain ⟨_, _, _, hMkcEq, hIdAll⟩ := finishAuthM5SendNoP_prep_fields p ckPair.1 ckPair.2 spqrSalt? pqRatchetMsg mk ad (P.aeadEnc mk ad p.msgPlain) s.mst
@@ -2451,8 +2451,8 @@ private theorem prfMkSend_rand_branch_eq (S : Setup) (P : Primitives) (idx : Nat
   rw [simulateQ_runWithChalStepM5_stateT P prfMkRandChal (prfMkSendStepChal S idx) A.run (AuthM5MkState.empty S secb) [],
     bind_map_left, ← authM5MkStepCore_strip_cache S P (idx + 1) none A secb]
   refine simulateQ_rel_obs_m5 (MkRandRel P idx)
-    (fun q => StateT.mk fun pair => (fun y => (y.1.1, (y.1.2, y.2))) <$> (simulateQ (mkRandImpl P) (prfMkSendStepChal S idx q pair.1)).run pair.2)
-    (fun q => StateT.mk fun t => Prod.map id (projMkCache P) <$> authM5MkCutStep S P (idx + 1) q t)
+    (QueryImpl.mk fun q => StateT.mk fun pair => (fun y => (y.1.1, (y.1.2, y.2))) <$> (simulateQ (mkRandImpl P) (prfMkSendStepChal S idx q pair.1)).run pair.2)
+    (QueryImpl.mk fun q => StateT.mk fun t => Prod.map id (projMkCache P) <$> authM5MkCutStep S P (idx + 1) q t)
     (fun gq ⟨s, prfCache⟩ t hR f1 f2 hCont => ?_)
     A.run (AuthM5MkState.empty S secb, []) (AuthM5MkState.empty S secb)
     ⟨⟨validAuthM5_empty S P secb, (fun _ h => by cases h), mkSlotInv_empty S secb,
@@ -2528,8 +2528,8 @@ theorem authM5_hop_G3_7_G3_8_le (S : Setup) (P : Primitives) (hWF : WellFormedPr
       · simp only [fBranch, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]; rfl
       · simp only [fBranch, ↓reduceIte, bind_assoc, pure_bind]
         refine bind_congr fun mkSeed => ?_
-        rw [show (fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList)) : QueryImpl prfMsgKeysSpec M) =
-            (mkRealChal P mkSeed).liftTarget M from funext fun q => by cases q; simp [QueryImpl.liftTarget, mkRealChal]]
+        rw [show (QueryImpl.mk fun (.derive salt) => pure (P.deriveMsgKeys mkSeed (some salt.toList)) : QueryImpl prfMsgKeysSpec M) =
+            (mkRealChal P mkSeed).liftTarget M from QueryImpl.ext fun q => by cases q; simp [QueryImpl.liftTarget, mkRealChal]]
     have hT : 𝒟[fBranch true] = 𝒟[sampleIndexRange S.N_send_tot >>= fun idx => authM5MkCutExp S P idx A.1] := by
       simp only [fBranch, ↓reduceIte]
       have h1 : ∀ mkSeed : Bytes,

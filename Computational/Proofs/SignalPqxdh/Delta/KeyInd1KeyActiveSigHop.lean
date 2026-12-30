@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs -- proof-setup: allow-public-import
+public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveConstants -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveShallow -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.SigHop1Key -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveLengths
@@ -228,7 +228,8 @@ private noncomputable def actPreInit (ord : ℕ) (optSk : Option Bytes) (S : Set
   return .initPrinResp pk pk
 
 private noncomputable def actPreImpl (ord : ℕ) (optSk : Option Bytes) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (FgSt S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (FgSt S) ProbComp) where
+  toFun
   | .initPrin u => liftFgBase (actPreInit ord optSk S P u)
   | q           => pqxdhKeyIndFgImpl S P q
 

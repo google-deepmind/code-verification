@@ -560,7 +560,7 @@ private theorem hasDuplicateBytes_of_perm {L1 L2 : List Bytes} (h : List.Perm L1
 
 private theorem perm_cons_append_middle {α : Type} (a : α) (L1 L2 : List α) :
     List.Perm (a :: (L1 ++ L2)) (L1 ++ a :: L2) := by
-  first | exact List.perm_middle | exact List.perm_middle.symm
+  exact List.perm_middle.symm
 
 private def stepEcLog {S : Setup} (P : Primitives) (q : KeyIndQuery S)
     (st st' : KeyIndState S) (ecLog : List Bytes) : List Bytes :=
@@ -585,7 +585,7 @@ private def stepEcLog {S : Setup} (P : Primitives) (q : KeyIndQuery S)
 
 private def pqxdhKeyIndImpl1KeyRoEcLog (S : Setup) (P : Primitives) :
     QueryImpl (keyIndSpec S) (StateT (KeyIndState S × List Bytes) ProbComp) :=
-  fun q => StateT.mk fun (st, ecLog) => do
+  QueryImpl.mk fun q => StateT.mk fun (st, ecLog) => do
     let (resp, st') ← (pqxdhKeyIndImpl1KeyRo S P q).run st
     return (resp, (st', stepEcLog P q st st' ecLog))
 

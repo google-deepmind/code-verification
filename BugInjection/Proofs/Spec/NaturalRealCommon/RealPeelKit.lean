@@ -135,8 +135,7 @@ theorem ofByteArray_toUTF8_eq (s : String) :
     ofByteArray s.toUTF8 = utf8HwBytes s := by
   unfold ofByteArray utf8HwBytes
   conv_lhs => rw [← String.ofList_toList (s := s)]
-  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode,
-    List.data_toByteArray]
+  rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList, List.utf8Encode]
 
 theorem tr_pqxdhLabelBytes_eq :
     Symbolic.Swarm.CREF.TR.pqxdhLabelBytes = pqxdhLabelBytes :=

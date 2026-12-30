@@ -167,13 +167,14 @@ theorem mem_support_simulateQ {ι₁ ι₂ : Type} {S₁ : OracleSpec.{0} ι₁}
 
 /-- Identity `QueryImpl` on `T`, used to unify plain and `φ`-interpreted simulation proofs. -/
 def idQueryImpl {ι : Type} (T : OracleSpec ι) : QueryImpl T (OracleComp T) :=
-  fun q => liftM (T.query q)
+  QueryImpl.mk fun q => liftM (T.query q)
 
 theorem simulateQ_idQueryImpl {ι : Type} {T : OracleSpec ι} {α : Type} (oa : OracleComp T α) :
     simulateQ (idQueryImpl T) oa = oa := by
   induction oa using OracleComp.inductionOn with
   | pure _ => simp [simulateQ_pure]
-  | query_bind q _ ih => simp only [simulateQ_query_bind, idQueryImpl]; exact bind_congr ih
+  | query_bind q _ ih =>
+    simp only [simulateQ_query_bind, idQueryImpl]; exact bind_congr ih
 
 end QueryBudgetFamily
 

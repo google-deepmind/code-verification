@@ -213,7 +213,7 @@ private theorem isGameQuery_of_isRight {κ : Type} {G : OracleSpec κ} {α : Typ
     (h : IsQueryBoundP oa (fun t => t.isRight = true) q) :
     IsQueryBoundP oa (isGameQuery (G := G)) q := by
   induction oa using OracleComp.inductionOn generalizing q with
-  | pure _ => exact trivial
+  | pure _ => exact OracleComp.isQueryBoundP_pure _ _ _
   | query_bind t _ ih =>
     rw [isQueryBoundP_query_bind_iff] at h ⊢
     rcases t with _ | _
@@ -232,7 +232,7 @@ private theorem fwdU_advCls_zero {ℓ : ℕ} {Pt ιW : Type} {W : OracleSpec ιW
   rw [hIU n, simulateQ_query]
   change IsQueryBoundP (liftM ((unifSpec + (sessPrimSpec ℓ Pt + W)).query (.inl n)) >>= pure) _ 0
   rw [isQueryBoundP_query_bind_iff]
-  exact ⟨Or.inl (by simp [advCls]), fun _ => trivial⟩
+  exact ⟨Or.inl (by simp [advCls]), fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
 
 private theorem fwdU_coinCls_zero {ℓ : ℕ} {Pt : Type}
     {S : Sig} {O : Ops S} {I : Iface S unifSpec}
@@ -246,7 +246,7 @@ private theorem fwdU_coinCls_zero {ℓ : ℕ} {Pt : Type}
   rw [hIU n, simulateQ_query]
   change IsQueryBoundP (liftM ((unifSpec + sessPrimSpec ℓ Pt).query (.inl n)) >>= pure) _ 0
   rw [isQueryBoundP_query_bind_iff]
-  exact ⟨Or.inl (by simp [coinCls]), fun _ => trivial⟩
+  exact ⟨Or.inl (by simp [coinCls]), fun _ => OracleComp.isQueryBoundP_pure _ _ _⟩
 
 private theorem hw0_advCls {ℓ : ℕ} {Pt ιW : Type} {W : OracleSpec ιW}
     {S : Sig} {O : Ops S} (I : Iface S (unifSpec + W))

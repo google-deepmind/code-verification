@@ -15,7 +15,7 @@ public import Computational.Specifications.Assumptions.KeyInd1KeyRo
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure
 import VCVio.CryptoFoundations.SecExp.Measure
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDh1KeyPre -- proof-setup: allow-public-import
 
 /-!
@@ -167,7 +167,8 @@ private theorem simulateQ_map_state {S : Setup} {α σ₁ σ₂ : Type} (f : σ�
       congr 1; funext y; exact ih y.1 y.2
 
 @[expose] def pqxdhKeyIndShCrImpl1Key (checkG2 : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndShCrState S) ProbComp) where
+  toFun
   | .initPrin u => liftKeyIndShCrBase (pqxdhKeyIndImpl1KeyReal S P (.initPrin u))
   | q => pqxdhKeyIndShCrImpl checkG2 S P q
 
@@ -197,7 +198,8 @@ theorem pqxdhKeyIndShCrImpl1Key_eq_of_ne_initPrin (checkG2 : Bool) (S : Setup) (
 /-! ## `advRoLog` Extension and `secb`-Branch Decomposition -/
 
 @[expose] def pqxdhKeyIndAdvG3Impl1Key (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndAdvCutoffState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndAdvCutoffState S) ProbComp) where
+  toFun
   | .roQuery sec =>
     StateT.mk fun hst => do
       let (r, shCr') ← (pqxdhKeyIndShCrImpl1Key false S P (.roQuery sec)).run hst.shCr
@@ -277,7 +279,8 @@ theorem badKeyIndFgAny_runKeyIndAdvG3Sim1Key_eq_runKeyIndFgSim1Key
   finalizeKeyIndG3Post S P b' finalHst.shCr
 
 def pqxdhKeyIndAdvTestImpl1Key (testReal : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndAdvCutoffState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndAdvCutoffState S) ProbComp) where
+  toFun
   | .testSession sid =>
     liftKeyIndAdvShCr (liftKeyIndShCrBase (runKeyIndTestSession testReal S sid))
   | q => pqxdhKeyIndAdvG3Impl1Key S P q
@@ -433,6 +436,7 @@ theorem evalDist_step_relEagerTag1Key {S : Setup} (testReal : Bool) (P : Primiti
     have hTagEq : pqxdhKeyIndAdvTagImpl1Key true true testReal S P q =
         pqxdhKeyIndAdvTagImpl true true testReal S P q := by
       unfold pqxdhKeyIndAdvTagImpl1Key pqxdhKeyIndAdvTagImpl mkLazyKeyIndImpl
+      dsimp only
       rw [tagStepView1Key_eq_of_ne_initPrin testReal S P q hNe]
     rw [hTagEq]; exact evalDist_step_relEagerTag testReal P q adv lst hRel k1 k2 hk
 

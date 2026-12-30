@@ -75,7 +75,7 @@ def bhTargetDefaultResp {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC : Type} :
 
 @[expose] def bhLiftP {κ α : Type} {G : OracleSpec κ} (p : ProbComp α) :
     OracleComp (unifSpec + G) α :=
-  simulateQ (bhFwdU (G := G)) p
+  simulateQ (QueryImpl.mk (bhFwdU (G := G))) p
 
 @[simp] theorem e2eKeyIndTargetIface_fwdU_eq_bhFwdU (S : SignalPqxdh.Setup) (ℓ : ℕ)
     (n : unifSpec.Domain) :
@@ -126,13 +126,14 @@ structure BhShallowRed {κ ι : Type} (G : OracleSpec κ) (T : OracleSpec ι)
 @[expose] def bhShallowImplOfHandle {κ ι Q R St : Type} {G : OracleSpec κ} {T : OracleSpec ι}
     (qenc : G.Domain → Q) (rdec : (t : G.Domain) → R → G.Range t)
     (handle : St → Q → OracleComp (unifSpec + T) (R × St)) :
-    QueryImpl (unifSpec + G) (StateT St (OracleComp (unifSpec + T)))
-  | .inl n => StateT.mk fun s => do
-    let u ← bhFwdU (G := T) n
-    return (u, s)
-  | .inr t => StateT.mk fun s => do
-    let (r, s') ← handle s (qenc t)
-    return (rdec t r, s')
+    QueryImpl (unifSpec + G) (StateT St (OracleComp (unifSpec + T))) where
+  toFun
+    | .inl n => StateT.mk fun s => do
+      let u ← bhFwdU (G := T) n
+      return (u, s)
+    | .inr t => StateT.mk fun s => do
+      let (r, s') ← handle s (qenc t)
+      return (rdec t r, s')
 
 /-- Runs an adversary computation for at most `fuel` game queries using shallow handler `h`. -/
 @[expose] def bhShallowRunFuel {κ ι Q R St α : Type} {G : OracleSpec κ} {T : OracleSpec ι}
@@ -769,11 +770,12 @@ abbrev CliAdapterState (S : SignalPqxdh.Setup) : Type :=
 
 @[expose] def bhShallowAdapterImpl (S : SignalPqxdh.Setup) (ℓ : ℕ) (PQC : Type) :
     QueryImpl (unifSpec + bhGameSpec S ℓ PQC)
-      (StateT (CliAdapterState S) (OracleComp (unifSpec + bhTargetGameSpec S ℓ PQC)))
-  | .inl n => StateT.mk fun σ => do
-    let u ← bhFwdU (G := bhTargetGameSpec S ℓ PQC) n
-    return (u, σ)
-  | .inr t => StateT.mk fun σ => bhShallowAdapterGameStep t σ
+      (StateT (CliAdapterState S) (OracleComp (unifSpec + bhTargetGameSpec S ℓ PQC))) where
+  toFun
+    | .inl n => StateT.mk fun σ => do
+      let u ← bhFwdU (G := bhTargetGameSpec S ℓ PQC) n
+      return (u, σ)
+    | .inr t => StateT.mk fun σ => bhShallowAdapterGameStep t σ
 
 /-- Shallow reference wire/state adapter `L_bh` from `bhGameSpec` to `bhTargetGameSpec`. -/
 @[expose] def L_bh {S : SignalPqxdh.Setup} {ℓ : ℕ} {PQC Pt : Type}

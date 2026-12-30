@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64 -- proof-setup: allow-public-import
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import GeneratedLean.CliAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Model -- proof-setup: allow-public-import
@@ -129,8 +129,6 @@ open LibsignalBinary.Proofs.Cli.HrmSpecs (
 
 /-! ## 1. Live `libsignal_cli_ratchet` Code & `.rodata` Atom Abbreviations -/
 
-#derive_code_word_tree rNvCsc0EQJte0mPO_21libsignal_cli_ratchet7encryptAtom
-
 abbrev encryptAtom := rNvCsc0EQJte0mPO_21libsignal_cli_ratchet7encryptAtom
 abbrev decryptSignalAtom := rNvCsc0EQJte0mPO_21libsignal_cli_ratchet14decrypt_signalAtom
 abbrev dropSessionStructureAtom :=
@@ -141,7 +139,6 @@ abbrev dropCiphertextAtom :=
   rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol8protocol17CiphertextMessageECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
 abbrev chainCloneAtom :=
   libsignal_cli_ratchet_rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtom
-#derive_code_word_tree chainCloneAtom
 abbrev tryDecryptWithStateAtom :=
   rINvNtCsaH01afIOROt_18libsignal_protocol18session_management22try_decrypt_with_stateNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEB1mAtom
 abbrev closure0Atom :=
@@ -511,7 +508,7 @@ and `libsignal_cli_ratchet::decrypt_signal` (`n = sm.serialized.length`). -/
 @[expose] def ratchetEncDom
     (F : ShaCompress) (K : MlKem)
     (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
-    (entries : FsPath → Option FsEntry) (ptext : List (BitVec 8))
+    (tree : FsTree) (ptext : List (BitVec 8))
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
     (_chIdOwn chIdPeers chSess : DirChanges) (tape : List (BitVec 8)) : Prop :=
@@ -519,14 +516,14 @@ and `libsignal_cli_ratchet::decrypt_signal` (`n = sm.serialized.length`). -/
   lName.length ≤ 8180 ∧
   (serviceIdParse uuidTryParse rName).isSome ∧
   (serviceIdParse uuidTryParse lName).isSome ∧
-  DirValidRead entries sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
-  DirValidRead entries identitiesDirBytes chIdPeers rName ∧
+  DirValidRead tree sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
+  DirValidRead tree identitiesDirBytes chIdPeers rName ∧
   chIdPeers.length ≤ 64 ∧
   chSess.length ≤ 64 ∧
-  (∀ bs, dirGetOpt entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
+  (∀ bs, dirGetOpt tree.entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
     bs ≠ [] → sops.sessDeserBounded bs) ∧
   ∀ prev curr,
-    evalLoadSession sops.sessDec entries chSess rName rDev = some (some (prev, curr)) →
+    evalLoadSession sops.sessDec tree.entries chSess rName rDev = some (some (prev, curr)) →
       prev = [] ∧
       ∀ sd, curr = some sd →
         sd.remoteIdentityPublic.length < 2 ^ 63 ∧
@@ -733,7 +730,7 @@ returning `.panic`, `.err`, or `.ok (pt, sd'', remoteIk)`. -/
 @[expose] def ratchetDecSignalDom
     (F : ShaCompress) (K : MlKem)
     (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
-    (entries : FsPath → Option FsEntry) (sm : SignalMessage)
+    (tree : FsTree) (sm : SignalMessage)
     (rName : List (BitVec 8)) (rDev : BitVec 8)
     (lName : List (BitVec 8)) (lDev : BitVec 8)
     (_chIdOwn chIdPeers chSess : DirChanges) (tape : List (BitVec 8)) : Prop :=
@@ -746,14 +743,14 @@ returning `.panic`, `.err`, or `.ok (pt, sd'', remoteIk)`. -/
   sm.pqRatchet.length ≤ 2097152 ∧
   sm.ciphertext.length ≤ MAX_MALLOC_REQ ∧
   sm.ciphertext.length ≤ sm.serialized.length + 4096 ∧
-  DirValidRead entries sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
-  DirValidRead entries identitiesDirBytes chIdPeers rName ∧
+  DirValidRead tree sessionsDirBytes chSess (addressTextBytes rName rDev) ∧
+  DirValidRead tree identitiesDirBytes chIdPeers rName ∧
   chIdPeers.length ≤ 64 ∧
   chSess.length ≤ 64 ∧
-  (∀ bs, dirGetOpt entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
+  (∀ bs, dirGetOpt tree.entries sessionsDirBytes chSess (addressTextBytes rName rDev) = some bs →
     bs ≠ [] → sops.sessDeserBounded bs) ∧
   ∀ prev curr,
-    evalLoadSession sops.sessDec entries chSess rName rDev = some (some (prev, curr)) →
+    evalLoadSession sops.sessDec tree.entries chSess rName rDev = some (some (prev, curr)) →
       prev = [] ∧
       ∀ sd, curr = some sd →
         SessionStructureCloneBounded sd ∧

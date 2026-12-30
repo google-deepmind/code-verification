@@ -382,24 +382,27 @@ theorem loadable_smInputs (g : GhostState Bytes) (cmd : Cmd) (coins stdin : List
 theorem NoFiles.sameFiles {a b : FsState} (ha : NoFiles a) (hb : NoFiles b) : SameFiles a b :=
   fun q => by rw [ha q, hb q]
 
-private theorem NoFiles.foldl_dir {a : FsState} (h : NoFiles a) (l : List FsPath) :
+private theorem NoFiles.foldl_dir {a : FsState} (hwf : FsTreeWf a.tree) (h : NoFiles a)
+    (l : List FsPath) :
     NoFiles (l.foldl (fun acc pref => acc.setEntry pref (some .dir)) a) := by
   induction l generalizing a with
   | nil => exact h
   | cons x xs ih =>
-    apply ih
+    apply ih (hwf.setEntry x (some .dir))
     intro q
-    simp only [FsState.setEntry]
+    rw [hwf.state_entries_setEntry]
     split
     · rfl
     · exact h q
 
 theorem NoFiles.dirsFold_none (dirs : List String) : NoFiles (dirsFold dirs {}) := by
-  suffices ∀ a : FsState, NoFiles a → NoFiles (dirsFold dirs a) from
-    this _ NoFiles.base
+  suffices ∀ a : FsState, FsTreeWf a.tree → NoFiles a → NoFiles (dirsFold dirs a) from
+    this _ FsTreeWf.base NoFiles.base
   induction dirs with
-  | nil => intro a h; exact h
-  | cons d ds ih => intro a h; exact ih _ (h.foldl_dir _)
+  | nil => intro a _ h; exact h
+  | cons d ds ih =>
+    intro a hwf h
+    exact ih _ (hwf.foldl_dir _) (h.foldl_dir hwf _)
 
 theorem fsView_initFsState (i : Process.ProcessInputs) :
     fsView (Process.initFsState i) = filesOf i.files := by
@@ -410,11 +413,15 @@ theorem fsView_initFsState (i : Process.ProcessInputs) :
   · rename_i hp
     show fileOfEntry ((Process.initFsState i).files p) =
       fileOfEntry ((Process.initFsState { files := i.files }).files p)
-    simp only [FsState.files, FsState.getEntry]
+    simp only [FsState.files, FsState.getEntry, FsTree.getEntry]
     split
     · rfl
-    · rw [initFsState_entries i _ hp, initFsState_entries { files := i.files } _ hp]
+    · change fileOfEntry ((Process.initFsState i).entries (normalizePath p)) =
+        fileOfEntry ((Process.initFsState { files := i.files }).entries (normalizePath p))
+      rw [initFsState_entries i _ hp, initFsState_entries { files := i.files } _ hp]
       exact (SameFiles.filesFold_same
+        (FsTreeWf.dirsFold FsTreeWf.base i.dirs)
+        (FsTreeWf.dirsFold FsTreeWf.base [])
         (NoFiles.sameFiles (NoFiles.dirsFold_none i.dirs) (NoFiles.dirsFold_none [])) i.files) _
 
 end MoveCompat

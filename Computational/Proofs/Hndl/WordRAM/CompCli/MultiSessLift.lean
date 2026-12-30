@@ -65,7 +65,7 @@ import Computational.Proofs.WordRAM.Session.SessChainGuardBridge
 import Computational.Proofs.WordRAM.Session.SessionTouchedClose
 import Computational.Proofs.WordRAM.Session.TightAdviceAll
 import LibsignalBinary.UntrustedSpecs.Crypto.Aes256
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Unconditional Flat Bank-`0..3` HNDL Multi-Session Word-RAM Lifting (`MultiSessLift`)
@@ -110,12 +110,13 @@ open _root_.MainSecurity (AllGameQueriesFit AllQueriesFit BitCodec Fits GameAdvR
   ramTime0 ramTimeK restrictAnsAt runRAMHandleLoop specAnsAt stepFuel supportAnsAt unpackWords
   wordsFor writeWords)
 open _root_.MainSecurity.RAMBound (ramTime)
-open Computational.Proofs.LibsignalCli.MainHaltedDefs (kemFailCoreTracker)
+open Computational.Proofs.LibsignalCli.MainHaltedDefs (TargetAdvPerInstanceBounded
+  kemFailCoreTracker)
 open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (gameRTrackHalted
   sampledSessionPqrOf)
-open Computational.Proofs.Hndl.CompCli.Defs (SmFsGuarded bhHndlPrefixRedWithSessionTracked
-  guardPostCorrCli guardPostCorrCliStep guardPostCorrSm guardPostCorrSmStep
-  pqxdhKeyIndImpl1KeyHndl)
+open Computational.Proofs.Hndl.CompCli.Defs (SmFsGuarded TargetFsGuarded
+  bhHndlPrefixRedWithSessionTracked guardPostCorrCli guardPostCorrCliStep guardPostCorrSm
+  guardPostCorrSmStep pqxdhKeyIndImpl1KeyHndl)
 open Computational.Proofs.Hndl.CompCli.HndlOomHopA (
   cliGameAdversaryPerInstanceBounded_guardPostCorrCli)
 open Computational.Proofs.Hndl.CompCli.ZeroDdhSession (makesAtMostQueries_guardPostCorrSm
@@ -154,12 +155,15 @@ open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (modelPrims_spqrOutBo
 open Computational.Proofs.WordRAM.Form1.Cli.AbstractBridge (cliRAMWidthOK_comp_of_addrBudget
   cliRAMWidthOK_model_of_addrBudget cliRAMWidthOK_sess_of_addrBudget lawful_x25519Pt
   realSessionGroupAndKemOK x25519Pt_encode_le_512 x25519Pt_fixed_width)
+open Computational.Proofs.WordRAM.Form1.Cli.CliHop1Compile (hop1KindMatchQBufOK)
+open Computational.Proofs.WordRAM.Form1.Cli.CliHop1Inst (hop1OnlyBhQBufOK)
 open Computational.Proofs.WordRAM.Form1.Cli.CliHop1Linker (cliAddrBudget_lt_bank_and_ramWidthOK
-  lawful_bhCliGA_domain)
+  isQueryBoundP_cliGameAdversaryReassoc_counts lawful_bhCliGA_domain)
 open Computational.Proofs.WordRAM.Form1.Cli.Hop1AdapterList (cliDslBA_hop1
   cliDslBA_hop1_allQueriesFit cliDslBA_hop1_perInstanceQueryBounds)
 open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (deqOnAnsPred eqOnAnsPred
   modelTimeKi_le_comp_part restrictAnsPred specAnsPred)
+open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight (relocTransducer1BitsTight)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain (mpArgsOfBundle)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub (
   shortAnsNonemptyAt_mprim)
@@ -317,25 +321,35 @@ private theorem ramStepWithin_next_info {ι : Type} {W : OracleSpec ι}
         obtain ⟨s0, hs0, hs1⟩ := hst
         have hEq : s0 = .next c' := by
           cases s0 <;> dsimp only at hs1 <;> (try split_ifs at hs1) <;>
-            (simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hs1; try cases hs1; try rfl)
+            simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hs1
+          · exact hs1.symm
+          all_goals cases hs1
         subst hEq
         have hP : ∀ {x y : RAMStep r},
             x ∈ support (simulateQ (restrictAnsAt (spec := W) ansW) (pure y)) → x = y := fun h => by
           simpa only [simulateQ_pure, support_pure, Set.mem_singleton_iff] using h
+        have hEqQ : ∀ {s : RAMStep r},
+            RAMStep.next c' ∈ support (simulateQ (restrictAnsAt (spec := W) ansW) (pure s)) →
+            (match s with | .next cfg => cfg.queries = c.queries | _ => True) →
+            c'.queries = c.queries := by
+          intro s hs hq; cases hP hs; exact hq
         cases instr with
         | const _ _ | copy _ _ | jump _ | load _ _ | store _ _ | halt _ _ | bin _ _ _ _ =>
             dsimp only at hs0; try split_ifs at hs0
-            all_goals (cases hP hs0; try rfl)
+            all_goals exact hEqQ hs0 (by trivial)
         | branch cnd _ =>
-            cases cnd <;> dsimp only at hs0 <;> (try split_ifs at hs0) <;> (cases hP hs0; try rfl)
+            cases cnd <;> dsimp only at hs0 <;> split_ifs at hs0 <;> (cases hP hs0; rfl)
         | rand _ _ =>
             rw [simulateQ_bind, mem_support_bind_iff] at hs0
-            obtain ⟨_, _, hy⟩ := hs0; split_ifs at hy <;> (cases hP hy; try rfl)
+            obtain ⟨_, _, hy⟩ := hs0
+            split_ifs at hy
+            · cases hP hy; rfl
+            · cases hP hy
         | «macro» _ _ _ _ _ =>
             unfold RAMMacros.none at hs0; dsimp only at hs0
-            split_ifs at hs0 <;> (try simp only [pure_bind] at hs0) <;> cases hP hs0
+            split_ifs at hs0 <;> cases hP hs0
         | query ptr len outR outLen =>
-            refine ⟨by unfold ramInstrPreCost at hT; dsimp only at hT; omega, ?_⟩
+            refine ⟨by unfold ramInstrPreCost at hT; omega, ?_⟩
             by_cases hFitsQ : Fits w (c.data.regs ptr + wordsFor w (c.data.regs len))
             · simp only [hFitsQ, ↓reduceIte] at hs0
               cases hDec : BitCodec.decode (α := W.Domain)
@@ -343,7 +357,10 @@ private theorem ramStepWithin_next_info {ι : Type} {W : OracleSpec ι}
               | none => rw [hDec] at hs0; cases hP hs0
               | some _ =>
                   rw [hDec, simulateQ_bind, mem_support_bind_iff] at hs0
-                  obtain ⟨_, _, hy⟩ := hs0; split_ifs at hy <;> (cases hP hy; try rfl)
+                  obtain ⟨_, _, hy⟩ := hs0
+                  split_ifs at hy
+                  · cases hP hy; rfl
+                  · cases hP hy
             · simp only [hFitsQ, ↓reduceIte] at hs0; cases hP hs0
       · simp only [hT, ↓reduceIte] at hst; simp at hst
 
@@ -614,7 +631,7 @@ private theorem allQueriesFit_cliGameAdversaryReassoc_guardPostCorrCli
     (hFit : AllQueriesFit n (cliGameAdversaryReassoc A)) :
     AllQueriesFit n (cliGameAdversaryReassoc (guardPostCorrCli A)) := by
   let reassocImpl : QueryImpl (CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512))
-      (OracleComp (unifSpec + BhCliGA S ℓ))
+      (OracleComp (unifSpec + BhCliGA S ℓ)) := QueryImpl.mk fun
     | .inl (.inl (.inl u)) => query (spec := unifSpec + BhCliGA S ℓ) (.inl u)
     | .inl (.inl (.inr kq)) => query (spec := unifSpec + BhCliGA S ℓ) (.inr (.inl (.inl kq)))
     | .inl (.inr cq) => query (spec := unifSpec + BhCliGA S ℓ) (.inr (.inl (.inr cq)))
@@ -666,7 +683,7 @@ private theorem allQueriesFit_cliGameAdversaryReassoc_guardPostCorrCli
             id_map, reassocImpl, AllQueriesFit, query, OracleComp.construct_query_bind]
           exact ⟨hF.1, fun a => ih a _ (hF.2 a)⟩
   have hSimEq : ∀ oa, cliGameAdversaryReassoc ⟨oa⟩ = simulateQ reassocImpl oa := fun oa =>
-    congrArg (fun f => simulateQ f oa) (funext fun q => by rcases q with (((_ | _) | _) | _) <;> rfl)
+    congrArg (fun f => simulateQ f oa) (QueryImpl.ext fun q => by rcases q with (((_ | _) | _) | _) <;> rfl)
   rw [hSimEq] at hFit ⊢
   change AllQueriesFit n (simulateQ reassocImpl (Prod.fst <$> (simulateQ guardPostCorrCliStep A.run).run (fun _ => false)))
   rw [simulateQ_map]; exact allQueriesFit_map Prod.fst _ (hAux A.run (fun _ => false) hFit)
@@ -1299,9 +1316,11 @@ end Helpers
 
 public section MainHndlSessLift
 
-/-- Unconditional flat CLI 2-stage → zero-DDH session Word-RAM lifting at `D_sessH = ramLinkFactor * D_A + 2 ^ 33`,
-`cliTimeSess`, and `cliSessMPrimCap` with exact bias preservation and `SmFsGuarded false`. -/
-theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
+/-- Parametric flat CLI 2-stage → zero-DDH session Word-RAM lifting (`_of_stage1`) at
+`D_sessH = ramLinkFactor * D_A + 2 ^ 33`, `cliTimeSess`, and `cliSessMPrimCap` for an arbitrary
+Stage-1 HNDL Hop-1 transducer `R₁` (`relocTransducer1BitsTight R₁ ≤ 165_000_000`, phase lengths
+`≤ 340 / 155_500 / 114`). -/
+theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_of_stage1
     (S : Setup) (ℓ : ℕ) (hS : SetupFits32 S)
     (X : UnreachedPqxdhPrimitives)
     (hP : CryptoWellFormedPrimitivesδ (modelPrims X realPEParams))
@@ -1319,7 +1338,71 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
       (sessionGameAnsBound ℓ qep (hndlCliWireBound S b qStart n)) T_A
       (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) D_A
       (cliGameAdversaryReassoc A))
-    (k : ℕ) (hk : k < qStart) (flip : Bool) :
+    (k : ℕ) (hk : k < qStart) (flip : Bool)
+    (B_A : OracleComp (unifSpec + BhG S ℓ) Bool)
+    (hBh : TargetAdvPerInstanceBounded B_A b qStart qs)
+    (hFs_BA : TargetFsGuarded (fun _ => false) B_A)
+    (hFitIO_BA : AllGameQueriesFit (sessionIOBound ℓ qep (hndlCliWireBound S b qStart n)) B_A)
+    (R₁ : OracleRAMTransducer) (hrR1 : R₁.r ≤ 256)
+    (hRelocR1 : relocTransducer1BitsTight R₁ ≤ 165000000)
+    (hL1I : R₁.initP.length ≤ 340) (hL1H : R₁.handleP.length ≤ 155500) (hL1F : R₁.finishP.length ≤ 114)
+    (S_mem_R1 : ℕ) (stepMax : Fin 2 → ℕ)
+    (hTimeR1 :
+      let n_h := hndlCliWireBound S b qStart n
+      let qDR := ∑ i ∈ Finset.range qStart, qs i
+      let qTot := b.q_total + qStart + qDR
+      let nIO := sessionIOBound ℓ qep n_h
+      let c1_exec := cliAdapterStepCostMin S ℓ b qStart qDR
+      let counts := bhKindCounts b qStart qDR
+      R₁.tInit + (∑ ki : Fin 2, counts ki * stepMax ki) + R₁.tFin ≤ ramTime c1_exec qTot nIO)
+    (hStepFuel1 : ∀ gq : (BhCliGA S ℓ).Domain,
+      (BitCodec.encode gq).length ≤ hndlCliWireBound S b qStart n →
+      stepFuel w R₁.tStep R₁.tStepK (adapterWire S ℓ).game gq ≤ stepMax (bhQueryKind gq))
+    (hPhases :
+      let n_h := hndlCliWireBound S b qStart n
+      let qDR := ∑ i ∈ Finset.range qStart, qs i
+      let qTot := b.q_total + qStart + qDR
+      let nAns := sessionGameAnsBound ℓ qep n_h
+      let nIO := sessionIOBound ℓ qep n_h
+      let c1_exec := cliAdapterStepCostMin S ℓ b qStart qDR
+      let counts := bhKindCounts b qStart qDR
+      let W := MPrimGA ℓ X25519Pt + BhGA S ℓ
+      let ansW := ansBudgetSum (W₁ := MPrimGA ℓ X25519Pt) (W₂ := BhGA S ℓ)
+        (mprimAnsBudget ℓ) (hndlBhAnsBudget S ℓ b qStart)
+      let ws := adapterWire S ℓ
+      let memOK : Finset ℕ → Prop := fun touched => ∀ a ∈ touched, a < ramTime c1_exec qTot nIO
+      ∃ (InvL : ℕ → (Fin 2 → ℕ) → RAMSnapshot R₁.r → Prop),
+        (RAMPhaseHaltsStepAt W w R₁.initP R₁.tInit 0 S_mem_R1 ansW memOK
+          (fun _ snap₀ => InvL qTot counts snap₀)
+          (RAMSnapshot.empty R₁.r) (BitCodec.encode ()) ∧
+         RAMPhaseCanonQueriesWhere W w (hop1OnlyBhQBufOK S ℓ nIO) R₁.initP R₁.tInit ansW
+          (RAMSnapshot.empty R₁.r) (BitCodec.encode ())) ∧
+        (∀ (m : ℕ) (rem : Fin 2 → ℕ) (snap : RAMSnapshot R₁.r) (gq : (BhCliGA S ℓ).Domain),
+          InvL (m + 1) rem snap →
+          0 < rem (bhQueryKind gq) →
+          (BitCodec.encode gq).length ≤ n_h →
+          let rem' := Function.update rem (bhQueryKind gq) (rem (bhQueryKind gq) - 1)
+          let tH := stepFuel w R₁.tStep R₁.tStepK ws.game gq
+          RAMPhaseHaltsStepAt W w R₁.handleP tH 1 S_mem_R1 ansW memOK
+            (fun out snap' =>
+              out.length ≤ nAns ∧
+              BitCodec.encode gq ++ out =
+                BitCodec.encode (⟨gq, ws.game.decR gq out⟩ : Σ q', (BhCliGA S ℓ).Range q') ∧
+              InvL m rem' snap')
+            snap (BitCodec.encode gq) ∧
+          RAMPhaseCanonQueriesWhere W w (hop1KindMatchQBufOK S ℓ nIO (bhQueryKind gq))
+            R₁.handleP tH ansW snap (BitCodec.encode gq)) ∧
+        (∀ (m : ℕ) (rem : Fin 2 → ℕ) (snap : RAMSnapshot R₁.r) (bOut : Bool),
+          InvL m rem snap →
+          RAMPhaseHaltsStepAt W w R₁.finishP R₁.tFin 0 S_mem_R1 ansW memOK
+            (fun out _ => ∃ y tail, BitCodec.decode (α := Bool) out = some (y, tail))
+            snap (BitCodec.encode bOut) ∧
+          RAMPhaseCanonQueriesWhere W w (hop1OnlyBhQBufOK S ℓ nIO) R₁.finishP R₁.tFin ansW
+            snap (BitCodec.encode bOut)))
+    (hEqHop1 : eqOnAnsPred (spec := BhG S ℓ) (hndlBhGoodAns w S ℓ b qStart) B_A
+      (simulateQ (simMPrimAdv ℓ X25519Pt (cliModelPrimsA ℓ (modelPrims X realPEParams)) (BhGA S ℓ))
+        (R₁.evalKernel w RAMMacros.none (adapterWire S ℓ) (fun _ => cliGameAdversaryReassoc A) ()
+          (b.q_total + qStart + ∑ i ∈ Finset.range qStart, qs i)))) :
     let P := modelPrims X realPEParams
     let MP := cliModelPrimsA ℓ P
     let n_h := hndlCliWireBound S b qStart n
@@ -1332,7 +1415,6 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
       realPEParams.C.F realPEParams.Q.K
     let R_sh := bhHndlPrefixRedWithSessionTracked T P (pqxdhKeyIndImpl1KeyHndl S P)
       realPEParams.C realPEParams.Q.K qep x25519DecT x25519EncT k
-    let B_A := cliDslBA_hop1 S ℓ b qStart (guardPostCorrCli A)
     let oa_sh := stageOneAsProbComp (R_sh.eval1 (fun _ => B_A) () qTot false)
     ∃ (St : Type) (oa_ram : ProbComp ((IdentityKey × IdentityKey × BitVec 256) × St))
       (A_sm_fs : (IdentityKey × IdentityKey × BitVec 256) × St → SessAdv ℓ),
@@ -1358,7 +1440,7 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
         (min qep (qs k + 4)) (qs k) oa_ram
         (fun o => o.1.1) (fun o => o.1.2.1) (fun o => o.1.2.2) A_sm_fs
         (sessHndlMPrimAdvClasses ℓ X25519Pt MP w T_sess D_sessH (qs k) cSess) := by
-  intro P MP n_h qDR qTot T_sess D_sessH cSess T R_sh B_A oa_sh
+  intro P MP n_h qDR qTot T_sess D_sessH cSess T R_sh oa_sh
   have hLaw := lawful_x25519Pt
   have hPtF := x25519Pt_fixed_width
   obtain ⟨kPt, hkPt512, hPtEq⟩ := x25519Pt_fixed_width
@@ -1408,16 +1490,17 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
   have hEqA' : eqOnAnsAt (spec := BhCliGA S ℓ) (fun _ => nAns)
       (evalOracleRAM (spec := BhCliGA S ℓ) w RAMMacros.none p_A dOut T_A ())
       (cliGameAdversaryReassoc A) := by unfold eqOnAnsAt; rw [hEvalEqA']; exact hEqA0
-  -- 2. Instantiate HNDL Hop-1 adapter `R₁` & Hop-2 prefix pack/wrapper `Rw`
+  -- 2. Instantiate parametric HNDL Hop-1 adapter `R₁` & Hop-2 prefix pack/wrapper `Rw`
   have hAddrB := cliAddrBudget_lt_bank_and_ramWidthOK S ℓ qep b qStart qs w n_h T_A hWin hW
-  have hW_adapt : RAMWidthOK w (16 * ramTime c1_exec qTot nIO) nIO :=
-    ramWidthOK_mono (Nat.mul_le_mul_left 16 hAddrB.2.2.1) le_rfl hW
-  let H₁ := hndlHop1BaseResidual S ℓ qep b qStart qs w n_h hWin hS hℓ hW_adapt
-  let R₁ := hndlHop1Transducer S ℓ qep b qStart qs w n_h hWin hS hℓ hW_adapt
-  obtain ⟨hrR1, hRelocR1, hL1I, hL1H, hL1F, hTimeR1, hStepFuel1,
-      ⟨InvL, ⟨hR1I_s, hR1I_c⟩, hR1H_sc, hR1F_sc⟩, hBundleA⟩ :=
-    hndlHop1_flatStage1_bundle S ℓ qep b qStart qs w n hWin hS hℓ hW_adapt
-  obtain ⟨hQTotA, hKindA, hEqHop1⟩ := hBundleA A hA_inst hAllFitA
+  obtain ⟨InvL, ⟨hR1I_s, hR1I_c⟩, hR1H_sc, hR1F_sc⟩ := hPhases
+  obtain ⟨hQTotA_l, hKindA_l⟩ := isQueryBoundP_cliGameAdversaryReassoc_counts S ℓ b qStart qs A hA_inst
+  have hQTotA : IsQueryBoundP (cliGameAdversaryReassoc A)
+      (fun q => (match q with | .inl _ => false | .inr _ => true) = true) qTot :=
+    isQueryBoundP_mono_pred hQTotA_l (fun q hq => by rcases q with _ | _ <;> exact hq) le_rfl
+  have hKindA : ∀ ki : Fin 2, IsQueryBoundP (cliGameAdversaryReassoc A)
+      (fun q => (match q with | .inl _ => false | .inr gq => decide (bhQueryKind gq = ki)) = true)
+      (counts ki) := fun ki =>
+    isQueryBoundP_mono_pred (hKindA_l ki) (fun q hq => by rcases q with _ | _ <;> exact hq) le_rfl
   have hAdvKind : ∀ c_A0, ramLoad w (RAMSnapshot.empty r_A) [] = some c_A0 →
       RAMKindBudgetAt (BhCliGA S ℓ) w p_A T_A (fun _ => nAns) bhQueryKind T_A counts c_A0 := by
     refine ramKindBudgetAt_of_evalOracleRAM_qb (dOut := dOut) fun ki => ?_
@@ -1497,7 +1580,6 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
   -- 4. Build `FlatCliSpec` at `qPredSess := fun _ => True`
   let T_R1_tot := ramTime c1_exec qTot nIO
   let T_R2_tot := pack.T_split + 9 * (2 * c_min) + (16 + hndlPrefixWrapDelta ℓ qep n_h) * (counts 0 + counts 1 + 1)
-  let stepMax := hndlHop1StepMax w S ℓ b qStart nIO
   let InvR1 : ℕ → (Fin 2 → ℕ) → ℕ → ℕ → ℕ → ℕ → (Fin 2 → ℕ) → RAMSnapshot R₁.r → Prop :=
     fun fuelA rem₀ tR1 qP1 qG1 wP1 rem₁ snap₁ =>
       InvL fuelA rem₀ snap₁ ∧ (∀ ki : Fin 2, rem₀ ki ≤ rem₁ ki) ∧
@@ -1563,12 +1645,12 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
             (fun _ _ tU qG htU hqG hI => by
               have hqG0 : qG = 0 := by omega
               subst hqG0
-              refine ⟨by dsimp only [R₁, n_h, T_R1_tot, c1_exec, qTot, qDR, nIO] at htU hTimeR1 ⊢
+              refine ⟨by dsimp only [n_h, T_R1_tot, c1_exec, qTot, qDR, nIO] at htU hTimeR1 ⊢
                          clear * - htU hTimeR1; omega,
                 le_rfl, Nat.zero_le _, le_rfl, le_rfl, fun rem₁' hDec => ?_⟩
               rw [remDecN_zero_eq hDec]
               exact ⟨hI, fun _ => le_rfl, rfl, rfl, le_rfl,
-                by dsimp only [R₁, n_h, T_R1_tot, c1_exec, qTot, qDR, nIO, counts, stepMax] at htU hTimeR1 hSumStep ⊢
+                by dsimp only [n_h, T_R1_tot, c1_exec, qTot, qDR, nIO, counts] at htU hTimeR1 hSumStep ⊢
                    clear * - htU hTimeR1 hSumStep; omega⟩)
             hR1I_s hR1I_c,
          ramPhaseCanonQueriesWhere_of_zeroQ _ hR1I_s⟩
@@ -1590,10 +1672,9 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
             obtain ⟨hOutLen, hEnc, hInvL'⟩ := hP
             have hStepLe := htU.trans hFuelLe
             have hUpdT := fin2_update_weighted_add rem₀ stepMax (bhQueryKind g0q) hPos
-            dsimp only [stepMax, nIO, n_h] at hStepLe hUpdT hTR1 ⊢
             refine ⟨by clear * - hStepLe hUpdT hTR1; omega, le_rfl, by omega, hqG, le_rfl,
               hOutLen, hEnc.symm, fun rem₁' hDec => ⟨hInvL', ?_, rfl, rfl, by omega,
-                by dsimp only [stepMax, nIO, n_h]; clear * - hStepLe hUpdT hTR1; omega⟩⟩
+                by clear * - hStepLe hUpdT hTR1; omega⟩⟩
             have hqCases : qG = 0 ∨ qG = 1 := by omega
             intro ki
             by_cases heq : ki = bhQueryKind g0q
@@ -1630,9 +1711,9 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
     have hQ0 := hL R₁.initP; have hQ1 := hL R₁.handleP; have hQ2 := hL R₁.finishP
     have hP0 := hL Rw.initP; have hP1 := hL Rw.handlePreP; have hP2 := hL Rw.chDoneP
     have hP3 := hL Rw.resumeP; have hP4 := hL Rw.handlePostP; have hP5 := hL Rw.finishP
-    have h1I : R₁.initP.length ≤ 100000 := hL1I.trans (by decide)
-    have h1H : R₁.handleP.length ≤ 100000 := hL1H.trans (by decide)
-    have h1F : R₁.finishP.length ≤ 100000 := hL1F.trans (by decide)
+    have h1I : R₁.initP.length ≤ 160000 := hL1I.trans (by decide)
+    have h1H : R₁.handleP.length ≤ 160000 := hL1H.trans (by decide)
+    have h1F : R₁.finishP.length ≤ 160000 := hL1F.trans (by decide)
     simp only [↓reduceIte]
     dsimp only [Rw] at hP0 hP1 hP2 hP3 hP4 hP5 ⊢
     clear * - hA1 hQ0 hQ1 hQ2 hP0 hP1 hP2 hP3 hP4 hP5 hLenA_le h1I h1H h1F hRwLenSum hDA_lt192
@@ -1645,10 +1726,10 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
       dsimp only [counts, qTot]; unfold bhKindCounts; dsimp only; bound_solve
     have hDispA : advDispFuel (advQuerySitesAux 0 p_A).length ≤ 192 :=
       advDispFuel_le_of_lt_pow (by decide) (lt_of_lt_of_le hASitesFit hPow192)
-    have hDispR1 : flatCliDispR1 R₁ ≤ 17 := by
+    have hDispR1 : flatCliDispR1 R₁ ≤ 18 := by
       unfold flatCliDispR1
-      have hMk : ∀ {r0} (p0 : RAMProgram r0), p0.length ≤ 100000 →
-          advDispFuel (advQuerySitesAux 0 p0).length ≤ 17 := fun p0 hp0 =>
+      have hMk : ∀ {r0} (p0 : RAMProgram r0), p0.length ≤ 160000 →
+          advDispFuel (advQuerySitesAux 0 p0).length ≤ 18 := fun p0 hp0 =>
         advDispFuel_le_of_lt_pow (by decide) (lt_of_le_of_lt ((advQuerySitesAux_len_le 0 p0).trans hp0) (by decide))
       have h0 := hMk R₁.initP (hL1I.trans (by decide))
       have h1 := hMk R₁.handleP (hL1H.trans (by decide))
@@ -1665,9 +1746,9 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
     have hDivIO : nIO / w ≤ nIO := by bound_solve
     have hDivAns : nAns / w ≤ nIO := by bound_solve
     have hDivCh : (18 * ℓ + 2 ^ 26) / w ≤ nIO := by bound_solve
-    have hG1Step : flatCliR1G1StepCost w nIO nAns R₁ ≤ 106 * nIO + 194 := by unfold flatCliR1G1StepCost; omega
+    have hG1Step : flatCliR1G1StepCost w nIO nAns R₁ ≤ 106 * nIO + 196 := by unfold flatCliR1G1StepCost; omega
     have hAdvStep : flatCliAdvQCost n_h nAns p_A ≤ 84 * nIO + 484 := by unfold flatCliAdvQCost; omega
-    have hResOv : flatCliResumeOverhead nIO nAns R₁ ≤ 42 * nIO + 334 := by unfold flatCliResumeOverhead; omega
+    have hResOv : flatCliResumeOverhead nIO nAns R₁ ≤ 42 * nIO + 336 := by unfold flatCliResumeOverhead; omega
     have hSt1Fix : flatCliStage1Fixed w 512 n_h nIO (18 * ℓ + 2 ^ 26) true ≤ 106 * nIO + 17108 := by
       unfold flatCliStage1Fixed; simp only [↓reduceIte]; omega
     have hGlueSum :
@@ -1676,9 +1757,9 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
           2 * ((8 * nIO + 112) * qTot + (4 * nIO + 56)) +
           flatCliResumeOverhead nIO nAns R₁ + 200 + 16 ≤ linkOverhead qTot nIO := by
       have h1 := Nat.mul_le_mul_right qTot hG1Step; have h2 := Nat.mul_le_mul_right qTot hAdvStep
-      have h3 : (106 * nIO + 194) * qTot + (84 * nIO + 484) * qTot + 2 * ((8 * nIO + 112) * qTot) =
-          (206 * nIO + 902) * qTot := by nat_ring
-      have h4 : (206 * nIO + 902) * qTot ≤ (1024 * (nIO + 1)) * qTot := by bound_solve
+      have h3 : (106 * nIO + 196) * qTot + (84 * nIO + 484) * qTot + 2 * ((8 * nIO + 112) * qTot) =
+          (206 * nIO + 904) * qTot := by nat_ring
+      have h4 : (206 * nIO + 904) * qTot ≤ (1024 * (nIO + 1)) * qTot := by bound_solve
       have h5 : flatCliStage1Fixed w 512 n_h nIO (18 * ℓ + 2 ^ 26) true +
           2 * (4 * nIO + 56) + flatCliResumeOverhead nIO nAns R₁ + 200 + 16 ≤ 1024 * (nIO + 1) := by
         clear * - hSt1Fix hResOv hnIO_ge_28; bound_solve
@@ -1746,7 +1827,7 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
               obtain ⟨_, _, _, _, _, hDF', hs7'⟩ := support_evalRAMPhase_of_haltsFlat hFlat8 _ hEv
               exact Or.inr ⟨hDF', hs7'.trans hs7Snap⟩)
         o)
-  let E := flatCliSession_baseEnv_on (c_adaptReloc := 129000000) (c_prefReloc := 1600000000)
+  let E := flatCliSession_baseEnv_on (c_adaptReloc := 165000000) (c_prefReloc := 1600000000)
     (c_pref := cliAdapterStepCostMin S ℓ b qStart qDR + 2 * modelAdvKMPrimCap S ℓ qep b qStart qs)
     MP hLaw kPt hkPt512 hPtEq hP hSpqr hWin hℓ hqk_le_qInst (hq32 k hk) hnSessMin hW_chain
     G_geom p_A dOut bhQueryKind counts R₁ hrR1 (adapterWire S ℓ) bhQueryKind counts
@@ -1755,7 +1836,7 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
     hRelocR1 hRwReloc hQP_cPref hQP_Tki hTimeBudget
   let E_fs : Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain3.FlatSessBaseEnv
       MP (w := w) (n := n_h) (qep := qep) (q := qs k) (qInst := qInst) (T_ki := T_ki)
-      (D_base := ramLinkFactor * D_A + 2 * 129000000 + 1600000000 + flatCliProlSubGlue)
+      (D_base := ramLinkFactor * D_A + 2 * 165000000 + 1600000000 + flatCliProlSubGlue)
       (c_pref := cliAdapterStepCostMin S ℓ b qStart qDR + 2 * modelAdvKMPrimCap S ℓ qep b qStart qs) oa_ram A_sm_fs :=
     { E with
       hBaseAq := fun o ho => makesAtMostQueries_guardPostCorrSm (A_sm_ram o) (qs k) (E.hBaseAq o ho)
@@ -1772,12 +1853,12 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
       (by dsimp only [nAns]; unfold sessionGameAnsBound; omega)
       realPEParams.C realPEParams.Q.K x25519Dh x25519EncPt x25519EncT x25519DecT)
   have hPure_raw := flatSessMixMapsPurePreds E_fs C_caps hSpecsAll
-  have hDEq : (ramLinkFactor * D_A + 2 * 129000000 + 1600000000 + flatCliProlSubGlue) +
+  have hDEq : (ramLinkFactor * D_A + 2 * 165000000 + 1600000000 + flatCliProlSubGlue) +
         C_caps.maxPathReloc + flatSessChainGlue =
-      ramLinkFactor * D_A + 2 * 129000000 + 1600000000 + C_caps.maxPathReloc + flatCliSessGlue := by
+      ramLinkFactor * D_A + 2 * 165000000 + 1600000000 + C_caps.maxPathReloc + flatCliSessGlue := by
     unfold flatCliSessGlue; omega
   rw [hDEq] at hPure_raw
-  have hDLe : ramLinkFactor * D_A + 2 * 129000000 + 1600000000 + C_caps.maxPathReloc +
+  have hDLe : ramLinkFactor * D_A + 2 * 165000000 + 1600000000 + C_caps.maxPathReloc +
       flatCliSessGlue ≤ D_sessH := by
     have hG : flatCliSessGlue ≤ 7000000 := by decide
     dsimp only [C_caps, D_sessH]; clear * - hCMax hG; omega
@@ -1808,7 +1889,7 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
       (R₁.evalKernel w RAMMacros.none (adapterWire S ℓ)
         (fun _ => evalOracleRAM (spec := BhCliGA S ℓ) w RAMMacros.none p_A dOut T_A ()) () qTot)
   have hEqARaw : eqOnAnsPred (spec := BhG S ℓ) (hndlBhGoodAns w S ℓ b qStart) B_A B_raw := by
-    refine (hEqHop1 X hP).trans ?_
+    refine hEqHop1.trans ?_
     let P_bh := hndlBhGoodAns w S ℓ b qStart
     have hHandlePost : ∀ m rem snap gq, InvL (m + 1) rem snap → 0 < rem (bhQueryKind gq) →
         (BitCodec.encode gq).length ≤ n_h →
@@ -1818,7 +1899,7 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
               (stepFuel w R₁.tStep R₁.tStepK (adapterWire S ℓ).game gq) snap (BitCodec.encode gq)))),
           ShortAnsAt (BhCliGA S ℓ) (fun _ => nAns) gq ((adapterWire S ℓ).game.decR gq pr.1) ∧
           InvL m (Function.update rem (bhQueryKind gq) (rem (bhQueryKind gq) - 1)) pr.2 := fun m rem snap gq hI hP0 hL pr hpr => by
-      obtain ⟨hLenOut, hEnc, hI'⟩ := r1_evalKernel_post_of_stepAt_hndl S ℓ b qStart w _ 1 H₁.w0.S_mem
+      obtain ⟨hLenOut, hEnc, hI'⟩ := r1_evalKernel_post_of_stepAt_hndl S ℓ b qStart w _ 1 S_mem_R1
         MP R₁.handleP P_bh (fun _ _ h => h.1) hPtLe hP hSpqr (hR1H_sc m rem snap gq hI hP0 hL).1 pr hpr
       exact ⟨by unfold ShortAnsAt; rw [← hEnc, List.length_append]; exact Nat.add_le_add_left hLenOut _, hI'⟩
     have hAdvCliA := advCliBoundedRes_of_counts n_h nAns (cliGameAdversaryReassoc A) qTot counts hQTotA hKindA hAllFitA
@@ -1829,20 +1910,18 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
     dsimp only [B_raw]; unfold OracleRAMTransducer.evalKernel; simp only [simulateQ_bind]
     refine bind_eq_of_mem_support _ _ _ fun pr0 hpr0 => ?_
     have hInv0 : InvL qTot counts pr0.2 :=
-      r1_evalKernel_post_of_stepAt_hndl S ℓ b qStart w R₁.tInit 0 H₁.w0.S_mem MP R₁.initP
+      r1_evalKernel_post_of_stepAt_hndl S ℓ b qStart w R₁.tInit 0 S_mem_R1 MP R₁.initP
         P_bh (fun _ _ h => h.1) hPtLe hP hSpqr hR1I_s pr0 hpr0
     rw [runRAMHandleLoop_r1_factor MP R₁ P_bh InvL hHandlePost _ qTot counts pr0.2 hInv0 hAdvCliA,
         runRAMHandleLoop_r1_factor MP R₁ P_bh InvL hHandlePost _ qTot counts pr0.2 hInv0 hAdvCliP]
     unfold eqOnAnsAt at hEqA'; rw [hEqA']
+  have hBh' : Computational.Proofs.E2E.Dsl.M4ReductionsIface.BhTargetAdvPerInstanceBounded S B_A b qStart qs :=
+    ⟨hBh.1, hBh.2.1, hBh.2.2.1, hBh.2.2.2.1, hBh.2.2.2.2.1,
+     hBh.2.2.2.2.2.1, hBh.2.2.2.2.2.2.1, hBh.2.2.2.2.2.2.2.1, hBh.2.2.2.2.2.2.2.2⟩
   obtain ⟨hSessQB, hDeq_sh_k⟩ :=
     hndlPrefixWrap_kernel_coupling_closed S ℓ MP qep w n_h hWin hLaw hPtF hP hSpqr hℓ
       b qStart qs k hk flip (hq32 k hk) pack hSR_bank hNEChal hnDhIO hwInst
-      (cliDslBA_hop1_perInstanceQueryBounds S ℓ (guardPostCorrCli A) b qStart qs
-        (cliGameAdversaryPerInstanceBounded_guardPostCorrCli hA_inst)).2
-      (targetFsGuarded_cliDslBA_hop1_guardPostCorrCli S ℓ b qStart A)
-      (cliDslBA_hop1_allQueriesFit S ℓ qep n_h b qStart (guardPostCorrCli A)
-        (allQueriesFit_cliGameAdversaryReassoc_guardPostCorrCli n_h A hAllFitA)).1
-      hEqARaw
+      hBh' hFs_BA hFitIO_BA hEqARaw
   obtain ⟨J_flat, hJF1, hJF2, hJF_supp⟩ :=
     flatCliSession_honest_coupling_pred MP hPtLe hP hSpqr hSpec_true (SessHonestAns ℓ)
       (sessHonestAns_imp_short S)
@@ -1883,6 +1962,216 @@ theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
   exact ⟨_, oa_ram, A_sm_fs,
     (congrArg (fun d => d.boolBias) (hDeq_sh_k.trans hDeq_k_fs).evalDist_eq).le,
     E_fs.hBaseAq, fun o _ => smFsGuarded_guardPostCorrSm _, hHndlCls⟩
+
+/-- Parametric zero-DDH single-session multi-wire scalar bound (`_of_stage1`) at native Word-RAM
+`evalSessHndlMPrimInSecs`. -/
+theorem hndl_cli_sessScalarBound_of_stage1
+    (S : Setup) (ℓ : ℕ) (hS : SetupFits32 S)
+    (X : UnreachedPqxdhPrimitives)
+    (hP : CryptoWellFormedPrimitivesδ (modelPrims X realPEParams))
+    (qep : ℕ) (hℓ : ℓ < 10 ^ 6)
+    (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
+    (hq32 : ∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32)
+    (w n T_A D_A : ℕ)
+    (hWin : RAMWordWindow w) (hnMin : cliWireMin ≤ n)
+    (hW : RAMWidthOK w (16 * cliAddrBudget S ℓ qep b qStart qs T_A (hndlCliWireBound S b qStart n))
+      (sessionIOBound ℓ qep (hndlCliWireBound S b qStart n)))
+    (hFitsDA : Fits w (ramLinkFactor * D_A))
+    (A : CliGameAdversary S ℓ (BitVec 512))
+    (hA_inst : CliGameAdversaryPerInstanceBounded A b qStart qs)
+    (hA_ram : GameAdvRAMWithinAns (BhCliGA S ℓ) w (hndlCliWireBound S b qStart n)
+      (sessionGameAnsBound ℓ qep (hndlCliWireBound S b qStart n)) T_A
+      (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) D_A
+      (cliGameAdversaryReassoc A))
+    (k : ℕ) (hk : k < qStart) (flip : Bool)
+    (B_A : OracleComp (unifSpec + BhG S ℓ) Bool)
+    (hBh : TargetAdvPerInstanceBounded B_A b qStart qs)
+    (hFs_BA : TargetFsGuarded (fun _ => false) B_A)
+    (hFitIO_BA : AllGameQueriesFit (sessionIOBound ℓ qep (hndlCliWireBound S b qStart n)) B_A)
+    (R₁ : OracleRAMTransducer) (hrR1 : R₁.r ≤ 256)
+    (hRelocR1 : relocTransducer1BitsTight R₁ ≤ 165000000)
+    (hL1I : R₁.initP.length ≤ 340) (hL1H : R₁.handleP.length ≤ 155500) (hL1F : R₁.finishP.length ≤ 114)
+    (S_mem_R1 : ℕ) (stepMax : Fin 2 → ℕ)
+    (hTimeR1 :
+      let n_h := hndlCliWireBound S b qStart n
+      let qDR := ∑ i ∈ Finset.range qStart, qs i
+      let qTot := b.q_total + qStart + qDR
+      let nIO := sessionIOBound ℓ qep n_h
+      let c1_exec := cliAdapterStepCostMin S ℓ b qStart qDR
+      let counts := bhKindCounts b qStart qDR
+      R₁.tInit + (∑ ki : Fin 2, counts ki * stepMax ki) + R₁.tFin ≤ ramTime c1_exec qTot nIO)
+    (hStepFuel1 : ∀ gq : (BhCliGA S ℓ).Domain,
+      (BitCodec.encode gq).length ≤ hndlCliWireBound S b qStart n →
+      stepFuel w R₁.tStep R₁.tStepK (adapterWire S ℓ).game gq ≤ stepMax (bhQueryKind gq))
+    (hPhases :
+      let n_h := hndlCliWireBound S b qStart n
+      let qDR := ∑ i ∈ Finset.range qStart, qs i
+      let qTot := b.q_total + qStart + qDR
+      let nAns := sessionGameAnsBound ℓ qep n_h
+      let nIO := sessionIOBound ℓ qep n_h
+      let c1_exec := cliAdapterStepCostMin S ℓ b qStart qDR
+      let counts := bhKindCounts b qStart qDR
+      let W := MPrimGA ℓ X25519Pt + BhGA S ℓ
+      let ansW := ansBudgetSum (W₁ := MPrimGA ℓ X25519Pt) (W₂ := BhGA S ℓ)
+        (mprimAnsBudget ℓ) (hndlBhAnsBudget S ℓ b qStart)
+      let ws := adapterWire S ℓ
+      let memOK : Finset ℕ → Prop := fun touched => ∀ a ∈ touched, a < ramTime c1_exec qTot nIO
+      ∃ (InvL : ℕ → (Fin 2 → ℕ) → RAMSnapshot R₁.r → Prop),
+        (RAMPhaseHaltsStepAt W w R₁.initP R₁.tInit 0 S_mem_R1 ansW memOK
+          (fun _ snap₀ => InvL qTot counts snap₀)
+          (RAMSnapshot.empty R₁.r) (BitCodec.encode ()) ∧
+         RAMPhaseCanonQueriesWhere W w (hop1OnlyBhQBufOK S ℓ nIO) R₁.initP R₁.tInit ansW
+          (RAMSnapshot.empty R₁.r) (BitCodec.encode ())) ∧
+        (∀ (m : ℕ) (rem : Fin 2 → ℕ) (snap : RAMSnapshot R₁.r) (gq : (BhCliGA S ℓ).Domain),
+          InvL (m + 1) rem snap →
+          0 < rem (bhQueryKind gq) →
+          (BitCodec.encode gq).length ≤ n_h →
+          let rem' := Function.update rem (bhQueryKind gq) (rem (bhQueryKind gq) - 1)
+          let tH := stepFuel w R₁.tStep R₁.tStepK ws.game gq
+          RAMPhaseHaltsStepAt W w R₁.handleP tH 1 S_mem_R1 ansW memOK
+            (fun out snap' =>
+              out.length ≤ nAns ∧
+              BitCodec.encode gq ++ out =
+                BitCodec.encode (⟨gq, ws.game.decR gq out⟩ : Σ q', (BhCliGA S ℓ).Range q') ∧
+              InvL m rem' snap')
+            snap (BitCodec.encode gq) ∧
+          RAMPhaseCanonQueriesWhere W w (hop1KindMatchQBufOK S ℓ nIO (bhQueryKind gq))
+            R₁.handleP tH ansW snap (BitCodec.encode gq)) ∧
+        (∀ (m : ℕ) (rem : Fin 2 → ℕ) (snap : RAMSnapshot R₁.r) (bOut : Bool),
+          InvL m rem snap →
+          RAMPhaseHaltsStepAt W w R₁.finishP R₁.tFin 0 S_mem_R1 ansW memOK
+            (fun out _ => ∃ y tail, BitCodec.decode (α := Bool) out = some (y, tail))
+            snap (BitCodec.encode bOut) ∧
+          RAMPhaseCanonQueriesWhere W w (hop1OnlyBhQBufOK S ℓ nIO) R₁.finishP R₁.tFin ansW
+            snap (BitCodec.encode bOut)))
+    (hEqHop1 : eqOnAnsPred (spec := BhG S ℓ) (hndlBhGoodAns w S ℓ b qStart) B_A
+      (simulateQ (simMPrimAdv ℓ X25519Pt (cliModelPrimsA ℓ (modelPrims X realPEParams)) (BhGA S ℓ))
+        (R₁.evalKernel w RAMMacros.none (adapterWire S ℓ) (fun _ => cliGameAdversaryReassoc A) ()
+          (b.q_total + qStart + ∑ i ∈ Finset.range qStart, qs i)))) :
+    let P := modelPrims X realPEParams
+    let MP := cliModelPrimsA ℓ P
+    let n_h := hndlCliWireBound S b qStart n
+    let qDR := ∑ i ∈ Finset.range qStart, qs i
+    let qTot := b.q_total + qStart + qDR
+    let T_sess := cliTimeSess S ℓ qep b qStart qs T_A n_h
+    let D_sessH := ramLinkFactor * D_A + 2 ^ 33
+    let cSess := cliSessMPrimCap S ℓ qep b qStart qs
+    let T := kemFailCoreTracker (St := GhostState Bytes) (Msg := Plain ℓ) (C := Bytes)
+      realPEParams.C.F realPEParams.Q.K
+    let R_sh := bhHndlPrefixRedWithSessionTracked T P (pqxdhKeyIndImpl1KeyHndl S P)
+      realPEParams.C realPEParams.Q.K qep x25519DecT x25519EncT k
+    let oa_sh := stageOneAsProbComp (R_sh.eval1 (fun _ => B_A) () qTot false)
+    𝒟[oa_sh >>= fun o =>
+        Prod.fst <$> gameRTrackHalted sampledSessionPqrOf realPEParams.C.F realPEParams.Q.K
+          (sessionSchemeFixedSpk
+            (paramsIdsWithSpqr realPEParams.C
+              (spqrV1SessionUniformCoins realPEParams.C.F realPEParams.Q.K)
+              o.1.idA o.1.idB) ℓ o.1.spkCoins)
+          3 qep (configRefuseEarlyBobCorr x25519DecT x25519EncT)
+          (R_sh.eval2 o.2 flip qTot false)].boolBias ≤
+      sessionHndlScalarBoundMW realPEParams.C x25519Dh x25519EncPt
+        (min qep (qs k + 4)) (qs k) x25519Delta
+        (evalSessHndlMPrimInSecs ℓ X25519Pt MP (qs k) w T_sess D_sessH cSess) := by
+  intro P MP n_h qDR qTot T_sess D_sessH cSess T R_sh oa_sh
+  obtain ⟨St, oa_ram, A_sm_fs, hBiasLe, hMQ, hFsG, hCls⟩ :=
+    hndl_cli_sessLeafMPrimBoundFlat_tight33_of_stage1 S ℓ hS X hP qep hℓ b qStart qs hq32
+      w n T_A D_A hWin hnMin hW hFitsDA A hA_inst hA_ram k hk flip
+      B_A hBh hFs_BA hFitIO_BA R₁ hrR1 hRelocR1 hL1I hL1H hL1F S_mem_R1 stepMax
+      hTimeR1 hStepFuel1 hPhases hEqHop1
+  have hK_tot := encaps1SucceedsOn64ByteHeaderAndSeeds_of_eq_mlkem768Incremental (K := realPEParams.Q.K) rfl
+  exact hBiasLe.trans
+    (boolBias_gameRTrackHalted_hndl_mw_le_scalar ℓ realPEParams.C realPEParams.Q.K
+      x25519Dh x25519EncPt x25519EncT x25519DecT hK_tot.1 aes256Dec_aes256Enc hℓ
+      x25519Dh_commutes x25519RealizesDh_realCrypto x25519DecT_x25519EncT
+      x25519EncT_ne_dummyKey x25519Dh_zero x25519Dh_kerUniform qep (qs k) (hq32 k hk)
+      x25519Delta x25519Dh_base_fiber_prob_le oa_ram
+      (fun o => o.1.1) (fun o => o.1.2.1) (fun o => o.1.2.2) A_sm_fs hMQ hFsG
+      (sessHndlMPrimAdvClasses ℓ X25519Pt MP w T_sess D_sessH (qs k) cSess)
+      (evalSessHndlMPrimInSecs ℓ X25519Pt MP (qs k) w T_sess D_sessH cSess)
+      (sessHndlMultiWirePrimitiveBounds_mprim ℓ X25519Pt MP (qs k) w T_sess D_sessH cSess) hCls)
+
+/-- Unconditional flat CLI 2-stage → zero-DDH session Word-RAM lifting at `D_sessH = ramLinkFactor * D_A + 2 ^ 33`,
+`cliTimeSess`, and `cliSessMPrimCap` with exact bias preservation and `SmFsGuarded false`. -/
+theorem hndl_cli_sessLeafMPrimBoundFlat_tight33_closed
+    (S : Setup) (ℓ : ℕ) (hS : SetupFits32 S)
+    (X : UnreachedPqxdhPrimitives)
+    (hP : CryptoWellFormedPrimitivesδ (modelPrims X realPEParams))
+    (qep : ℕ) (hℓ : ℓ < 10 ^ 6)
+    (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
+    (hq32 : ∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32)
+    (w n T_A D_A : ℕ)
+    (hWin : RAMWordWindow w) (hnMin : cliWireMin ≤ n)
+    (hW : RAMWidthOK w (16 * cliAddrBudget S ℓ qep b qStart qs T_A (hndlCliWireBound S b qStart n))
+      (sessionIOBound ℓ qep (hndlCliWireBound S b qStart n)))
+    (hFitsDA : Fits w (ramLinkFactor * D_A))
+    (A : CliGameAdversary S ℓ (BitVec 512))
+    (hA_inst : CliGameAdversaryPerInstanceBounded A b qStart qs)
+    (hA_ram : GameAdvRAMWithinAns (BhCliGA S ℓ) w (hndlCliWireBound S b qStart n)
+      (sessionGameAnsBound ℓ qep (hndlCliWireBound S b qStart n)) T_A
+      (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) D_A
+      (cliGameAdversaryReassoc A))
+    (k : ℕ) (hk : k < qStart) (flip : Bool) :
+    let P := modelPrims X realPEParams
+    let MP := cliModelPrimsA ℓ P
+    let n_h := hndlCliWireBound S b qStart n
+    let qDR := ∑ i ∈ Finset.range qStart, qs i
+    let qTot := b.q_total + qStart + qDR
+    let T_sess := cliTimeSess S ℓ qep b qStart qs T_A n_h
+    let D_sessH := ramLinkFactor * D_A + 2 ^ 33
+    let cSess := cliSessMPrimCap S ℓ qep b qStart qs
+    let T := kemFailCoreTracker (St := GhostState Bytes) (Msg := Plain ℓ) (C := Bytes)
+      realPEParams.C.F realPEParams.Q.K
+    let R_sh := bhHndlPrefixRedWithSessionTracked T P (pqxdhKeyIndImpl1KeyHndl S P)
+      realPEParams.C realPEParams.Q.K qep x25519DecT x25519EncT k
+    let B_A := cliDslBA_hop1 S ℓ b qStart (guardPostCorrCli A)
+    let oa_sh := stageOneAsProbComp (R_sh.eval1 (fun _ => B_A) () qTot false)
+    ∃ (St : Type) (oa_ram : ProbComp ((IdentityKey × IdentityKey × BitVec 256) × St))
+      (A_sm_fs : (IdentityKey × IdentityKey × BitVec 256) × St → SessAdv ℓ),
+      𝒟[oa_sh >>= fun o =>
+          Prod.fst <$> gameRTrackHalted sampledSessionPqrOf realPEParams.C.F realPEParams.Q.K
+            (sessionSchemeFixedSpk
+              (paramsIdsWithSpqr realPEParams.C
+                (spqrV1SessionUniformCoins realPEParams.C.F realPEParams.Q.K)
+                o.1.idA o.1.idB) ℓ o.1.spkCoins)
+            3 qep (configRefuseEarlyBobCorr x25519DecT x25519EncT)
+            (R_sh.eval2 o.2 flip qTot false)].boolBias ≤
+        𝒟[oa_ram >>= fun o =>
+            Prod.fst <$> gameRTrackHalted sampledSessionPqrOf realPEParams.C.F realPEParams.Q.K
+              (sessionSchemeFixedSpk
+                (paramsIdsWithSpqr realPEParams.C
+                  (spqrV1SessionUniformCoins realPEParams.C.F realPEParams.Q.K)
+                  o.1.1 o.1.2.1) ℓ o.1.2.2)
+              3 qep (configRefuseEarlyBobCorr x25519DecT x25519EncT) (A_sm_fs o)].boolBias ∧
+      (∀ o ∈ support oa_ram, MakesAtMostQueries (A_sm_fs o) (qs k)) ∧
+      (∀ o ∈ support oa_ram, SmFsGuarded false (A_sm_fs o)) ∧
+      SessHndlMultiWireRedsInClasses ℓ (v1SessionRedsHaltedRaw (Pt := X25519Pt) ℓ)
+        realPEParams.C realPEParams.Q.K x25519Dh x25519EncPt x25519EncT x25519DecT
+        (min qep (qs k + 4)) (qs k) oa_ram
+        (fun o => o.1.1) (fun o => o.1.2.1) (fun o => o.1.2.2) A_sm_fs
+        (sessHndlMPrimAdvClasses ℓ X25519Pt MP w T_sess D_sessH (qs k) cSess) := by
+  let n_h := hndlCliWireBound S b qStart n
+  let qDR := ∑ i ∈ Finset.range qStart, qs i
+  let qTot := b.q_total + qStart + qDR
+  let nIO := sessionIOBound ℓ qep n_h
+  let c1_exec := cliAdapterStepCostMin S ℓ b qStart qDR
+  have hAddrB := cliAddrBudget_lt_bank_and_ramWidthOK S ℓ qep b qStart qs w n_h T_A hWin hW
+  have hW_adapt : RAMWidthOK w (16 * ramTime c1_exec qTot nIO) nIO :=
+    ramWidthOK_mono (Nat.mul_le_mul_left 16 hAddrB.2.2.1) le_rfl hW
+  let H₁ := hndlHop1BaseResidual S ℓ qep b qStart qs w n_h hWin hS hℓ hW_adapt
+  let R₁ := hndlHop1Transducer S ℓ qep b qStart qs w n_h hWin hS hℓ hW_adapt
+  obtain ⟨hrR1, hRelocR1, hL1I, hL1H, hL1F, hTimeR1, hStepFuel1, hPhases, hBundleA⟩ :=
+    hndlHop1_flatStage1_bundle S ℓ qep b qStart qs w n hWin hS hℓ hW_adapt
+  obtain ⟨_, _, hEqHop1⟩ := hBundleA A hA_inst hA_ram.2
+  exact hndl_cli_sessLeafMPrimBoundFlat_tight33_of_stage1 S ℓ hS X hP qep hℓ b qStart qs hq32
+    w n T_A D_A hWin hnMin hW hFitsDA A hA_inst hA_ram k hk flip
+    (cliDslBA_hop1 S ℓ b qStart (guardPostCorrCli A))
+    (cliDslBA_hop1_perInstanceQueryBounds S ℓ (guardPostCorrCli A) b qStart qs
+      (cliGameAdversaryPerInstanceBounded_guardPostCorrCli hA_inst)).1
+    (targetFsGuarded_cliDslBA_hop1_guardPostCorrCli S ℓ b qStart A)
+    (cliDslBA_hop1_allQueriesFit S ℓ qep n_h b qStart (guardPostCorrCli A)
+      (allQueriesFit_cliGameAdversaryReassoc_guardPostCorrCli n_h A hA_ram.2)).1
+    R₁ hrR1 (hRelocR1.trans (by decide)) hL1I (hL1H.trans (by decide)) hL1F
+    H₁.w0.S_mem (hndlHop1StepMax w S ℓ b qStart nIO) hTimeR1 hStepFuel1 hPhases (hEqHop1 X hP)
 
 /-- Closed zero-DDH single-session multi-wire scalar bound at native Word-RAM `evalSessHndlMPrimInSecs`. -/
 theorem hndl_cli_sessScalarBound_closed

@@ -507,7 +507,7 @@ private theorem mkSkippedList_cons_take2000 (F : ShaCompress) (w : BV256) (p : �
   rw [mkSkippedList_eq_map fun j hj => hmem' j (List.mem_of_mem_take hj), List.map_take, ← mkSkippedList_eq_map hmem']
   congr 1; unfold mkSkippedList ChainKey.messageKeys lChainPRG; dsimp only [List.filterMap, List.lookup]
   rw [beq_self_eq_true, Option.map_some, keyToBytes32_hmacPRF_tag, Nat.add_sub_cancel]
-  congr 1; exact List.filterMap_congr fun j hj => by
+  congr 1; exact List.filterMap_congr rfl fun j hj => by
     simp [List.lookup, beq_eq_false_iff_ne.2 (show j ≠ p + 1 by have := (hsk j hj).1; omega)]
 
 theorem findIdx_set_same_key (cs : List ReceiverChain) (their : PublicKey) (ci : ℕ)
@@ -705,7 +705,7 @@ theorem exec_consumeMessageKey_accepts (F : ShaCompress) (s : RatchetState) (ci 
     have herase : (mkSkippedList g.skipped v.skippedKeys).eraseIdx pos =
         mkSkippedList (g.accept (counter.toNat + 1)).skipped v'.skippedKeys := by
       rw [hpe, show (g.accept (counter.toNat + 1)).skipped = g.skipped.erase (counter.toNat + 1) by simp [GhostChain.accept, hlt_f]]
-      symm; exact List.filterMap_congr fun j hj => by
+      symm; exact List.filterMap_congr rfl fun j hj => by
         rw [lookup_filter_ne v.skippedKeys fun (h : j = counter.toNat + 1) => hne (h ▸ hj)]
     refine ⟨key, v', ?_,
       ⟨by simp [GhostChain.accept, hle_eq, show ¬ v.lastIndex < counter.toNat + 1 by omega, v'], hlt,

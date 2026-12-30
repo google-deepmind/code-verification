@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Cli.Spec
-import ProofLib
+import ProofLib.Arm64
 import VerifiedLibraries.MuslRust
 import LibsignalBinary.Proofs.LinkBase
 import LibsignalBinary.Proofs.Protocol.SessionEncode1

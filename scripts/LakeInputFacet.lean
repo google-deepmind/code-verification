@@ -16,8 +16,8 @@ and `scripts/lake-facets/leaf/lakefile.lean` (`«cv-input-facet-leaf»`).
 Lake maintains a single `Module.inputFacet` across the workspace, and `Workspace.resolveDepsCore`
 loads packages in breadth-first order (with direct siblings loaded in reverse declaration order).
 Declaring `«cv-input-facet»` first in `lakefile.lean` places its child `«cv-input-facet-leaf»` at
-BFS depth 2 after `«arm64-semantics»` and its subpackages, so `mkWorkspaceGeneratedInputFacet`
-takes precedence workspace-wide without modifying the `arm64-semantics` submodule.
+BFS depth 2 after `«verified-libraries-arm64»` (depth 1), so `mkWorkspaceGeneratedInputFacet`
+takes precedence workspace-wide without modifying the `asm-verify` submodule.
 -/
 
 /-- Extract relative file paths referenced by `<kw> "<path>"` term elaborations in `text`
@@ -51,9 +51,14 @@ def extractElfImagePaths (text : String) : Array String := Id.run do
       out := out.push rel
   return out
 
+/-- Mix a sidecar file's content hash into a module's input `BuildTrace`.
+Preserves `trace.mtime` so Lake's post-compile `presetup.srcMTime == getMTime presetup.srcFile`
+guard (Lean v4.37.0+) still compares against the `.lean` source file's mtime; sidecar changes
+still invalidate builds via `sideTrace.hash`. -/
 def mixSidecarFileTrace (caption : String) (trace : BuildTrace) (path : FilePath) :
     LogIO BuildTrace := do
-  let sideTrace ← computeTrace path
+  let sideTrace : BuildTrace ← computeTrace path
+  let sideTrace : BuildTrace := { sideTrace with mtime := 0 }
   if trace.inputs.isEmpty then
     return (BuildTrace.nil caption).mix trace |>.mix sideTrace
   else

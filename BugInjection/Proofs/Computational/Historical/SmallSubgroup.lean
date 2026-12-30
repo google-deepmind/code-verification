@@ -18,7 +18,7 @@ import GeneratedLean.CryptoAtoms
 import GeneratedLean.ProtocolAtoms
 import GeneratedLean.SpqrAtoms
 import GeneratedLean.CliAtoms
-import ProofLib.Process.StaticCarve
+import ProofLib.Arm64.Process.StaticCarve
 import LibsignalBinary.Proofs.LinkBase
 import LibsignalBinary.Proofs.Runtime.Top
 import LibsignalBinary.Proofs.Wire.Top
@@ -117,7 +117,7 @@ open LibsignalBinary.Proofs.Cli.LinkExtProtocol1 (
   CliRuntimeFmtCtx CliRuntimeFmtPlacement
 )
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (CliNonProtocolLoaded)
-open BugInjection.Proofs.Computational.Tier1a.SmallSubgroupAcceptDecomp (
+open BugInjection.Proofs.Computational.Tier1a.MutantAtoms (
   smallSubgroupAcceptAtom
 )
 open BugInjection.Proofs.Computational.Tier1a.MutantCarveHelpers (

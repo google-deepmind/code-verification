@@ -105,7 +105,8 @@ local notation "sAeK" => lAeadK C codec ℓ encT idOf
 local notation "aI" => aImpl C codec ℓ encT idOf
 
 private def saltRedImpl (b : Bool) :
-    QueryImpl (unifSpec + otccaSpec (AD Pt) (Plain ℓ) Ct) (StateT ChalSt (OracleComp PRFSpec))
+    QueryImpl (unifSpec + otccaSpec (AD Pt) (Plain ℓ) Ct) (StateT ChalSt (OracleComp PRFSpec)) where
+  toFun
   | .inl n => StateT.lift (OracleSpec.query (spec := PRFSpec) (.inl n))
   | .inr (.inl ⟨a, m⟩) => do
     if (← get).isSome then return none
@@ -116,6 +117,57 @@ private def saltRedImpl (b : Bool) :
     if b || (← get) == some (a, e) || e.2 ≠ a.2.2.salt then return none
     let mk ← StateT.lift (evalQuery (Input := Salt32) (Tag := DerivedMessageKeys) a.2.2.salt)
     return (sAeK).dec mk ((a.1, a.2.1), a.2.2) e
+
+private theorem saltRedImpl_inl (b : Bool) (n : ℕ) :
+    saltRedImpl C codec ℓ encT idOf b (.inl n) =
+      StateT.lift (liftM (OracleSpec.query (spec := PRFSpec) (.inl n)) : OracleComp PRFSpec _) := rfl
+
+private theorem saltRedImpl_enc (b : Bool) (a : AD Pt) (m : Plain ℓ) :
+    saltRedImpl C codec ℓ encT idOf b (.inr (.inl ⟨a, m⟩)) = (do
+      if (← get).isSome then return none
+      let mk ← StateT.lift (evalQuery (Input := Salt32) (Tag := DerivedMessageKeys) a.2.2.salt)
+      let e ← if b then StateT.lift (liftM (sId a)) else pure ((sAeK).enc mk ((a.1, a.2.1), a.2.2) m)
+      set (some (a, e)); return some e) := rfl
+
+private theorem saltRedImpl_dec (b : Bool) (a : AD Pt) (e : Ct) :
+    saltRedImpl C codec ℓ encT idOf b (.inr (.inr ⟨a, e⟩)) = (do
+      if b || (← get) == some (a, e) || e.2 ≠ a.2.2.salt then return none
+      let mk ← StateT.lift (evalQuery (Input := Salt32) (Tag := DerivedMessageKeys) a.2.2.salt)
+      return (sAeK).dec mk ((a.1, a.2.1), a.2.2) e) := rfl
+
+private theorem slotSaltImpl_inl (b : Bool) (n : ℕ) :
+    slotSaltImpl C codec ℓ encT idOf b (.inl n) =
+      (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (SaltSlotSt Pt) ProbComp) n := rfl
+
+private theorem slotSaltImpl_enc (b : Bool) (a : AD Pt) (m : Plain ℓ) :
+    slotSaltImpl C codec ℓ encT idOf b (.inr (.inl ⟨a, m⟩)) = (do
+      if (← get).chal.isSome then return none
+      let mk ← slotKeyOf a.2.2.salt
+      let e ← if b then StateT.lift (sId a) else pure ((sAeK).enc mk ((a.1, a.2.1), a.2.2) m)
+      modify fun st => { st with chal := some (a, e) }
+      return some e) := rfl
+
+private theorem slotSaltImpl_dec (b : Bool) (a : AD Pt) (e : Ct) :
+    slotSaltImpl C codec ℓ encT idOf b (.inr (.inr ⟨a, e⟩)) = (do
+      if e.2 ≠ a.2.2.salt then return none
+      if b || (← get).chal == some (a, e) then return none
+      let mk ← slotKeyOf a.2.2.salt
+      return (sAeK).dec mk ((a.1, a.2.1), a.2.2) e) := rfl
+
+private theorem slotSaltImplNF_enc (b : Bool) (a : AD Pt) (m : Plain ℓ) :
+    slotSaltImplNF C codec ℓ encT idOf b (.inr (.inl ⟨a, m⟩)) = (do
+      if (← get).chal.isSome then return none
+      let mk ← slotKeyOf a.2.2.salt
+      let e ← if b then StateT.lift (sId a) else pure ((sAeK).enc mk ((a.1, a.2.1), a.2.2) m)
+      modify fun st => { st with chal := some (a, e) }
+      return some e) := rfl
+
+private theorem slotSaltImplNF_dec (b : Bool) (a : AD Pt) (e : Ct) :
+    slotSaltImplNF C codec ℓ encT idOf b (.inr (.inr ⟨a, e⟩)) = (do
+      if e.2 ≠ a.2.2.salt then return none
+      if b || !(isSlotChalSalt (← get).chal a.2.2.salt) || (← get).chal == some (a, e) then return none
+      let mk ← slotKeyOf a.2.2.salt
+      return (sAeK).dec mk ((a.1, a.2.1), a.2.2) e) := rfl
 
 private theorem aImpl_inl (n : ℕ) (s : AState Pt) :
     (aI (.inl n)).run s =
@@ -145,23 +197,23 @@ private theorem runSaltRed_eq (b : Bool) (key : BitVec 256)
       id_map, StateT.run_bind, map_bind]
     rcases q with n | ⟨a, m⟩ | ⟨a, e⟩
     · rw [aImpl_inl]
-      simp only [saltRedImpl, StateT.run_lift, simulateQ_bind, simulateQ_query,
+      simp only [saltRedImpl_inl, StateT.run_lift, simulateQ_bind, simulateQ_query,
         OracleQuery.input_query, OracleQuery.cont_query, id_map, StateT.run_bind, pImpl,
         QueryImpl.add_apply_inl, QueryImpl.liftTarget_apply, QueryImpl.ofLift_apply,
         StateT.run_monadLift, simulateQ_pure, StateT.run_pure, bind_assoc, pure_bind]
       exact bind_congr fun u => ih u chal
     · rcases chal with _ | ⟨a₀, e₀⟩
       · cases b
-        · rw [aImpl_enc]; simp [saltRedImpl, otccaEncryptAdIdeal, lAeadR, lAead]; exact ih _ _
-        · rw [aImpl_enc]; simp [saltRedImpl, otccaEncryptAdIdeal]; exact bind_congr fun e => ih (some e) (some (a, e))
-      · rw [aImpl_enc]; simp [saltRedImpl, otccaEncryptAdIdeal]; exact ih none (some (a₀, e₀))
+        · rw [aImpl_enc]; simp [saltRedImpl_enc, otccaEncryptAdIdeal, lAeadR, lAead]; exact ih _ _
+        · rw [aImpl_enc]; simp [saltRedImpl_enc, otccaEncryptAdIdeal]; exact bind_congr fun e => ih (some e) (some (a, e))
+      · rw [aImpl_enc]; simp [saltRedImpl_enc, otccaEncryptAdIdeal]; exact ih none (some (a₀, e₀))
     · cases b
       · by_cases hchal : chal = some (a, e)
-        · rw [aImpl_dec]; simp [saltRedImpl, otccaDecrypt, hchal]; exact ih none (some (a, e))
+        · rw [aImpl_dec]; simp [saltRedImpl_dec, otccaDecrypt, hchal]; exact ih none (some (a, e))
         · by_cases hsalt : e.2 = a.2.2.salt
-          · rw [aImpl_dec]; simp [saltRedImpl, otccaDecrypt, hchal, hsalt, lAeadR, lAead]; exact ih _ chal
-          · rw [aImpl_dec]; simp [saltRedImpl, otccaDecrypt, hsalt, lAeadR, lAead]; exact ih none chal
-      · rw [aImpl_dec]; simp [saltRedImpl, otccaDecrypt]; exact ih none chal
+          · rw [aImpl_dec]; simp [saltRedImpl_dec, otccaDecrypt, hchal, hsalt, lAeadR, lAead]; exact ih _ chal
+          · rw [aImpl_dec]; simp [saltRedImpl_dec, otccaDecrypt, hsalt, lAeadR, lAead]; exact ih none chal
+      · rw [aImpl_dec]; simp [saltRedImpl_dec, otccaDecrypt]; exact ih none chal
 
 theorem evalDist_otccaGameWith_eq_branch_false (B : OTAdv ℓ) :
     𝒟[(sAe).otccaGameAdIdeal sId B] = 𝒟[MACScheme.branch (lSaltPRF32 C.F) false (lSaltRed C codec ℓ encT idOf B)] := by
@@ -261,12 +313,12 @@ theorem evalDist_aImpl_true_eq_saltRun_true (key : BitVec 256) (B : OTAdv ℓ) :
       simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
         id_map, StateT.run_bind, map_bind]
       rcases q with n | ⟨a, m⟩ | ⟨a, e⟩
-      · simp only [aImpl_inl, slotSaltImpl, QueryImpl.liftTarget_apply,
+      · simp only [aImpl_inl, slotSaltImpl_inl, QueryImpl.liftTarget_apply,
           QueryImpl.ofLift_apply, StateT.run_monadLift, bind_assoc, pure_bind]
         exact evalDist_bind_congr _ _ _ fun u => ih u chal st hchal
       · rcases chal with _ | ⟨a₀, e₀⟩
         · have hc : st.chal.isSome = false := by simp [hchal]
-          simp only [aImpl_enc, otccaEncryptAdIdeal, slotSaltImpl, StateT.run_bind, StateT.run_get,
+          simp only [aImpl_enc, otccaEncryptAdIdeal, slotSaltImpl_enc, StateT.run_bind, StateT.run_get,
             pure_bind, hc, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, StateT.run_lift,
             StateT.run_monadLift, StateT.run_set, StateT.run_modify, StateT.run_pure, bind_assoc]
           symm
@@ -277,9 +329,9 @@ theorem evalDist_aImpl_true_eq_saltRun_true (key : BitVec 256) (B : OTAdv ℓ) :
               (ih (some e) (some (a, e)) { st₁ with chal := some (a, e) } rfl).symm).trans
             (OracleComp.evalDist_bind_const _ _)
         · have hc : st.chal.isSome = true := by simp [hchal]
-          rw [aImpl_enc]; simp [otccaEncryptAdIdeal, slotSaltImpl, hc]; exact ih none _ st hchal
+          rw [aImpl_enc]; simp [otccaEncryptAdIdeal, slotSaltImpl_enc, hc]; exact ih none _ st hchal
       · by_cases hs : e.2 ≠ a.2.2.salt <;>
-          (rw [aImpl_dec]; simp [otccaDecrypt, slotSaltImpl, hs]; exact ih none chal st hchal)
+          (rw [aImpl_dec]; simp [otccaDecrypt, slotSaltImpl_dec, hs]; exact ih none chal st hchal)
   exact aux B none {} rfl
 
 theorem evalDist_multiOtBranch_true_eq_slotLift_slotSaltImpl_true (N : ℕ) (B : OTAdv ℓ) :
@@ -305,7 +357,7 @@ theorem evalDist_multiOtBranch_true_eq_slotLift_slotSaltImpl_true (N : ℕ) (B :
           rw [← hb a.1, ← hchal a.1]
         rw [hst₁]; rcases hc : (st₂ a.1).chal with _ | ⟨a₀, e₀⟩
         · have hcf : (st₂ a.1).chal.isSome = false := by simp [hc]
-          simp only [aImpl_enc, otccaEncryptAdIdeal, slotSaltImpl, StateT.run_bind, StateT.run_get,
+          simp only [aImpl_enc, otccaEncryptAdIdeal, slotSaltImpl_enc, StateT.run_bind, StateT.run_get,
             pure_bind, hcf, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, StateT.run_lift,
             StateT.run_monadLift, StateT.run_set, StateT.run_modify, StateT.run_pure, bind_assoc]
           symm
@@ -319,7 +371,7 @@ theorem evalDist_multiOtBranch_true_eq_slotLift_slotSaltImpl_true (N : ℕ) (B :
                 (fun i => if hi : i = a.1 then by subst hi; simp else by simp [Function.update_of_ne hi, hchal i])).symm).trans
             (OracleComp.evalDist_bind_const _ _)
         · have hct : (st₂ a.1).chal.isSome = true := by simp [hc]
-          simp only [aImpl_enc, otccaEncryptAdIdeal, slotSaltImpl, StateT.run_bind, StateT.run_get,
+          simp only [aImpl_enc, otccaEncryptAdIdeal, slotSaltImpl_enc, StateT.run_bind, StateT.run_get,
             pure_bind, hct, Option.isSome_some, ↓reduceIte, StateT.run_pure]
           rw [show Function.update st₁ a.1 { key := (st₁ a.1).key, b := true, chal := some (a₀, e₀) } = st₁ by
             rw [← hc, ← hst₁, Function.update_eq_self], Function.update_eq_self]
@@ -329,7 +381,7 @@ theorem evalDist_multiOtBranch_true_eq_slotLift_slotSaltImpl_true (N : ℕ) (B :
           simp [aImpl, otccaDecrypt, hb a.1]
         rw [hdec, pure_bind, Function.update_eq_self]
         by_cases hs : e.2 ≠ a.2.2.salt <;>
-          (simp [slotSaltImpl, hs]; exact ih none st₁ st₂ hb hchal)
+          (simp [slotSaltImpl_dec, hs]; exact ih none st₁ st₂ hb hchal)
   unfold multiOtBranch
   refine (evalDist_bind_congr ($ᵗ (BitVec 256)) _ _ fun K₀ =>
     (evalDist_bind_congr (sampleKeys N) _ _ fun ks =>
@@ -462,13 +514,28 @@ variable {A M C' S κ : Type} [DecidableEq κ]
 
 @[expose] def slotLiftOtccaK (sk : ℕ × A → κ)
     (impl : QueryImpl (FSAEAD.Thm5.IndexedOtccaSpec A M C') (StateT S ProbComp)) :
-    QueryImpl (AEADScheme.otccaSpec (ℕ × A) M C') (StateT (κ → S) ProbComp)
+    QueryImpl (AEADScheme.otccaSpec (ℕ × A) M C') (StateT (κ → S) ProbComp) where
+  toFun
   | .inl (h, msg) => StateT.mk fun σ => do
       let (r, s') ← (impl (.inr (.inl (h, msg)))).run (σ (sk h))
       pure (r, Function.update σ (sk h) s')
   | .inr (h, e) => StateT.mk fun σ => do
       let (r, s') ← (impl (.inr (.inr (h, e)))).run (σ (sk h))
       pure (r, Function.update σ (sk h) s')
+
+private theorem slotLiftOtccaK_inl (sk : ℕ × A → κ)
+    (impl : QueryImpl (FSAEAD.Thm5.IndexedOtccaSpec A M C') (StateT S ProbComp))
+    (h : ℕ × A) (msg : M) :
+    slotLiftOtccaK sk impl (.inl (h, msg)) = (StateT.mk fun σ => do
+      let (r, s') ← (impl (.inr (.inl (h, msg)))).run (σ (sk h))
+      pure (r, Function.update σ (sk h) s')) := rfl
+
+private theorem slotLiftOtccaK_inr (sk : ℕ × A → κ)
+    (impl : QueryImpl (FSAEAD.Thm5.IndexedOtccaSpec A M C') (StateT S ProbComp))
+    (h : ℕ × A) (e : C') :
+    slotLiftOtccaK sk impl (.inr (h, e)) = (StateT.mk fun σ => do
+      let (r, s') ← (impl (.inr (.inr (h, e)))).run (σ (sk h))
+      pure (r, Function.update σ (sk h) s')) := rfl
 
 @[expose] def slotLiftK (sk : ℕ × A → κ)
     (impl : QueryImpl (FSAEAD.Thm5.IndexedOtccaSpec A M C') (StateT S ProbComp)) :
@@ -486,7 +553,7 @@ variable {A M C' S κ : Type} [DecidableEq κ]
 
 theorem slotLiftK_fst (impl : QueryImpl (FSAEAD.Thm5.IndexedOtccaSpec A M C') (StateT S ProbComp)) :
     slotLiftK Prod.fst impl = FSAEAD.Thm5.slotLift impl := by
-  funext q; rcases q with _ | ⟨_, _⟩ | ⟨_, _⟩ <;> rfl
+  exact QueryImpl.ext fun q => by rcases q with _ | ⟨_, _⟩ | ⟨_, _⟩ <;> rfl
 
 end Keyed
 
@@ -644,7 +711,8 @@ local notation "sI" => slotSaltImpl C codec ℓ encT idOf
 local notation "sINF" => slotSaltImplNF C codec ℓ encT idOf
 local notation "sAeK" => lAeadK C codec ℓ encT idOf
 
-@[expose] def multiSaltFlagNFK : QueryImpl (QSpecS Pt ℓ) (StateT (MSaltStK κ Pt × Bool) ProbComp)
+@[expose] def multiSaltFlagNFK : QueryImpl (QSpecS Pt ℓ) (StateT (MSaltStK κ Pt × Bool) ProbComp) where
+  toFun
   | .inl n => EtMProof.coin n
   | .inr (.inl ⟨a, m⟩) => do
     let s ← get
@@ -664,6 +732,30 @@ local notation "sAeK" => lAeadK C codec ℓ encT idOf
       modify fun (st, f) => (st, f || ((hmacScheme C.F).tag mk.2 ((lIds idOf a.2.1.1).toList ++ e.1.1) == e.1.2))
       return none
 
+private theorem multiSaltFlagNFK_inl (n : ℕ) :
+    multiSaltFlagNFK C codec ℓ encT idOf sk (.inl n) = EtMProof.coin n := rfl
+
+private theorem multiSaltFlagNFK_enc (a : AD Pt) (m : Plain ℓ) :
+    multiSaltFlagNFK C codec ℓ encT idOf sk (.inr (.inl ⟨a, m⟩)) = (do
+      let s ← get
+      if (s.1 (sk a)).chal.isSome then return none
+      let mk ← mKeyOfFK (sk a) a.2.2.salt
+      let e := (sAeK).enc mk ((a.1, a.2.1), a.2.2) m
+      modify fun (st, f) => (Function.update st (sk a) { (st (sk a)) with chal := some (a, e) }, f)
+      return some e) := rfl
+
+private theorem multiSaltFlagNFK_dec (a : AD Pt) (e : Ct) :
+    multiSaltFlagNFK C codec ℓ encT idOf sk (.inr (.inr ⟨a, e⟩)) = (do
+      if e.2 ≠ a.2.2.salt then return none
+      let s ← get
+      if (s.1 (sk a)).chal == some (a, e) then return none
+      let mk ← mKeyOfFK (sk a) a.2.2.salt
+      if isChalSalt (s.1 (sk a)).chal a.2.2.salt then
+        return (sAeK).dec mk ((a.1, a.2.1), a.2.2) e
+      else
+        modify fun (st, f) => (st, f || ((hmacScheme C.F).tag mk.2 ((lIds idOf a.2.1.1).toList ++ e.1.1) == e.1.2))
+        return none) := rfl
+
 local notation "mFNFK" => multiSaltFlagNFK C codec ℓ encT idOf sk
 
 private theorem multiSaltFlagNFK_flag {α : Type} (oa : OracleComp (QSpecS Pt ℓ) α) (st : MSaltStK κ Pt) (fl : Bool) :
@@ -673,17 +765,17 @@ private theorem multiSaltFlagNFK_flag {α : Type} (oa : OracleComp (QSpecS Pt �
     (fun _ => True) (fun t z _ => ⟨?_, fun _ _ => trivial⟩) oa (st, false) trivial
   · simpa using this
   rcases t with n | ⟨a, m⟩ | ⟨a, e⟩
-  · simp [multiSaltFlagNFK, EtMProof.coin]
+  · simp [multiSaltFlagNFK_inl, EtMProof.coin]
   · by_cases hc : (z.1 (sk a)).chal.isSome = true
-    · simp [multiSaltFlagNFK, hc]
-    · simp [multiSaltFlagNFK, mKeyOfFK, hc]
+    · simp [multiSaltFlagNFK_enc, hc]
+    · simp [multiSaltFlagNFK_enc, mKeyOfFK, hc]
   · by_cases hs : e.2 ≠ a.2.2.salt
-    · simp [multiSaltFlagNFK, hs]
+    · simp [multiSaltFlagNFK_dec, hs]
     · by_cases hch : (z.1 (sk a)).chal = some (a, e)
-      · simp [multiSaltFlagNFK, hs, hch]
+      · simp [multiSaltFlagNFK_dec, hs, hch]
       · by_cases hcs : isChalSalt (z.1 (sk a)).chal a.2.2.salt = true
-        · simp [multiSaltFlagNFK, mKeyOfFK, hs, hch, hcs]
-        · simp [multiSaltFlagNFK, mKeyOfFK, hs, hch, hcs, Bool.or_assoc]
+        · simp [multiSaltFlagNFK_dec, mKeyOfFK, hs, hch, hcs]
+        · simp [multiSaltFlagNFK_dec, mKeyOfFK, hs, hch, hcs, Bool.or_assoc]
 
 private theorem multiSaltFlagNFK_flag_or {α : Type} (oa : OracleComp (QSpecS Pt ℓ) α) (st : MSaltStK κ Pt) (fl : Bool) :
     (fun z : α × MSaltStK κ Pt × Bool => z.2.2) <$> (simulateQ mFNFK oa).run (st, fl) =
@@ -708,31 +800,31 @@ theorem slotLift_slotSaltImpl_false_le_multiSaltFlagNFK
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, bind_assoc, map_bind]
     rcases q with n | ⟨a, m⟩ | ⟨a, e⟩
-    · simp only [slotLiftK_inl, multiSaltFlagNFK, EtMProof.coin, QueryImpl.liftTarget_apply,
+    · simp only [slotLiftK_inl, multiSaltFlagNFK_inl, EtMProof.coin, QueryImpl.liftTarget_apply,
         QueryImpl.ofLift_apply, StateT.run_monadLift, bind_assoc, pure_bind]
       exact WireHop.bind_apply_le_add_true _ _ _ _ x fun u => ih u st
     · by_cases hc : (st (sk a)).chal.isSome = true
-      · simp [slotLiftK_inr, slotLiftOtccaK, slotSaltImpl, multiSaltFlagNFK, hc]; exact ih none st
-      · simp only [slotLiftK_inr, slotLiftOtccaK, slotSaltImpl, multiSaltFlagNFK, mKeyOfFK, slotKeyOf,
+      · simp [slotLiftK_inr, slotLiftOtccaK_inl, slotSaltImpl_enc, multiSaltFlagNFK_enc, hc]; exact ih none st
+      · simp only [slotLiftK_inr, slotLiftOtccaK_inl, slotSaltImpl_enc, multiSaltFlagNFK_enc, mKeyOfFK, slotKeyOf,
           StateT.run_mk, StateT.run_bind, StateT.run_get, pure_bind, hc, Bool.false_eq_true, ↓reduceIte,
           StateT.run_modify, StateT.run_pure, bind_map_left, bind_assoc, Function.update_self, Function.update_idem]
         cases (st (sk a)).table.lookup a.2.2.salt with
         | some _ => simp only [pure_bind]; exact ih _ _
         | none => simp only [bind_map_left]; exact WireHop.bind_apply_le_add_true _ _ _ _ x fun _ => ih _ _
     · by_cases hs : e.2 ≠ a.2.2.salt
-      · simp [slotLiftK_inr, slotLiftOtccaK, slotSaltImpl, multiSaltFlagNFK, hs]; exact ih none st
+      · simp [slotLiftK_inr, slotLiftOtccaK_inr, slotSaltImpl_dec, multiSaltFlagNFK_dec, hs]; exact ih none st
       · simp only [ne_eq, Decidable.not_not] at hs
         by_cases hch : (st (sk a)).chal = some (a, e)
-        · simp [slotLiftK_inr, slotLiftOtccaK, slotSaltImpl, multiSaltFlagNFK, hs, hch]; exact ih none st
+        · simp [slotLiftK_inr, slotLiftOtccaK_inr, slotSaltImpl_dec, multiSaltFlagNFK_dec, hs, hch]; exact ih none st
         · have hchb : ((st (sk a)).chal == some (a, e)) = false := beq_eq_false_iff_ne.mpr hch
           by_cases hcs : isChalSalt (st (sk a)).chal a.2.2.salt = true
-          · simp only [slotLiftK_inr, slotLiftOtccaK, slotSaltImpl, multiSaltFlagNFK, mKeyOfFK, slotKeyOf,
+          · simp only [slotLiftK_inr, slotLiftOtccaK_inr, slotSaltImpl_dec, multiSaltFlagNFK_dec, mKeyOfFK, slotKeyOf,
               hs, ne_eq, not_true_eq_false, ↓reduceIte, StateT.run_mk, StateT.run_bind, StateT.run_get,
               pure_bind, Bool.false_or, hchb, Bool.false_eq_true, hcs, StateT.run_pure, bind_map_left, bind_assoc]
             cases (st (sk a)).table.lookup a.2.2.salt with
             | some _ => simp only [pure_bind]; exact ih _ _
             | none => simp only [bind_map_left]; exact WireHop.bind_apply_le_add_true _ _ _ _ x fun _ => ih _ _
-          · simp only [slotLiftK_inr, slotLiftOtccaK, slotSaltImpl, multiSaltFlagNFK, mKeyOfFK, slotKeyOf,
+          · simp only [slotLiftK_inr, slotLiftOtccaK_inr, slotSaltImpl_dec, multiSaltFlagNFK_dec, mKeyOfFK, slotKeyOf,
               hs, ne_eq, not_true_eq_false, ↓reduceIte, StateT.run_mk, StateT.run_bind, StateT.run_get,
               pure_bind, Bool.false_or, hchb, Bool.false_eq_true, hcs, StateT.run_modify, StateT.run_pure,
               bind_map_left, bind_assoc]
@@ -754,7 +846,8 @@ theorem slotLift_slotSaltImpl_false_le_multiSaltFlagNFK
             | none => simp only [bind_map_left]; exact WireHop.bind_apply_le_add_true _ _ _ _ x fun mk => hstep mk _
 
 private def multiSaltLazyK (i₀ : κ) (s₀ : Salt32) :
-    QueryImpl (QSpecS Pt ℓ) (StateT ((MSaltStK κ Pt × Bool) × Option DerivedMessageKeys) ProbComp)
+    QueryImpl (QSpecS Pt ℓ) (StateT ((MSaltStK κ Pt × Bool) × Option DerivedMessageKeys) ProbComp) where
+  toFun
   | .inl n => WireHop.onH (EtMProof.coin n)
   | .inr (.inl ⟨a, m⟩) => do
     let s ← WireHop.onH get
@@ -773,6 +866,30 @@ private def multiSaltLazyK (i₀ : κ) (s₀ : Salt32) :
     else
       WireHop.onH (modify fun (st, f) => (st, f || ((hmacScheme C.F).tag mk.2 ((lIds idOf a.2.1.1).toList ++ e.1.1) == e.1.2)))
       return none
+
+private theorem multiSaltLazyK_inl (i₀ : κ) (s₀ : Salt32) (n : ℕ) :
+    multiSaltLazyK C codec ℓ encT idOf sk i₀ s₀ (.inl n) = WireHop.onH (EtMProof.coin n) := rfl
+
+private theorem multiSaltLazyK_enc (i₀ : κ) (s₀ : Salt32) (a : AD Pt) (m : Plain ℓ) :
+    multiSaltLazyK C codec ℓ encT idOf sk i₀ s₀ (.inr (.inl ⟨a, m⟩)) = (do
+      let s ← WireHop.onH get
+      if (s.1 (sk a)).chal.isSome then return none
+      let mk ← mKeyOfLazyK i₀ s₀ (sk a) a.2.2.salt
+      let e := (sAeK).enc mk ((a.1, a.2.1), a.2.2) m
+      WireHop.onH (modify fun (st, f) => (Function.update st (sk a) { (st (sk a)) with chal := some (a, e) }, f))
+      return some e) := rfl
+
+private theorem multiSaltLazyK_dec (i₀ : κ) (s₀ : Salt32) (a : AD Pt) (e : Ct) :
+    multiSaltLazyK C codec ℓ encT idOf sk i₀ s₀ (.inr (.inr ⟨a, e⟩)) = (do
+      if e.2 ≠ a.2.2.salt then return none
+      let s ← WireHop.onH get
+      if (s.1 (sk a)).chal == some (a, e) then return none
+      let mk ← mKeyOfLazyK i₀ s₀ (sk a) a.2.2.salt
+      if isChalSalt (s.1 (sk a)).chal a.2.2.salt then
+        return (sAeK).dec mk ((a.1, a.2.1), a.2.2) e
+      else
+        WireHop.onH (modify fun (st, f) => (st, f || ((hmacScheme C.F).tag mk.2 ((lIds idOf a.2.1.1).toList ++ e.1.1) == e.1.2)))
+        return none) := rfl
 
 local notation "mLazK" => multiSaltLazyK C codec ℓ encT idOf sk
 
@@ -811,26 +928,26 @@ private theorem multiSaltFlagNFK_eq_multiSaltLazy (i₀ : κ) (s₀ : Salt32) {�
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, map_bind]
     rcases q with n | ⟨a, m⟩ | ⟨a, e⟩
-    · simp only [multiSaltLazyK, WireHop.onH, multiSaltFlagNFK, EtMProof.coin, QueryImpl.liftTarget_apply,
+    · simp only [multiSaltLazyK_inl, WireHop.onH, multiSaltFlagNFK_inl, EtMProof.coin, QueryImpl.liftTarget_apply,
         QueryImpl.ofLift_apply, StateT.run_mk, StateT.run_monadLift, bind_map_left, bind_assoc, pure_bind]
       exact bind_congr fun u => ih u st₁ st₂ fl sl hsync
     · by_cases hc : (st₂ (sk a)).chal.isSome = true
-      · simp [multiSaltLazyK, WireHop.onH, multiSaltFlagNFK, hc, hsync.chal_eq (sk a) ▸ hc]
+      · simp [multiSaltLazyK_enc, WireHop.onH, multiSaltFlagNFK_enc, hc, hsync.chal_eq (sk a) ▸ hc]
         exact ih none st₁ st₂ fl sl hsync
       · have hc₁ : (st₁ (sk a)).chal.isSome = false := hsync.chal_eq (sk a) ▸ Bool.eq_false_iff.mpr hc
-        simp only [multiSaltLazyK, WireHop.onH, multiSaltFlagNFK, StateT.run_mk, StateT.run_bind,
+        simp only [multiSaltLazyK_enc, WireHop.onH, multiSaltFlagNFK_enc, StateT.run_mk, StateT.run_bind,
           StateT.run_get, pure_bind, hc, hc₁, Bool.false_eq_true, ↓reduceIte, StateT.run_modify,
           StateT.run_pure, map_pure, bind_assoc]
         exact mKeyOfFK_run_bind_eq i₀ s₀ (sk a) a.2.2.salt st₁ st₂ fl sl hsync _ _
           fun _ _ _ sl' hsync' => ih _ _ _ fl sl' (hsync'.upd_chal (sk a) _)
     · by_cases hs : e.2 ≠ a.2.2.salt
-      · simp [multiSaltLazyK, multiSaltFlagNFK, hs]; exact ih none st₁ st₂ fl sl hsync
+      · simp [multiSaltLazyK_dec, multiSaltFlagNFK_dec, hs]; exact ih none st₁ st₂ fl sl hsync
       · by_cases hch : (st₂ (sk a)).chal = some (a, e)
-        · simp [multiSaltLazyK, WireHop.onH, multiSaltFlagNFK, hs, hch, hsync.chal_eq (sk a) ▸ hch]
+        · simp [multiSaltLazyK_dec, WireHop.onH, multiSaltFlagNFK_dec, hs, hch, hsync.chal_eq (sk a) ▸ hch]
           exact ih none st₁ st₂ fl sl hsync
         · have hchb : ((st₂ (sk a)).chal == some (a, e)) = false := beq_eq_false_iff_ne.mpr hch
           have hchb₁ : ((st₁ (sk a)).chal == some (a, e)) = false := hsync.chal_eq (sk a) ▸ hchb
-          simp only [multiSaltLazyK, WireHop.onH, multiSaltFlagNFK, hs, ↓reduceIte, StateT.run_mk,
+          simp only [multiSaltLazyK_dec, WireHop.onH, multiSaltFlagNFK_dec, hs, ↓reduceIte, StateT.run_mk,
             StateT.run_bind, StateT.run_get, map_pure, pure_bind, hchb, hchb₁, Bool.false_eq_true, bind_assoc]
           refine mKeyOfFK_run_bind_eq i₀ s₀ (sk a) a.2.2.salt st₁ st₂ fl sl hsync _ _
             fun _ st₁' st₂' sl' hsync' => ?_
@@ -874,27 +991,27 @@ theorem evalDist_multiSaltFlagNF_out_eq_slotLift_slotSaltImplNF_auxK (oa : Oracl
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, map_bind]
     rcases q with n | ⟨a, m⟩ | ⟨a, e⟩
-    · simp only [multiSaltFlagNFK, slotLiftK_inl, EtMProof.coin, QueryImpl.liftTarget_apply,
+    · simp only [multiSaltFlagNFK_inl, slotLiftK_inl, EtMProof.coin, QueryImpl.liftTarget_apply,
         QueryImpl.ofLift_apply, StateT.run_monadLift, bind_assoc, pure_bind]
       exact evalDist_bind_congr _ _ _ fun u => ih u st fl hinv
     · by_cases hc : (st (sk a)).chal.isSome = true
-      · simp [multiSaltFlagNFK, slotLiftK_inr, slotLiftOtccaK, slotSaltImplNF, hc]; exact ih none st fl hinv
+      · simp [multiSaltFlagNFK_enc, slotLiftK_inr, slotLiftOtccaK_inl, slotSaltImplNF_enc, hc]; exact ih none st fl hinv
       · have hcf := Bool.eq_false_iff.mpr hc
-        simp only [multiSaltFlagNFK, slotLiftK_inr, slotLiftOtccaK, slotSaltImplNF, mKeyOfFK, slotKeyOf,
+        simp only [multiSaltFlagNFK_enc, slotLiftK_inr, slotLiftOtccaK_inl, slotSaltImplNF_enc, mKeyOfFK, slotKeyOf,
           StateT.run_mk, StateT.run_bind, StateT.run_get, pure_bind, hcf, Bool.false_eq_true, ↓reduceIte,
           hinv.lk_none_uninit hcf a.2.2.salt, StateT.run_modify, StateT.run_pure, Functor.map_map,
           bind_map_left, bind_assoc, Function.update_self, Function.update_idem]
         exact evalDist_bind_congr ($ᵗ DerivedMessageKeys) _ _ fun mk => ih _ _ fl (hinv.enc_step sk a _ mk hcf)
     · by_cases hs : e.2 ≠ a.2.2.salt
-      · simp [multiSaltFlagNFK, slotLiftK_inr, slotLiftOtccaK, slotSaltImplNF, hs]; exact ih none st fl hinv
+      · simp [multiSaltFlagNFK_dec, slotLiftK_inr, slotLiftOtccaK_inr, slotSaltImplNF_dec, hs]; exact ih none st fl hinv
       · simp only [ne_eq, Decidable.not_not] at hs
         have his : isSlotChalSalt (st (sk a)).chal a.2.2.salt = isChalSalt (st (sk a)).chal a.2.2.salt := rfl
         by_cases hcs : isChalSalt (st (sk a)).chal a.2.2.salt = true
         · by_cases hch : (st (sk a)).chal = some (a, e)
-          · simp [multiSaltFlagNFK, slotLiftK_inr, slotLiftOtccaK, slotSaltImplNF, hs, hch]
+          · simp [multiSaltFlagNFK_dec, slotLiftK_inr, slotLiftOtccaK_inr, slotSaltImplNF_dec, hs, hch]
             exact ih none st fl hinv
           · have hchb : ((st (sk a)).chal == some (a, e)) = false := beq_eq_false_iff_ne.mpr hch
-            simp only [multiSaltFlagNFK, slotLiftK_inr, slotLiftOtccaK, slotSaltImplNF, mKeyOfFK, slotKeyOf,
+            simp only [multiSaltFlagNFK_dec, slotLiftK_inr, slotLiftOtccaK_inr, slotSaltImplNF_dec, mKeyOfFK, slotKeyOf,
               hs, ne_eq, not_true_eq_false, ↓reduceIte, StateT.run_mk, StateT.run_bind, StateT.run_get, pure_bind,
               his, hcs, Bool.not_true, Bool.false_or, hchb, Bool.false_eq_true, StateT.run_pure, bind_map_left, bind_assoc]
             cases (st (sk a)).table.lookup a.2.2.salt with
@@ -906,7 +1023,7 @@ theorem evalDist_multiSaltFlagNF_out_eq_slotLift_slotSaltImplNF_auxK (oa : Oracl
         · have hcsf := Bool.eq_false_iff.mpr hcs
           have hchf := chal_beq_false_of_isChalSalt_false (a := a) (e := e) hcsf
           have hlk := hinv.lk_none_cs (sk a) hcsf
-          simp only [multiSaltFlagNFK, slotLiftK_inr, slotLiftOtccaK, slotSaltImplNF, mKeyOfFK, slotKeyOf,
+          simp only [multiSaltFlagNFK_dec, slotLiftK_inr, slotLiftOtccaK_inr, slotSaltImplNF_dec, mKeyOfFK, slotKeyOf,
             hs, ne_eq, not_true_eq_false, ↓reduceIte, StateT.run_mk, StateT.run_bind, StateT.run_get, pure_bind,
             his, hcsf, Bool.not_false, Bool.false_or, Bool.true_or, hchf, Bool.false_eq_true, hlk,
             StateT.run_modify, StateT.run_pure, Functor.map_map, bind_map_left, bind_assoc, Function.update_eq_self]
@@ -938,7 +1055,7 @@ theorem multiSaltFlagNFK_flag_le_aux (C : Crypto) (codec : SignalMessageProtoCod
     simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
       id_map, StateT.run_bind, map_bind]
     rcases q with n | ⟨a, m⟩ | ⟨a, e⟩
-    · simp only [multiSaltFlagNFK, EtMProof.coin, QueryImpl.liftTarget_apply, QueryImpl.ofLift_apply,
+    · simp only [multiSaltFlagNFK_inl, EtMProof.coin, QueryImpl.liftTarget_apply, QueryImpl.ofLift_apply,
         StateT.run_monadLift, bind_assoc, pure_bind]
       have h1 : isDecQuery (AD := AD Pt) (M := Plain ℓ) (C := Ct) (.inl n) = false := rfl
       have h2 : AEADScheme.otEncBad (M := Plain ℓ) (C := Ct) (fun a : AD Pt => a.2.2.shortB) (.inl n) = false := rfl
@@ -956,10 +1073,10 @@ theorem multiSaltFlagNFK_flag_le_aux (C : Crypto) (codec : SignalMessageProtoCod
       have hqd_r : ∀ r, (k r).IsQueryBoundP (fun q => isDecQuery q = true) qd := fun r => by
         simpa only [h1, Bool.false_eq_true, ↓reduceIte] using hq.2 r
       by_cases hc : (st (sk a)).chal.isSome = true
-      · simp only [multiSaltFlagNFK, StateT.run_bind, StateT.run_get, pure_bind, hc, ↓reduceIte, StateT.run_pure]
+      · simp only [multiSaltFlagNFK_enc, StateT.run_bind, StateT.run_get, pure_bind, hc, ↓reduceIte, StateT.run_pure]
         exact ih none (by rintro _ ⟨⟩) qd st hinv (hsh none) (hqd_r none)
       · have hcf := Bool.eq_false_iff.mpr hc
-        simp only [multiSaltFlagNFK, mKeyOfFK, slotKeyOf, StateT.run_bind, StateT.run_get, StateT.run_mk,
+        simp only [multiSaltFlagNFK_enc, mKeyOfFK, slotKeyOf, StateT.run_bind, StateT.run_get, StateT.run_mk,
           pure_bind, hcf, Bool.false_eq_true, ↓reduceIte, hinv.lk_none_uninit hcf a.2.2.salt, StateT.run_modify,
           StateT.run_pure, Functor.map_map, bind_map_left, bind_assoc, Function.update_self, Function.update_idem]
         refine LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc.bind_le_of_support ($ᵗ DerivedMessageKeys) _ (measurableSet_singleton true) fun mk _ =>
@@ -976,13 +1093,13 @@ theorem multiSaltFlagNFK_flag_le_aux (C : Crypto) (codec : SignalMessageProtoCod
       have hle_cast : ((qd - 1 : ℕ) : ℝ≥0∞) * macForgeryProb C.F ≤ (qd : ℝ≥0∞) * macForgeryProb C.F := by
         gcongr; exact Nat.sub_le qd 1
       by_cases hs : e.2 ≠ a.2.2.salt
-      · simp only [multiSaltFlagNFK, hs, ne_eq, not_false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
+      · simp only [multiSaltFlagNFK_dec, hs, ne_eq, not_false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
         exact (ih none trivial (qd - 1) st hinv (hsh_r none) (hk_r none)).trans hle_cast
       · by_cases hch : ((st (sk a)).chal == some (a, e)) = true
-        · simp only [multiSaltFlagNFK, hs, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind, hch, StateT.run_pure]
+        · simp only [multiSaltFlagNFK_dec, hs, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind, hch, StateT.run_pure]
           exact (ih none trivial (qd - 1) st hinv (hsh_r none) (hk_r none)).trans hle_cast
         · by_cases hcs : isChalSalt (st (sk a)).chal a.2.2.salt = true
-          · simp only [multiSaltFlagNFK, mKeyOfFK, slotKeyOf, hs, ↓reduceIte, StateT.run_bind, StateT.run_get,
+          · simp only [multiSaltFlagNFK_dec, mKeyOfFK, slotKeyOf, hs, ↓reduceIte, StateT.run_bind, StateT.run_get,
               StateT.run_mk, pure_bind, hch, Bool.false_eq_true, hcs, StateT.run_pure, bind_map_left, bind_assoc]
             cases (st (sk a)).table.lookup a.2.2.salt with
             | some _ =>
@@ -994,7 +1111,7 @@ theorem multiSaltFlagNFK_flag_le_aux (C : Crypto) (codec : SignalMessageProtoCod
                 fun mk _ => ih _ trivial (qd - 1) _ (hinv.dec_chal_step (sk a) mk hcs) (hsh_r _) (hk_r _)).trans hle_cast
           · have hcsf := Bool.eq_false_iff.mpr hcs
             have hlk := hinv.lk_none_cs (sk a) hcsf
-            simp only [multiSaltFlagNFK, mKeyOfFK, slotKeyOf, hs, ↓reduceIte, StateT.run_bind, StateT.run_get,
+            simp only [multiSaltFlagNFK_dec, mKeyOfFK, slotKeyOf, hs, ↓reduceIte, StateT.run_bind, StateT.run_get,
               StateT.run_mk, pure_bind, hch, Bool.false_eq_true, hcsf, hlk, StateT.run_modify, StateT.run_pure,
               Functor.map_map, bind_map_left, bind_assoc, Bool.false_or]
             have hqd_eq : (qd : ℝ≥0∞) * macForgeryProb C.F =

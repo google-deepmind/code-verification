@@ -133,7 +133,7 @@ open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0 (handshakeProcessPrekeyE
 open LibsignalBinary.Proofs.Cli.LinkBudgets (cliProtocolOps)
 open LibsignalBinary.Proofs.Cli.LinkPureLaws (cliProtocolFullLawsFor_holds)
 open LibsignalBinary.Proofs.Cli.MainRunDefs (cliRunDom cliRunEval encodeSendWire resolveOwnAddress?)
-open LibsignalBinary.Proofs.Cli.MainExecDefs (CommitStoresValid commitStoresEntries)
+open LibsignalBinary.Proofs.Cli.MainExecDefs (CommitStoresValid commitStoresTree)
 open LibsignalBinary.Proofs.Cli.AddressParamDefs (
   PqxdhPartyInSpecDomainFor addrOfParty pqInputsFor pqRecvInputsFor pqSendInputsFor
   pqSendInputsFor_partyAddress pqxdhPartyInSpecDomainFor_partyAddress_iff
@@ -420,7 +420,8 @@ theorem spqr_recv_v1_empty_ok (pqr0 : BitVec 256) :
       CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith,
       CryptoVerification.LibsignalSpqrV1.recvPanicsB]
     rw [show realPEParams.C.F = realCrypto.F from rfl,
-      show realPEParams.Q.K = realPqxdhPrims.K from rfl, hrec]; try rfl)
+      show realPEParams.Q.K = realPqxdhPrims.K from rfl, hrec])
+  rfl
 
 /-! ## 2. Pure Curve25519 / XEdDSA / Parametric `initiateState` Witness -/
 
@@ -1415,15 +1416,15 @@ theorem ratchetEnc_send_reachable_ok
       { identityPeers := [(rName, idB.publicKey.serialize)]
         sessions := [(addressTextBytes rName rDev,
           CryptoVerification.E2E.encodeRecordUnderExtras (fun _ => x) { g with session := sA' })] }
-    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.entries coins.toList pt ∧
+    cliExecPre (cliRunDom hops) (cliRunEval hops) cmd fs0.tree coins.toList pt ∧
     cliRunEval hops fs0.entries (.send rName rDev) {} pt coins.toList =
       .ok (st', encodeSendWire (.preKey pksm sm.addresses)) ∧
-    CommitStoresValid fs0.entries st' ∧
+    CommitStoresValid fs0.tree st' ∧
     (encodeSendWire (.preKey pksm sm.addresses)).length < 2 ^ 64 ∧
     cliExecEval (cliRunEval hops) cmd fs0 coins.toList pt =
       .exited 0 (encodeSendWire (.preKey pksm sm.addresses))
         (CryptoVerification.SignalSession.fsView
-          { fs0 with entries := commitStoresEntries fs0.entries st' }) := by
+          { fs0 with tree := commitStoresTree fs0.tree st' }) := by
   intro inp fs0 cmd rName rDev serAddrsAB sm pksm st'
   rcases hhops with ⟨stk, rfl⟩
   have hpair := validAddressPair_partyAddress
@@ -1439,10 +1440,13 @@ theorem ratchetEnc_send_reachable_ok
   have hst_p : stA.party = .A := by rw [hstA]
   have hst_peer : stA.peerId = some idB := by rw [hstA]
   have hst_sess : stA.session = some (x, g) := by rw [hstA]
-  have hfs0_eq : fs0.entries = (Arm64.Process.initFsState (CryptoVerification.SignalSession.cliProcessInputs
-      (pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) stA cmd [] coins.toList pt))).entries := by
+  have hfs0_tree_eq : fs0.tree = (Arm64.Process.initFsState (CryptoVerification.SignalSession.cliProcessInputs
+      (pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) stA cmd [] coins.toList pt))).tree := by
     dsimp only [fs0, inp, cmd]
     rw [← pqSendInputsFor_partyAddress]; unfold pqSendInputsFor; rw [hst_p]; rfl
+  have hfs0_eq : fs0.entries = (Arm64.Process.initFsState (CryptoVerification.SignalSession.cliProcessInputs
+      (pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) stA cmd [] coins.toList pt))).entries :=
+    congrArg Arm64.FsTree.entries hfs0_tree_eq
   have hdvr := dirValidRead_pqInputsFor (W := realPEParams)
     (aA := partyAddress .A) (aB := partyAddress .B) (st := stA) (cmd := cmd) (extra := [])
     (coins := coins.toList) (stdin := pt) hpair (by intro _ h; cases h) (by intro _ h; cases h)
@@ -1460,24 +1464,24 @@ theorem ratchetEnc_send_reachable_ok
   have hp_len (Q : Party) : (bytesOfString (addrOfParty (partyAddress .A) (partyAddress .B) Q).name).length ≤ 8180 := by
     cases Q <;> decide
   have hcoins64 : coins.toList.length = 64 := coins.toList_length
-  have hdom_enc : ratchetEncDom realCrypto.F realPqxdhPrims.K pops sops fs0.entries pt rName rDev
+  have hdom_enc : ratchetEncDom realCrypto.F realPqxdhPrims.K pops sops fs0.tree pt rName rDev
       lName lDev [] [] [] coins.toList := by
     refine ⟨hp_len .B, hp_len .A,
       serviceIdParse_validCliName (validCliAddress_of_pair hpair .B),
       serviceIdParse_validCliName (validCliAddress_of_pair hpair .A),
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.2.1 (partyAddress .B) (validCliAddress_of_pair hpair .B) [] nofun,
-      by rw [hfs0_eq]; exact ext_dirValidRead_nil _ _ _ ▸
+      by rw [hfs0_tree_eq]; exact ext_dirValidRead_nil _ _ _ ▸
         hdvr.2.2.2.1 (partyAddress .B) (validCliAddress_of_pair hpair .B) [] nofun,
       by simp, by simp, fun bs hg hne => by
-        rw [hfs0_eq] at hg
+        rw [hfs0_tree_eq] at hg
         have hdes := sessDeserBounded_pqInputsFor (st := stA) (cmd := cmd) (extra := [])
           (coins := coins.toList) (stdin := pt) (bs := bs) hlaws hpair hdomF
           (by intro _ h; cases h) (by intro _ h; cases h)
         rw [hst_p] at hdes
         rw [hsops_deser]; exact hdes hg hne, ?_⟩
     intro prev curr hls
-    rw [hload'] at hls; simp only [Option.some.injEq, Prod.mk.injEq] at hls
+    rw [show fs0.tree.entries = fs0.entries from rfl, hload'] at hls; simp only [Option.some.injEq, Prod.mk.injEq] at hls
     rcases hls with ⟨rfl, rfl⟩
     refine ⟨rfl, fun sd hsd => ?_⟩
     injection hsd with hsd'; subst hsd'
@@ -1517,10 +1521,10 @@ theorem ratchetEnc_send_reachable_ok
         by rw [← hkyb]; intro bs hbs; cases hxk : x.kyber with
           | none => simp [hxk] at hbs
           | some ky => simp [hxk] at hbs; subst hbs; rw [hb.2.2.2.2.2.2.2.2.2.2.2.2.2 ky hxk]; decide⟩
-  have hfull_dom : ratchetEncFullDom realCrypto.F realPqxdhPrims.K pops sops fs0.entries pt
+  have hfull_dom : ratchetEncFullDom realCrypto.F realPqxdhPrims.K pops sops fs0.tree pt
       rName rDev lName lDev [] [] [] coins.toList := by
     refine ⟨hdom_enc, fun prev sd otr hls hotr => ?_⟩
-    rw [hload'] at hls; simp only [Option.some.injEq, Prod.mk.injEq] at hls
+    rw [show fs0.tree.entries = fs0.entries from rfl, hload'] at hls; simp only [Option.some.injEq, Prod.mk.injEq] at hls
     rcases hls with ⟨_, rfl⟩
     rw [hotr_eq] at hotr; injection hotr with hotr'; subst hotr'
     exact ⟨by
@@ -1576,8 +1580,8 @@ theorem ratchetEnc_send_reachable_ok
     intro cm c1 c2 c3 hok
     rw [henc_val] at hok; injection hok with hp'; rcases Prod.mk.inj hp' with ⟨rfl, _⟩
     exact cmSerializedLen_preKey_le x idA sm pt (by omega) hsm_ab_len hb.2.2.2.2.2.2.2.2.2.2.2.2.2
-  have hcommit_ok : CommitStoresValid fs0.entries st' := by
-    rw [hfs0_eq]
+  have hcommit_ok : CommitStoresValid fs0.tree st' := by
+    rw [hfs0_tree_eq]
     have h := (commit_peer_session_fsView_for (W := realPEParams)
       (aA := partyAddress .A) (aB := partyAddress .B) (st := stA) (cmd := cmd) (extra := [])
       (coins := coins.toList) (stdin := pt) hpair (by intro _ h; cases h) (by intro _ h; cases h) idB x
@@ -1595,8 +1599,8 @@ theorem ratchetEnc_send_reachable_ok
     (by dsimp only [cmdIsSend, cmd]; simp; unfold CryptoVerification.SignalSession.maxPlaintextBytes; omega)
     (by
       dsimp only [cmdToCallVal, cmdEffInput, cliRunDom, defaultHrmModelOps, concreteHrmModelOps, cmd]
-      rw [hres_own]; dsimp only
-      exact ⟨by rw [hfs0_eq]; exact hdvr.1 [] nofun, hfull_dom, hcm_len⟩)
+      rw [show fs0.tree.entries = fs0.entries from rfl, hres_own]; dsimp only
+      exact ⟨by rw [hfs0_tree_eq]; exact hdvr.1 [] nofun, hfull_dom, hcm_len⟩)
     (by
       intro st0 out hok
       dsimp only [cmdToCallVal, cmdEffInput, cliRunEval, defaultHrmModelOps, concreteHrmModelOps, cmd] at hok

@@ -125,7 +125,8 @@ private theorem encRandBvAtomicE_eval_local {Γ : List (Ty ASig)} (rqE : Expr AO
       (decT := decT) (lam := lam) rqE).eval ρ =
       _root_.ReductionDsl.bytesToWordLE 256 (CryptoGames.Ratchet.LibsignalSim.simEncRandOf rq).toList := by
   simp only [encRandBvAtomicE, hrq, SimFig8State.eval_sOpPure,
-    _root_.ReductionDsl.AtomicPureOp.eval, CryptoGames.Ratchet.LibsignalSim.simEncRandOf]
+    CryptoGames.Ratchet.LibsignalSim.simEncRandOf]
+  dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
   have h1 := SimFig8LoopAndCost.keyToBytes32_bytesToKey32 ((coinBytes rq).take 32)
     (by simp [coinBytes_length])
   exact (KemFailRedLoopAndCost.bytesToWordLE256_keyToBytes32 _).symm.trans
@@ -220,9 +221,9 @@ private theorem nextKemCandPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface
         (.fst (.snd .v0))).eval (.cons p0 ρ) =
         (CryptoGames.Ratchet.LibsignalSim.simEkSideIsA tr.e != (Q == .A)) := by
       simp only [boolEqE, ekSideIsAE, trE_e, p0, kemTrackAtomicEnc, Expr.eval, Expr.v0, Env.get,
-        SimFig8State.eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval,
-        CryptoGames.Ratchet.LibsignalSim.simEkSideIsA]
-      cases Q <;> cases decide (tr.e.toNat % 2 = 1) <;> rfl
+        SimFig8State.eval_sOpPure, CryptoGames.Ratchet.LibsignalSim.simEkSideIsA]
+      dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
+      by_cases hmod : tr.e.toNat % 2 = 1 <;> cases Q <;> simp [hmod, partyToBool]
     simp only [hEkEq, isHeaderReceivedV1E_eval _ _ (tr.st Q) hv1Q]
     cases hSide : (CryptoGames.Ratchet.LibsignalSim.simEkSideIsA tr.e != (Q == .A))
     · simp
@@ -375,10 +376,9 @@ theorem stepKemFailSendPolyC_eval (q : ℕ) {ι : Type} {T : OracleSpec ι} {I :
          V1State.encodeRaw (Function.update sTr.st Q out.state .B).into_pb) := by
       cases Q <;> simp [pSet, trE_st, ρS, pPost, kemTrackAtomicEnc, partyToBool, Function.update,
         Expr.eval, Expr.v0, Expr.v1]
-    simp only [trMk, Expr.eval, hC', hSt', hCtrQ, SimFig8State.eval_sOpPure,
-      _root_.ReductionDsl.AtomicPureOp.eval]
-    simp only [pSet, Expr.eval, hCtrQ, SimFig8State.eval_sOpPure,
-      _root_.ReductionDsl.AtomicPureOp.eval]
+    simp only [trMk, Expr.eval, hC', hSt', hCtrQ, SimFig8State.eval_sOpPure]
+    simp only [pSet, Expr.eval, hCtrQ, SimFig8State.eval_sOpPure]
+    dsimp only [_root_.ReductionDsl.AtomicPureOp.eval]
     have hTake : (List.map (fun x => ((x.1.epoch, _root_.ReductionDsl.spqrMsgPayloadSuffix x.1), x.2))
         sTr.sentB ++ [((out.msg.epoch, _root_.ReductionDsl.spqrMsgPayloadSuffix out.msg),
           BitVec.ofNat 32 (sTr.sendCtr Q (out.msg.epoch.toNat - 1) + 1))]).take (q + 1) =

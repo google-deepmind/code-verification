@@ -9,16 +9,14 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
-public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Wire
 public import LibsignalBinary.Proofs.Runtime.Defs
 public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-import
 public import GeneratedLean.SpqrAtoms -- proof-setup: allow-public-import
-import ProofLib.VDec.IR.Tactics
-import ProofLib.VDec.Lift.AbiBridge
-import GeneratedLean.VDec.SpqrEncodeVarintDecomp
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.SpqrV5EncodeVarintDecomp
 
 /-!
 # SPQR v1.6.0 `spqr::encode_varint` Verification (`LibsignalBinary.Proofs.Spqr.MsgVarint`)
@@ -26,20 +24,19 @@ import GeneratedLean.VDec.SpqrEncodeVarintDecomp
 Proves `0-sorry` `AbiCallOk` contracts for `spqr::encode_varint` (`rNvCs9vWyNfiRYgx_4spqr13encode_varintAtom`) in
 `LibsignalBinary`:
 `spqr_encode_varint_reserve_atom_ok` (zero-alloc pre-reserved) and `spqr_encode_varint_atom_ok` (dynamic growth),
-via a single unified `LowIR` proof over `GeneratedLean.VDec.SpqrEncodeVarintDecomp.spqrEncodeVarintIR`.
+via a unified ProofLib V5 Tier-0 `MidProg` proof over `GeneratedLean.VDec.SpqrV5EncodeVarintDecomp.spqrEncodeVarint_l1`.
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LibsignalBinary.Proofs.Spqr.MsgVarint
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToU8 ptsToU64 ptsToUninit
-  sepExists_intro bupd_intro emp_sepConj pure_sepConj_elim_left pure_sepConj_intro_left
-  ptsTo_nil ptsTo_append ptsToUninit_add sepConj_mono)
+  sepExists_intro emp_sepConj pure_sepConj_elim_left pure_sepConj_intro_left
+  ptsTo_nil ptsTo_append ptsToUninit_add sepConj_mono affine_elim)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ABI.V2 (AtomVeneersLoaded atomVeneersLoaded_of_relocs)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost
   reallocPhysCost reallocSlotsCost freePhysRefund)
@@ -47,19 +44,20 @@ open CryptoVerification.LibsignalSpqrV1 (MAX_VARINT_BYTES_LEN encodeVarintLoop e
 open LibsignalBinary.Proofs.Runtime.Defs (rawVecGrowOneU8Cap rawVecGrowOneU8FreshSpec rawVecGrowOneU8ReallocSpec)
 open LibsignalBinary.Proofs.Spqr.Defs (extGrowOneU8Sym SpqrByteVecOwn)
 open LibsignalBinary.Generated.Spqr (rNvCs9vWyNfiRYgx_4spqr13encode_varintAtom)
-open VDec.IR (CalleeEnv IRReaches Val wpOps wpOps_call1)
-open VDec.Lift (abiCallSpec abiRetRegs calleeAbiEnv_1 calleeAbiEnv_empty calleeEntryOk_abi calleeEnvEmpty
-  calleeEnvOfList irFnOk_abi2 irReaches_noAllocas liftFnAtom_abi_sound liftFnAtom_abi_sound_withMaxCalleeStack sepPure_frame_intro)
-open GeneratedLean.VDec.SpqrEncodeVarintDecomp (spqrEncodeVarintIR spqrEncodeVarintMachCFG spqrEncodeVarintHints
-  spqrEncodeVarint_decompiled spqrEncodeVarint_all64 spqrEncodeVarint_ir_0 spqrEncodeVarint_ir_1 spqrEncodeVarint_ir_2
-  spqrEncodeVarint_ir_3 spqrEncodeVarint_ir_4 spqrEncodeVarint_ir_5 spqrEncodeVarint_ir_6 spqrEncodeVarint_ir_7
-  spqrEncodeVarint_ir_8 spqrEncodeVarint_ir_9 spqrEncodeVarint_ir_10 spqrEncodeVarint_ir_11 spqrEncodeVarint_ir_12
-  spqrEncodeVarint_ir_13 spqrEncodeVarint_ir_14 spqrEncodeVarint_ir_15 spqrEncodeVarint_ir_16 spqrEncodeVarint_ir_17
-  spqrEncodeVarint_ir_18 spqrEncodeVarint_ir_19 spqrEncodeVarint_ir_20 spqrEncodeVarint_ir_21 spqrEncodeVarint_ir_22
-  spqrEncodeVarint_ir_23 spqrEncodeVarint_ir_24 spqrEncodeVarint_ir_25 spqrEncodeVarint_ir_26 spqrEncodeVarint_ir_27
-  spqrEncodeVarint_ir_28 spqrEncodeVarint_ir_29 spqrEncodeVarint_ir_30 spqrEncodeVarint_ir_31 spqrEncodeVarint_ir_32
-  spqrEncodeVarint_ir_33 spqrEncodeVarint_ir_34 spqrEncodeVarint_ir_35 spqrEncodeVarint_ir_36 spqrEncodeVarint_ir_37
-  spqrEncodeVarint_ir_38 spqrEncodeVarint_ir_39 spqrEncodeVarint_ir_40 spqrEncodeVarint_ir_41)
+open ProofLib.V4 (BlockId CallConv CallConvId Op SymId Term Val V4Block V4CallSpec V4Fn
+  envGet envGetList evalCorePureOp wpBlockTerm wpOps wpTerm)
+open ProofLib.Arm64.V4 (Arm64AtomHints Arm64EnvCtx Arm64Loc Arm64AbiLowerSoundTermNoTpidr
+  AtomLiveVeneersLoaded isLiveAtomOffset aapcs64CallConv arm64V4Arch
+  arm64AtomBridge_abiLowerSoundTermNoTpidr_liveVeneers arm64AtomBridge_abiLowerSoundTermNoTpidrWith
+  atomLiveVeneersLoaded_of_relocs fnUsesTlsBase)
+open ProofLib.Arm64.V4.Bridges (matchGprList mkV4GprSpec)
+open ProofLib.Core.V5 (MidProg progArch wpBlockTerm_enter_erased_eq wpProgCall_enter_noAllocas)
+open ProofLib.Arm64.V5 (Arm64ExtSound Arm64ProgLinked abiCallOk_of_wpProgCall_gpr
+  arm64ExtSound_empty arm64ProgLinked_single fnSpecAt_of_abiCallOk_gpr wpProgOps_call_ext_gpr1)
+open GeneratedLean.VDec.SpqrV5EncodeVarintDecomp (spqrEncodeVarint_cc spqrEncodeVarint_ccTable
+  spqrEncodeVarint_hints spqrEncodeVarint_l1 spqrEncodeVarint_atom_ok spqrEncodeVarint_no_tpidr)
+
+public section
 
 abbrev spqrEncodeVarintAtom := rNvCs9vWyNfiRYgx_4spqr13encode_varintAtom
 
@@ -141,6 +139,10 @@ theorem spqrMsgVecCapOwn_to_byteVecOwn (block : BitVec 64 → Nat → SepProp) (
 
 /-! ## 2. Pure LEB128, BitVec & Heap-Budget Helpers -/
 
+end
+
+section PrivateImpl
+
 private theorem bv_shr_shr (v : BitVec 64) (a b : Nat) : (v >>> a) >>> b = v >>> (a + b) := by
   apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul, ← Nat.pow_add]
 private theorem term_byte_eq (a : BitVec 64) (hlt : a < 0x80#64) : a.truncate 8 = ((a &&& 0x7f#64).truncate 8) := by
@@ -152,29 +154,30 @@ private theorem cont_byte_eq (v : BitVec 64) :
   ext i hi; rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7) with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
 private theorem cont_shr32_eq (v : BitVec 64) (k : Nat) (hk : k + 8 ≤ 32) :
     (((v.truncate 32 >>> k) ||| 0xffffff80#32).zeroExtend 64).truncate 8 = (0x80#8 ||| (((v >>> k) &&& 0x7f#64).truncate 8)) := by
-  ext i hi; rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7) with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    (simp [BitVec.getElem_ushiftRight]; try (cases v.getLsbD _ <;> simp; omega))
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.truncate, BitVec.zeroExtend, BitVec.getLsbD_setWidth, BitVec.getLsbD_or,
+    BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, hi, show i < 64 by omega, show k + i < 32 by omega, decide_true, Bool.true_and]
+  rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7) with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
 private theorem byte9_msb_true_eq (v : BitVec 64) (hmsb : v.getLsbD 63 = true) :
     (v >>> 56).truncate 8 = (0x80#8 ||| (((v >>> 56) &&& 0x7f#64).truncate 8)) := by
   ext i hi; rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7) with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp; simpa using hmsb
-private theorem shr7_lt_80_iff (v : BitVec 64) : (v >>> 7) < 0x80#64 ↔ v.toNat < 16384 := by
-  simp only [BitVec.lt_def, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; change v.toNat / 128 < 128 ↔ v.toNat < 16384; omega
-private theorem shr14_lt_80_iff (v : BitVec 64) : (v >>> 14) < 0x80#64 ↔ v.toNat < 2097152 := by
-  simp only [BitVec.lt_def, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; change v.toNat / 16384 < 128 ↔ v.toNat < 2097152; omega
 private theorem shr_lt_80_iff_next_zero (v : BitVec 64) (k : Nat) : (v >>> k) < 0x80#64 ↔ (v >>> (k + 7)) = 0#64 := by
-  have h128 : (0x80#64 : BitVec 64).toNat = 128 := rfl
   have hdiv : (v >>> (k + 7)).toNat = (v >>> k).toNat / 128 := by simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_add, Nat.div_div_eq_div_mul]
-  refine ⟨fun h => ?_, fun h => ?_⟩
-  · apply BitVec.eq_of_toNat_eq; rw [BitVec.lt_def, h128] at h; rw [hdiv]; exact Nat.div_eq_of_lt h
-  · have ht := congrArg BitVec.toNat h; rw [hdiv] at ht; rw [BitVec.lt_def, h128]; generalize (v >>> k).toNat = q at ht ⊢; change q / 128 = 0 at ht; omega
+  refine ⟨fun h => BitVec.eq_of_toNat_eq (by rw [BitVec.lt_def] at h; rw [hdiv]; exact Nat.div_eq_of_lt h), fun h => ?_⟩
+  have ht := congrArg BitVec.toNat h; rw [hdiv] at ht; rw [BitVec.lt_def]; change (v >>> k).toNat < 128; change (v >>> k).toNat / 128 = 0 at ht; omega
+private theorem shr_lt_80_iff_ule (v c : BitVec 64) (k : Nat) (hc : c.toNat = 128 * 2 ^ k) :
+    (v >>> k) < 0x80#64 ↔ ¬ c.ule v = true := by
+  simp only [BitVec.lt_def, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, BitVec.ule, decide_eq_true_eq, hc]
+  change v.toNat / 2 ^ k < 128 ↔ ¬ 128 * 2 ^ k ≤ v.toNat
+  have hpos : 0 < 2 ^ k := Nat.two_pow_pos k
+  rw [Nat.div_lt_iff_lt_mul hpos]; omega
 private theorem shr56_lt_80_iff_msb_false (v : BitVec 64) : (v >>> 56) < 0x80#64 ↔ v.getLsbD 63 = false := by
-  have hv := v.isLt; have h128 : (0x80#64 : BitVec 64).toNat = 128 := rfl
-  rw [BitVec.lt_def, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, h128, BitVec.getLsbD_eq_getElem (by decide : 63 < 64), BitVec.getElem_eq_testBit_toNat]
+  have hv := v.isLt
+  rw [BitVec.lt_def, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, BitVec.getLsbD_eq_getElem (by decide : 63 < 64), BitVec.getElem_eq_testBit_toNat]
   change v.toNat / 2 ^ 56 < 128 ↔ v.toNat.testBit 63 = false
   by_cases hlt : v.toNat < 2 ^ 63
   · rw [Nat.testBit_lt_two_pow hlt]; simp; omega
-  · have hdiv : v.toNat / 2 ^ 63 = 1 := by omega
-    have htb : v.toNat.testBit 63 = true := by rw [Nat.testBit_eq_decide_div_mod_eq, hdiv]; decide
+  · have htb : v.toNat.testBit 63 = true := by rw [Nat.testBit_eq_decide_div_mod_eq, show v.toNat / 2 ^ 63 = 1 by omega]; decide
     rw [htb]; simp; omega
 private theorem shr63_of_msb_true (v : BitVec 64) (hmsb : v.getLsbD 63 = true) : v >>> 63 = 1#64 := by
   have hv := v.isLt
@@ -196,364 +199,321 @@ private theorem bv_add_ofNat_eq {n k : Nat} (_h : n + k < 2 ^ 64) : BitVec.ofNat
 private theorem uninit_split_1 (bufPtr : BitVec 64) (used cap : Nat) (hlt : used < cap) (hcap : cap < 2 ^ 63) :
     ptsToUninit (bufPtr + BitVec.ofNat 64 used) (cap - used) =
       (ptsToUninit (bufPtr + BitVec.ofNat 64 used) 1 ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 (used + 1)) (cap - (used + 1))) := by
-  have hsub : cap - used = 1 + (cap - (used + 1)) := by omega
-  rw [hsub, ptsToUninit_add (by omega), BitVec.add_assoc, bv_add_ofNat_eq (by omega)]
+  rw [show cap - used = 1 + (cap - (used + 1)) by omega, ptsToUninit_add (by omega), BitVec.add_assoc, bv_add_ofNat_eq (by omega)]
 private theorem store_byte_merge (bufPtr : BitVec 64) (cur : List (BitVec 8)) (b : BitVec 8)
     (hbd : bufPtr.toNat + (cur.length + 1) ≤ 2 ^ 64) :
     (ptsTo bufPtr .full cur ∗ ptsToU8 (bufPtr + BitVec.ofNat 64 cur.length) .full b) = ptsTo bufPtr .full (cur ++ [b]) :=
   (ptsTo_append (by simp; omega : cur.length + [b].length ≤ 2 ^ 64)).symm
-private theorem bv64_ne_true_lt {n cap : Nat} (hle : n ≤ cap) (ht : (BitVec.ofNat 64 n == BitVec.ofNat 64 cap) = false) : n < cap := by
-  by_contra hge; have heq : n = cap := by omega
+private theorem bv64_sub_ne_lt {n cap : Nat} (hle : n ≤ cap)
+    (ht : (!(BitVec.ofNat 64 n - BitVec.ofNat 64 cap == 0#64)) = true) : n < cap := by
+  by_contra hge
+  have heq : n = cap := by omega
   subst heq; simp at ht
-private theorem bv64_ne_false_eq {n cap : Nat} (hle : n ≤ cap) (hcap : cap < 2 ^ 63) (hf : (BitVec.ofNat 64 n == BitVec.ofNat 64 cap) = true) : n = cap := by
-  have ht := congrArg BitVec.toNat (beq_iff_eq.mp hf)
+private theorem bv64_sub_eq_eq {n cap : Nat} (hle : n ≤ cap) (hcap : cap < 2 ^ 63)
+    (hf : ¬ ((!(BitVec.ofNat 64 n - BitVec.ofNat 64 cap == 0#64)) = true)) : n = cap := by
+  have hz : BitVec.ofNat 64 n - BitVec.ofNat 64 cap = 0#64 := by
+    cases h : (BitVec.ofNat 64 n - BitVec.ofNat 64 cap == 0#64) <;> simp_all [beq_iff_eq]
+  have heq : BitVec.ofNat 64 n = BitVec.ofNat 64 cap := by
+    rw [← BitVec.sub_add_cancel (BitVec.ofNat 64 n) (BitVec.ofNat 64 cap), hz, BitVec.zero_add]
+  have ht := congrArg BitVec.toNat heq
   rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at ht; exact ht
+private theorem bv64_msb_and_zero_iff (v : BitVec 64) :
+    ((v &&& 9223372036854775808#64) == 0#64) = true ↔ v.getLsbD 63 = false := by
+  simp only [beq_iff_eq]; refine ⟨fun h => by simpa using congrArg (fun x : BitVec 64 => x.getLsbD 63) h, fun hf => ?_⟩
+  apply BitVec.eq_of_getLsbD_eq; intro i hi; rw [BitVec.getLsbD_and, BitVec.getLsbD_zero]
+  by_cases h63 : i = 63
+  · subst h63; rw [hf]; rfl
+  · have hb : (9223372036854775808#64 : BitVec 64).getLsbD i = false := by
+      rw [BitVec.getLsbD_eq_getElem hi, BitVec.getElem_eq_testBit_toNat]
+      change (2 ^ 63 : Nat).testBit i = false; rw [Nat.testBit_two_pow]; exact decide_eq_false (Ne.symm h63)
+    rw [hb, Bool.and_false]
 
-/-! ## 3. Unified `EncodeMode` & Single `LowIR` Proof for `spqrEncodeVarintIR` -/
+/-! ## 3. Placement-Generic Reserve Certificate & Unified V5 Tier-0 `MidProg` Proof -/
 
-private structure EncodeMode (callees : CalleeEnv) (vecPtr val : BitVec 64) (bs : List (BitVec 8)) (post : List Val → SepProp) where
+private def spqrReserveCallBlks : List BlockId := [4, 9, 14, 19, 24, 27, 30, 33, 36, 39]
+private def spqrReserveHints : Arm64AtomHints :=
+  { spqrEncodeVarint_hints with
+    callees := []
+    blocks := spqrEncodeVarint_hints.blocks.mapIdx fun i b => if i ∈ spqrReserveCallBlks then { b with dead := true } else b }
+private def spqrReserveL1 : V4Fn :=
+  { spqrEncodeVarint_l1 with
+    blocks := spqrEncodeVarint_l1.blocks.mapIdx fun i blk => if i ∈ spqrReserveCallBlks then { blk with ops := [], term := .unreachable } else blk }
+private theorem spqrReserve_atom_ok :
+    ProofLib.Arm64.V4.checkArm64Atom spqrEncodeVarintAtom spqrEncodeVarint_ccTable spqrReserveHints spqrReserveL1 = true := by decide +kernel
+private theorem spqrReserve_noTls : fnUsesTlsBase spqrReserveL1 = false := by decide
+private theorem spqrEncodeVarintAtom_reloc_offs :
+    ∀ r ∈ spqrEncodeVarintAtom.relocs,
+      r.offset = 0x54 ∨ r.offset = 0x9c ∨ r.offset = 0xe4 ∨ r.offset = 0x12c ∨ r.offset = 0x170 ∨
+      r.offset = 0x1a0 ∨ r.offset = 0x1e0 ∨ r.offset = 0x210 ∨ r.offset = 0x240 ∨ r.offset = 0x268 := by decide
+private theorem spqrReserve_noLiveReloc : ∀ r ∈ spqrEncodeVarintAtom.relocs, ¬ isLiveAtomOffset spqrReserveHints r.offset := by
+  intro r hr hlive
+  rcases spqrEncodeVarintAtom_reloc_offs r hr with h | h | h | h | h | h | h | h | h | h <;>
+    (rw [h] at hlive; unfold isLiveAtomOffset at hlive; revert hlive; decide)
+private theorem spqrReserveL1_blocks_agree :
+    ∀ b, b ∉ spqrReserveCallBlks → spqrReserveL1.blocks[b]? = spqrEncodeVarint_l1.blocks[b]? := by
+  intro b hb; simp only [spqrReserveL1, List.getElem?_mapIdx]; cases h : spqrEncodeVarint_l1.blocks[b]? <;> simp [hb]
+private theorem spqrReserve_lowerSound (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (envCtx : Arm64EnvCtx) (hCode : ctx ⊢ CodeAtomLoaded spqrEncodeVarintAtom pl) :
+    Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr spqrEncodeVarintAtom.id) ctx envCtx
+      spqrEncodeVarint_cc spqrEncodeVarint_hints.frameSize .sysv spqrReserveL1 := by
+  have hVen : ctx ⊢ AtomLiveVeneersLoaded spqrEncodeVarintAtom spqrReserveHints pl :=
+    Entails.trans (affine_elim ctx) (atomLiveVeneersLoaded_of_relocs fun r hr _ hlive => False.elim (spqrReserve_noLiveReloc r hr hlive))
+  exact arm64AtomBridge_abiLowerSoundTermNoTpidr_liveVeneers onExit spqrEncodeVarintAtom pl ctx
+    spqrEncodeVarint_ccTable spqrEncodeVarint_cc spqrReserveHints spqrReserveL1 envCtx
+    rfl (fun _ h => h) spqrReserve_noTls hCode hVen spqrReserve_atom_ok (fun _ _ _ _ hmem => by cases hmem)
+
+private abbrev SpqrArch (P : MidProg) (ext : Arm64EnvCtx) (onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop) :=
+  progArch arm64V4Arch .erased P ext { tlsBase := 0#64 } onExit
+private abbrev spqrWpBlk (P : MidProg) (ext : Arm64EnvCtx) (onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (fn : V4Fn) (ab : ProofLib.V4.AllocaId → BitVec 64) (post : List Val → SepProp) (b : BlockId) (args : List Val) : SepProp :=
+  wpBlockTerm (SpqrArch P ext onExit) .erased ext { tlsBase := 0#64 } fn ab post post onExit b args
+private theorem enter_noncall_blk {P ext onExit fn ab post b args revArgs blk Pre}
+    (hAgree : ∀ b, b ∉ spqrReserveCallBlks → fn.blocks[b]? = spqrEncodeVarint_l1.blocks[b]?)
+    (hNotCall : b ∉ spqrReserveCallBlks) (hGet : spqrEncodeVarint_l1.blocks[b]? = some blk) (hRev : args.reverse = revArgs)
+    (hNext : Pre ⊢ wpOps (SpqrArch P ext onExit) .erased ext { tlsBase := 0#64 } ab onExit blk.ops revArgs
+      (fun env' => wpTerm (SpqrArch P ext onExit) .erased ext b (spqrWpBlk P ext onExit fn ab post) post post blk.term env')) :
+    Pre ⊢ spqrWpBlk P ext onExit fn ab post b args :=
+  wpBlockTerm_enter_erased_eq (A := SpqrArch P ext onExit) ((hAgree b hNotCall).trans hGet) hRev hNext
+private def varintBufMem (bp : BitVec 64) (cap : Nat) (cur : List (BitVec 8)) : SepProp :=
+  if cap = 0 then emp else ptsTo bp .full cur ∗ ptsToUninit (bp + BitVec.ofNat 64 cur.length) (cap - cur.length)
+
+private structure EncodeMode (P : MidProg) (ext : Arm64EnvCtx) (onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (fn : V4Fn) (ab : ProofLib.V4.AllocaId → BitVec 64) (vecPtr val : BitVec 64) (bs : List (BitVec 8)) (post : List Val → SepProp) where
+  hAgree : ∀ b, b ∉ spqrReserveCallBlks → fn.blocks[b]? = spqrEncodeVarint_l1.blocks[b]?
   Extra : BitVec 64 → Nat → Type
   extraProp : (bufPtr : BitVec 64) → (cap : Nat) → Extra bufPtr cap → SepProp
   inv : (bufPtr : BitVec 64) → (cap : Nat) → Extra bufPtr cap → List (BitVec 8) → Prop
   inv_le : ∀ {bp cap e cur}, inv bp cap e cur → cur.length ≤ cap ∧ cap < 2 ^ 63 ∧ bp ≠ 0#64 ∧ bp.toNat + cap ≤ 2 ^ 64
   inv_push : ∀ {bp cap e cur b}, inv bp cap e cur → cur.length < cap → inv bp cap e (cur ++ [b])
   finish : ∀ {bp cap e cur r0}, inv bp cap e cur → cur = encodeVarint val bs → 0 < cap →
-    (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bp ∗
-      ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length) ∗
-      ptsTo bp .full cur ∗ ptsToUninit (bp + BitVec.ofNat 64 cur.length) (cap - cur.length) ∗ extraProp bp cap e) ⊢
-    post [.i64 r0]
-  grow : ∀ {bp cap e cur ab} {vs : List Val} {k : List Val → SepProp → Prop},
+    (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bp ∗ ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length) ∗
+      ptsTo bp .full cur ∗ ptsToUninit (bp + BitVec.ofNat 64 cur.length) (cap - cur.length) ∗ extraProp bp cap e) ⊢ post [.int .w64 r0]
+  grow : ∀ {b bp cap e cur} {rest : List Val}, b ∈ spqrReserveCallBlks →
+    (spqrEncodeVarint_l1.blocks[b]?.map fun blk => blk.params.length) = some (rest.length + 1) →
     inv bp cap e cur → cur.length = cap → cur.length < (encodeVarint val bs).length →
     (∀ bp' cap' e' r0, inv bp' cap' e' cur → cur.length < cap' →
-      k (.i64 r0 :: .i64 vecPtr :: vs)
-        (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap') ∗ ptsToU64 (vecPtr + 8#64) .full bp' ∗
-          ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length) ∗
-          (if cap' = 0 then emp else ptsTo bp' .full cur ∗ ptsToUninit (bp' + BitVec.ofNat 64 cur.length) (cap' - cur.length)) ∗
-          extraProp bp' cap' e')) →
-    wpOps callees ab [.call 0 [0] 1] (.i64 vecPtr :: vs)
-      (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bp ∗
-        ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length) ∗
-        (if cap = 0 then emp else ptsTo bp .full cur ∗ ptsToUninit (bp + BitVec.ofNat 64 cur.length) (cap - cur.length)) ∗
-        extraProp bp cap e) k
+      (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap') ∗ ptsToU64 (vecPtr + 8#64) .full bp' ∗ ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length) ∗
+        varintBufMem bp' cap' cur ∗ extraProp bp' cap' e') ⊢ spqrWpBlk P ext onExit fn ab post (b + 1) (.int .w64 r0 :: .int .w64 vecPtr :: rest)) →
+    (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bp ∗ ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length) ∗
+      varintBufMem bp cap cur ∗ extraProp bp cap e) ⊢ spqrWpBlk P ext onExit fn ab post b (.int .w64 vecPtr :: rest)
 
-private def EncodeMode.vecMem {callees vecPtr val bs post} (M : EncodeMode callees vecPtr val bs post)
+private def EncodeMode.vecMem {P ext onExit fn ab vecPtr val bs post} (M : EncodeMode P ext onExit fn ab vecPtr val bs post)
     (bp : BitVec 64) (cap : Nat) (e : M.Extra bp cap) (cur : List (BitVec 8)) : SepProp :=
   ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bp ∗
-  ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length) ∗
-  (if cap = 0 then emp else ptsTo bp .full cur ∗ ptsToUninit (bp + BitVec.ofNat 64 cur.length) (cap - cur.length)) ∗
-  M.extraProp bp cap e
+  ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length) ∗ varintBufMem bp cap cur ∗ M.extraProp bp cap e
 
-private theorem vecMem_push {callees vecPtr val bs post} (M : EncodeMode callees vecPtr val bs post)
-    {bp : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {b : BitVec 8}
-    (hinv : M.inv bp cap e cur) (hlt : cur.length < cap) :
-    (ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 (cur.length + 1)) ∗
-      ptsToU8 (bp + BitVec.ofNat 64 cur.length) .full b ∗
-      ptsToU64 (vecPtr + 8#64) .full bp ∗ ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-      ptsTo bp .full cur ∗ ptsToUninit (bp + BitVec.ofNat 64 (cur.length + 1)) (cap - (cur.length + 1)) ∗
-      M.extraProp bp cap e) ⊢ M.vecMem bp cap e (cur ++ [b]) := by
+section EncodeHelpers
+variable {P : MidProg} {ext : Arm64EnvCtx} {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+  {fn : V4Fn} {ab : ProofLib.V4.AllocaId → BitVec 64} {vecPtr val : BitVec 64} {bs : List (BitVec 8)} {post : List Val → SepProp}
+  (M : EncodeMode P ext onExit fn ab vecPtr val bs post)
+
+private theorem vecMem_push_v5 {bp newLen : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {bExpr b : BitVec 8}
+    (hinv : M.inv bp cap e cur) (hlt : cur.length < cap) (hb : bExpr = b) (hlen : newLen = BitVec.ofNat 64 (cur.length + 1)) :
+    (ptsTo (vecPtr + 16#64) .full (Val.encodeLE .w64 (.int .w64 newLen)) ∗ ptsTo (bp + BitVec.ofNat 64 cur.length) .full (Val.encodeLE .w8 (.int .w8 bExpr)) ∗
+      ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bp ∗
+      (ptsTo bp .full cur ∗ ptsToUninit (bp + BitVec.ofNat 64 (cur.length + 1)) (cap - (cur.length + 1))) ∗ M.extraProp bp cap e) ⊢ M.vecMem bp cap e (cur ++ [b]) := by
   obtain ⟨_, _, _, hbd⟩ := M.inv_le hinv
-  unfold EncodeMode.vecMem; simp only [show cap ≠ 0 by omega, ↓reduceIte, List.length_append, List.length_singleton]
-  refine Entails.trans (by sep_perm : _ ⊢
+  change (ptsToU64 (vecPtr + 16#64) .full newLen ∗ ptsToU8 (bp + BitVec.ofNat 64 cur.length) .full bExpr ∗
     ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bp ∗
+    (ptsTo bp .full cur ∗ ptsToUninit (bp + BitVec.ofNat 64 (cur.length + 1)) (cap - (cur.length + 1))) ∗ M.extraProp bp cap e) ⊢ _
+  rw [hb, hlen]; unfold EncodeMode.vecMem varintBufMem; simp only [show cap ≠ 0 by omega, ↓reduceIte, List.length_append, List.length_singleton]
+  refine Entails.trans (by sep_perm : _ ⊢ ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bp ∗
     ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 (cur.length + 1)) ∗
-    ((ptsTo bp .full cur ∗ ptsToU8 (bp + BitVec.ofNat 64 cur.length) .full b) ∗
-      ptsToUninit (bp + BitVec.ofNat 64 (cur.length + 1)) (cap - (cur.length + 1))) ∗
+    ((ptsTo bp .full cur ∗ ptsToU8 (bp + BitVec.ofNat 64 cur.length) .full b) ∗ ptsToUninit (bp + BitVec.ofNat 64 (cur.length + 1)) (cap - (cur.length + 1))) ∗
     M.extraProp bp cap e) ?_
   rw [store_byte_merge bp cur b (by omega)]; exact Entails.rfl
 
-local macro "ir_blk" : tactic =>
+private theorem enc_blk28 {bp byteVal dummy : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {bLast : BitVec 8}
+    (hinv : M.inv bp cap e cur) (hlt : cur.length < cap) (hb : byteVal.truncate 8 = bLast) (henc : encodeVarint val bs = cur ++ [bLast]) :
+    M.vecMem bp cap e cur ⊢ spqrWpBlk P ext onExit fn ab post 28 [.int .w64 dummy, .int .w64 vecPtr, .int .w64 byteVal, .int .w64 (BitVec.ofNat 64 cur.length)] := by
+  obtain ⟨_, hcap63, _, hbd⟩ := M.inv_le hinv; have hinv' := M.inv_push (b := bLast) hinv hlt
+  unfold EncodeMode.vecMem varintBufMem; simp only [show cap ≠ 0 by omega, ↓reduceIte]
+  rw [uninit_split_1 bp cur.length cap hlt hcap63]; refine enter_noncall_blk M.hAgree (by decide) rfl rfl ?_; prog_steps_block
+  refine Entails.trans (vecMem_push_v5 M hinv hlt hb (bv_add_ofNat_eq (by omega))) ?_
+  unfold EncodeMode.vecMem varintBufMem; simp only [show cap ≠ 0 by omega, ↓reduceIte]; exact Entails.trans (by sep_perm) (M.finish hinv' henc.symm (by omega))
+
+private theorem enc_blk27 {bp byteVal : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {bLast : BitVec 8}
+    (hinv : M.inv bp cap e cur) (heq : cur.length = cap) (hb : byteVal.truncate 8 = bLast) (henc : encodeVarint val bs = cur ++ [bLast]) :
+    M.vecMem bp cap e cur ⊢ spqrWpBlk P ext onExit fn ab post 27 [.int .w64 vecPtr, .int .w64 byteVal, .int .w64 (BitVec.ofNat 64 cur.length)] :=
+  M.grow (by decide) rfl hinv heq (by rw [henc]; simp) fun _ _ _ _ hinv' hlt' => enc_blk28 M hinv' hlt' hb henc
+
+private theorem enc_tramp {b : BlockId} {bp byteVal : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {bLast : BitVec 8}
+    (hNotCall : b ∉ spqrReserveCallBlks) (hGet : spqrEncodeVarint_l1.blocks[b]? = some { params := [.int .w64, .int .w64, .int .w64], ops := [], term := .br 27 [2, 1, 0] })
+    (hinv : M.inv bp cap e cur) (heq : cur.length = cap) (hb : byteVal.truncate 8 = bLast) (henc : encodeVarint val bs = cur ++ [bLast]) :
+    M.vecMem bp cap e cur ⊢ spqrWpBlk P ext onExit fn ab post b [.int .w64 vecPtr, .int .w64 byteVal, .int .w64 (BitVec.ofNat 64 cur.length)] := by
+  refine enter_noncall_blk M.hAgree hNotCall hGet rfl ?_; prog_steps_block; exact enc_blk27 M hinv heq hb henc
+
+private theorem enc_term_split {bp byteVal dummy : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {bLast : BitVec 8} {bElse : BlockId}
+    (hinv : M.inv bp cap e cur) (hb : byteVal.truncate 8 = bLast) (henc : encodeVarint val bs = cur ++ [bLast])
+    (hElse : cur.length = cap → M.vecMem bp cap e cur ⊢ spqrWpBlk P ext onExit fn ab post bElse [.int .w64 vecPtr, .int .w64 byteVal, .int .w64 (BitVec.ofNat 64 cur.length)]) :
+    M.vecMem bp cap e cur ⊢ (if (!(BitVec.ofNat 64 cur.length - BitVec.ofNat 64 cap == 0#64)) = true then
+      spqrWpBlk P ext onExit fn ab post 28 [.int .w64 dummy, .int .w64 vecPtr, .int .w64 byteVal, .int .w64 (BitVec.ofNat 64 cur.length)]
+    else spqrWpBlk P ext onExit fn ab post bElse [.int .w64 vecPtr, .int .w64 byteVal, .int .w64 (BitVec.ofNat 64 cur.length)]) := by
+  obtain ⟨hle, hcap63, _, _⟩ := M.inv_le hinv; split
+  · rename_i hne; exact enc_blk28 M hinv (bv64_sub_ne_lt hle hne) hb henc
+  · rename_i heq; exact hElse (bv64_sub_eq_eq hle hcap63 heq)
+
+private theorem enc_blk21 {bp byteVal dummy : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {bLast : BitVec 8}
+    (hinv : M.inv bp cap e cur) (hb : byteVal.truncate 8 = bLast) (henc : encodeVarint val bs = cur ++ [bLast]) :
+    M.vecMem bp cap e cur ⊢ spqrWpBlk P ext onExit fn ab post 21 [.int .w64 dummy, .int .w64 vecPtr, .int .w64 byteVal, .int .w64 (BitVec.ofNat 64 cur.length)] := by
+  have hb' : ((byteVal.truncate 32).zeroExtend 64).truncate 8 = bLast := by simpa using hb
+  unfold EncodeMode.vecMem; refine enter_noncall_blk M.hAgree (by decide) rfl rfl ?_; prog_steps_block
+  exact enc_term_split M hinv hb' henc fun heq => enc_tramp M (by decide) rfl hinv heq hb' henc
+
+private theorem enc_blk26 {bp byteVal dummy : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {bLast : BitVec 8}
+    (hinv : M.inv bp cap e cur) (hb : byteVal.truncate 8 = bLast) (henc : encodeVarint val bs = cur ++ [bLast]) :
+    M.vecMem bp cap e cur ⊢ spqrWpBlk P ext onExit fn ab post 26 [.int .w64 dummy, .int .w64 vecPtr, .int .w64 (BitVec.ofNat 64 cur.length), .int .w64 byteVal] := by
+  have hb' : ((byteVal.truncate 32).zeroExtend 64).truncate 8 = bLast := by simpa using hb
+  unfold EncodeMode.vecMem; refine enter_noncall_blk M.hAgree (by decide) rfl rfl ?_; prog_steps_block
+  exact enc_term_split M hinv hb' henc fun heq => enc_blk27 M hinv heq hb' henc
+
+private theorem enc_join_grow {bGrow : BlockId} {bp cap e cur} {xD : BitVec 64} {rest : List Val}
+    (hb : bGrow ∈ spqrReserveCallBlks) (hLen : (spqrEncodeVarint_l1.blocks[bGrow]?.map fun blk => blk.params.length) = some (rest.length + 1))
+    (hinv : M.inv bp cap e cur) (hlt_enc : cur.length < (encodeVarint val bs).length)
+    (hstore : ∀ bp' cap' e' r0, M.inv bp' cap' e' cur → cur.length < cap' →
+      M.vecMem bp' cap' e' cur ⊢ spqrWpBlk P ext onExit fn ab post (bGrow + 1) (.int .w64 r0 :: .int .w64 vecPtr :: rest)) :
+    M.vecMem bp cap e cur ⊢ (if (!(BitVec.ofNat 64 cur.length - BitVec.ofNat 64 cap == 0#64)) = true then
+      spqrWpBlk P ext onExit fn ab post (bGrow + 1) (.int .w64 xD :: .int .w64 vecPtr :: rest)
+    else spqrWpBlk P ext onExit fn ab post bGrow (.int .w64 vecPtr :: rest)) := by
+  obtain ⟨hle, hcap63, _, _⟩ := M.inv_le hinv; split
+  · rename_i hne; exact hstore bp cap e xD hinv (bv64_sub_ne_lt hle hne)
+  · rename_i heq; exact M.grow hb hLen hinv (bv64_sub_eq_eq hle hcap63 heq) hlt_enc hstore
+
+end EncodeHelpers
+
+set_option hygiene false in
+local macro "enc_do_store" cPrev:ident hinv:ident hlt:ident bTerm:term "," rwByte:term "," kOff:term "," cNext:ident hcNext:ident hinvNext:ident : tactic =>
   `(tactic| (
-    refine IRReaches.step rfl ?_
-    dsimp only [VDec.IR.wpBlock, List.reverse, List.reverseAux, List.append,
-      spqrEncodeVarint_ir_0, spqrEncodeVarint_ir_1, spqrEncodeVarint_ir_2, spqrEncodeVarint_ir_3,
-      spqrEncodeVarint_ir_4, spqrEncodeVarint_ir_5, spqrEncodeVarint_ir_6, spqrEncodeVarint_ir_7,
-      spqrEncodeVarint_ir_8, spqrEncodeVarint_ir_9, spqrEncodeVarint_ir_10, spqrEncodeVarint_ir_11,
-      spqrEncodeVarint_ir_12, spqrEncodeVarint_ir_13, spqrEncodeVarint_ir_14, spqrEncodeVarint_ir_15,
-      spqrEncodeVarint_ir_16, spqrEncodeVarint_ir_17, spqrEncodeVarint_ir_18, spqrEncodeVarint_ir_19,
-      spqrEncodeVarint_ir_20, spqrEncodeVarint_ir_21, spqrEncodeVarint_ir_22, spqrEncodeVarint_ir_23,
-      spqrEncodeVarint_ir_24, spqrEncodeVarint_ir_25, spqrEncodeVarint_ir_26, spqrEncodeVarint_ir_27,
-      spqrEncodeVarint_ir_28, spqrEncodeVarint_ir_29, spqrEncodeVarint_ir_30, spqrEncodeVarint_ir_31,
-      spqrEncodeVarint_ir_32, spqrEncodeVarint_ir_33, spqrEncodeVarint_ir_34, spqrEncodeVarint_ir_35,
-      spqrEncodeVarint_ir_36, spqrEncodeVarint_ir_37, spqrEncodeVarint_ir_38, spqrEncodeVarint_ir_39,
-      spqrEncodeVarint_ir_40, spqrEncodeVarint_ir_41]
-    ir_pure))
+    obtain ⟨_, hcap63_s, _, _⟩ := M.inv_le $hinv
+    let $cNext := $cPrev ++ [$bTerm]
+    have $hcNext : ($cNext).length = bs.length + $kOff := by
+      change ($cPrev ++ [$bTerm]).length = _; rw [List.length_append, List.length_singleton]; try omega
+    have $hinvNext : M.inv bp cap e $cNext := M.inv_push (b := $bTerm) $hinv $hlt
+    unfold EncodeMode.vecMem varintBufMem; simp only [show cap ≠ 0 by omega, ↓reduceIte]
+    rw [uninit_split_1 bp ($cPrev).length cap $hlt hcap63_s]
+    refine enter_noncall_blk M.hAgree (by decide) rfl rfl ?_; prog_steps_block
+    refine Entails.trans (vecMem_push_v5 M $hinv $hlt $rwByte (by rw [bv_add_ofNat_eq (by omega)]; try (congr 1; omega))) ?_
+    try rw [show BitVec.ofNat 64 bs.length + BitVec.ofNat 64 $kOff = BitVec.ofNat 64 ($cNext).length by
+      rw [bv_add_ofNat_eq (by omega), ← $hcNext]]))
 
-private theorem enc_blk28 {callees vecPtr val bs post ab} (M : EncodeMode callees vecPtr val bs post)
-    {bp byteVal dummy : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {bLast : BitVec 8}
-    (hinv : M.inv bp cap e cur) (hlt : cur.length < cap)
-    (hb : byteVal.truncate 8 = bLast) (henc : encodeVarint val bs = cur ++ [bLast]) :
-    IRReaches spqrEncodeVarintIR callees ab post 28
-      [.i64 vecPtr, .i64 (BitVec.ofNat 64 cur.length), .i64 byteVal, .i64 dummy] (M.vecMem bp cap e cur) := by
-  obtain ⟨_, hcap63, _, hbd⟩ := M.inv_le hinv
-  have hinv' := M.inv_push (b := bLast) hinv hlt
-  have hlen' : (cur ++ [bLast]).length = cur.length + 1 := by simp
-  unfold EncodeMode.vecMem; simp only [show cap ≠ 0 by omega, ↓reduceIte]
-  rw [uninit_split_1 bp cur.length cap hlt hcap63]
-  ir_blk; ir_steps; ir_ret; rw [hb, bv_add_ofNat_eq (by omega)]
-  refine Entails.trans (by sep_perm : _ ⊢
-    ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bp ∗
-    ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 (cur.length + 1)) ∗
-    (ptsTo bp .full cur ∗ ptsToU8 (bp + BitVec.ofNat 64 cur.length) .full bLast) ∗
-    ptsToUninit (bp + BitVec.ofNat 64 (cur.length + 1)) (cap - (cur.length + 1)) ∗ M.extraProp bp cap e) ?_
-  rw [store_byte_merge bp cur bLast (by omega), ← hlen']; exact M.finish hinv' henc.symm (by omega)
-
-private theorem enc_blk27 {callees vecPtr val bs post ab} (M : EncodeMode callees vecPtr val bs post)
-    {bp byteVal : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {bLast : BitVec 8}
-    (hinv : M.inv bp cap e cur) (heq : cur.length = cap)
-    (hb : byteVal.truncate 8 = bLast) (henc : encodeVarint val bs = cur ++ [bLast]) :
-    IRReaches spqrEncodeVarintIR callees ab post 27
-      [.i64 vecPtr, .i64 (BitVec.ofNat 64 cur.length), .i64 byteVal] (M.vecMem bp cap e cur) := by
-  unfold EncodeMode.vecMem; ir_blk
-  exact M.grow hinv heq (by rw [henc]; simp) fun bp' cap' e' r0 hinv' hlt' => by
-    dsimp only [VDec.IR.wpTerm, VDec.IR.envGetList, VDec.IR.envGet]; exact enc_blk28 M hinv' hlt' hb henc
-
-private theorem enc_blk21 {callees vecPtr val bs post ab} (M : EncodeMode callees vecPtr val bs post)
-    {bp byteVal dummy : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {bLast : BitVec 8}
-    (hinv : M.inv bp cap e cur) (hb : byteVal.truncate 8 = bLast) (henc : encodeVarint val bs = cur ++ [bLast]) :
-    IRReaches spqrEncodeVarintIR callees ab post 21
-      [.i64 byteVal, .i64 vecPtr, .i64 (BitVec.ofNat 64 cur.length), .i64 dummy] (M.vecMem bp cap e cur) := by
-  obtain ⟨hle, hcap63, _, _⟩ := M.inv_le hinv
-  have hb' : ((byteVal.truncate 32).zeroExtend 64).truncate 8 = bLast := by simpa using hb
-  unfold EncodeMode.vecMem; ir_blk; ir_steps; ir_branch_bv hne
-  · exact enc_blk28 M hinv (bv64_ne_true_lt hle (by simpa using hne)) hb' henc
-  · ir_blk; exact enc_blk27 M hinv (bv64_ne_false_eq hle hcap63 (by simpa using hne)) hb' henc
-
-private theorem enc_blk26 {callees vecPtr val bs post ab} (M : EncodeMode callees vecPtr val bs post)
-    {bp byteVal dummy : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)} {bLast : BitVec 8}
-    (hinv : M.inv bp cap e cur) (hb : byteVal.truncate 8 = bLast) (henc : encodeVarint val bs = cur ++ [bLast]) :
-    IRReaches spqrEncodeVarintIR callees ab post 26
-      [.i64 byteVal, .i64 vecPtr, .i64 (BitVec.ofNat 64 cur.length), .i64 dummy] (M.vecMem bp cap e cur) := by
-  obtain ⟨hle, hcap63, _, _⟩ := M.inv_le hinv
-  have hb' : ((byteVal.truncate 32).zeroExtend 64).truncate 8 = bLast := by simpa using hb
-  unfold EncodeMode.vecMem; ir_blk; ir_steps; ir_branch_bv hne
-  · exact enc_blk28 M hinv (bv64_ne_true_lt hle (by simpa using hne)) hb' henc
-  · exact enc_blk27 M hinv (bv64_ne_false_eq hle hcap63 (by simpa using hne)) hb' henc
+set_option hygiene false in
+local macro "enc_cont_step" cPrev:ident hinv:ident hencPrev:ident hnlt:ident vCur:term "," vNext:term "," fuelNext:term "," rwByte:term "," kOff:term "," cNext:ident hcNext:ident hinvNext:ident hencNext:ident : tactic =>
+  `(tactic| (
+    have $hencNext : encodeVarint val bs = $cPrev ++ ((0x80#8 ||| (($vCur &&& 0x7f#64).truncate 8)) :: encodeVarintLoop $fuelNext $vNext) := by
+      rw [$hencPrev:term, loop_step $hnlt]; try rw [bv_shr_shr]; try simp [$cPrev:term]
+    (try unfold EncodeMode.vecMem)
+    refine enter_noncall_blk M.hAgree (by decide) rfl rfl ?_; prog_steps_block
+    refine enc_join_grow M (by decide) rfl $hinv (by change ($cPrev).length < _; rw [$hencNext:term]; simp only [List.length_append, List.length_cons]; omega)
+      fun bp cap e xD $hinv hlt => ?_
+    enc_do_store $cPrev $hinv hlt (0x80#8 ||| (($vCur &&& 0x7f#64).truncate 8)), $rwByte, $kOff, $cNext $hcNext $hinvNext))
 
 set_option hygiene false in
 local macro "enc_term_check" hinv:ident hb:term "," henc:term : tactic =>
   `(tactic| (
-    obtain ⟨hle_t, hcap63_t, _, _⟩ := M.inv_le $hinv
-    ir_blk; ir_steps; ir_branch_bv hne_t
-    · exact IRReaches.conseq (by unfold EncodeMode.vecMem; sep_perm) (enc_blk28 M $hinv (bv64_ne_true_lt hle_t (by simpa using hne_t)) $hb $henc)
-    · ir_blk; exact IRReaches.conseq (by unfold EncodeMode.vecMem; sep_perm) (enc_blk27 M $hinv (bv64_ne_false_eq hle_t hcap63_t (by simpa using hne_t)) $hb $henc)))
+    (try unfold EncodeMode.vecMem)
+    refine enter_noncall_blk M.hAgree (by decide) rfl rfl ?_; prog_steps_block
+    exact enc_term_split M $hinv $hb $henc fun heq => enc_tramp M (by decide) rfl $hinv heq $hb $henc))
 
-set_option hygiene false in
-local macro "enc_cont_grow" hinv:ident hlt_enc:term : tactic =>
-  `(tactic| (
-    obtain ⟨hle_g, hcap63_g, _, _⟩ := M.inv_le $hinv
-    try unfold EncodeMode.vecMem
-    ir_blk; ir_steps; ir_branch_bv hne_g
-    · exact IRReaches.conseq (by unfold EncodeMode.vecMem; sep_perm) (hstore _ _ _ _ $hinv (bv64_ne_true_lt hle_g (by simpa using hne_g)))
-    · ir_blk; exact VDec.IR.wpOps.conseq (by sep_perm)
-        (M.grow $hinv (bv64_ne_false_eq hle_g hcap63_g (by simpa using hne_g)) $hlt_enc fun bp' cap' e' r0 hinv' hlt' => by
-          dsimp only [VDec.IR.wpTerm, VDec.IR.envGetList, VDec.IR.envGet]; exact hstore bp' cap' e' r0 hinv' hlt')))
-
-set_option hygiene false in
-local macro "enc_do_store" cPrev:term:max hinv:ident hlt:ident bTerm:term "," rwByte:term "," kOff:term "," cNext:ident hcNext:ident hinvNext:ident hmemNext:ident : tactic =>
-  `(tactic| (
-    obtain ⟨_, hcap63_s, _, _⟩ := M.inv_le $hinv
-    let $cNext := $cPrev ++ [$bTerm]
-    have $hcNext : ($cNext).length = bs.length + $kOff := by change ($cPrev ++ [$bTerm]).length = _; rw [List.length_append, List.length_singleton]; try omega
-    have $hinvNext : M.inv bp cap e $cNext := M.inv_push (b := $bTerm) $hinv $hlt
-    unfold EncodeMode.vecMem; simp only [show cap ≠ 0 by omega, ↓reduceIte]
-    rw [uninit_split_1 bp ($cPrev).length cap $hlt hcap63_s]
-    ir_blk; ir_steps; rw [$rwByte:term, bv_add_ofNat_eq (by omega)]
-    try rw [show bs.length + $kOff = ($cPrev).length + 1 by omega]
-    have $hmemNext := vecMem_push M (b := $bTerm) $hinv $hlt))
-
-private theorem encode_varint_blk23 {callees vecPtr val bs post ab} (M : EncodeMode callees vecPtr val bs post)
-    {bp xD0 : BitVec 64} {cap : Nat} {e : M.Extra bp cap} {cur : List (BitVec 8)}
-    (hinv : M.inv bp cap e cur) (hcurLen : cur.length = bs.length + 4)
-    (henc5 : encodeVarint val bs = cur ++ ((0x80#8 ||| (((val >>> 28) &&& 0x7f#64).truncate 8)) :: encodeVarintLoop 5 (val >>> 35))) :
-    IRReaches spqrEncodeVarintIR callees ab post 23
-      [.i64 vecPtr, .i64 (val >>> 28), .i64 (BitVec.ofNat 64 (bs.length + 4)),
-       .i64 val, .i64 (BitVec.ofNat 64 bs.length), .i64 (val >>> 35), .i64 xD0] (M.vecMem bp cap e cur) := by
-  have hlt_e5 : cur.length < (encodeVarint val bs).length := by rw [henc5, List.length_append, List.length_cons]; omega
-  suffices hstore : ∀ bp cap e xD, M.inv bp cap e cur → cur.length < cap →
-      IRReaches spqrEncodeVarintIR callees ab post 25 [.i64 vecPtr, .i64 val, .i64 (BitVec.ofNat 64 cur.length),
-        .i64 (((val >>> 28).truncate 32 ||| 0xffffff80#32).zeroExtend 64), .i64 (BitVec.ofNat 64 bs.length), .i64 (val >>> 35), .i64 xD] (M.vecMem bp cap e cur) by
-    rw [← hcurLen]; enc_cont_grow hinv hlt_e5
-  intro bp cap e xD hinv hlt
-  enc_do_store cur hinv hlt (0x80#8 ||| (((val >>> 28) &&& 0x7f#64).truncate 8)), (cont_byte_eq (val >>> 28)), 5, c5 hc5 hinv5 hmem5
-  ir_branch_bv hbr5
-  · have hnlt5 : ¬ (val >>> 35) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 35).mp (by simpa using hbr5)
-    have henc6 : encodeVarint val bs = c5 ++ ((0x80#8 ||| (((val >>> 35) &&& 0x7f#64).truncate 8)) :: encodeVarintLoop 4 (val >>> 42)) := by
-      rw [henc5, loop_step hnlt5, bv_shr_shr val 35 7]; simp [c5]
-    have hlt_e6 : c5.length < (encodeVarint val bs).length := by rw [henc6]; simp only [List.length_append, List.length_cons]; omega
-    refine IRReaches.conseq (Entails.trans (by sep_perm) hmem5) ?_; rw [show cur.length + 1 = c5.length by simp [c5]]
-    suffices hstore : ∀ bp cap e xD, M.inv bp cap e c5 → c5.length < cap →
-        IRReaches spqrEncodeVarintIR callees ab post 31 [.i64 vecPtr, .i64 val, .i64 (BitVec.ofNat 64 c5.length),
-          .i64 (((val >>> 35).truncate 32 ||| 0xffffff80#32).zeroExtend 64), .i64 (BitVec.ofNat 64 bs.length), .i64 (val >>> 42), .i64 xD] (M.vecMem bp cap e c5) by
-      enc_cont_grow hinv5 hlt_e6
-    intro bp cap e xD hinv5 hlt5
-    enc_do_store c5 hinv5 hlt5 (0x80#8 ||| (((val >>> 35) &&& 0x7f#64).truncate 8)), (cont_byte_eq (val >>> 35)), 6, c6 hc6 hinv6 hmem6
-    ir_branch_bv hbr6
-    · have hlt6 : (val >>> 42) < 0x80#64 := (shr_lt_80_iff_next_zero val 42).mpr (by simpa using hbr6)
-      refine IRReaches.conseq (Entails.trans (by sep_perm) hmem6) ?_; rw [show c5.length + 1 = c6.length by simp [c6]]
-      exact enc_blk21 M hinv6 (term_byte_eq _ hlt6) (by rw [henc6, loop_term hlt6]; simp [c6])
-    · have hnlt6 : ¬ (val >>> 42) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 42).mp (by simpa using hbr6)
-      have henc7 : encodeVarint val bs = c6 ++ ((0x80#8 ||| (((val >>> 42) &&& 0x7f#64).truncate 8)) :: encodeVarintLoop 3 (val >>> 49)) := by
-        rw [henc6, loop_step hnlt6, bv_shr_shr val 42 7]; simp [c6]
-      have hlt_e7 : c6.length < (encodeVarint val bs).length := by rw [henc7]; simp only [List.length_append, List.length_cons]; omega
-      refine IRReaches.conseq (Entails.trans (by sep_perm) hmem6) ?_; rw [show c5.length + 1 = c6.length by simp [c6]]
-      suffices hstore : ∀ bp cap e xD, M.inv bp cap e c6 → c6.length < cap →
-          IRReaches spqrEncodeVarintIR callees ab post 34 [.i64 vecPtr, .i64 val, .i64 (BitVec.ofNat 64 c6.length),
-            .i64 (((val >>> 42).truncate 32 ||| 0xffffff80#32).zeroExtend 64), .i64 (BitVec.ofNat 64 bs.length), .i64 (val >>> 49), .i64 xD] (M.vecMem bp cap e c6) by
-        enc_cont_grow hinv6 hlt_e7
-      intro bp cap e xD hinv6 hlt6
-      enc_do_store c6 hinv6 hlt6 (0x80#8 ||| (((val >>> 42) &&& 0x7f#64).truncate 8)), (cont_byte_eq (val >>> 42)), 7, c7 hc7 hinv7 hmem7
-      ir_branch_bv hbr7
-      · have hlt7 : (val >>> 49) < 0x80#64 := (shr_lt_80_iff_next_zero val 49).mpr (by simpa using hbr7)
-        refine IRReaches.conseq (Entails.trans (by sep_perm) hmem7) ?_; rw [show c6.length + 1 = c7.length by simp [c7]]
-        exact enc_blk26 M hinv7 (term_byte_eq _ hlt7) (by rw [henc7, loop_term hlt7]; simp [c7])
-      · have hnlt7 : ¬ (val >>> 49) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 49).mp (by simpa using hbr7)
-        have henc8 : encodeVarint val bs = c7 ++ ((0x80#8 ||| (((val >>> 49) &&& 0x7f#64).truncate 8)) :: encodeVarintLoop 2 (val >>> 56)) := by
-          rw [henc7, loop_step hnlt7, bv_shr_shr val 49 7]; simp [c7]
-        have hlt_e8 : c7.length < (encodeVarint val bs).length := by rw [henc8]; simp only [List.length_append, List.length_cons]; omega
-        refine IRReaches.conseq (Entails.trans (by sep_perm) hmem7) ?_; rw [show c6.length + 1 = c7.length by simp [c7]]
-        suffices hstore : ∀ bp cap e xD, M.inv bp cap e c7 → c7.length < cap →
-            IRReaches spqrEncodeVarintIR callees ab post 37 [.i64 vecPtr, .i64 (BitVec.ofNat 64 c7.length),
-              .i64 (((val >>> 49).truncate 32 ||| 0xffffff80#32).zeroExtend 64), .i64 (BitVec.ofNat 64 bs.length), .i64 val, .i64 (val >>> 56), .i64 xD] (M.vecMem bp cap e c7) by
-          enc_cont_grow hinv7 hlt_e8
-        intro bp cap e xD hinv7 hlt7
-        enc_do_store c7 hinv7 hlt7 (0x80#8 ||| (((val >>> 49) &&& 0x7f#64).truncate 8)), (cont_byte_eq (val >>> 49)), 8, c8 hc8 hinv8 hmem8
-        ir_branch_bv hbr8
-        · have hlt8 : (val >>> 56) < 0x80#64 := (shr56_lt_80_iff_msb_false val).mpr (by simpa using hbr8)
-          refine IRReaches.conseq (Entails.trans (by sep_perm) hmem8) ?_; rw [show c7.length + 1 = c8.length by simp [c8]]
-          exact enc_blk21 M hinv8 (term_byte_eq _ hlt8) (by rw [henc8, loop_term hlt8]; simp [c8])
-        · have hmsb : val.getLsbD 63 = true := by simpa using hbr8
-          have hnlt8 : ¬ (val >>> 56) < 0x80#64 := by intro h; have hf := (shr56_lt_80_iff_msb_false val).mp h; rw [hmsb] at hf; cases hf
-          have henc9 : encodeVarint val bs = c8 ++ [0x80#8 ||| (((val >>> 56) &&& 0x7f#64).truncate 8), 1#8] := by
-            rw [henc8, loop_step hnlt8, bv_shr_shr val 56 7, shr63_of_msb_true val hmsb, loop_term (by decide : (1#64 : BitVec 64) < 0x80#64)]; simp [c8]
-          refine IRReaches.conseq (Entails.trans (by sep_perm) hmem8) ?_; rw [show c7.length + 1 = c8.length by simp [c8]]
-          suffices hstore : ∀ bp cap e xD, M.inv bp cap e c8 → c8.length < cap →
-              IRReaches spqrEncodeVarintIR callees ab post 40 [.i64 vecPtr, .i64 (BitVec.ofNat 64 c8.length), .i64 (val >>> 56),
-                .i64 (BitVec.ofNat 64 bs.length), .i64 xD] (M.vecMem bp cap e c8) by
-            enc_cont_grow hinv8 (by rw [henc9]; simp only [List.length_append, List.length_cons]; omega)
-          intro bp cap e xD hinv8 hlt8
-          enc_do_store c8 hinv8 hlt8 (0x80#8 ||| (((val >>> 56) &&& 0x7f#64).truncate 8)), (byte9_msb_true_eq val hmsb), 9, c9 hc9 hinv9 hmem9
-          have henc9' : encodeVarint val bs = c9 ++ [1#8] := by rw [henc9]; simp [c9]
-          ir_branch_bv hne9
-          · refine IRReaches.conseq (Entails.trans (by sep_perm) hmem9) ?_; rw [show c8.length + 1 = c9.length by simp [c9]] at hne9 ⊢
-            exact enc_blk28 M hinv9 (bv64_ne_true_lt (by omega) (by simpa using hne9)) (by decide) henc9'
-          · refine IRReaches.conseq (Entails.trans (by sep_perm) hmem9) ?_; rw [show c8.length + 1 = c9.length by simp [c9]] at hne9 ⊢; ir_blk
-            exact enc_blk27 M hinv9 (bv64_ne_false_eq (by omega) hcap63_s (by simpa using hne9)) (by decide) henc9'
-  · have hlt5 : (val >>> 35) < 0x80#64 := (shr_lt_80_iff_next_zero val 35).mpr (by simpa using hbr5)
-    refine IRReaches.conseq (Entails.trans (by sep_perm) hmem5) ?_; rw [show cur.length + 1 = c5.length by simp [c5]]
-    exact enc_blk26 M hinv5 (term_byte_eq _ hlt5) (by rw [henc5, loop_term hlt5]; simp [c5])
-
-private theorem encode_varint_ir_main {callees vecPtr val bs post ab} (M : EncodeMode callees vecPtr val bs post)
+private theorem encode_varint_v5_main {P ext onExit fn ab vecPtr val bs post}
+    (M : EncodeMode P ext onExit fn ab vecPtr val bs post)
     {bp : BitVec 64} {cap : Nat} {e : M.Extra bp cap} (hinv : M.inv bp cap e bs) :
-    IRReaches spqrEncodeVarintIR callees ab post 0 [.i64 val, .i64 vecPtr] (M.vecMem bp cap e bs) := by
-  have henc0_def : encodeVarint val bs = bs ++ encodeVarintLoop 10 val := rfl
-  unfold EncodeMode.vecMem; ir_blk; ir_steps; ir_branch_bv hbr0
-  · have hnlt0 : ¬ val < 0x80#64 := by
-      have h := of_decide_eq_true hbr0; rw [show (128#64 : BitVec 64).toNat = 128 from rfl] at h; rw [BitVec.lt_def]; change ¬ val.toNat < 128; omega
-    have henc1 : encodeVarint val bs = bs ++ ((0x80#8 ||| ((val &&& 0x7f#64).truncate 8)) :: encodeVarintLoop 9 (val >>> 7)) := by rw [henc0_def, loop_step hnlt0]
-    have hlt_e1 : bs.length < (encodeVarint val bs).length := by rw [henc1, List.length_append, List.length_cons]; omega
-    suffices hstore : ∀ bp cap e xD, M.inv bp cap e bs → bs.length < cap →
-        IRReaches spqrEncodeVarintIR callees ab post 5 [.i64 vecPtr, .i64 (BitVec.ofNat 64 bs.length), .i64 val,
-          .i64 ((val.truncate 32 ||| 0xffffff80#32).zeroExtend 64), .i64 xD] (M.vecMem bp cap e bs) by
-      enc_cont_grow hinv hlt_e1
-    intro bp cap e xD hinv hlt
-    enc_do_store bs hinv hlt (0x80#8 ||| ((val &&& 0x7f#64).truncate 8)), (cont_byte_eq val), 1, c1 hc1 hinv1 hmem1
-    ir_branch_bv hbr1
-    · have hnlt1 : ¬ (val >>> 7) < 0x80#64 := mt (shr7_lt_80_iff val).mp (by
-        have h := of_decide_eq_true hbr1; rw [show (16384#64 : BitVec 64).toNat = 16384 from rfl] at h; omega)
-      have henc2 : encodeVarint val bs = c1 ++ ((0x80#8 ||| (((val >>> 7) &&& 0x7f#64).truncate 8)) :: encodeVarintLoop 8 (val >>> 14)) := by
-        rw [henc1, loop_step hnlt1, bv_shr_shr val 7 7]; simp [c1]
-      have hlt_e2 : c1.length < (encodeVarint val bs).length := by rw [henc2]; simp only [List.length_append, List.length_cons]; omega
-      refine IRReaches.conseq (Entails.trans (by sep_perm) hmem1) ?_; rw [← hc1]
-      suffices hstore : ∀ bp cap e xD, M.inv bp cap e c1 → c1.length < cap →
-          IRReaches spqrEncodeVarintIR callees ab post 10 [.i64 vecPtr, .i64 val, .i64 (BitVec.ofNat 64 c1.length),
-            .i64 (((val.truncate 32 >>> 7) ||| 0xffffff80#32).zeroExtend 64), .i64 (BitVec.ofNat 64 bs.length), .i64 xD] (M.vecMem bp cap e c1) by
-        enc_cont_grow hinv1 hlt_e2
-      intro bp cap e xD hinv1 hlt1
-      enc_do_store c1 hinv1 hlt1 (0x80#8 ||| (((val >>> 7) &&& 0x7f#64).truncate 8)), (cont_shr32_eq val 7 (by decide)), 2, c2 hc2 hinv2 hmem2
-      ir_branch_bv hbr2
-      · have hnlt2 : ¬ (val >>> 14) < 0x80#64 := mt (shr14_lt_80_iff val).mp (by
-          have h := of_decide_eq_true hbr2; rw [show (2097152#64 : BitVec 64).toNat = 2097152 from rfl] at h; omega)
-        have henc3 : encodeVarint val bs = c2 ++ ((0x80#8 ||| (((val >>> 14) &&& 0x7f#64).truncate 8)) :: encodeVarintLoop 7 (val >>> 21)) := by
-          rw [henc2, loop_step hnlt2, bv_shr_shr val 14 7]; simp [c2]
-        have hlt_e3 : c2.length < (encodeVarint val bs).length := by rw [henc3]; simp only [List.length_append, List.length_cons]; omega
-        refine IRReaches.conseq (Entails.trans (by sep_perm) hmem2) ?_; rw [show c1.length + 1 = c2.length by simp [c2]]
-        suffices hstore : ∀ bp cap e xD, M.inv bp cap e c2 → c2.length < cap →
-            IRReaches spqrEncodeVarintIR callees ab post 15 [.i64 vecPtr, .i64 val, .i64 (BitVec.ofNat 64 c2.length),
-              .i64 (((val.truncate 32 >>> 14) ||| 0xffffff80#32).zeroExtend 64), .i64 (BitVec.ofNat 64 bs.length), .i64 xD] (M.vecMem bp cap e c2) by
-          enc_cont_grow hinv2 hlt_e3
-        intro bp cap e xD hinv2 hlt2
-        enc_do_store c2 hinv2 hlt2 (0x80#8 ||| (((val >>> 14) &&& 0x7f#64).truncate 8)), (cont_shr32_eq val 14 (by decide)), 3, c3 hc3 hinv3 hmem3
-        ir_branch_bv hbr3
-        · have hnlt3 : ¬ (val >>> 21) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 21).mp (by simpa using hbr3)
-          have henc4 : encodeVarint val bs = c3 ++ ((0x80#8 ||| (((val >>> 21) &&& 0x7f#64).truncate 8)) :: encodeVarintLoop 6 (val >>> 28)) := by
-            rw [henc3, loop_step hnlt3, bv_shr_shr val 21 7]; simp [c3]
-          have hlt_e4 : c3.length < (encodeVarint val bs).length := by rw [henc4]; simp only [List.length_append, List.length_cons]; omega
-          refine IRReaches.conseq (Entails.trans (by sep_perm) hmem3) ?_; rw [show c2.length + 1 = c3.length by simp [c3]]
-          suffices hstore : ∀ bp cap e xD, M.inv bp cap e c3 → c3.length < cap →
-              IRReaches spqrEncodeVarintIR callees ab post 20 [.i64 vecPtr, .i64 val, .i64 (BitVec.ofNat 64 c3.length),
-                .i64 (((val.truncate 32 >>> 21) ||| 0xffffff80#32).zeroExtend 64), .i64 (BitVec.ofNat 64 bs.length), .i64 (val >>> 28), .i64 xD] (M.vecMem bp cap e c3) by
-            enc_cont_grow hinv3 hlt_e4
-          intro bp cap e xD hinv3 hlt3
-          enc_do_store c3 hinv3 hlt3 (0x80#8 ||| (((val >>> 21) &&& 0x7f#64).truncate 8)), (cont_shr32_eq val 21 (by decide)), 4, c4 hc4 hinv4 hmem4
-          ir_branch_bv hbr4
-          · have hnlt4 : ¬ (val >>> 28) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 28).mp (by simpa using hbr4)
-            refine IRReaches.conseq (Entails.trans (by sep_perm) hmem4) ?_; rw [show c3.length + 1 = bs.length + 4 by omega]
-            exact encode_varint_blk23 M hinv4 hc4 (by rw [henc4, loop_step hnlt4, bv_shr_shr val 28 7]; simp)
-          · have hlt4 : (val >>> 28) < 0x80#64 := (shr_lt_80_iff_next_zero val 28).mpr (by simpa using hbr4)
-            refine IRReaches.conseq (Entails.trans (by sep_perm) hmem4) ?_; rw [show c3.length + 1 = c4.length by simp [c4]]
-            exact enc_blk21 M hinv4 (term_byte_eq _ hlt4) (by rw [henc4, loop_term hlt4]; simp [c4])
-        · have hlt3 : (val >>> 21) < 0x80#64 := (shr_lt_80_iff_next_zero val 21).mpr (by simpa using hbr3)
-          refine IRReaches.conseq (Entails.trans (by sep_perm) hmem3) ?_; rw [show c2.length + 1 = c3.length by simp [c3]]; unfold EncodeMode.vecMem
-          enc_term_check hinv3 (term_byte_eq _ hlt3), (by rw [henc3, loop_term hlt3]; simp [c3])
-      · have hlt2 : (val >>> 14) < 0x80#64 := (shr14_lt_80_iff val).mpr (by
-          have h := of_decide_eq_false hbr2; rw [show (2097152#64 : BitVec 64).toNat = 2097152 from rfl] at h; omega)
-        refine IRReaches.conseq (Entails.trans (by sep_perm) hmem2) ?_; rw [show c1.length + 1 = c2.length by simp [c2]]; unfold EncodeMode.vecMem
-        enc_term_check hinv2 (term_byte_eq _ hlt2), (by rw [henc2, loop_term hlt2]; simp [c2])
-    · have hlt1 : (val >>> 7) < 0x80#64 := (shr7_lt_80_iff val).mpr (by
-        have h := of_decide_eq_false hbr1; rw [show (16384#64 : BitVec 64).toNat = 16384 from rfl] at h; omega)
-      refine IRReaches.conseq (Entails.trans (by sep_perm) hmem1) ?_; rw [← hc1]; unfold EncodeMode.vecMem
-      enc_term_check hinv1 (term_byte_eq _ hlt1), (by rw [henc1, loop_term hlt1]; simp [c1])
-  · have hlt0 : val < 0x80#64 := by
-      have h := of_decide_eq_false hbr0; rw [show (128#64 : BitVec 64).toNat = 128 from rfl] at h; rw [BitVec.lt_def]; change val.toNat < 128; omega
-    enc_term_check hinv (term_byte_eq val hlt0), (by rw [henc0_def, loop_term hlt0])
+    M.vecMem bp cap e bs ⊢ spqrWpBlk P ext onExit fn ab post 0 [.int .w64 val, .int .w64 vecPtr] := by
+  have henc0 : encodeVarint val bs = bs ++ encodeVarintLoop 10 val := rfl
+  unfold EncodeMode.vecMem; refine enter_noncall_blk M.hAgree (by decide) rfl rfl ?_; prog_steps_block
+  split
+  · rename_i hbr0
+    have hnlt0 : ¬ val < 0x80#64 := by simpa using mt (shr_lt_80_iff_ule val 128#64 0 rfl).mp (not_not.mpr hbr0)
+    enc_cont_step bs hinv henc0 hnlt0 val, (val >>> 7), 9, (cont_byte_eq val), 1, c1 hc1 hinv1 henc1
+    split
+    · rename_i hbr1
+      have hnlt1 : ¬ (val >>> 7) < 0x80#64 := mt (shr_lt_80_iff_ule val 16384#64 7 rfl).mp (not_not.mpr hbr1)
+      enc_cont_step c1 hinv1 henc1 hnlt1 (val >>> 7), (val >>> 14), 8, (cont_shr32_eq val 7 (by decide)), 2, c2 hc2 hinv2 henc2
+      split
+      · rename_i hbr2
+        have hnlt2 : ¬ (val >>> 14) < 0x80#64 := mt (shr_lt_80_iff_ule val 2097152#64 14 rfl).mp (not_not.mpr hbr2)
+        enc_cont_step c2 hinv2 henc2 hnlt2 (val >>> 14), (val >>> 21), 7, (cont_shr32_eq val 14 (by decide)), 3, c3 hc3 hinv3 henc3
+        split
+        · rename_i hbr3
+          have hnlt3 : ¬ (val >>> 21) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 21).mp (by simpa [bne_iff_ne] using hbr3)
+          enc_cont_step c3 hinv3 henc3 hnlt3 (val >>> 21), (val >>> 28), 6, (cont_shr32_eq val 21 (by decide)), 4, c4 hc4 hinv4 henc4
+          split
+          · rename_i hbr4
+            have hnlt4 : ¬ (val >>> 28) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 28).mp (by simpa [bne_iff_ne] using hbr4)
+            enc_cont_step c4 hinv4 henc4 hnlt4 (val >>> 28), (val >>> 35), 5, (cont_byte_eq (val >>> 28)), 5, c5 hc5 hinv5 henc5
+            split
+            · rename_i hbr5
+              have hnlt5 : ¬ (val >>> 35) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 35).mp (by simpa [bne_iff_ne] using hbr5)
+              enc_cont_step c5 hinv5 henc5 hnlt5 (val >>> 35), (val >>> 42), 4, (cont_byte_eq (val >>> 35)), 6, c6 hc6 hinv6 henc6
+              split
+              · rename_i hbr6; have hlt6 := (shr_lt_80_iff_next_zero val 42).mpr (by simpa [beq_iff_eq] using hbr6)
+                exact enc_blk21 M hinv6 (term_byte_eq _ hlt6) (by rw [henc6, loop_term hlt6]; simp)
+              · rename_i hbr6
+                have hnlt6 : ¬ (val >>> 42) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 42).mp (by simpa [beq_iff_eq] using hbr6)
+                enc_cont_step c6 hinv6 henc6 hnlt6 (val >>> 42), (val >>> 49), 3, (cont_byte_eq (val >>> 42)), 7, c7 hc7 hinv7 henc7
+                split
+                · rename_i hbr7; have hlt7 := (shr_lt_80_iff_next_zero val 49).mpr (by simpa [beq_iff_eq] using hbr7)
+                  exact enc_blk26 M hinv7 (term_byte_eq _ hlt7) (by rw [henc7, loop_term hlt7]; simp)
+                · rename_i hbr7
+                  have hnlt7 : ¬ (val >>> 49) < 0x80#64 := mt (shr_lt_80_iff_next_zero val 49).mp (by simpa [beq_iff_eq] using hbr7)
+                  enc_cont_step c7 hinv7 henc7 hnlt7 (val >>> 49), (val >>> 56), 2, (cont_byte_eq (val >>> 49)), 8, c8 hc8 hinv8 henc8
+                  split
+                  · rename_i hbr8; have hlt8 := (shr56_lt_80_iff_msb_false val).mpr ((bv64_msb_and_zero_iff val).mp hbr8)
+                    exact enc_blk21 M hinv8 (term_byte_eq _ hlt8) (by rw [henc8, loop_term hlt8]; simp)
+                  · rename_i hbr8
+                    have hmsb : val.getLsbD 63 = true := by
+                      cases hm : val.getLsbD 63 with | false => exact False.elim (hbr8 ((bv64_msb_and_zero_iff val).mpr hm)) | true => rfl
+                    have hnlt8 : ¬ (val >>> 56) < 0x80#64 := by intro h; have hf := (shr56_lt_80_iff_msb_false val).mp h; rw [hmsb] at hf; cases hf
+                    enc_cont_step c8 hinv8 henc8 hnlt8 (val >>> 56), (val >>> 63), 1, (byte9_msb_true_eq val hmsb), 9, c9 hc9 hinv9 henc9
+                    have henc9' : encodeVarint val bs = c9 ++ [1#8] := by
+                      rw [henc9, shr63_of_msb_true val hmsb, loop_term (by decide : (1#64 : BitVec 64) < 0x80#64)]; simp [c9]
+                    exact enc_term_split M hinv9 (by decide) henc9' fun heq => enc_tramp M (by decide) rfl hinv9 heq (by decide) henc9'
+            · rename_i hbr5; have hlt5 := (shr_lt_80_iff_next_zero val 35).mpr (by simpa [bne_iff_ne] using hbr5)
+              exact enc_blk26 M hinv5 (term_byte_eq _ hlt5) (by rw [henc5, loop_term hlt5]; simp)
+          · rename_i hbr4; have hlt4 := (shr_lt_80_iff_next_zero val 28).mpr (by simpa [bne_iff_ne] using hbr4)
+            exact enc_blk21 M hinv4 (term_byte_eq _ hlt4) (by rw [henc4, loop_term hlt4]; simp)
+        · rename_i hbr3; have hlt3 := (shr_lt_80_iff_next_zero val 21).mpr (by simpa [bne_iff_ne] using hbr3)
+          enc_term_check hinv3 (term_byte_eq _ hlt3), (by rw [henc3, loop_term hlt3]; simp)
+      · rename_i hbr2; have hlt2 := (shr_lt_80_iff_ule val 2097152#64 14 rfl).mpr hbr2
+        enc_term_check hinv2 (term_byte_eq _ hlt2), (by rw [henc2, loop_term hlt2]; simp)
+    · rename_i hbr1; have hlt1 := (shr_lt_80_iff_ule val 16384#64 7 rfl).mpr hbr1
+      enc_term_check hinv1 (term_byte_eq _ hlt1), (by rw [henc1, loop_term hlt1]; simp)
+  · rename_i hbr0; have hlt0 : val < 0x80#64 := by simpa using (shr_lt_80_iff_ule val 128#64 0 rfl).mpr hbr0
+    enc_term_check hinv (term_byte_eq val hlt0), (by rw [henc0, loop_term hlt0])
 
 /-! ## 4. Contract 1: Pre-Reserved Fast Path (`spqr_encode_varint_reserve_atom_ok`) -/
 
-private theorem spqrEncodeVarint_frameSize : spqrEncodeVarintHints.layout.frameSize = 80 := rfl
-private theorem spqrEncodeVarint_maxCalleeStack : spqrEncodeVarintHints.layout.maxCalleeStack = 0 := rfl
-private theorem spqrEncodeVarint_retRegs : spqrEncodeVarintHints.retRegs = abiRetRegs 1 := rfl
+private theorem spqrEncodeVarint_ccTable_0 : spqrEncodeVarint_ccTable.lookup 0 = some (aapcs64CallConv 2 1 0 0 false) := rfl
 
 /-- Verification of `spqr::encode_varint` (`spqrEncodeVarintReserveSpec`) on a pre-reserved buffer. -/
-theorem spqr_encode_varint_reserve_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+public theorem spqr_encode_varint_reserve_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (val vecPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8))
     (hcode : ctx ⊢ CodeAtomLoaded spqrEncodeVarintAtom pl) :
     AbiCallOk onExit (pl.atomAddr spqrEncodeVarintAtom.id) ctx (spqrEncodeVarintReserveSpec val vecPtr bufPtr cap bs) := by
-  refine liftFnAtom_abi_sound spqrEncodeVarintAtom spqrEncodeVarintMachCFG spqrEncodeVarintHints spqrEncodeVarintIR
-    (calleeEnvEmpty pl spqrEncodeVarintMachCFG.symSigs) (spqrEncodeVarintReserveSpec val vecPtr bufPtr cap bs) 2 1
-    hcode spqrEncodeVarint_decompiled spqrEncodeVarint_all64 rfl rfl spqrEncodeVarint_retRegs
-    (by dsimp [spqrEncodeVarintReserveSpec]; rw [spqrEncodeVarint_frameSize, spqrEncodeVarint_maxCalleeStack])
-    { pre_eq := fun _ => rfl, post_eq := fun _ _ => rfl } calleeAbiEnv_empty ?_
-  apply irFnOk_abi2; intro ab a0 a1; apply irReaches_noAllocas rfl; dsimp only [spqrEncodeVarintReserveSpec, SpqrMsgVecCapOwn]
-  refine IRReaches.conseq (by sep_perm : _ ⊢
-    ⌜a0 = val ∧ a1 = vecPtr ∧ (encodeVarint val bs).length ≤ cap⌝ ∗
-    (⌜vecPtr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ cap ∧ cap < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
-      (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
-        ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
-        (if cap = 0 then emp else ptsTo bufPtr .full bs ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length))))) ?_
-  refine IRReaches.pure_left fun ⟨ha0, ha1, hfit⟩ => IRReaches.pure_left fun ⟨hvec24, hle0, hcap63, hbufNe, hbufBd⟩ => ?_
-  subst a0; subst a1
-  let M : EncodeMode (calleeEnvEmpty pl spqrEncodeVarintMachCFG.symSigs) vecPtr val bs
-      (fun rv => VDec.Lift.abiCallPost (spqrEncodeVarintReserveSpec val vecPtr bufPtr cap bs) [.i64 val, .i64 vecPtr] 1 rv) :=
-    { Extra := fun _ _ => Unit, extraProp := fun _ _ _ => emp
+  let ext : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => pl.atomAddr spqrEncodeVarintAtom.id) spqrEncodeVarint_ccTable
+  let P : MidProg := MidProg.add MidProg.empty 1 { fn := spqrReserveL1, cc := 0 }
+  have hLinked : Arm64ProgLinked onExit ctx P ext (fun _ => 80) .sysv :=
+    arm64ProgLinked_single (arm64ExtSound_empty _ _ _) spqrEncodeVarint_ccTable_0 fun envCtx _ _ _ _ =>
+      spqrReserve_lowerSound onExit pl ctx envCtx hcode
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 1) (ccId := 0) (nArgs := 2) (nRets := 1)
+    hLinked spqrEncodeVarint_ccTable_0 (Nat.le_refl _)
+    (fun | [a0, a1] => ⌜a0 = val ∧ a1 = vecPtr ∧ (encodeVarint val bs).length ≤ cap⌝ ∗ SpqrMsgVecCapOwn vecPtr bufPtr cap bs | _ => ⌜False⌝)
+    (fun _ _ => SpqrMsgVecCapOwn vecPtr bufPtr cap (encodeVarint val bs)) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro xs hlen; rcases xs with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
+  refine Entails.trans (AtomSep.sepConj_elim_right ctx _) (wpProgCall_enter_noAllocas (A := arm64V4Arch) rfl rfl rfl fun ab _ => ?_)
+  apply pure_sepConj_elim_left; rintro ⟨ha0, ha1, hfit⟩; subst a0; subst a1
+  dsimp only [SpqrMsgVecCapOwn]
+  apply pure_sepConj_elim_left; rintro ⟨hvec24, hle0, hcap63, hbufNe, hbufBd⟩
+  let M : EncodeMode P ext (fun o _ => onExit o) spqrReserveL1 ab vecPtr val bs
+      (fun rv => matchGprList 1 rv (fun _ => SpqrMsgVecCapOwn vecPtr bufPtr cap (encodeVarint val bs))) :=
+    { hAgree := spqrReserveL1_blocks_agree, Extra := fun _ _ => Unit, extraProp := fun _ _ _ => emp
       inv := fun bp c _ cur => bp = bufPtr ∧ c = cap ∧ cur.length ≤ cap
       inv_le := fun ⟨rfl, rfl, hle⟩ => ⟨hle, hcap63, hbufNe, hbufBd⟩
       inv_push := fun ⟨rfl, rfl, _⟩ hlt => ⟨rfl, rfl, by simp; omega⟩
       finish := fun {bp c _ cur _} ⟨rfl, rfl, hle⟩ henc hpos => by
-        dsimp only [VDec.Lift.abiCallPost, spqrEncodeVarintReserveSpec, SpqrMsgVecCapOwn]
-        rw [← henc]; simp only [show c ≠ 0 by omega, ↓reduceIte]
+        dsimp only [matchGprList, SpqrMsgVecCapOwn]; rw [← henc]; simp only [show c ≠ 0 by omega, ↓reduceIte]
         exact pure_sepConj_intro_left ⟨hvec24, hle, hcap63, hbufNe, hbufBd⟩ (by sep_perm)
-      grow := fun ⟨_, rfl, _⟩ heq hlt _ => False.elim (by omega) }
-  exact IRReaches.conseq (by unfold EncodeMode.vecMem; dsimp [M]; sep_perm) (encode_varint_ir_main M (e := ()) ⟨rfl, rfl, hle0⟩)
+      grow := fun _ _ ⟨_, rfl, _⟩ heq hlt _ => False.elim (by omega) }
+  exact Entails.trans (by unfold EncodeMode.vecMem varintBufMem; dsimp [M]; sep_perm) (encode_varint_v5_main M (e := ()) ⟨rfl, rfl, hle0⟩)
 
 /-! ## 5. Contract 2: General Dynamic-Growth `spqr::encode_varint` (`spqr_encode_varint_atom_ok`) -/
 
@@ -566,17 +526,15 @@ private def VarintGrowInv (oldCap n maxReq pa0 sa0 cap pa sa : Nat) : Prop :=
 private theorem grow_inv_final_bounds {oldCap n maxReq pa0 sa0 cap pa sa : Nat}
     (hinv : VarintGrowInv oldCap n maxReq pa0 sa0 cap pa sa) : pa0 - 2 * varintStepPhys maxReq ≤ pa ∧ sa0 - 72 ≤ sa := by
   rcases hinv.2 with ⟨_, rfl, rfl⟩ | ⟨_, _, _, _, hpa, hsa⟩ | ⟨_, _, hpa, hsa⟩ <;> omega
-
 private theorem grow_inv_fresh {oldCap n maxReq pa0 sa0 pa sa : Nat} (_h4 : 4 * oldCap ≤ maxReq) (_h16 : 16 ≤ maxReq)
     (_hmax : maxReq ≤ MAX_MALLOC_REQ) (hp0 : 2 * varintStepPhys maxReq ≤ pa0) (hs0 : 72 ≤ sa0) (hn : n = 0)
     (hinv : VarintGrowInv oldCap n maxReq pa0 sa0 0 pa sa) :
     mallocPhysCost 8 ≤ pa ∧ mallocSlotsCost 8 ≤ sa ∧ VarintGrowInv oldCap n maxReq pa0 sa0 8 (pa - mallocPhysCost 8) (sa - mallocSlotsCost 8) := by
   have hm_p := mallocPhys_le_step (req := 8) (maxReq := maxReq) (by omega); have hm_s := mallocSlots_le_36 8; have hmax63 : MAX_MALLOC_REQ < 2 ^ 63 := by decide
   rcases hinv.2 with ⟨h0, rfl, rfl⟩ | ⟨_, h1, _⟩ | ⟨_, h2, _⟩
-  · subst h0; have hc1 : rawVecGrowOneU8Cap 0 = 8 := rfl; exact ⟨by omega, by omega, by omega, Or.inr (Or.inl ⟨hc1.symm, by omega, by omega, by omega, by omega, by omega⟩)⟩
+  · subst h0; exact ⟨by omega, by omega, by omega, Or.inr (Or.inl ⟨(rfl : rawVecGrowOneU8Cap 0 = 8).symm, by omega, by omega, by omega, by omega, by omega⟩)⟩
   · omega
   · omega
-
 private theorem grow_inv_realloc {oldCap n maxReq pa0 sa0 cap pa sa : Nat} (h4 : 4 * oldCap ≤ maxReq) (h16 : 16 ≤ maxReq)
     (hmax : maxReq ≤ MAX_MALLOC_REQ) (hp0 : 2 * varintStepPhys maxReq ≤ pa0) (hs0 : 72 ≤ sa0) (hle0 : n ≤ oldCap)
     (hc_pos : 0 < cap) (hlt_k : cap < n + 10) (hinv : VarintGrowInv oldCap n maxReq pa0 sa0 cap pa sa) :
@@ -590,119 +548,160 @@ private theorem grow_inv_realloc {oldCap n maxReq pa0 sa0 cap pa sa : Nat} (h4 :
     have hrs := reallocSlots_le_36 (Nat.max (2 * cap) 8)
     exact ⟨by omega, by omega, by omega, by simp only [Nat.max_def]; split <;> omega, by omega, Or.inr (Or.inl ⟨rfl, by simp only [Nat.max_def]; split <;> omega, by omega, by omega, by omega, by omega⟩)⟩
   · dsimp only [rawVecGrowOneU8Cap] at *
-    have hc1_cases : (Nat.max (2 * oldCap) 8 = 8 ∧ 2 * oldCap ≤ 8) ∨ (Nat.max (2 * oldCap) 8 = 2 * oldCap ∧ 8 < 2 * oldCap) := by simp only [Nat.max_def]; split <;> omega
-    have hnew_le : Nat.max (2 * Nat.max (2 * oldCap) 8) 8 ≤ maxReq := by rcases hc1_cases with ⟨hc1, _⟩ | ⟨hc1, _⟩ <;> (rw [hc1]; simp only [Nat.max_def]; split <;> omega)
+    have hnew_le : Nat.max (2 * Nat.max (2 * oldCap) 8) 8 ≤ maxReq := by simp only [Nat.max_def]; split <;> split <;> omega
     have hrp : reallocPhysCost (Nat.max (2 * Nat.max (2 * oldCap) 8) 8) ≤ varintStepPhys maxReq := mallocPhys_le_step hnew_le
     have hrs := reallocSlots_le_36 (Nat.max (2 * Nat.max (2 * oldCap) 8) 8)
-    have hgt : Nat.max (2 * oldCap) 8 < Nat.max (2 * Nat.max (2 * oldCap) 8) 8 := by rcases hc1_cases with ⟨hc1, _⟩ | ⟨hc1, _⟩ <;> (rw [hc1]; simp only [Nat.max_def]; split <;> omega)
-    have h10' : n + 10 ≤ Nat.max (2 * Nat.max (2 * oldCap) 8) 8 := by rcases hc1_cases with ⟨hc1, _⟩ | ⟨hc1, _⟩ <;> (rw [hc1]; simp only [Nat.max_def]; split <;> omega)
-    exact ⟨by omega, by omega, by omega, hgt, by omega, Or.inr (Or.inr ⟨rfl, h10', by omega, by omega⟩)⟩
+    exact ⟨by omega, by omega, by omega, by simp only [Nat.max_def]; split <;> split <;> omega, by omega,
+      Or.inr (Or.inr ⟨rfl, by simp only [Nat.max_def]; split <;> split <;> omega, by omega, by omega⟩)⟩
   · omega
-
-private def encodeVarintCallees (pl : LinkPlacement) (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (vecPtr : BitVec 64) (growStackNeed : Nat) : CalleeEnv :=
-  calleeEnvOfList pl spqrEncodeVarintMachCFG.symSigs [
-    fun s =>
-      (∃ oldPtr phys slots, s = abiCallSpec 1 1 (rawVecGrowOneU8FreshSpec heap block vecPtr oldPtr phys slots growStackNeed)) ∨
-      (∃ oldPtr oldCap0 curBs phys slots, s = abiCallSpec 1 1 (rawVecGrowOneU8ReallocSpec heap block vecPtr oldPtr oldCap0 curBs phys slots growStackNeed))
-  ]
-
-private theorem spqrEncodeVarintAtom_reloc_offs :
-    ∀ r ∈ spqrEncodeVarintAtom.relocs,
-      r.offset = 0x54 ∨ r.offset = 0x9c ∨ r.offset = 0xe4 ∨ r.offset = 0x12c ∨ r.offset = 0x170 ∨
-      r.offset = 0x1a0 ∨ r.offset = 0x1e0 ∨ r.offset = 0x210 ∨ r.offset = 0x240 ∨ r.offset = 0x268 := by decide
+private def v4OfAbi1 (abi : AbiSpec) : V4CallSpec SepProp :=
+  mkV4GprSpec 1 1 1 (fun | [a0] => abi.pre { (default : AtomSep.MachineRegs) with x0 := a0 } | _ => ⌜False⌝) (fun _ _ => abi.post default default)
+private def encodeVarintExt (pl : LinkPlacement) (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
+    (vecPtr : BitVec 64) (growStackNeed : Nat) : Arm64EnvCtx where
+  symAddr := fun s => if s == 0 then pl.symAddr extGrowOneU8Sym else pl.atomAddr spqrEncodeVarintAtom.id
+  callConvs := spqrEncodeVarint_ccTable
+  calls := fun s ccId sp => s = 0 ∧ ccId = 1 ∧ (
+    (∃ oldPtr phys slots, sp = v4OfAbi1 (rawVecGrowOneU8FreshSpec heap block vecPtr oldPtr phys slots growStackNeed)) ∨
+    (∃ oldPtr oldCap0 curBs phys slots, sp = v4OfAbi1 (rawVecGrowOneU8ReallocSpec heap block vecPtr oldPtr oldCap0 curBs phys slots growStackNeed)))
+  callsInd := fun _ _ _ => False
+private def isCallBlkShape (b : BlockId) (blk : V4Block) : Bool :=
+  let n := blk.params.length
+  (1 ≤ n) && (blk.ops == [Op.pure (.const .w64 0#64) [], Op.pure (.bin .or .w64) [0, n], Op.call 0 1 [0]]) &&
+  (blk.term == Term.br (b + 1) (0 :: (List.range n).reverse.map (· + 3)))
+private theorem spqrCallBlk_shape :
+    spqrReserveCallBlks.all (fun b => match spqrEncodeVarint_l1.blocks[b]? with | some blk => isCallBlkShape b blk | none => false) = true := by decide
+private theorem envGet_eq_getElem (env : List Val) (i : Nat) (hi : i < env.length) : envGet env i = env[i] := by
+  induction env generalizing i with | nil => simp at hi | cons _ _ ih => cases i with | zero => rfl | succ i => exact ih i (by simpa using hi)
+private theorem spqr_call_blk_step {P ext ab post b vecPtr rest Pre F preFn postFn} {onExit : ProcessOutcome → Prop}
+    (hNone : P.fns 0 = none) (hExt : ext.calls 0 1 (mkV4GprSpec 1 1 1 preFn postFn)) (hb : b ∈ spqrReserveCallBlks)
+    (hLen : (spqrEncodeVarint_l1.blocks[b]?.map fun blk => blk.params.length) = some (rest.length + 1)) (hPre : Pre ⊢ (preFn [vecPtr] ∗ F))
+    (hCont : ∀ r0 : BitVec 64, (postFn [vecPtr] [r0] ∗ F) ⊢
+      spqrWpBlk P ext (fun o _ => onExit o) spqrEncodeVarint_l1 ab post (b + 1) (.int .w64 r0 :: .int .w64 vecPtr :: rest)) :
+    Pre ⊢ spqrWpBlk P ext (fun o _ => onExit o) spqrEncodeVarint_l1 ab post b (.int .w64 vecPtr :: rest) := by
+  have hall := List.all_eq_true.mp spqrCallBlk_shape b hb
+  cases hGet : spqrEncodeVarint_l1.blocks[b]? with
+  | none => rw [hGet] at hall; simp at hall
+  | some blk =>
+    rw [hGet] at hLen hall; have hPar : blk.params.length = rest.length + 1 := by simpa using hLen
+    simp only [isCallBlkShape, hPar, Bool.and_eq_true, beq_iff_eq] at hall; rcases hall with ⟨⟨_, hOps⟩, hTerm⟩
+    refine wpBlockTerm_enter_erased_eq (A := SpqrArch P ext (fun o _ => onExit o)) hGet rfl ?_; rw [hOps, hTerm]
+    refine ProofLib.V4.Tactics.wpOps_pure_erased_step (SpqrArch P ext (fun o _ => onExit o)) ext _ ab _
+      (ProofLib.V4.Tactics.wpOps_env_cons_eq (A := SpqrArch P ext (fun o _ => onExit o)) (v2 := .int .w64 0#64) rfl
+        (ProofLib.V4.Tactics.wpOps_pure_erased_step (SpqrArch P ext (fun o _ => onExit o)) ext _ ab _
+          (ProofLib.V4.Tactics.wpOps_env_cons_eq (A := SpqrArch P ext (fun o _ => onExit o)) (v2 := .int .w64 vecPtr) ?_ ?_)))
+    · have hGetVec : envGet (.int .w64 0#64 :: (.int .w64 vecPtr :: rest).reverse) (rest.length + 1) = .int .w64 vecPtr := by
+        rw [envGet_eq_getElem _ _ (by simp), List.getElem_cons_succ, List.getElem_reverse]; simp
+      change evalCorePureOp _ _ _ (.bin .or .w64) [.int .w64 0#64, envGet _ (rest.length + 1)] = _; rw [hGetVec]; simp [evalCorePureOp, ProofLib.V4.evalBinOp]
+    · refine wpProgOps_call_ext_gpr1 hNone hExt (xs := [vecPtr]) rfl rfl hPre fun r0 =>
+        ProofLib.V4.Tactics.wpOps_nil_erased (A := SpqrArch P ext (fun o _ => onExit o))
+          (ProofLib.V4.Tactics.wpTerm_br_erased_eq (A := SpqrArch P ext (fun o _ => onExit o)) ?_ (hCont r0))
+      refine congrArg (List.cons (Val.int .w64 r0)) ?_; apply List.ext_getElem (by simp); intro i hi1 hi2
+      simp only [List.getElem_map, List.getElem_reverse, List.getElem_range, List.length_range]
+      rw [envGet_eq_getElem _ _ (by simp), List.getElem_cons_succ, List.getElem_cons_succ, List.getElem_cons_succ, List.getElem_reverse]
+      congr 1; simp at hi2 ⊢; omega
 
 /-- Verification of `spqr::encode_varint` (`spqrEncodeVarintSpec`) with dynamic `RawVec<u8>::grow_one`. -/
-theorem spqr_encode_varint_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+public theorem spqr_encode_varint_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (val vecPtr bufPtr0 : BitVec 64) (oldCap maxReq : Nat) (bs : List (BitVec 8)) (pa0 sa0 growStackNeed : Nat)
     (hpl : SpqrMsgVarintPlacement pl) (hcode : ctx ⊢ CodeAtomLoaded spqrEncodeVarintAtom pl)
     (hgrow_fresh : ∀ oldPtr phys slots, AbiCallOk onExit (pl.symAddr extGrowOneU8Sym) ctx (rawVecGrowOneU8FreshSpec m.Heap m.Block vecPtr oldPtr phys slots growStackNeed))
     (hgrow_realloc : ∀ oldPtr oldCap0 curBs phys slots, AbiCallOk onExit (pl.symAddr extGrowOneU8Sym) ctx (rawVecGrowOneU8ReallocSpec m.Heap m.Block vecPtr oldPtr oldCap0 curBs phys slots growStackNeed)) :
     AbiCallOk onExit (pl.atomAddr spqrEncodeVarintAtom.id) ctx (spqrEncodeVarintSpec m.Heap m.Block val vecPtr bufPtr0 oldCap maxReq bs pa0 sa0 growStackNeed) := by
-  let callees := encodeVarintCallees pl m.Heap m.Block vecPtr growStackNeed
-  refine liftFnAtom_abi_sound_withMaxCalleeStack spqrEncodeVarintAtom spqrEncodeVarintMachCFG spqrEncodeVarintHints spqrEncodeVarintIR
-    callees (spqrEncodeVarintSpec m.Heap m.Block val vecPtr bufPtr0 oldCap maxReq bs pa0 sa0 growStackNeed) 2 1 (96 + growStackNeed)
-    hcode spqrEncodeVarint_decompiled spqrEncodeVarint_all64 rfl rfl spqrEncodeVarint_retRegs
-    (by dsimp [spqrEncodeVarintSpec]; rw [spqrEncodeVarint_frameSize]; omega)
-    { pre_eq := fun _ => rfl, post_eq := fun _ _ => rfl } ?_ ?_
-  · refine calleeAbiEnv_1 (calleeEntryOk_abi (symName := extGrowOneU8Sym) (argCount := 1) (retCount := 1) rfl ?_ ?_)
-    · intro r hr _ _
-      rcases spqrEncodeVarintAtom_reloc_offs r hr with h | h | h | h | h | h | h | h | h | h <;> rw [h]
-      · exact hpl.ven_ev_54
-      · exact hpl.ven_ev_9c
-      · exact hpl.ven_ev_e4
-      · exact hpl.ven_ev_12c
-      · exact hpl.ven_ev_170
-      · exact hpl.ven_ev_1a0
-      · exact hpl.ven_ev_1e0
-      · exact hpl.ven_ev_210
-      · exact hpl.ven_ev_240
-      · exact hpl.ven_ev_268
-    · rintro s (⟨oldPtr, phys, slots, rfl⟩ | ⟨oldPtr, oldCap0, curBs, phys, slots, rfl⟩)
-      · exact ⟨_, rfl, { pre_eq := fun _ => rfl, post_eq := fun _ _ => rfl }, Nat.le_refl _, hgrow_fresh oldPtr phys slots⟩
-      · exact ⟨_, rfl, { pre_eq := fun _ => rfl, post_eq := fun _ _ => rfl }, Nat.le_refl _, hgrow_realloc oldPtr oldCap0 curBs phys slots⟩
-  · apply irFnOk_abi2; intro ab a0 a1; apply irReaches_noAllocas rfl; dsimp only [spqrEncodeVarintSpec, SpqrMsgVecOwn]
-    refine IRReaches.conseq (by sep_perm : _ ⊢
-      ⌜a0 = val ∧ a1 = vecPtr ∧ vecPtr ≠ 0#64 ∧ vecPtr.toNat % 8 = 0 ∧
+  let ext := encodeVarintExt pl m.Heap m.Block vecPtr growStackNeed
+  let P : MidProg := MidProg.add MidProg.empty 1 { fn := spqrEncodeVarint_l1, cc := 0 }
+  let stackOf : SymId → Nat := fun s => if s == 0 then 96 + growStackNeed else 80 + (96 + growStackNeed)
+  have hVen : ctx ⊢ AtomVeneersLoaded spqrEncodeVarintAtom pl := by
+    refine Entails.trans (affine_elim ctx) (atomVeneersLoaded_of_relocs fun r hr _ => ?_)
+    rcases spqrEncodeVarintAtom_reloc_offs r hr with h | h | h | h | h | h | h | h | h | h <;> rw [h]
+    exacts [hpl.ven_ev_54, hpl.ven_ev_9c, hpl.ven_ev_e4, hpl.ven_ev_12c, hpl.ven_ev_170,
+      hpl.ven_ev_1a0, hpl.ven_ev_1e0, hpl.ven_ev_210, hpl.ven_ev_240, hpl.ven_ev_268]
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv := by
+    rintro s cId c sig sp ⟨rfl, rfl, hsp⟩ hCc hSig
+    have hcEq : c = aapcs64CallConv 1 1 0 0 false := by rw [show ext.callConvs.lookup 1 = some _ from rfl] at hCc; injection hCc with h; exact h.symm
+    subst hcEq
+    have hSigEq : sig = AtomSep.ABI.V2.CallSig.c 1 1 (96 + growStackNeed) .sysv := by
+      simp only [stackOf, beq_self_eq_true, ↓reduceIte] at hSig
+      rw [show ProofLib.Arm64.V4.callConvToCallSig? (aapcs64CallConv 1 1 0 0 false) (96 + growStackNeed) .sysv = some _ from rfl] at hSig
+      injection hSig with h; exact h.symm
+    subst hSigEq
+    rcases hsp with ⟨oldPtr, phys, slots, rfl⟩ | ⟨oldPtr, oldCap0, curBs, phys, slots, rfl⟩
+    · exact fnSpecAt_of_abiCallOk_gpr (ccId := 1) (nArgs := 1) (nRets := 1) (stackNeed := 96 + growStackNeed)
+        (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (hgrow_fresh oldPtr phys slots) (by decide) (by decide)
+    · exact fnSpecAt_of_abiCallOk_gpr (ccId := 1) (nArgs := 1) (nRets := 1) (stackNeed := 96 + growStackNeed)
+        (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (hgrow_realloc oldPtr oldCap0 curBs phys slots) (by decide) (by decide)
+  have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv := by
+    refine arm64ProgLinked_single hExt spqrEncodeVarint_ccTable_0 fun envCtx hSym _ _ hCalls =>
+      (arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit spqrEncodeVarintAtom pl ctx spqrEncodeVarint_ccTable
+        spqrEncodeVarint_cc spqrEncodeVarint_hints spqrEncodeVarint_l1 envCtx (96 + growStackNeed) (fun _ => 96 + growStackNeed)
+        rfl (fun _ h => h) hcode hVen spqrEncodeVarint_atom_ok spqrEncodeVarint_no_tpidr (fun _ _ => Nat.le_refl _) ?_).forget
+    intro desc calleeCc sig spec hMem hCc hSig hCall
+    have hd : desc = { sym := 0, target := .sym extGrowOneU8Sym false, addend := 0, ccId := 1, stackNeed := 0, flavor := .sysv } := by
+      simpa [spqrEncodeVarint_hints, extGrowOneU8Sym] using hMem
+    subst hd; exact ⟨rfl, by simpa [hSym, ext, encodeVarintExt, AtomSep.ObjLink.LinkPlacement.resolveTarget, BitVec.add_zero] using hCalls 0 1 calleeCc sig spec hCc hSig hCall⟩
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (sym := 1) (ccId := 0) (nArgs := 2) (nRets := 1)
+    hLinked spqrEncodeVarint_ccTable_0 (by show 80 + (96 + growStackNeed) ≤ 176 + growStackNeed; omega)
+    (fun | [a0, a1] => ⌜a0 = val ∧ a1 = vecPtr ∧ vecPtr ≠ 0#64 ∧ vecPtr.toNat % 8 = 0 ∧
         4 * oldCap ≤ maxReq ∧ 16 ≤ maxReq ∧ maxReq ≤ MAX_MALLOC_REQ ∧ 2 * varintStepPhys maxReq ≤ pa0 ∧ 72 ≤ sa0⌝ ∗
-      (⌜vecPtr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ oldCap ∧ oldCap < 2 ^ 63 ∧ bufPtr0 ≠ 0#64 ∧ bufPtr0.toNat + oldCap ≤ 2 ^ 64⌝ ∗
-        (ptsToU64 vecPtr .full (BitVec.ofNat 64 oldCap) ∗ ptsToU64 (vecPtr + 8#64) .full bufPtr0 ∗
-          ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
-          (if oldCap = 0 then emp else ptsTo bufPtr0 .full bs ∗ ptsToUninit (bufPtr0 + BitVec.ofNat 64 bs.length) (oldCap - bs.length) ∗ m.Block bufPtr0 oldCap) ∗
-          m.Heap pa0 sa0))) ?_
-    refine IRReaches.pure_left fun ⟨ha0, ha1, hvecNe, hvecAl, h4, h16, hmax, hp0, hs0⟩ =>
-      IRReaches.pure_left fun ⟨hvec24, hle0, holdCap63, hbufNe0, hbufBd0⟩ => ?_
-    subst a0; subst a1; have hvec16 : vecPtr.toNat + 16 ≤ 2 ^ 64 := (by omega); have henc_le10 := encodeVarint_len_le_add10 val bs
-    let M : EncodeMode callees vecPtr val bs
-        (fun rv => VDec.Lift.abiCallPost (spqrEncodeVarintSpec m.Heap m.Block val vecPtr bufPtr0 oldCap maxReq bs pa0 sa0 growStackNeed) [.i64 val, .i64 vecPtr] 1 rv) :=
-      { Extra := fun _ _ => Nat × Nat
-        extraProp := fun bp c e => (if c = 0 then emp else m.Block bp c) ∗ m.Heap e.1 e.2
-        inv := fun bp c e cur => cur.length ≤ c ∧ bp ≠ 0#64 ∧ bp.toNat + c ≤ 2 ^ 64 ∧ VarintGrowInv oldCap bs.length maxReq pa0 sa0 c e.1 e.2
-        inv_le := fun ⟨hle, hne, hbd, hgi⟩ => ⟨hle, hgi.1, hne, hbd⟩
-        inv_push := fun ⟨_, hne, hbd, hgi⟩ hlt => ⟨by simp; omega, hne, hbd, hgi⟩
-        finish := fun {bp c e cur _} ⟨hle, hne, hbd, hgi⟩ henc hpos => by
-          obtain ⟨hpa_f, hsa_f⟩ := grow_inv_final_bounds hgi
-          dsimp only [VDec.Lift.abiCallPost, spqrEncodeVarintSpec]; rw [← henc]
-          have hown : (ptsToU64 vecPtr .full (BitVec.ofNat 64 c) ∗ ptsToU64 (vecPtr + 8#64) .full bp ∗
-              ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length) ∗ ptsTo bp .full cur ∗
-              ptsToUninit (bp + BitVec.ofNat 64 cur.length) (c - cur.length) ∗ m.Block bp c) ⊢ SpqrByteVecOwn m.Block vecPtr .full cur := by
-            unfold SpqrByteVecOwn; refine Entails.trans ?_ (sepExists_intro _ c); refine Entails.trans ?_ (sepExists_intro _ bp)
-            simp only [show c ≠ 0 by omega, ↓reduceIte]; exact pure_sepConj_intro_left ⟨hvec24, hle, hgi.1, hne, hbd⟩ (by sep_perm)
-          have hheap : m.Heap e.1 e.2 ⊢ (∃ₛ pa' sa' : Nat, ⌜pa0 - 2 * varintStepPhys maxReq ≤ pa' ∧ sa0 - 72 ≤ sa'⌝ ∗ m.Heap pa' sa') :=
-            Entails.trans (pure_sepConj_intro_left ⟨hpa_f, hsa_f⟩ Entails.rfl)
-              (Entails.trans (sepExists_intro (fun sa' => ⌜pa0 - 2 * varintStepPhys maxReq ≤ e.1 ∧ sa0 - 72 ≤ sa'⌝ ∗ m.Heap e.1 sa') e.2)
-                (sepExists_intro (fun pa' => ∃ₛ sa', ⌜pa0 - 2 * varintStepPhys maxReq ≤ pa' ∧ sa0 - 72 ≤ sa'⌝ ∗ m.Heap pa' sa') e.1))
-          simp only [show c ≠ 0 by omega, ↓reduceIte]; exact Entails.trans (by sep_perm) (sepConj_mono hown hheap)
-        grow := fun {bp c e cur ab vs k} ⟨hle, hne, hbd, hgi⟩ heq hlt_enc hk => by
-          rcases e with ⟨pa, sa⟩
-          by_cases hc0 : c = 0
-          · subst hc0
-            have hn0 : bs.length = 0 := by rcases hgi.2 with ⟨h0, _⟩ | ⟨_, h1, _⟩ | ⟨_, h2, _⟩ <;> omega
-            have hnil : cur = [] := List.eq_nil_of_length_eq_zero heq
-            have ⟨hmp, hms, hgi1⟩ := grow_inv_fresh h4 h16 hmax hp0 hs0 hn0 hgi; simp only [↓reduceIte]
-            refine wpOps_call1 (spec := abiCallSpec 1 1 (rawVecGrowOneU8FreshSpec m.Heap m.Block vecPtr bp pa sa growStackNeed))
-              (R := ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length))
-              (by dsimp [callees, encodeVarintCallees, calleeEnvOfList, VDec.Lift.calleePredAt]; exact Or.inl ⟨bp, pa, sa, rfl⟩) ?_ fun r0 => ?_
-            · ir_abi_simp; dsimp only [rawVecGrowOneU8FreshSpec]; exact sepPure_frame_intro ⟨rfl, hvecNe, hvecAl, hvec16, hmp, hms⟩ (by sep_perm)
-            · ir_abi_simp; dsimp only [rawVecGrowOneU8FreshSpec]
-              refine VDec.IR.wpOps.conseq (by simp only [AtomSep.sepExists_sepConj_left]; exact Entails.rfl) ?_
-              ir_exists newPtr; refine VDec.IR.wpOps.conseq (by simp only [AtomSep.sepConj_assoc]; exact Entails.rfl) ?_; ir_pure_left hnp; rcases hnp with ⟨hne1, _, _, hbd1⟩
-              refine VDec.IR.wpOps.conseq ?_ (VDec.IR.wpOps.nil (hk newPtr 8 (pa - mallocPhysCost 8, sa - mallocSlotsCost 8) r0 ⟨by omega, hne1, hbd1, hgi1⟩ (by omega)))
-              simp only [show (8 : Nat) ≠ 0 by decide, ↓reduceIte, hnil, List.length_nil]
-              rw [ptsTo_nil newPtr .full, emp_sepConj]; simp only [BitVec.add_zero, Nat.sub_zero]; sep_perm
-          · have hc_pos : 0 < c := by omega
-            have ⟨hnewMax, hrp, hrs, hc_lt_new, hgi1⟩ := grow_inv_realloc h4 h16 hmax hp0 hs0 hle0 hc_pos (by omega) hgi; simp only [hc0, ↓reduceIte]
-            refine wpOps_call1 (spec := abiCallSpec 1 1 (rawVecGrowOneU8ReallocSpec m.Heap m.Block vecPtr bp c cur pa sa growStackNeed))
-              (R := ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length))
-              (by dsimp [callees, encodeVarintCallees, calleeEnvOfList, VDec.Lift.calleePredAt]; exact Or.inr ⟨bp, c, cur, pa, sa, rfl⟩) ?_ fun r0 => ?_
-            · ir_abi_simp; dsimp only [rawVecGrowOneU8ReallocSpec]; exact sepPure_frame_intro ⟨rfl, hvecNe, hvecAl, hvec16, hc_pos, hne, hle, hnewMax, hrp, hrs⟩ (by sep_perm)
-            · ir_abi_simp; dsimp only [rawVecGrowOneU8ReallocSpec]
-              refine VDec.IR.wpOps.conseq (by simp only [AtomSep.sepExists_sepConj_left]; exact Entails.rfl) ?_
-              ir_exists newPtr; refine VDec.IR.wpOps.conseq (by simp only [AtomSep.sepConj_assoc]; exact Entails.rfl) ?_; ir_pure_left hnp; rcases hnp with ⟨hne1, _, _, hbd1⟩
-              refine VDec.IR.wpOps.conseq ?_ (VDec.IR.wpOps.nil (hk newPtr (rawVecGrowOneU8Cap c)
-                (pa - reallocPhysCost (rawVecGrowOneU8Cap c) + freePhysRefund c, sa - reallocSlotsCost (rawVecGrowOneU8Cap c)) r0 ⟨by omega, hne1, hbd1, hgi1⟩ (by omega)))
-              simp only [show rawVecGrowOneU8Cap c ≠ 0 by omega, ↓reduceIte]; sep_perm }
-    refine IRReaches.conseq ?_ (encode_varint_ir_main M (e := (pa0, sa0)) ⟨hle0, hbufNe0, hbufBd0, holdCap63, Or.inl ⟨rfl, rfl, rfl⟩⟩)
-    unfold EncodeMode.vecMem; dsimp [M]; by_cases h0 : oldCap = 0 <;> simp only [h0, ↓reduceIte] <;> sep_perm
+        SpqrMsgVecOwn m.Block vecPtr bufPtr0 oldCap bs ∗ m.Heap pa0 sa0 | _ => ⌜False⌝)
+    (fun _ _ => SpqrByteVecOwn m.Block vecPtr .full (encodeVarint val bs) ∗
+      ∃ₛ pa' sa' : Nat, ⌜pa0 - 2 * varintStepPhys maxReq ≤ pa' ∧ sa0 - 72 ≤ sa'⌝ ∗ m.Heap pa' sa')
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro xs hlen; rcases xs with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
+  refine Entails.trans (AtomSep.sepConj_elim_right ctx _) (wpProgCall_enter_noAllocas (A := arm64V4Arch) rfl rfl rfl fun ab _ => ?_)
+  apply pure_sepConj_elim_left; rintro ⟨ha0, ha1, hvecNe, hvecAl, h4, h16, hmax, hp0, hs0⟩; subst a0; subst a1
+  dsimp only [SpqrMsgVecOwn]
+  refine Entails.trans (by simp only [AtomSep.sepConj_assoc]; exact Entails.rfl) ?_
+  apply pure_sepConj_elim_left; rintro ⟨hvec24, hle0, holdCap63, hbufNe0, hbufBd0⟩
+  have hvec16 : vecPtr.toNat + 16 ≤ 2 ^ 64 := by omega
+  have henc_le10 := encodeVarint_len_le_add10 val bs
+  have elimPost : ∀ {P : BitVec 64 → Prop} {Q : BitVec 64 → SepProp} {F R : SepProp},
+      (∀ newPtr, P newPtr → (Q newPtr ∗ F) ⊢ R) → ((∃ₛ newPtr, ⌜P newPtr⌝ ∗ Q newPtr) ∗ F) ⊢ R := fun h =>
+    Entails.trans (by simp only [AtomSep.sepExists_sepConj_left]; exact Entails.rfl) (AtomSep.sepExists_elim fun newPtr =>
+      Entails.trans (by simp only [AtomSep.sepConj_assoc]; exact Entails.rfl) (pure_sepConj_elim_left (h newPtr)))
+  let M : EncodeMode P ext (fun o _ => onExit o) spqrEncodeVarint_l1 ab vecPtr val bs
+      (fun rv => matchGprList 1 rv (fun _ => SpqrByteVecOwn m.Block vecPtr .full (encodeVarint val bs) ∗
+        ∃ₛ pa' sa' : Nat, ⌜pa0 - 2 * varintStepPhys maxReq ≤ pa' ∧ sa0 - 72 ≤ sa'⌝ ∗ m.Heap pa' sa')) :=
+    { hAgree := fun _ _ => rfl, Extra := fun _ _ => Nat × Nat
+      extraProp := fun bp c e => (if c = 0 then emp else m.Block bp c) ∗ m.Heap e.1 e.2
+      inv := fun bp c e cur => cur.length ≤ c ∧ bp ≠ 0#64 ∧ bp.toNat + c ≤ 2 ^ 64 ∧ VarintGrowInv oldCap bs.length maxReq pa0 sa0 c e.1 e.2
+      inv_le := fun ⟨hle, hne, hbd, hgi⟩ => ⟨hle, hgi.1, hne, hbd⟩
+      inv_push := fun ⟨_, hne, hbd, hgi⟩ hlt => ⟨by simp; omega, hne, hbd, hgi⟩
+      finish := fun {bp c e cur _} ⟨hle, hne, hbd, hgi⟩ henc hpos => by
+        obtain ⟨hpa_f, hsa_f⟩ := grow_inv_final_bounds hgi; dsimp only [matchGprList]; rw [← henc]
+        have hown : (ptsToU64 vecPtr .full (BitVec.ofNat 64 c) ∗ ptsToU64 (vecPtr + 8#64) .full bp ∗ ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length) ∗
+            ptsTo bp .full cur ∗ ptsToUninit (bp + BitVec.ofNat 64 cur.length) (c - cur.length) ∗ m.Block bp c) ⊢ SpqrByteVecOwn m.Block vecPtr .full cur := by
+          unfold SpqrByteVecOwn; refine Entails.trans ?_ (sepExists_intro _ c); refine Entails.trans ?_ (sepExists_intro _ bp)
+          simp only [show c ≠ 0 by omega, ↓reduceIte]; exact pure_sepConj_intro_left ⟨hvec24, hle, hgi.1, hne, hbd⟩ (by sep_perm)
+        have hheap : m.Heap e.1 e.2 ⊢ (∃ₛ pa' sa' : Nat, ⌜pa0 - 2 * varintStepPhys maxReq ≤ pa' ∧ sa0 - 72 ≤ sa'⌝ ∗ m.Heap pa' sa') :=
+          Entails.trans (pure_sepConj_intro_left ⟨hpa_f, hsa_f⟩ Entails.rfl)
+            (Entails.trans (sepExists_intro (fun sa' => ⌜pa0 - 2 * varintStepPhys maxReq ≤ e.1 ∧ sa0 - 72 ≤ sa'⌝ ∗ m.Heap e.1 sa') e.2)
+              (sepExists_intro (fun pa' => ∃ₛ sa', ⌜pa0 - 2 * varintStepPhys maxReq ≤ pa' ∧ sa0 - 72 ≤ sa'⌝ ∗ m.Heap pa' sa') e.1))
+        simp only [show c ≠ 0 by omega, ↓reduceIte]; exact Entails.trans (by sep_perm) (sepConj_mono hown hheap)
+      grow := fun {b bp c e cur rest} hb hLen ⟨hle, hne, hbd, hgi⟩ heq hlt_enc hk => by
+        rcases e with ⟨pa, sa⟩; unfold varintBufMem
+        by_cases hc0 : c = 0
+        · subst hc0; have hn0 : bs.length = 0 := by rcases hgi.2 with ⟨h0, _⟩ | ⟨_, h1, _⟩ | ⟨_, h2, _⟩ <;> omega
+          have hnil : cur = [] := List.eq_nil_of_length_eq_zero heq
+          have ⟨hmp, hms, hgi1⟩ := grow_inv_fresh h4 h16 hmax hp0 hs0 hn0 hgi; simp only [↓reduceIte]
+          refine spqr_call_blk_step (P := P) (ext := ext) rfl ⟨rfl, rfl, Or.inl ⟨bp, pa, sa, rfl⟩⟩ hb hLen
+            (F := ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length)) ?_ fun r0 => ?_
+          · dsimp only [rawVecGrowOneU8FreshSpec]; exact Entails.trans (by sep_perm) (sepConj_mono (pure_sepConj_intro_left ⟨rfl, hvecNe, hvecAl, hvec16, hmp, hms⟩ Entails.rfl) Entails.rfl)
+          · dsimp only [rawVecGrowOneU8FreshSpec]; refine elimPost fun newPtr ⟨hne1, _, _, hbd1⟩ =>
+              Entails.trans ?_ (hk newPtr 8 (pa - mallocPhysCost 8, sa - mallocSlotsCost 8) r0 ⟨by omega, hne1, hbd1, hgi1⟩ (by omega))
+            unfold varintBufMem; simp only [show (8 : Nat) ≠ 0 by decide, ↓reduceIte, hnil, List.length_nil]
+            rw [ptsTo_nil newPtr .full, emp_sepConj]; simp only [BitVec.add_zero, Nat.sub_zero]; sep_perm
+        · have hc_pos : 0 < c := by omega
+          have ⟨hnewMax, hrp, hrs, hc_lt_new, hgi1⟩ := grow_inv_realloc h4 h16 hmax hp0 hs0 hle0 hc_pos (by omega) hgi; simp only [hc0, ↓reduceIte]
+          refine spqr_call_blk_step (P := P) (ext := ext) rfl ⟨rfl, rfl, Or.inr ⟨bp, c, cur, pa, sa, rfl⟩⟩ hb hLen
+            (F := ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 cur.length)) ?_ fun r0 => ?_
+          · dsimp only [rawVecGrowOneU8ReallocSpec]; exact Entails.trans (by sep_perm) (sepConj_mono (pure_sepConj_intro_left ⟨rfl, hvecNe, hvecAl, hvec16, hc_pos, hne, hle, hnewMax, hrp, hrs⟩ Entails.rfl) Entails.rfl)
+          · dsimp only [rawVecGrowOneU8ReallocSpec]; refine elimPost fun newPtr ⟨hne1, _, _, hbd1⟩ =>
+              Entails.trans ?_ (hk newPtr (rawVecGrowOneU8Cap c)
+                (pa - reallocPhysCost (rawVecGrowOneU8Cap c) + freePhysRefund c, sa - reallocSlotsCost (rawVecGrowOneU8Cap c)) r0 ⟨by omega, hne1, hbd1, hgi1⟩ (by omega))
+            unfold varintBufMem; simp only [show rawVecGrowOneU8Cap c ≠ 0 by omega, ↓reduceIte]; sep_perm }
+  refine Entails.trans ?_ (encode_varint_v5_main M (e := (pa0, sa0)) ⟨hle0, hbufNe0, hbufBd0, holdCap63, Or.inl ⟨rfl, rfl, rfl⟩⟩)
+  unfold EncodeMode.vecMem varintBufMem; dsimp [M]; by_cases h0 : oldCap = 0 <;> simp only [h0, ↓reduceIte] <;> sep_perm
+
+end PrivateImpl
 
 end LibsignalBinary.Proofs.Spqr.MsgVarint

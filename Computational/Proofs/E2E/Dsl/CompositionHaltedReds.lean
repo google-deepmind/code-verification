@@ -572,8 +572,8 @@ private theorem prefixRedHalted_makesAtMostQueries_noPause
       (Γ := [PrefixRedHalted.drvHaltedTy subs, .bool, .bool]) (.fst .v0) .v1 .v2)
     (.cons s_out (.cons b_out (.cons flip .nil)))).mono (by rw [hq_fin])).mono (Nat.zero_le qsK)
   unfold MakesAtMostQueries IsQueryBoundP at hfin0 ⊢
-  convert hfin0 using 1 <;>
-    (funext x qb; rcases x with _ | _ <;> simp [isSmTargetQuery])
+  convert hfin0 using 1
+  funext x; rcases x with _ | _ <;> simp [isSmTargetQuery]
 
 /-- Concrete halted multi-session composition reduction family (`kindRedHalted` + `prefixRedHalted`)
 over `atomicE2EOps` and coin-only `atomicBaseSamplers`. -/

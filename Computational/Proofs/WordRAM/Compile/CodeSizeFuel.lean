@@ -12,8 +12,8 @@ module
 public import Computational.Proofs.WordRAM.Compile.CodeSizeDepth  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CodeSizeCompHoles  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompileCodec2  -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Per-`n` fuel charges, two-stage (`red2`) code size, and `< 2 ^ 64` advice closure (untrusted) -/
 

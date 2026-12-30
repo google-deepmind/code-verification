@@ -156,14 +156,17 @@ variable {ιA : Type} {A' : OracleSpec ιA} {ι : Type} {spec : OracleSpec ι}
 
 /-- An implementation viewed as a never-failing `OptionT` implementation. -/
 @[expose] def liftImpl (impl : QueryImpl A' (OracleComp spec)) : QueryImpl A' (OptionT (OracleComp spec)) :=
-  fun q => OptionT.lift (impl q)
+  QueryImpl.mk fun q => OptionT.lift (impl q)
+
+private theorem liftImpl_apply (impl : QueryImpl A' (OracleComp spec)) (q : A'.Domain) :
+    liftImpl impl q = OptionT.lift (impl q) := rfl
 
 theorem simulateQ_liftImpl (impl : QueryImpl A' (OracleComp spec)) {α : Type}
     (oa : OracleComp A' α) : simulateQ (liftImpl impl) oa = OptionT.lift (simulateQ impl oa) := by
   induction oa using OracleComp.inductionOn with
   | pure a => apply OptionT.ext; simp
   | query_bind q mx ih =>
-    simp only [simulateQ_query_bind, ih, liftImpl]
+    simp only [simulateQ_query_bind, ih, liftImpl_apply]
     apply OptionT.ext
     simp [OptionT.run_bind, OptionT.run_lift, Option.elimM]
 
@@ -334,12 +337,33 @@ variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T} {
 
 /-- Wire-level handler: `handlerImpl` with `wireEval` in place of `Comp.eval`. -/
 @[expose] def wireHandlerImpl {σ : Ty S} (h : Comp O I [σ, C.Q] (.prod C.R σ)) :
-    QueryImpl (unifSpec + G) (StateT σ.denote (OracleComp (unifSpec + wireSpec I))) :=
-  fun q => match q with
+    QueryImpl (unifSpec + G) (StateT σ.denote (OracleComp (unifSpec + wireSpec I))) where
+  toFun
   | .inl u => StateT.lift (query (spec := unifSpec + wireSpec I) (.inl u) :
       OracleComp (unifSpec + wireSpec I) (unifSpec.Range u))
   | .inr t => StateT.mk fun s =>
       (fun p => (C.rdec t p.1, p.2)) <$> wireEval h (.cons s (.cons (C.qenc t) .nil))
+
+private theorem wireHandlerImpl_inl {σ : Ty S} (h : Comp O I [σ, C.Q] (.prod C.R σ)) (u : ℕ) :
+    wireHandlerImpl (I := I) (C := C) h (.inl u) =
+      StateT.lift (query (spec := unifSpec + wireSpec I) (.inl u) :
+        OracleComp (unifSpec + wireSpec I) (unifSpec.Range u)) := rfl
+
+private theorem wireHandlerImpl_inr {σ : Ty S} (h : Comp O I [σ, C.Q] (.prod C.R σ)) (t : G.Domain) :
+    wireHandlerImpl (I := I) (C := C) h (.inr t) =
+      StateT.mk fun s =>
+        (fun p => (C.rdec t p.1, p.2)) <$> wireEval h (.cons s (.cons (C.qenc t) .nil)) := rfl
+
+private theorem handlerImpl_inl {σ : Ty S} (h : Comp O I [σ, C.Q] (.prod C.R σ)) (u : ℕ) :
+    handlerImpl (I := I) (C := C) h (.inl u) = StateT.lift (I.fwdU u) := rfl
+
+private theorem handlerImpl_inr {σ : Ty S} (h : Comp O I [σ, C.Q] (.prod C.R σ)) (t : G.Domain) :
+    handlerImpl (I := I) (C := C) h (.inr t) =
+      StateT.mk fun s => do
+        let p ← h.eval (.cons s (.cons (C.qenc t) .nil))
+        return (C.rdec t p.1, p.2) := rfl
+
+private theorem wireBridge_inl (u : ℕ) : wireBridge I (.inl u) = I.fwdU u := rfl
 
 theorem simulateQ_wireHandlerImpl {σ : Ty S} (h : Comp O I [σ, C.Q] (.prod C.R σ)) {α : Type}
     (oa : OracleComp (unifSpec + G) α) (s : σ.denote) :
@@ -349,8 +373,8 @@ theorem simulateQ_wireHandlerImpl {σ : Ty S} (h : Comp O I [σ, C.Q] (.prod C.R
   | pure a => simp
   | query_bind q mx ih =>
     rcases q with u | t
-    · simp [wireHandlerImpl, handlerImpl, StateT.run_bind, ih, wireBridge]
-    · simp [wireHandlerImpl, handlerImpl, StateT.run_bind, ih]
+    · simp [wireHandlerImpl_inl, handlerImpl_inl, StateT.run_bind, ih, wireBridge_inl]
+    · simp [wireHandlerImpl_inr, handlerImpl_inr, StateT.run_bind, ih]
       rw [wireBridge_sound h]
 
 variable {rIn aIn aOut out : Ty S}

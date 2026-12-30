@@ -1,0 +1,1552 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Declarative ProofLib V4 (`Arm64AtomBridge`) decompilation configuration for
+# `VerifiedLibraries/Musl`. All generated `*V4.lean` certificates are emitted into
+# `.gitignore`d `VerifiedLibraries/Musl/Generated/` with zero committed V4 IR.
+#
+# Note: 8 remaining Musl atoms are temporarily excluded due to upstream
+# `arm64-decompile` / `Arm64AtomBridge` gaps documented in `Proofs/README.md`:
+# - Interleaved GOT relocations (`gotRefs` emitted as `dataRefs`): `libc_exit_fini`,
+#   `libc_start_init`, `start_c`, `init_tls`
+# - Atom-end noreturn `bl` (`Term.unreachable` without dead fallthrough block): `exit`,
+#   `libc_start_main_stage2`
+# - Exiting `SVC #0` (`checkArm64SvcExitingTerm` assert emission): `exit_exit`
+# - `tpidrOwn .full` call followed by `SVC #0` (`checkAtomNoTpidr` rejects `SVC #0`): `init_tp`
+
+base_dir = "../.."
+atoms = "Generated/MuslAtoms.lean"
+out_dir = "Generated"
+v4 = true
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+# --- No-op stubs & TLS/errno leaves ---
+
+[[fn]]
+atom = "init"
+fn_name = "initStub"
+args = []
+ret = []
+out = "InitStubV4.lean"
+
+[[fn]]
+atom = "init_ssp"
+fn_name = "initSspStub"
+args = []
+ret = []
+out = "InitSspStubV4.lean"
+
+[[fn]]
+atom = "funcs_on_exit"
+fn_name = "funcsOnExitStub"
+args = []
+ret = []
+out = "FuncsOnExitStubV4.lean"
+
+[[fn]]
+atom = "errno_location"
+fn_name = "errnoLocation"
+args = []
+ret = ["x0"]
+v4_no_tpidr = false
+v4_emit_with = false
+out = "ErrnoLocationV4.lean"
+
+# --- Memory & string routines (MuslAtoms + canonical zero-relocation templates) ---
+
+[[fn]]
+atom = "memset"
+fn_name = "memset"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "MemsetV4.lean"
+
+[[fn]]
+atom = "memcpy"
+fn_name = "memcpy"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "MemcpyV4.lean"
+
+[[fn]]
+atoms = "Proofs/MemmoveAtoms.lean"
+atom = "u_zigMemmove"
+fn_name = "zigMemmove"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "MemmoveV4.lean"
+
+[[fn]]
+atoms = "Proofs/MemScanAtoms.lean"
+atom = "bcmpCanon"
+fn_name = "bcmp"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "BcmpV4.lean"
+
+[[fn]]
+atoms = "Proofs/MemScanAtoms.lean"
+atom = "memcmpCanon"
+fn_name = "memcmp"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "MemcmpV4.lean"
+
+[[fn]]
+atoms = "Proofs/MemScanAtoms.lean"
+atom = "strlenCanon"
+fn_name = "strlen"
+args = ["x0"]
+ret = ["x0"]
+out = "StrlenV4.lean"
+
+[[fn]]
+atoms = "Proofs/MemScanAtoms.lean"
+atom = "strnlenCanon"
+fn_name = "strnlen"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrnlenV4.lean"
+
+[[fn]]
+atoms = "Proofs/MemScanAtoms.lean"
+atom = "memchrCanon"
+fn_name = "memchr"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "MemchrV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrCmpAtoms.lean"
+atom = "strcmpCanon"
+fn_name = "strcmp"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrcmpV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrCmpAtoms.lean"
+atom = "strncmpCanon"
+fn_name = "strncmp"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "StrncmpV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrCaseCmpAtoms.lean"
+atom = "strcasecmpCanon"
+fn_name = "strcasecmp"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrcasecmpV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrCaseCmpAtoms.lean"
+atom = "strncasecmpCanon"
+fn_name = "strncasecmp"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "StrncasecmpV4.lean"
+
+[[fn]]
+atoms = "Proofs/CtypeAtoms.lean"
+atom = "tolowerCanon"
+fn_name = "tolower"
+args = ["x0"]
+ret = ["x0"]
+out = "TolowerV4.lean"
+
+[[fn]]
+atoms = "Proofs/CtypeAtoms.lean"
+atom = "toupperCanon"
+fn_name = "toupper"
+args = ["x0"]
+ret = ["x0"]
+out = "ToupperV4.lean"
+
+[[fn]]
+atoms = "Proofs/CtypeAtoms.lean"
+atom = "isalnumCanon"
+fn_name = "isalnum"
+args = ["x0"]
+ret = ["x0"]
+out = "IsalnumV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrSpnAtoms.lean"
+atom = "strspnCanon"
+fn_name = "strspn"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrspnV4.lean"
+
+[[fn]]
+atoms = "Proofs/BsearchAtoms.lean"
+atom = "bsearchCanon"
+fn_name = "bsearch"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = ["x0"]
+indirect_sigs = ["default:2:1"]
+out = "BsearchV4.lean"
+
+# --- Stock Zig 0.17.1 / musl `qsort` (`std.sort.pdq`) helpers ---
+
+[[fn]]
+atoms = "Proofs/Qsort/Atoms.lean"
+atom = "qsortWrapCanon"
+fn_name = "qsortWrap"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+indirect_sigs = ["tail-default:2"]
+out = "QsortWrapV4.lean"
+
+[[fn]]
+atoms = "Proofs/Qsort/Atoms.lean"
+atom = "breakPatternsCanon"
+fn_name = "breakPatterns"
+args = ["x0", "x1", "x2"]
+ret = []
+out = "BreakPatternsV4.lean"
+
+[[fn]]
+atoms = "Proofs/Qsort/Atoms.lean"
+atom = "partialInsertionSortCanon"
+fn_name = "partialInsertionSort"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+indirect_sigs = ["default:3:1"]
+out = "PartialInsertionSortV4.lean"
+
+[[fn]]
+atoms = "Proofs/Qsort/BodyAtom.lean"
+atom = "qsortBodySynthAtom"
+fn_name = "qsortBody"
+out = "QsortBodyV4.lean"
+shards = 4
+v4_mode = "synth"
+v4_bridge_kind = "none"
+v4_no_tpidr = true
+v4_emit_with = false
+v4_l2 = true
+v4_cc_id = 0
+v4_cc_table = "qsortBodyCcTable"
+v4_cc_entries = [
+  { id = 0, arg_locs = ["x0", "x1", "x2", "x3"], ret_locs = [], preserved_locs = ["v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "x29", "sp"], lean_expr = "qsortBodyCc" },
+  { id = 1, gpr_args = 2, gpr_rets = 1, lean_expr = "qsortCmpCc" },
+  { id = 2, gpr_args = 3, gpr_rets = 0, lean_expr = "qsortBreakCc" },
+  { id = 3, gpr_args = 3, gpr_rets = 1, lean_expr = "qsortPisCc" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Qsort.CcTable"]
+open = ["VerifiedLibraries.Musl"]
+v4_frame_size = 16
+v4_max_callee_stack = 0
+v4_chunks = ["local:0:0", "saved", "pad:8"]
+v4_dead_offsets = [0x10ac]
+v4_extra_block_starts = [0x4]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "musl_tpl_qsort_wrap:0" },
+]
+v4_callees = [
+  { sym_id = 1, cc_id = 2, stack_need = 0, target_kind = "atom", atom_name = "musl_tpl_break_patterns:0" },
+  { sym_id = 2, cc_id = 3, stack_need = 0, target_kind = "atom", atom_name = "musl_tpl_partial_insertion_sort:0" },
+]
+v4_ind_callees_ext = [
+  { off = 0xd0, cc_id = 1, stack_need = 0 },
+  { off = 0x194, cc_id = 1, stack_need = 0 },
+  { off = 0x1e0, cc_id = 1, stack_need = 0 },
+  { off = 0x1f0, cc_id = 1, stack_need = 0 },
+  { off = 0x24c, cc_id = 1, stack_need = 0 },
+  { off = 0x298, cc_id = 1, stack_need = 0 },
+  { off = 0x2c4, cc_id = 1, stack_need = 0 },
+  { off = 0x318, cc_id = 1, stack_need = 0 },
+  { off = 0x328, cc_id = 1, stack_need = 0 },
+  { off = 0x384, cc_id = 1, stack_need = 0 },
+  { off = 0x3e8, cc_id = 1, stack_need = 0 },
+  { off = 0x414, cc_id = 1, stack_need = 0 },
+  { off = 0x468, cc_id = 1, stack_need = 0 },
+  { off = 0x478, cc_id = 1, stack_need = 0 },
+  { off = 0x4a8, cc_id = 1, stack_need = 0 },
+  { off = 0x504, cc_id = 1, stack_need = 0 },
+  { off = 0x514, cc_id = 1, stack_need = 0 },
+  { off = 0x544, cc_id = 1, stack_need = 0 },
+  { off = 0x55c, cc_id = 1, stack_need = 0 },
+  { off = 0x5bc, cc_id = 1, stack_need = 0 },
+  { off = 0x60c, cc_id = 1, stack_need = 0 },
+  { off = 0x61c, cc_id = 1, stack_need = 0 },
+  { off = 0x65c, cc_id = 1, stack_need = 0 },
+  { off = 0x6ec, cc_id = 1, stack_need = 0 },
+  { off = 0x758, cc_id = 1, stack_need = 0 },
+  { off = 0x7c4, cc_id = 1, stack_need = 0 },
+  { off = 0x7f8, cc_id = 1, stack_need = 0 },
+  { off = 0x898, cc_id = 1, stack_need = 0 },
+  { off = 0x8d4, cc_id = 1, stack_need = 0 },
+  { off = 0x980, cc_id = 1, stack_need = 0 },
+  { off = 0x99c, cc_id = 1, stack_need = 0 },
+  { off = 0xab8, cc_id = 1, stack_need = 0 },
+  { off = 0xb00, cc_id = 1, stack_need = 0 },
+  { off = 0xd7c, cc_id = 1, stack_need = 0 },
+  { off = 0xdfc, cc_id = 1, stack_need = 0 },
+  { off = 0xe3c, cc_id = 1, stack_need = 0 },
+  { off = 0xea0, cc_id = 1, stack_need = 0 },
+  { off = 0xebc, cc_id = 1, stack_need = 0 },
+  { off = 0xf18, cc_id = 1, stack_need = 0 },
+  { off = 0xf2c, cc_id = 1, stack_need = 0 },
+  { off = 0xfb8, cc_id = 1, stack_need = 0 },
+  { off = 0xfd4, cc_id = 1, stack_need = 0 },
+  { off = 0x1040, cc_id = 1, stack_need = 0 },
+  { off = 0x1054, cc_id = 1, stack_need = 0 },
+  { off = 0x1094, cc_id = 1, stack_need = 0 },
+]
+
+# --- Syscall & stdio stack ---
+
+[[fn]]
+atom = "syscall_cp_c"
+fn_name = "syscallCpC"
+args = ["x0", "x1", "x2", "x3", "x4", "x5", "x6"]
+ret = ["x0"]
+v4_no_tpidr = false
+v4_emit_with = false
+out = "SyscallCpCV4.lean"
+
+[[fn]]
+atom = "syscall_cp"
+fn_name = "syscallCp"
+args = ["x0", "x1", "x2", "x3", "x4", "x5", "x6"]
+ret = ["x0"]
+call_sigs = { "__syscall_cp_c" = [7, 1] }
+out = "SyscallCpV4.lean"
+
+[[fn]]
+atom = "syscall_ret"
+fn_name = "syscallRetFast"
+args = ["x0"]
+ret = ["x0"]
+v4_dead_offsets = [0x08]
+out = "SyscallRetFastV4.lean"
+
+[[fn]]
+atom = "syscall_ret"
+fn_name = "syscallRetFull"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "___errno_location" = [0, 1] }
+out = "SyscallRetFullV4.lean"
+
+[[fn]]
+atom = "read"
+fn_name = "read"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { "__syscall_cp" = [7, 1], "__syscall_ret" = [1, 1] }
+out = "ReadV4.lean"
+
+[[fn]]
+atom = "write"
+fn_name = "write"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { "__syscall_cp" = [7, 1], "__syscall_ret" = [1, 1] }
+out = "WriteV4.lean"
+
+# --- CRT & TLS bootstrap ---
+
+[[fn]]
+atom = "copy_tls"
+fn_name = "copyTls"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "memcpy" = [3, 1] }
+out = "CopyTlsV4.lean"
+
+[[fn]]
+atom = "init_libc"
+fn_name = "initLibc"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { "memset" = [3, 1], "__init_tls" = [1, 0], "__init_ssp" = [1, 0] }
+v4_callee_stacks = ["memset:16", "__init_tls:80", "__init_ssp:0"]
+v4_dead_offsets = [0x10c]
+out = "InitLibcV4.lean"
+
+[[fn]]
+atom = "libc_start_main"
+fn_name = "libcStartMain"
+args = ["x0", "x1", "x2", "x3", "x4", "x5"]
+ret = []
+call_sigs = { "__init_libc" = [2, 0] }
+indirect_sigs = ["tail-default:3"]
+out = "LibcStartMainV4.lean"
+
+# --- Musl 1.2.5 `strchr` & `__strchrnul` templates ---
+
+[[fn]]
+atoms = "Proofs/StrchrAtoms.lean"
+atom = "strchrCanon"
+fn_name = "strchr"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { "__strchrnul" = [2, 1] }
+out = "StrchrV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrchrAtoms.lean"
+atom = "strchrnulCanon"
+fn_name = "strchrnul"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { "strlen" = [1, 1] }
+out = "StrchrnulV4.lean"
+
+# --- Zig 0.17.1 / musl 1.2.5 `strcpy`, `strncpy`, `strrchr`, & `strstr` templates ---
+
+[[fn]]
+atoms = "Proofs/StrCopyAtoms.lean"
+atom = "strcpyCanon"
+fn_name = "strcpy"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrcpyV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrCopyAtoms.lean"
+atom = "strncpyCanon"
+fn_name = "strncpy"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "StrncpyV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrSearchAtoms.lean"
+atom = "strrchrCanon"
+fn_name = "strrchr"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrrchrV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrSearchAtoms.lean"
+atom = "strstrCanon"
+fn_name = "strstr"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { "atom:memFindCanonId" = [5, 0] }
+out = "StrstrV4.lean"
+
+# --- Musl 1.2.5 `snprintf` / `vsnprintf` / `vfprintf` / `printf_core` family ---
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "snprintfAtom"
+fn_name = "snprintf"
+out = "SnprintfTopV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 99
+v4_cc_table = "(arm64CallConvTableOf [(99, aapcs64CallConv 8 1 8 0 false), (14, snprintfCcC 4 1)])"
+v4_cc_entries = [
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 99, gpr_args = 8, gpr_rets = 1, v_args = 8, v_rets = 0, lean_expr = "(aapcs64CallConv 8 1 8 0 false)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 256
+v4_max_callee_stack = 1360
+v4_chunks = ["saved", "saved", "local:0:240"]
+v4_callees = [
+  { sym_id = 0, cc_id = 14, stack_need = 1360, sym = "vsnprintf" },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "towriteAtom"
+fn_name = "towrite"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 11
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_dead_offsets = [0x38]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "sn_writeAtom"
+fn_name = "snWrite"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 13
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 64
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [0x90]
+v4_callees = [
+  { sym_id = 0, cc_id = 13, stack_need = 0, sym = "memcpy" },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "fwritexAtom"
+fn_name = "fwritex"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 13
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 48
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x44, 0x58, 0x80]
+v4_callees = [
+  { sym_id = 0, cc_id = 13, stack_need = 0, sym = "memcpy" },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "pop_argAtom"
+fn_name = "popArg"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 3
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_dead_offsets = [0x24, 0x70, 0xa4, 0xe4, 0x124, 0x164, 0x1a4, 0x1e4, 0x23c, 0x280]
+v4_data_refs = [
+  { sym_id = 0, target_name = "vfprintf:4", target_kind = "atom" },
+]
+v4_jump_tables_ext = [
+  { off = 12, table_sym_id = 0, entries = [96, 0, 16, 96, 96, 96, 32, 48, 64, 80, 96, 96, 96, 96, 96, 96, 112, 134] },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "pad_part_0Atom"
+fn_name = "padPart0"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 4
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 320
+v4_max_callee_stack = 48
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "pad:8", "local:0:256"]
+v4_dead_offsets = [0x50]
+v4_callees = [
+  { sym_id = 0, cc_id = 13, stack_need = 0, sym = "memset" },
+  { sym_id = 1, cc_id = 13, stack_need = 48, sym = "__fwritex" },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "vfprintfAtom"
+fn_name = "vfprintf"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 13
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 416
+v4_max_callee_stack = 592
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "pad:16", "local:0:32", "local:1:40", "local:2:80", "local:3:160"]
+v4_dead_offsets = [0xb4, 0xc4, 0x154, 0x164]
+v4_callees = [
+  { sym_id = 0, cc_id = 15, stack_need = 592, target_kind = "atom", atom_name = "vfprintf:9" },
+  { sym_id = 1, cc_id = 11, stack_need = 0, sym = "__towrite" },
+]
+v4_ind_callees_ext = [
+  { off = 256, cc_id = 13, stack_need = 64 },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "vsnprintfAtom"
+fn_name = "vsnprintf"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 14
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 352
+v4_max_callee_stack = 1008
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "pad:8", "local:0:32", "local:1:24", "local:2:16", "local:3:232"]
+v4_dead_offsets = [0x20]
+v4_callees = [
+  { sym_id = 0, cc_id = 13, stack_need = 0, sym = "memset" },
+  { sym_id = 1, cc_id = 13, stack_need = 1008, sym = "vfprintf" },
+]
+v4_data_refs = [
+  { sym_id = 0, target_name = "vsnprintf:3", target_kind = "atom" },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "printf_coreAtom"
+fn_name = "printfCore"
+out = "SnprintfPrintfCoreV4Certs.lean"
+shards = 4
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 15
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 224
+v4_max_callee_stack = 368
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "local:0:80", "local:1:8", "local:2:40"]
+v4_dead_offsets = [0x50, 0xf0, 0x12c, 0x154, 0x240, 0x294, 0x384, 0x3c0, 0x400, 0x41c, 0x434, 0x44c, 0x4cc, 0x4d4, 0x4f8, 0x508, 0x574, 0x5b0, 0x5c8, 0x614, 0x660, 0x71c, 0x7bc, 0x7dc, 0x828, 0x840, 0x990, 0x9bc, 0x9c8, 0xa24, 0xa74, 0xac8, 0xaf8, 0xb28]
+v4_callees = [
+  { sym_id = 0, cc_id = 13, stack_need = 48, sym = "__fwritex" },
+  { sym_id = 1, cc_id = 3, stack_need = 0, target_kind = "atom", atom_name = "vfprintf:3" },
+  { sym_id = 2, cc_id = 4, stack_need = 368, target_kind = "atom", atom_name = "vfprintf:5" },
+]
+v4_data_refs = [
+  { sym_id = 0, target_name = "vfprintf:13", target_kind = "atom" },
+  { sym_id = 1, target_name = "vfprintf:10", target_kind = "atom" },
+  { sym_id = 2, target_name = "vfprintf:14", target_kind = "atom" },
+  { sym_id = 3, target_name = "vfprintf:21", target_kind = "atom" },
+]
+v4_jump_tables_ext = [
+  { off = 1140, table_sym_id = 1, entries = [321, 332, 237, 332, 321, 321, 321, 332, 332, 332, 332, 332, 332, 332, 332, 332, 332, 332, 27, 332, 332, 332, 332, 20, 332, 332, 332, 332, 332, 332, 332, 332, 321, 332, 18, 98, 321, 321, 321, 332, 98, 332, 332, 332, 212, 31, 79, 58, 332, 332, 231, 332, 117, 332, 332, 20] },
+]
+
+# --- Zig 0.17.1 / musl 1.2.5 `<math.h>` templates ---
+
+[[fn]]
+atoms = "Proofs/Math/Atoms.lean"
+atom = "fabsCanon"
+fn_name = "fabs"
+args = ["v0"]
+ret = ["v0"]
+out = "MathFabsV4.lean"
+
+[[fn]]
+atoms = "Proofs/Math/Atoms.lean"
+atom = "mathInvalidCanon"
+fn_name = "mathInvalid"
+args = ["v0"]
+ret = ["v0"]
+out = "MathInvalidV4.lean"
+
+[[fn]]
+atoms = "Proofs/Math/Atoms.lean"
+atom = "mathOflowCanon"
+fn_name = "mathOflow"
+args = ["x0"]
+ret = ["v0"]
+call_sigs = { "__math_xflow" = [1, 0, 1, 1] }
+out = "MathOflowV4.lean"
+
+[[fn]]
+atoms = "Proofs/Math/Atoms.lean"
+atom = "mathUflowCanon"
+fn_name = "mathUflow"
+args = ["x0"]
+ret = ["v0"]
+call_sigs = { "__math_xflow" = [1, 0, 1, 1] }
+out = "MathUflowV4.lean"
+
+[[fn]]
+atoms = "Proofs/Math/Atoms.lean"
+atom = "mathXflowCanon"
+fn_name = "mathXflow"
+args = ["x0", "v0"]
+ret = ["v0"]
+out = "MathXflowV4.lean"
+
+[[fn]]
+atoms = "Proofs/Math/Atoms.lean"
+atom = "scalbnCanon"
+fn_name = "scalbn"
+args = ["x0", "v0"]
+ret = ["v0"]
+out = "MathScalbnV4.lean"
+
+[[fn]]
+atoms = "Proofs/Math/Atoms.lean"
+atom = "ldexpCanon"
+fn_name = "ldexp"
+args = ["x0", "v0"]
+ret = ["v0"]
+call_sigs = { "scalbn" = [1, 0, 1, 1] }
+out = "MathLdexpV4.lean"
+
+[[fn]]
+atoms = "Proofs/Math/Atoms.lean"
+atom = "fmodCanon"
+fn_name = "fmod"
+args = ["v0", "v1"]
+ret = ["v0"]
+out = "MathFmodV4.lean"
+
+[[fn]]
+atoms = "Proofs/Math/Atoms.lean"
+atom = "specialcaseCanon"
+fn_name = "specialcase"
+args = ["x0", "x1", "v0"]
+ret = ["v0"]
+call_sigs = { "fabs" = [0, 0, 1, 1] }
+out = "MathSpecialcaseV4.lean"
+
+[[fn]]
+atoms = "Proofs/Math/Atoms.lean"
+atom = "powCanon"
+fn_name = "pow"
+args = ["v0", "v1"]
+ret = ["v0"]
+shards = 2
+call_sigs = { "atom:specialcaseAtomId" = [2, 0, 1, 1], "__math_oflow" = [1, 0, 0, 1], "__math_uflow" = [1, 0, 0, 1], "__math_invalid" = [0, 0, 1, 1] }
+out = "MathPowV4.lean"
+
+[[fn]]
+atoms = "Proofs/Math/Atoms.lean"
+atom = "scalbnlCanon"
+fn_name = "scalbnl"
+args = ["x0", "v0"]
+ret = ["v0"]
+call_sigs = { "__multf3" = [0, 0, 2, 1], "__extenddftf2" = [0, 0, 1, 1] }
+out = "MathScalbnlV4.lean"
+
+# --- Zig 0.17.1 / musl 1.2.5 / compiler_rt IEEE-754 binary128 (`long double`) templates ---
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "fabsf128Canon"
+fn_name = "fabsf128"
+args = ["v0"]
+ret = ["v0"]
+out = "F128Fabsf128V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "copysignlCanon"
+fn_name = "copysignl"
+args = ["v0", "v1"]
+ret = ["v0"]
+out = "F128CopysignlV4.lean"
+
+# Note: `signbitlCanon` (5 insns) and `fpclassifylCanon` (20 insns) use a pre-indexed
+# `str q0, [sp, #-16]!` prologue without a separate `sub sp`, so they are proved directly via
+# `sym_*` in `Proofs/F128/Basic.lean`.
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "unordtf2Canon"
+fn_name = "unordtf2"
+args = ["v0", "v1"]
+ret = ["x0"]
+out = "F128Unordtf2V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "cmptf2Canon"
+fn_name = "cmptf2"
+args = ["v0", "v1"]
+ret = ["x0"]
+out = "F128Cmptf2V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "getf2Canon"
+fn_name = "getf2"
+args = ["v0", "v1"]
+ret = ["x0"]
+out = "F128Getf2V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "fixtfsiCanon"
+fn_name = "fixtfsi"
+args = ["v0"]
+ret = ["x0"]
+out = "F128FixtfsiV4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "fixunstfsiCanon"
+fn_name = "fixunstfsi"
+args = ["v0"]
+ret = ["x0"]
+out = "F128FixunstfsiV4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "floatsitfCanon"
+fn_name = "floatsitf"
+args = ["x0"]
+ret = ["v0"]
+out = "F128FloatsitfV4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "floatunsitfCanon"
+fn_name = "floatunsitf"
+args = ["x0"]
+ret = ["v0"]
+out = "F128FloatunsitfV4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "extenddftf2Canon"
+fn_name = "extenddftf2"
+args = ["v0"]
+ret = ["v0"]
+out = "F128Extenddftf2V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "extendsftf2Canon"
+fn_name = "extendsftf2"
+args = ["v0"]
+ret = ["v0"]
+out = "F128Extendsftf2V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "frexplCanon"
+fn_name = "frexpl"
+args = ["x0", "v0"]
+ret = ["v0"]
+call_sigs = { "__unordtf2" = [0, 1, 2, 0] }
+out = "F128FrexplV4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "trunctfdf2Canon"
+fn_name = "trunctfdf2"
+args = ["v0"]
+ret = ["v0"]
+out = "F128Trunctfdf2V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "addf128Canon"
+fn_name = "addf128"
+args = ["v0", "v1"]
+ret = ["v0"]
+shards = 2
+out = "F128Addf128V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "addtf3Canon"
+fn_name = "addtf3"
+args = ["v0", "v1"]
+ret = ["v0"]
+call_sigs = { "atom:addf128CanonId" = [0, 0, 2, 1] }
+out = "F128Addtf3V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "subtf3Canon"
+fn_name = "subtf3"
+args = ["v0", "v1"]
+ret = ["v0"]
+call_sigs = { "atom:addf128CanonId" = [0, 0, 2, 1] }
+out = "F128Subtf3V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "multf3Canon"
+fn_name = "multf3"
+args = ["v0", "v1"]
+ret = ["v0"]
+shards = 2
+out = "F128Multf3V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "divtf3Canon"
+fn_name = "divtf3"
+args = ["v0", "v1"]
+ret = ["v0"]
+shards = 4
+out = "F128Divtf3V4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "fmodf128ImplCanon"
+fn_name = "fmodf128Impl"
+args = ["v0", "v1"]
+ret = ["v0"]
+shards = 2
+call_sigs = { "__eqtf2" = [0, 1, 2, 0], "__letf2" = [0, 1, 2, 0], "__unordtf2" = [0, 1, 2, 0], "__multf3" = [0, 0, 2, 1], "__divtf3" = [0, 0, 2, 1] }
+out = "F128Fmodf128ImplV4.lean"
+
+[[fn]]
+atoms = "Proofs/F128/Atoms.lean"
+atom = "fmodf128Canon"
+fn_name = "fmodf128"
+args = ["v0", "v1"]
+ret = ["v0"]
+call_sigs = { "atom:fmodf128ImplCanonId" = [0, 0, 2, 1] }
+out = "F128Fmodf128V4.lean"
+
+# --- Zig 0.17.1 / musl 1.2.5 `strtod` & `__floatscan` templates ---
+
+[[fn]]
+atoms = "Proofs/Floatscan/Atoms.lean"
+atom = "shlimCanon"
+fn_name = "shlim"
+args = ["x0", "x1"]
+ret = []
+out = "FloatscanShlimV4.lean"
+
+[[fn]]
+atoms = "Proofs/Floatscan/Atoms.lean"
+atom = "scanexpCanon"
+fn_name = "scanexp"
+args = ["x0", "x1"]
+ret = ["x0"]
+shards = 2
+call_sigs = { "__shgetc" = [1, 1] }
+out = "FloatscanScanexpV4.lean"
+
+[[fn]]
+atoms = "Proofs/Floatscan/Atoms.lean"
+atom = "hexfloatCanon"
+fn_name = "hexfloat"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = ["v0"]
+shards = 4
+call_sigs = { "__shgetc" = [1, 1], "__shlim" = [2, 0], "atom:scanexpCanonId" = [2, 1], "___errno_location" = [0, 1], "__floatsitf" = [1, 0, 0, 1], "__floatunsitf" = [1, 0, 0, 1], "__extenddftf2" = [0, 0, 1, 1], "__addtf3" = [0, 0, 2, 1], "__subtf3" = [0, 0, 2, 1], "__multf3" = [0, 0, 2, 1], "__divtf3" = [0, 0, 2, 1], "__netf2" = [0, 1, 2, 0], "__getf2" = [0, 1, 2, 0], "copysignl" = [0, 0, 2, 1], "scalbn" = [1, 0, 1, 1], "scalbnl" = [1, 0, 1, 1] }
+out = "FloatscanHexfloatV4.lean"
+
+[[fn]]
+atoms = "Proofs/Floatscan/Atoms.lean"
+atom = "floatscanCanon"
+fn_name = "floatscan"
+args = ["x0", "x1", "x2"]
+ret = ["v0"]
+shards = 16
+call_sigs = { "__shgetc" = [1, 1], "__shlim" = [2, 0], "atom:scanexpCanonId" = [2, 1], "atom:hexfloatCanonId" = [5, 0, 0, 1], "___errno_location" = [0, 1], "__floatsitf" = [1, 0, 0, 1], "__floatunsitf" = [1, 0, 0, 1], "__extenddftf2" = [0, 0, 1, 1], "__extendsftf2" = [0, 0, 1, 1], "__addtf3" = [0, 0, 2, 1], "__subtf3" = [0, 0, 2, 1], "__multf3" = [0, 0, 2, 1], "__divtf3" = [0, 0, 2, 1], "__eqtf2" = [0, 1, 2, 0], "__netf2" = [0, 1, 2, 0], "__getf2" = [0, 1, 2, 0], "copysignl" = [0, 0, 2, 1], "fabsl" = [0, 0, 1, 1], "fmodl" = [0, 0, 2, 1], "scalbn" = [1, 0, 1, 1], "scalbnl" = [1, 0, 1, 1] }
+out = "FloatscanFloatscanV4.lean"
+
+[[fn]]
+atoms = "Proofs/Floatscan/Atoms.lean"
+atom = "strtoxCanon"
+fn_name = "strtox"
+args = ["x0", "x1", "x2"]
+ret = ["v0"]
+call_sigs = { "__shlim" = [2, 0], "__floatscan" = [3, 0, 0, 1] }
+out = "FloatscanStrtoxV4.lean"
+
+[[fn]]
+atoms = "Proofs/Floatscan/Atoms.lean"
+atom = "strtodCanon"
+fn_name = "strtod"
+args = ["x0", "x1"]
+ret = ["v0"]
+call_sigs = { "atom:strtoxCanonId" = [3, 0, 0, 1], "__trunctfdf2" = [0, 0, 1, 1] }
+out = "FloatscanStrtodV4.lean"
+
+[[fn]]
+atoms = "Proofs/Floatscan/Atoms.lean"
+atom = "strtoldCanon"
+fn_name = "strtold"
+args = ["x0", "x1"]
+ret = ["v0"]
+call_sigs = { "atom:strtoxCanonId" = [3, 0, 0, 1] }
+out = "FloatscanStrtoldV4.lean"
+
+# --- Zig 0.17.1 `strcspn` / `strpbrk` templates ---
+
+[[fn]]
+atoms = "Proofs/StrCspnAtoms.lean"
+atom = "strcspnCanon"
+fn_name = "strcspn"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrcspnV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrCspnAtoms.lean"
+atom = "strpbrkCanon"
+fn_name = "strpbrk"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrpbrkV4.lean"
+
+# --- Zig 0.17.1 / musl 1.2.5 integer parsing (`strtoimax`/`strtol`/`strtoll`, `strtoul`/`strtoull`/`strtoumax`, `__intscan`) ---
+
+[[fn]]
+atoms = "Proofs/Intscan/Atoms.lean"
+atom = "strtoimaxCanon"
+fn_name = "strtoimax"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+shards = 2
+call_sigs = { "__errno_location" = [0, 1] }
+out = "IntscanStrtoimaxV4.lean"
+
+[[fn]]
+atoms = "Proofs/Intscan/Atoms.lean"
+atom = "strtoulCanon"
+fn_name = "strtoul"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+shards = 2
+call_sigs = { "__errno_location" = [0, 1] }
+out = "IntscanStrtoulV4.lean"
+
+[[fn]]
+atoms = "Proofs/Intscan/Atoms.lean"
+atom = "intscanCanon"
+fn_name = "intscan"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0"]
+shards = 4
+call_sigs = { "__shgetc" = [1, 1], "__shlim" = [2, 0], "___errno_location" = [0, 1] }
+out = "IntscanIntscanV4.lean"
+
+# --- Zig 0.17.1 / musl 1.2.5 `snprintf` / `vsnprintf` / `vfprintf` / `printf_core` templates ---
+
+[[fn]]
+atoms = "Proofs/Snprintf/ZigAtoms.lean"
+atom = "zigTowrite"
+fn_name = "zigTowrite"
+args = ["x0"]
+ret = ["x0"]
+out = "ZigSnprintfTowriteV4.lean"
+
+[[fn]]
+atoms = "Proofs/Snprintf/ZigAtoms.lean"
+atom = "zigSnWrite"
+fn_name = "zigSnWrite"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { "memcpy" = [3, 1] }
+out = "ZigSnprintfSnWriteV4.lean"
+
+[[fn]]
+atoms = "Proofs/Snprintf/ZigAtoms.lean"
+atom = "zigFwritex"
+fn_name = "zigFwritex"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { "__towrite" = [1, 1], "memcpy" = [3, 1] }
+indirect_sigs = ["tail:0x58:3", "0xc8:3:1"]
+out = "ZigSnprintfFwritexV4.lean"
+
+[[fn]]
+atoms = "Proofs/Snprintf/ZigAtoms.lean"
+atom = "zigPad"
+fn_name = "zigPad"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = []
+call_sigs = { "memset" = [3, 1], "__fwritex" = [3, 1] }
+out = "ZigSnprintfPadV4.lean"
+
+[[fn]]
+atoms = "Proofs/Snprintf/ZigAtoms.lean"
+atom = "zigPopArg"
+fn_name = "zigPopArg"
+args = ["x0", "x1", "x2"]
+ret = []
+call_sigs = { "__extenddftf2" = [0, 0, 1, 1] }
+out = "ZigSnprintfPopArgV4.lean"
+
+[[fn]]
+atoms = "Proofs/Snprintf/ZigAtoms.lean"
+atom = "zigVfprintf"
+fn_name = "zigVfprintf"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { "atom:zigPrintfCoreAtomId" = [5, 1], "__lockfile" = [1, 1], "__towrite" = [1, 1], "__unlockfile" = [1, 0] }
+indirect_sigs = ["0xf8:3:1"]
+out = "ZigSnprintfVfprintfV4.lean"
+
+[[fn]]
+atoms = "Proofs/Snprintf/ZigAtoms.lean"
+atom = "zigVsnprintf"
+fn_name = "zigVsnprintf"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0"]
+call_sigs = { "memset" = [3, 1], "vfprintf" = [3, 1] }
+out = "ZigSnprintfVsnprintfV4.lean"
+
+[[fn]]
+atoms = "Proofs/Snprintf/ZigAtoms.lean"
+atom = "zigSnprintf"
+fn_name = "zigSnprintf"
+args = ["x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7"]
+ret = ["x0"]
+call_sigs = { "vsnprintf" = [4, 1] }
+out = "ZigSnprintfSnprintfV4.lean"
+
+[[fn]]
+atoms = "Proofs/Snprintf/ZigAtoms.lean"
+atom = "zigPrintfCore"
+fn_name = "zigPrintfCore"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = ["x0"]
+shards = 16
+call_sigs = { "__fwritex" = [3, 1], "atom:zigPopArgAtomId" = [3, 0], "atom:zigPadAtomId" = [5, 0], "strnlen" = [2, 1], "___errno_location" = [0, 1], "strerror" = [1, 1], "wctomb" = [2, 1], "__signbitl" = [0, 1, 1, 0], "__fpclassifyl" = [0, 1, 1, 0], "frexpl" = [1, 0, 1, 1], "__floatsitf" = [1, 0, 0, 1], "__floatunsitf" = [1, 0, 0, 1], "__fixtfsi" = [0, 1, 1, 0], "__fixunstfsi" = [0, 1, 1, 0], "__extenddftf2" = [0, 0, 1, 1], "__addtf3" = [0, 0, 2, 1], "__subtf3" = [0, 0, 2, 1], "__multf3" = [0, 0, 2, 1], "__divtf3" = [0, 0, 2, 1], "__eqtf2" = [0, 1, 2, 0], "__netf2" = [0, 1, 2, 0] }
+out = "ZigSnprintfPrintfCoreV4.lean"
+
+# --- Single-threaded pthread primitives (canonical Zig 0.17.1 musl 1.2.5 templates) ---
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadOnceCanon"
+fn_name = "pthreadOnce"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { "__pthread_once_full" = [2, 0] }
+out = "PthreadOnceV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadCleanupPushCanon"
+fn_name = "pthreadCleanupPush"
+args = ["x0", "x1", "x2"]
+ret = []
+call_sigs = { "__do_cleanup_push" = [1, 0] }
+out = "PthreadCleanupPushV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadCleanupPopCanon"
+fn_name = "pthreadCleanupPop"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { "__do_cleanup_pop" = [1, 0] }
+out = "PthreadCleanupPopV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "doCleanupStubCanon"
+fn_name = "doCleanupStub"
+args = []
+ret = []
+out = "PthreadDoCleanupStubV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "doCleanupPushRealCanon"
+fn_name = "doCleanupPushReal"
+args = ["x0"]
+ret = []
+v4_no_tpidr = false
+v4_emit_with = false
+out = "PthreadDoCleanupPushRealV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "doCleanupPopRealCanon"
+fn_name = "doCleanupPopReal"
+args = ["x0"]
+ret = []
+v4_no_tpidr = false
+v4_emit_with = false
+out = "PthreadDoCleanupPopRealV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadMutexInitCanon"
+fn_name = "pthreadMutexInit"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "PthreadMutexInitV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadMutexDestroyCanon"
+fn_name = "pthreadMutexDestroy"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "__vm_wait" = [0, 0] }
+out = "PthreadMutexDestroyV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadRwlockInitCanon"
+fn_name = "pthreadRwlockInit"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "PthreadRwlockInitV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadRwlockDestroyCanon"
+fn_name = "pthreadRwlockDestroy"
+args = ["x0"]
+ret = ["x0"]
+out = "PthreadRwlockDestroyV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadRwlockRdlockCanon"
+fn_name = "pthreadRwlockRdlock"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "__pthread_rwlock_timedrdlock" = [2, 1] }
+out = "PthreadRwlockRdlockV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadRwlockTimedrdlockCanon"
+fn_name = "pthreadRwlockTimedrdlock"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { "pthread_rwlock_tryrdlock" = [1, 1], "__pthread_rwlock_tryrdlock" = [1, 1], "__timedwait" = [5, 1] }
+out = "PthreadRwlockTimedrdlockV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadRwlockWrlockCanon"
+fn_name = "pthreadRwlockWrlock"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "__pthread_rwlock_timedwrlock" = [2, 1] }
+out = "PthreadRwlockWrlockV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadRwlockTimedwrlockCanon"
+fn_name = "pthreadRwlockTimedwrlock"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { "pthread_rwlock_trywrlock" = [1, 1], "__pthread_rwlock_trywrlock" = [1, 1], "__timedwait" = [5, 1] }
+out = "PthreadRwlockTimedwrlockV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "acquirePtcCanon"
+fn_name = "acquirePtc"
+args = []
+ret = ["x0"]
+call_sigs = { "pthread_rwlock_rdlock" = [1, 1] }
+out = "PthreadAcquirePtcV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "releasePtcCanon"
+fn_name = "releasePtc"
+args = []
+ret = ["x0"]
+call_sigs = { "pthread_rwlock_unlock" = [1, 1] }
+out = "PthreadReleasePtcV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadAttrInitCanon"
+fn_name = "pthreadAttrInit"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "__acquire_ptc" = [0, 0], "__release_ptc" = [0, 0] }
+out = "PthreadAttrInitV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadAttrSetstacksizeCanon"
+fn_name = "pthreadAttrSetstacksize"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "PthreadAttrSetstacksizeV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadAttrDestroyCanon"
+fn_name = "pthreadAttrDestroy"
+args = ["x0"]
+ret = ["x0"]
+out = "PthreadAttrDestroyV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadGetspecificCanon"
+fn_name = "pthreadGetspecific"
+args = ["x0"]
+ret = ["x0"]
+v4_no_tpidr = false
+v4_emit_with = false
+out = "PthreadGetspecificV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadSetspecificCanon"
+fn_name = "pthreadSetspecific"
+args = ["x0", "x1"]
+ret = ["x0"]
+v4_no_tpidr = false
+v4_emit_with = false
+out = "PthreadSetspecificV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "pthreadKeyCreateCanon"
+fn_name = "pthreadKeyCreate"
+args = ["x0", "x1"]
+ret = ["x0"]
+v4_no_tpidr = false
+v4_emit_with = true
+call_sigs = { "__pthread_rwlock_wrlock" = [1, 1], "__pthread_rwlock_unlock" = [1, 1] }
+out = "PthreadKeyCreateV4.lean"
+
+[[fn]]
+atoms = "Proofs/Pthread/Atoms.lean"
+atom = "nodtorCanon"
+fn_name = "nodtor"
+args = []
+ret = []
+out = "PthreadNodtorV4.lean"
+
+# --- StdioExit & atexit templates (Zig 0.17.1 musl 1.2.5) ---
+
+[[fn]]
+atoms = "Proofs/StdioExit/ZigAtoms.lean"
+atom = "zigOflLockCanon"
+fn_name = "zigOflLock"
+args = []
+ret = ["x0"]
+call_sigs = ["__lock:1:0"]
+out = "StdioExitZigOflLockV4.lean"
+
+[[fn]]
+atoms = "Proofs/StdioExit/ZigAtoms.lean"
+atom = "zigCloseFileCanon"
+fn_name = "zigCloseFile"
+args = ["x0"]
+ret = []
+v4_dead_offsets = [28, 52]
+indirect_sigs = ["tail-default:3"]
+out = "StdioExitZigCloseFileV4.lean"
+
+[[fn]]
+atoms = "Proofs/StdioExit/ZigAtoms.lean"
+atom = "zigStdioExitCanon"
+fn_name = "zigStdioExit"
+args = []
+ret = []
+v4_dead_offsets = [24]
+call_sigs = ["__ofl_lock:0:1", "atom:zigCloseFileAtomId:1:0"]
+out = "StdioExitZigStdioExitV4.lean"
+
+[[fn]]
+atoms = "Proofs/StdioExit/ZigAtoms.lean"
+atom = "zigAtexitCanon"
+fn_name = "zigAtexit"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = ["__cxa_atexit:2:1"]
+out = "StdioExitZigAtexitV4.lean"
+
+[[fn]]
+atoms = "Proofs/StdioExit/ZigAtoms.lean"
+atom = "zigCxaAtexitCanon"
+fn_name = "zigCxaAtexit"
+args = ["x0", "x1"]
+ret = ["x0"]
+v4_dead_offsets = [76]
+call_sigs = ["__lock:1:0", "__unlock:1:0"]
+out = "StdioExitZigCxaAtexitV4.lean"
+
+[[fn]]
+atoms = "Proofs/StdioExit/ZigAtoms.lean"
+atom = "zigFuncsOnExitCanon"
+fn_name = "zigFuncsOnExit"
+args = []
+ret = []
+call_sigs = ["__lock:1:0", "__unlock:1:0"]
+indirect_sigs = ["default:1:0"]
+out = "StdioExitZigFuncsOnExitV4.lean"
+
+# --- StdioExit & atexit templates (GCC musl 1.2.5) ---
+
+[[fn]]
+atoms = "Proofs/StdioExit/GccAtoms.lean"
+atom = "gccOflLockCanon"
+fn_name = "gccOflLock"
+args = []
+ret = ["x0"]
+call_sigs = ["__lock:1:0"]
+out = "StdioExitGccOflLockV4.lean"
+
+[[fn]]
+atoms = "Proofs/StdioExit/GccAtoms.lean"
+atom = "gccCloseFileCanon"
+fn_name = "gccCloseFileNull"
+args = ["x0"]
+ret = []
+v4_dead_offsets = [4]
+out = "StdioExitGccCloseFileNullV4.lean"
+
+[[fn]]
+atoms = "Proofs/StdioExit/GccAtoms.lean"
+atom = "gccCloseFileCanon"
+fn_name = "gccCloseFile"
+args = ["x0"]
+ret = []
+v4_dead_offsets = [44, 108]
+indirect_sigs = ["tail-default:3"]
+out = "StdioExitGccCloseFileV4.lean"
+
+[[fn]]
+atoms = "Proofs/StdioExit/GccAtoms.lean"
+atom = "gccStdioExitCanon"
+fn_name = "gccStdioExit"
+args = []
+ret = []
+v4_dead_offsets = [28]
+call_sigs = ["__ofl_lock:0:1", "atom:gccCloseFileAtomId:1:0"]
+out = "StdioExitGccStdioExitV4.lean"
+
+[[fn]]
+atoms = "Proofs/StdioExit/GccAtoms.lean"
+atom = "gccAtexitCanon"
+fn_name = "gccAtexit"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = ["__cxa_atexit:3:1"]
+out = "StdioExitGccAtexitV4.lean"
+
+[[fn]]
+atoms = "Proofs/StdioExit/GccAtoms.lean"
+atom = "gccCxaAtexitCanon"
+fn_name = "gccCxaAtexit"
+args = ["x0", "x1"]
+ret = ["x0"]
+v4_dead_offsets = [140]
+call_sigs = ["__lock:1:0", "__unlock:1:0"]
+out = "StdioExitGccCxaAtexitV4.lean"
+
+[[fn]]
+atoms = "Proofs/StdioExit/GccAtoms.lean"
+atom = "gccFuncsOnExitCanon"
+fn_name = "gccFuncsOnExit"
+args = []
+ret = []
+call_sigs = ["__lock:1:0", "__unlock:1:0"]
+indirect_sigs = ["default:1:0"]
+out = "StdioExitGccFuncsOnExitV4.lean"
+
+# --- Linux syscall wrappers (canonical Zig 0.17.1 musl 1.2.5 templates) ---
+
+[[fn]]
+atoms = "Proofs/Syscalls/Atoms.lean"
+atom = "getrandomCanon"
+fn_name = "syscallsGetrandom"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = ["__syscall_cp:7:1", "__syscall_ret:1:1"]
+out = "SyscallsGetrandomV4.lean"
+
+[[fn]]
+atoms = "Proofs/Syscalls/Atoms.lean"
+atom = "gettimeofdayCanon"
+fn_name = "syscallsGettimeofday"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = ["clock_gettime:2:1"]
+out = "SyscallsGettimeofdayV4.lean"
+
+[[fn]]
+atoms = "Proofs/Syscalls/Atoms.lean"
+atom = "timeCanon"
+fn_name = "syscallsTime"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = ["__clock_gettime:2:1"]
+out = "SyscallsTimeV4.lean"
+
+[[fn]]
+atoms = "Proofs/Syscalls/Atoms.lean"
+atom = "vdsosymCanon"
+fn_name = "syscallsVdsosym"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = ["strcmp:2:1"]
+out = "SyscallsVdsosymV4.lean"

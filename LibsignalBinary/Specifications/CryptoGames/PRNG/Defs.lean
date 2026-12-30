@@ -111,7 +111,7 @@ after `chall-prf`. Then the game is trivially insecure: `chall-prf(I)` returns t
 `σ'`, `process(I)` moves the game to `σ'`, and `chall-prf(I₂)` on `σ'` is answered with `F(I₂)` or
 `P-Up(σ', I₂).2`, which the adversary can compute. Here `process` is refused once `prf` is set.
 Effect: none for the SM proof: ACD19 Lemma 10 continues from the returned `σ'` by itself. -/
-def processImpl : QueryImpl (Option Input →ₒ Option Output) GameM := fun I => do
+def processImpl : QueryImpl (Option Input →ₒ Option Output) GameM := QueryImpl.mk fun I => do
   let s ← get
   if s.prf then return none
   let (I, fresh) ← (samIfNec I : ProbComp (Input × Bool))
@@ -121,7 +121,7 @@ def processImpl : QueryImpl (Option Input →ₒ Option Output) GameM := fun I =
 
 /-- Fig. 7 `chall-prng(I)`: require an uncorrupted state (after `samIfNec`) and `¬prf`; update `σ`
 and return `R` (`b = false`) or a uniform output (`b = true`). -/
-def challPrngImpl : QueryImpl (Option Input →ₒ Option Output) GameM := fun I => do
+def challPrngImpl : QueryImpl (Option Input →ₒ Option Output) GameM := QueryImpl.mk fun I => do
   let s ← get
   let (I, fresh) ← (samIfNec I : ProbComp (Input × Bool))
   if (s.corr && !fresh) || s.prf then return none
@@ -136,7 +136,7 @@ def challPrngImpl : QueryImpl (Option Input →ₒ Option Output) GameM := fun I
 /-- Fig. 7 `chall-prf(I)`: require `¬corr` and `¬prng`; evaluate `(σ', R) = P.up σ I` without
 updating `σ`, returning `(σ', R)` (`b = false`) or `(σ', F(I))` (`b = true`). -/
 def challPrfImpl [DecidableEq Input] :
-    QueryImpl (Input →ₒ Option (State × Output)) GameM := fun I => do
+    QueryImpl (Input →ₒ Option (State × Output)) GameM := QueryImpl.mk fun I => do
   let s ← get
   if s.corr || s.prng then return none
   let (σ', R) := P.up s.σ I
@@ -157,7 +157,7 @@ def challPrfImpl [DecidableEq Input] :
 true` (only `init` and `sam-if-nec` assign it), so `req ¬corr` in the challenge oracles would be
 vacuous and the game trivially insecure (corrupt, then compute `P-Up` yourself). Here `corr` sets
 it, as the text intends ("the attacker may obtain the state"). Effect: none (it repairs the game). -/
-def corrImpl : QueryImpl (Unit →ₒ Option State) GameM := fun _ => do
+def corrImpl : QueryImpl (Unit →ₒ Option State) GameM := QueryImpl.mk fun _ => do
   let s ← get
   if s.prf then return none
   set { s with corr := true }

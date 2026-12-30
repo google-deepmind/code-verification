@@ -390,6 +390,56 @@ theorem params_send_wire_length_le (C : Crypto) (K : MlKem) (idA idB : IdentityK
               exact signalMsgNew_serialized_length_le C.F _ _ _ _ _ _ _ _ _ _
                 hct_len hpq_len haddr_len
 
+private theorem e2ePureOp_eval_ghostStateSplit (g : GhostState Bytes) :
+    E2EPureOp.eval ℓ .ghostStateSplit g = ghostSplitEval g := rfl
+
+private theorem e2ePureOp_eval_ghostStateJoin
+    (parts : (E2EPureOp.dom ℓ .ghostStateJoin).denote) :
+    E2EPureOp.eval ℓ .ghostStateJoin parts = ghostJoinEval parts := rfl
+
+private theorem e2ePureOp_eval_u32ToNat (v : BitVec 32) :
+    E2EPureOp.eval ℓ .u32ToNat v = v.toNat := rfl
+
+private theorem e2ePureOp_eval_u8OfNat (n : ℕ) :
+    E2EPureOp.eval ℓ .u8OfNat n = BitVec.ofNat 8 n := rfl
+
+private theorem e2ePureOp_eval_bytesLit (w : ℕ+) (v : Bytes) (u : Unit) :
+    E2EPureOp.eval ℓ (.bytesLit w v) u = v := rfl
+
+private theorem e2eCryptoOp_eval_chainStep
+    (x : (E2ECryptoOp.dom ℓ .chainStep).denote) :
+    E2ECryptoOp.eval ℓ P C K .chainStep x =
+      let ckObj : ChainKey := { key := x.1, index := x.2 }
+      match ChainKey.nextChainKey C.F ckObj with
+      | .ok ckNext =>
+        let mkGen := ChainKey.messageKeys C.F ckObj
+        some ((ckNext.key, ckNext.index), bytesToKey32 mkGen.seed)
+      | .error _ => none := by
+  rcases x with ⟨_, _⟩; rfl
+
+private theorem e2eCryptoOp_eval_deriveMsgKeys
+    (x : (E2ECryptoOp.dom ℓ .deriveMsgKeys).denote) :
+    E2ECryptoOp.eval ℓ P C K .deriveMsgKeys x =
+      let saltVec? : CryptoGames.HKDF.Salt := x.2.2.map keyToBytesVec32
+      let mks := CryptoGames.LibsignalSession.MessageKeyGenerator.generateKeys C.F
+        ⟨keyToBytes32 x.1, x.2.1⟩ saltVec?
+      (mks.cipherKey, (mks.macKey, (mks.iv, mks.counter))) := by
+  rcases x with ⟨_, _, _⟩; rfl
+
+private theorem e2eCryptoOp_eval_aes256CbcEnc
+    (x : (E2ECryptoOp.dom ℓ .aes256CbcEnc).denote) :
+    E2ECryptoOp.eval ℓ P C K .aes256CbcEnc x =
+      (aesCbcEncrypt C.E x.1 x.2.1 x.2.2.toList).take (32 * (ℓ / 32 + 2)) := by
+  rcases x with ⟨_, _, _⟩; rfl
+
+private theorem e2eCryptoOp_eval_signalMsgEncode
+    (x : (E2ECryptoOp.dom ℓ .signalMsgEncode).denote) :
+    E2ECryptoOp.eval ℓ P C K .signalMsgEncode x =
+      (SignalMessage.new C.F protoSignalCodec x.1.1 x.2.2.2.2.2.2 x.2.2.2.1
+        x.1.2.1 x.1.2.2.1 x.1.2.2.2 x.2.1 x.2.2.2.2.1 x.2.2.2.2.2.1 x.2.2.1).serialized.take
+          (32 * (2 * (ℓ / 32) + 24)) := by
+  rcases x with ⟨⟨_, _, _, _⟩, _, _, _, _, _, _⟩; rfl
+
 theorem drSendC_eval_params (hooks : SpqrDslHooks ℓ P C K decT encT)
     {ι : Type} {T : OracleSpec ι} (I : Iface S T) {Γ : List (Ty S)}
     (e : Expr OO Γ (.prod GhostStT (.prod PlainT BV512))) (ρ : Env Γ)
@@ -405,7 +455,8 @@ theorem drSendC_eval_params (hooks : SpqrDslHooks ℓ P C K decT encT)
   have hrc5 : g.session.receiverChains.length ≤ 5 := hg.receiverChains_le_five
   have hsplit := ghostSplitEval_eq_of_le (ℓ := ℓ) hrc5
   simp only [drSendC, drSendPreE, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    Env.get, pure_bind, he, eval_e2ePureOp, E2EPureOp.eval, hsplit,
+    Env.get, pure_bind, he, eval_e2ePureOp, e2ePureOp_eval_ghostStateSplit,
+    e2ePureOp_eval_u32ToNat, e2ePureOp_eval_bytesLit, hsplit,
     gpSc, gpVer, gpRemId, gpPqSt, eval_sessionVersionEffE]
   dsimp only [CryptoGames.LibsignalSession.Params.send, SessionState.messageEncrypt]
   rw [outgoingFromSessionState_exec]
@@ -448,7 +499,10 @@ theorem drSendC_eval_params (hooks : SpqrDslHooks ℓ P C K decT encT)
           · simp only [Option.map_some, drSendPostE, sendsInE, gpIsB, gpVer, gpLocId, gpRemId,
               gpRk, gpPrevCtr, gpPend, gpEp, gpCEps, gpRcs, gpMk, Expr.eval, Expr.v0, Expr.v1,
               Expr.v2, Env.get, eval_e2ePureOp, eval_e2eCryptoOp, eval_sendAddrsE,
-              eval_sessionVersionEffE, E2EPureOp.eval, E2ECryptoOp.eval]
+              eval_sessionVersionEffE, e2ePureOp_eval_bytesLit, e2ePureOp_eval_u8OfNat,
+              e2ePureOp_eval_u32ToNat, e2ePureOp_eval_ghostStateJoin,
+              e2eCryptoOp_eval_chainStep, e2eCryptoOp_eval_deriveMsgKeys,
+              e2eCryptoOp_eval_aes256CbcEnc, e2eCryptoOp_eval_signalMsgEncode]
             have hck_eq :
                 ({ key := (DrSessionSimHooks.encodeSenderChain (ℓ := ℓ) sc).2.1
                    index := (DrSessionSimHooks.encodeSenderChain (ℓ := ℓ) sc).2.2 } : ChainKey) =

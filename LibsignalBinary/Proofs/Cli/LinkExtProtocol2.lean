@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Core
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
@@ -57,6 +57,9 @@ import LibsignalBinary.Proofs.Cli.LinkExtProtocol2b
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol2c
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol3b
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol3d
+import ProofLib.Arm64.V5
+import GeneratedLean.VDec.ProtoV5CoreFmt1Decomp
+import GeneratedLean.VDec.ProtoV5CoreFmt4Decomp
 
 /-!
 # `format_inner` & Bounded `ProtocolAddress::fmt` Wrappers (`Cli.LinkExtProtocol2`)
@@ -285,36 +288,93 @@ private theorem direct_core_string_display_unaligned_ok {onExit : ProcessOutcome
     AbiCallOk onExit (pl.atomAddr coreStringFmtAtom.id) ctx
       (directFmtArgSpec (Nat.max 80 wsStackNeed) (RustVecU8Own block selfPtr dq bs)
         preRecv postRecv selfPtr fmtPtr dataPtr vtablePtr) := by
+  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 in
+  open GeneratedLean.VDec.ProtoV5CoreFmt1Decomp
+    (protoCoreFmt1_ccTable protoCoreFmt1_hints protoCoreFmt1_l2 protoCoreFmt1_lowerSoundWith) in
   have hcode : ctx ⊢ CodeAtomLoaded coreStringFmtAtom pl := Entails.trans hfmt (by unfold ProtocolFmtAndErrRoCtx; sep_cancel)
-  have _hven := hpl.no_veneers coreStringFmtAtom.id 0x10
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [directFmtArgSpec]
-  refine reaches_pure_4th fun ⟨hx0, hx1⟩ => ?_; subst hx0 hx1
-  sep_rw [rustVecU8_expose_slice block rb.x0 dq bs]
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun cap => ?_
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun bufPtr => ?_
-  rw [sepConj_assoc, sepConj_assoc, sepConj_assoc, sepConj_assoc]
-  refine Reaches.pure_left fun ⟨hhdr24, hbsCap, hcap63, hbufNe, hbufCap, hbufBs⟩ => ?_
-  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ StackBelow rb.sp (Nat.max 80 wsStackNeed) ∗
-      (ptsToU64 rb.x0 dq (BitVec.ofNat 64 cap) ∗
-       ptsTo (rb.x0 + 8#64) dq (leBytes64 bufPtr ++ leBytes64 (BitVec.ofNat 64 bs.length)) ∗
-       ptsTo bufPtr dq bs ∗
-       (if cap = 0 then emp else if dq = .full then
-         ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap else emp) ∗
-       ptsTo rb.x1 .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗ preRecv)) (by sep_perm) ?_
-  have hstr_disp := direct_str_display_ok wsStackNeed preRecv postRecv bufPtr dq bs rb.x1 dataPtr vtablePtr
-    writeStrFn hpl.no_veneers hsym_pad hsym_str hcode_pad hcode_str hvt_align hvt_slot (hws bufPtr)
-  sym_steps 4; sym_jump
-  refine exec_abi_tail_jump (rb0 := rb)
-    (R := ptsToU64 rb.x0 dq (BitVec.ofNat 64 cap) ∗
-      ptsTo (rb.x0 + 8#64) dq (leBytes64 bufPtr ++ leBytes64 (BitVec.ofNat 64 bs.length)) ∗
-      (if cap = 0 then emp else if dq = .full then
-        ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap else emp))
-    ?_ ?_ hsp (Nat.le_refl _) hstr_disp ?_ ?_ ?_
-  · dsimp only [directStrDisplaySpec]
-    exact intro_pure_in_tail_pre ⟨rfl, rfl, rfl, hfmt_align, hfmt_bnd, hbufBs⟩ (by sep_perm)
-  · intro rb' _; dsimp only [directStrDisplaySpec]
-    sep_rw [rustVecU8_repack_slice block rb.x0 bufPtr dq cap bs hhdr24 hbsCap hcap63 hbufNe hbufCap]; sep_perm
-  all_goals first | rfl | exact {}
+  have hven : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded coreStringFmtAtom pl :=
+    Entails.trans (by sep_cancel) (AtomSep.ABI.V2.atomVeneersLoaded_of_noVeneers (hpl.no_veneers coreStringFmtAtom.id))
+  let sn := Nat.max 80 wsStackNeed
+  let symAddr : SymId → BitVec 64
+    | 0 => pl.symAddr displayStrSym
+    | _ => pl.atomAddr coreStringFmtAtom.id
+  let stackOf : SymId → Nat := fun _ => sn
+  let sdPre : BitVec 64 → List (BitVec 64) → SepProp := fun bufPtr xs => match xs with
+    | [a0, a1, a2] =>
+      ⌜a0 = bufPtr ∧ a1 = BitVec.ofNat 64 bs.length ∧ a2 = fmtPtr ∧
+        fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧ bufPtr.toNat + bs.length ≤ 2 ^ 64⌝ ∗
+      ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
+      ptsTo bufPtr dq bs ∗ preRecv
+    | _ => ⌜False⌝
+  let sdPost : BitVec 64 → List (BitVec 64) → List (BitVec 64) → SepProp := fun bufPtr _ rs => match rs with
+    | [r0] =>
+      ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
+      ptsTo bufPtr dq bs ∗ ⌜r0.truncate 32 = 0#32⌝ ∗ postRecv
+    | _ => ⌜False⌝
+  let ext : Arm64EnvCtx := (Arm64EnvCtx.empty symAddr protoCoreFmt1_ccTable).withCallFam 0 1
+    (fun bufPtr => mkV4GprSpec 1 3 1 (sdPre bufPtr) (sdPost bufPtr))
+  have hExt : Arm64ExtSound onExit ctx ext stackOf .sysv :=
+    arm64ExtSound_withCallFam_abiCallOk_gpr
+      (arm64ExtSound_empty symAddr protoCoreFmt1_ccTable stackOf)
+      rfl (fun _ => Nat.le_refl _)
+      (fun _ _ => Entails.rfl) (fun _ _ _ => Entails.rfl)
+      (fun bufPtr => direct_str_display_ok wsStackNeed preRecv postRecv bufPtr dq bs fmtPtr dataPtr vtablePtr
+        writeStrFn hpl.no_veneers hsym_pad hsym_str hcode_pad hcode_str hvt_align hvt_slot (hws bufPtr))
+  let P := MidProg.add MidProg.empty 1 { fn := protoCoreFmt1_l2, cc := 0, abPred := fun _ => True }
+  have hLinked : Arm64ProgLinked onExit ctx P ext stackOf .sysv := by
+    refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) rfl fun envCtx _ _ _ hCalls => ?_
+    have hLs := protoCoreFmt1_lowerSoundWith onExit pl ctx envCtx sn (fun _ => sn)
+      hcode hven (fun _ _ => Nat.le_refl _)
+      (fun desc calleeCc sig spec hMem hLk hSig hCall => by
+        simp only [protoCoreFmt1_hints, List.mem_singleton] at hMem; subst hMem
+        refine ⟨rfl, ?_⟩
+        have hc := hCalls 0 1 calleeCc sig spec hLk hSig hCall
+        simpa [ext, Arm64EnvCtx.withCallFam, Arm64EnvCtx.empty, symAddr, displayStrSym,
+          AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using hc)
+    rw [show protoCoreFmt1_hints.frameSize + sn = sn from Nat.zero_add _] at hLs
+    exact arm64NoTpidr_to_with hLs.forget
+  refine abiCallOk_of_wpProgCall_gpr (sym := 1) (ccId := 0) (nArgs := 2) (nRets := 1) (tp := 0#64)
+    hLinked rfl (Nat.le_refl _)
+    (fun xs => match xs with
+      | [a0, a1] =>
+        ⌜a0 = selfPtr ∧ a1 = fmtPtr⌝ ∗ RustVecU8Own block selfPtr dq bs ∗
+        ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗ preRecv
+      | _ => ⌜False⌝)
+    (fun _ rs => match rs with
+      | [r0] =>
+        RustVecU8Own block selfPtr dq bs ∗
+        ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
+        ⌜r0.truncate 32 = 0#32⌝ ∗ postRecv
+      | _ => ⌜False⌝)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro xs hlen
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | _⟩⟩ <;> simp at hlen
+  dsimp only
+  refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
+  refine pure_sepConj_elim_left fun ⟨hx0, hx1⟩ => ?_
+  subst x0 x1
+  sep_rw [rustVecU8_expose_slice block selfPtr dq bs]
+  rw [sepExists_sepConj_left]; refine sepExists_elim fun cap => ?_
+  rw [sepExists_sepConj_left]; refine sepExists_elim fun bufPtr => ?_
+  refine Entails.trans (by sep_perm : _ ⊢
+    ⌜selfPtr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ cap ∧ cap < 2 ^ 63 ∧
+      bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64 ∧ bufPtr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ _) ?_
+  refine pure_sepConj_elim_left fun ⟨hhdr24, hbsCap, hcap63, hbufNe, hbufCap, hbufBs⟩ => ?_
+  have hpair := ptsToU64_pair_dq (selfPtr + 8#64) dq bufPtr (BitVec.ofNat 64 bs.length)
+  simp only [BitVec.add_assoc] at hpair
+  rw [← hpair]
+  prog_inline; intro ab _; dsimp only [List.map]; prog_enter
+  prog_steps_block
+  have hCall : ext.calls 0 1 (mkV4GprSpec 1 3 1 (sdPre bufPtr) (sdPost bufPtr)) :=
+    Or.inl ⟨rfl, rfl, ⟨bufPtr, rfl⟩⟩
+  have _hPure : bufPtr = bufPtr ∧ BitVec.ofNat 64 bs.length = BitVec.ofNat 64 bs.length ∧
+      fmtPtr = fmtPtr ∧ fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧
+      bufPtr.toNat + bs.length ≤ 2 ^ 64 := ⟨rfl, rfl, rfl, hfmt_align, hfmt_bnd, hbufBs⟩
+  prog_ext_call! hCall => r0
+  dsimp only [matchGprList]
+  rw [hpair]
+  sep_rw [rustVecU8_repack_slice block selfPtr bufPtr dq cap bs hhdr24 hbsCap hcap63 hbufNe hbufCap]
+  sep_cancel
 
 private theorem sep_pull2 (a b r : SepProp) : a ∗ b ∗ r = b ∗ (a ∗ r) := by
   rw [← sepConj_assoc, sepConj_comm a b, sepConj_assoc]
@@ -989,20 +1049,19 @@ theorem cli_protocol_addr_fmt_bounded_of_nonProtocolNoMlKem
       simpa [ptsToU64, AtomSep.ObjLink.LinkPlacement.targetBase] using
         Entails.trans hro115 (rodata_slot_both (atom := lanon_f338034f43cf1bed19add95adef97012_115Atom)
           (pl := pl) (off := 24) (tgt := .atom handshakeStringWriteStrAtom.id 0))
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [protocolAddressFmtSpec]
-  refine reaches_pure_4th fun ⟨hx0, hx1, hfmt_al, hfmt_bd, hstr_al, hstr_bd, hvt_or, _, hpa, hsa⟩ => ?_
-  subst hx0 hx1
+  by_cases hvt_or :
+      vtPtr = pl.atomAddr lanon_0e93aae8a0e82aa84a1b3de7af9ca450_161Atom.id ∨
+      vtPtr = pl.atomAddr lanon_f338034f43cf1bed19add95adef97012_115Atom.id
+  swap
+  · apply AbiCallOk.of_exact_stack; intro rb _; dsimp only [protocolAddressFmtSpec]
+    exact reaches_pure_4th fun ⟨_, _, _, _, _, _, hv, _, _, _⟩ => False.elim (hvt_or hv)
   obtain ⟨writeStrFn, hvt_ctx, hws_raw⟩ := hws_vt vtPtr hvt_or
   have hdup_vt : mainCtx ⊢ ⌜(vtPtr + 0x18#64).toNat % 8 = 0⌝ ∗ mainCtx :=
     Entails.trans (Entails.of_eq (pers_dup mainCtx)) (sepConj_mono_left _ (Entails.trans hvt_ctx (sepConj_elim_left _ _)))
   have hvt_slot : mainCtx ⊢ ptsTo (vtPtr + 0x18#64) .discarded (leBytes64 writeStrFn) := Entails.trans hvt_ctx (sepConj_elim_right _ _)
-  refine Reaches.mono_pre (Entails.trans (sepConj_mono_left _ hdup_vt) (Entails.of_eq (sepConj_assoc _ _ _)))
-    (Reaches.pure_left fun hvt_al24 => ?_)
-  sep_rw [protocolAddressOwn_expose m.Block rb.x0 dqAddr nameBytes dev32]
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun pad => ?_
-  rw [sepConj_assoc, sepConj_assoc, sepConj_assoc]; refine Reaches.pure_left fun ⟨hp32, hp24_4, hp24_1, hpad4⟩ => ?_
-  have hrecv0 := stringRecvAt_empty_intro m strPtr pa sa hstr_al hstr_bd
-  have hfmt_eq := merge_formatter_u64s rb.x1 strPtr vtPtr
+  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 in
+  open GeneratedLean.VDec.ProtoV5CoreFmt4Decomp
+    (protoCoreFmt4_ccTable protoCoreFmt4_hints protoCoreFmt4_l2 protoCoreFmt4_lowerSoundWith) in
   let decBs := formatDecimalNat (dev32.truncate 8).toNat
   obtain ⟨hD1, hD3⟩ := formatDecimalNat_u8_len (dev32.truncate 8)
   obtain ⟨hc1_m, hc2_m, hc3_m, hp_sum, hs_sum⟩ := protoAddr_three_writes_bounds hname_bnd hD1 hD3
@@ -1012,83 +1071,301 @@ theorem cli_protocol_addr_fmt_bounded_of_nonProtocolNoMlKem
   let p3 := stringWritePhysNeed c2 (nameBytes.length + 1) decBs.length
   let s1 := stringWriteSlotsNeed 0 0 nameBytes.length; let s2 := stringWriteSlotsNeed c1 nameBytes.length 1
   let s3 := stringWriteSlotsNeed c2 (nameBytes.length + 1) decBs.length
-  have hpa_ok : p1 ≤ pa ∧ p2 ≤ pa - p1 ∧ p3 ≤ pa - p1 - p2 ∧ pa - cliProtocolOps.callPhys ≤ pa - p1 - p2 - p3 := by
-    dsimp only [p1, p2, p3, c1, c2, decBs, cliProtocolOps] at hpa ⊢; omega
-  have hsa_ok : s1 ≤ sa ∧ s2 ≤ sa - s1 ∧ s3 ≤ sa - s1 - s2 ∧ sa - cliProtocolOps.callSlots ≤ sa - s1 - s2 - s3 := by
-    dsimp only [s1, s2, s3, c1, c2, decBs, cliProtocolOps] at hsa ⊢; omega
   let recv0 := StringRecvAt m strPtr 0 [] pa sa
   let recv1 := StringRecvAt m strPtr c1 nameBytes (pa - p1) (sa - s1)
   let recv2 := StringRecvAt m strPtr c2 (nameBytes ++ [0x2e#8]) (pa - p1 - p2) (sa - s1 - s2)
   let recv3 := StringRecvAt m strPtr c3 ((nameBytes ++ [0x2e#8]) ++ decBs) (pa - p1 - p2 - p3) (sa - s1 - s2 - s3)
-  have hcb0 : ∀ fp : BitVec 64, fp.toNat % 8 = 0 → fp.toNat + 24 ≤ 2 ^ 64 →
-      AbiCallOk onExit (pl.atomAddr coreStringFmtAtom.id) mainCtx
-        (directFmtArgSpec (Nat.max 80 wsSn) (RustVecU8Own m.Block rb.x0 dqAddr nameBytes) recv0 recv1 rb.x0 fp strPtr vtPtr) := fun fp hfAl hfBd =>
-    direct_core_string_display_unaligned_ok m.Block wsSn recv0 recv1 rb.x0 fp strPtr vtPtr
-      writeStrFn dqAddr nameBytes hfAl hfBd hpl.protocolFull.core hpfmt
-      hpl.extra.sym_fmt_pad hpl.extra.sym_str_display hcode_pad hcode_str hvt_al24 hvt_slot
-      (fun sPtr => string_write_str_to_direct m writeStrFn strPtr 0 [] sPtr dqAddr nameBytes pa sa
-        hc1_m hpa_ok.1 hsa_ok.1 (fun bp p0 s0 => hws_raw strPtr bp 0 [] sPtr dqAddr nameBytes p0 s0))
-  have hws_dot : AbiCallOk onExit writeStrFn mainCtx
-      (directWriteStrSpec wsSn recv1 recv2 strPtr ((pl.atomAddr str1_1_off10eAtom.id + 1#64) + 1#64) .discarded [0x2e#8]) :=
-    string_write_str_to_direct m writeStrFn strPtr c1 nameBytes
-      ((pl.atomAddr str1_1_off10eAtom.id + 1#64) + 1#64) .discarded [0x2e#8] (pa - p1) (sa - s1)
-      hc2_m hpa_ok.2.1 hsa_ok.2.1
-      (fun bp p0 s0 => hws_raw strPtr bp c1 nameBytes ((pl.atomAddr str1_1_off10eAtom.id + 1#64) + 1#64) .discarded [0x2e#8] p0 s0)
-  have hcb1 : ∀ fp : BitVec 64, fp.toNat % 8 = 0 → fp.toNat + 24 ≤ 2 ^ 64 →
-      AbiCallOk onExit (pl.symAddr deviceIdFmtSym) mainCtx
-        (directFmtArgSpec (208 + Nat.max 160 wsSn) (ptsToU8 (rb.x0 + 24#64) dqAddr (dev32.truncate 8))
-          recv2 recv3 (rb.x0 + 24#64) fp strPtr vtPtr) := fun fp hfAl hfBd =>
-    direct_device_id_display_ok wsSn recv2 recv3 (rb.x0 + 24#64) fp strPtr vtPtr writeStrFn
-      dqAddr (dev32.truncate 8) hp24_1 hfAl hfBd hpl.protocolFull.core hpl.protocolFull.ext
-      hpfmt hpl.panicHook hph_ctx hplFmt.sym_display_u8 hpl.extra.alias_lanon_203
-      hcode_u8 hvt_al24 hvt_slot
-      (fun dPtr => by
-        have hlen2 : (nameBytes ++ [0x2e#8]).length = nameBytes.length + 1 := by simp
-        have h := string_write_str_to_direct m writeStrFn strPtr c2 (nameBytes ++ [0x2e#8])
-          dPtr .full decBs (pa - p1 - p2) (sa - s1 - s2)
-          (by rw [hlen2]; exact hc3_m) (by rw [hlen2]; exact hpa_ok.2.2.1) (by rw [hlen2]; exact hsa_ok.2.2.1)
-          (fun bp p0 s0 => hws_raw strPtr bp c2 (nameBytes ++ [0x2e#8]) dPtr .full decBs p0 s0)
-        rwa [hlen2] at h)
-  have hfw := direct_fmt_write_proto_addr_ok wsSn
-    (RustVecU8Own m.Block rb.x0 dqAddr nameBytes) (ptsToU8 (rb.x0 + 24#64) dqAddr (dev32.truncate 8))
-    recv0 recv1 recv2 recv3 strPtr vtPtr writeStrFn (rb.sp - 48#64) rb.x0 (pl.atomAddr coreStringFmtAtom.id)
-    (rb.x0 + 24#64) (pl.symAddr deviceIdFmtSym) hvt_al24 hvt_slot hro10e hpl.panicHook hph_ctx hcb0 hws_dot hcb1
-  have _h48 : 48 ≤ cliProtocolOps.callStack := by dsimp [cliProtocolOps]; decide
-  refine Reaches.mono_pre (P' := mainCtx ∗ regsOwn rb ∗ StackBelow rb.sp cliProtocolOps.callStack ∗
-      (RustVecU8Own m.Block rb.x0 dqAddr nameBytes ∗ ptsToU8 (rb.x0 + 24#64) dqAddr (dev32.truncate 8) ∗
-       (ptsTo (rb.x0 + 25#64) dqAddr (leBytes32 dev32).tail ∗ ptsTo (rb.x0 + 28#64) dqAddr pad) ∗
-       ptsTo rb.x1 .full (formatterBytes strPtr vtPtr defaultFmtFlags 0#16 0#16) ∗ recv0))
-      (by sep_rw [Entails.of_eq hfmt_eq, hrecv0]; sep_perm) ?_
-  sym_stack_alloc 48
-  have hargs_al : (rb.sp - 48#64).toNat % 8 = 0 := by
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hsp_bound)]; change (rb.sp.toNat - 48) % 8 = 0; omega
-  have _hcap_fw : 112 + Nat.max (Nat.max (Nat.max 80 wsSn) (208 + Nat.max 160 wsSn)) wsSn ≤ cliProtocolOps.callStack - 48 := by
-    dsimp [wsSn, cliProtocolOps]; rw [hms.1, hms.2]; simp only [Nat.max_def]; repeat (split <;> try omega)
-  stack_frame split (rb.sp - 48#64) [16, 16, 16]; sym_steps; sym_call hfw
-  refine Reaches.assert_pure (φ := rb_ret.x0.truncate 32 = 0#32) (by sep_frame) fun hw0_zero => ?_
-  sym_steps
-  refine reaches_forget_ptsTo_at (rb.sp - 48#64) 16 (by sep_cancel; exact Entails.rfl) (by simp) ?_
-  refine reaches_forget_ptsTo_at ((rb.sp - 48#64) + 16#64) 16 (by sep_cancel; exact Entails.rfl) (by simp) ?_
-  refine reaches_forget_ptsTo_at ((rb.sp - 48#64) + 32#64) 16 (by sep_cancel; exact Entails.rfl) (by simp) ?_
-  refine reaches_forget_ptsTo_at rb.x1 24 (by sep_cancel; exact Entails.rfl)
-    (by simp [formatterBytes, leBytes64, leBytes32, leBytes16]) ?_
-  stack_frame join (rb.sp - 48#64); sym_stack_free; sym_ret
-  refine Entails.trans (sepConj_elim_right _ _) ?_
+  let fwStack := 112 + Nat.max (Nat.max (Nat.max 80 wsSn) (208 + Nat.max 160 wsSn)) wsSn
+  let FwIdx := { d : BitVec 64 // (vtPtr + 0x18#64).toNat % 8 = 0 ∧
+    (addrPtr + 24#64).toNat + 1 ≤ 2 ^ 64 ∧
+    cliProtocolOps.callPhys ≤ pa ∧ cliProtocolOps.callSlots ≤ sa }
+  have hfw_of : ∀ idx : FwIdx,
+      AbiCallOk onExit (pl.symAddr coreFmtWriteSym) mainCtx
+        (directFmtWriteProtoAddrSpec wsSn
+          (RustVecU8Own m.Block addrPtr dqAddr nameBytes)
+          (ptsToU8 (addrPtr + 24#64) dqAddr (dev32.truncate 8))
+          recv0 recv3 strPtr vtPtr (pl.atomAddr str1_1_off10eAtom.id) idx.1
+          addrPtr (pl.atomAddr coreStringFmtAtom.id) (addrPtr + 24#64) (pl.symAddr deviceIdFmtSym)) := by
+    intro ⟨ap, hvt_al24, hp24_1, hpa, hsa⟩
+    have hpa_ok : p1 ≤ pa ∧ p2 ≤ pa - p1 ∧ p3 ≤ pa - p1 - p2 ∧ pa - cliProtocolOps.callPhys ≤ pa - p1 - p2 - p3 := by
+      dsimp only [p1, p2, p3, c1, c2, decBs, cliProtocolOps] at hpa ⊢; omega
+    have hsa_ok : s1 ≤ sa ∧ s2 ≤ sa - s1 ∧ s3 ≤ sa - s1 - s2 ∧ sa - cliProtocolOps.callSlots ≤ sa - s1 - s2 - s3 := by
+      dsimp only [s1, s2, s3, c1, c2, decBs, cliProtocolOps] at hsa ⊢; omega
+    have hcb0 : ∀ fp : BitVec 64, fp.toNat % 8 = 0 → fp.toNat + 24 ≤ 2 ^ 64 →
+        AbiCallOk onExit (pl.atomAddr coreStringFmtAtom.id) mainCtx
+          (directFmtArgSpec (Nat.max 80 wsSn) (RustVecU8Own m.Block addrPtr dqAddr nameBytes) recv0 recv1 addrPtr fp strPtr vtPtr) := fun fp hfAl hfBd =>
+      direct_core_string_display_unaligned_ok m.Block wsSn recv0 recv1 addrPtr fp strPtr vtPtr
+        writeStrFn dqAddr nameBytes hfAl hfBd hpl.protocolFull.core hpfmt
+        hpl.extra.sym_fmt_pad hpl.extra.sym_str_display hcode_pad hcode_str hvt_al24 hvt_slot
+        (fun sPtr => string_write_str_to_direct m writeStrFn strPtr 0 [] sPtr dqAddr nameBytes pa sa
+          hc1_m hpa_ok.1 hsa_ok.1 (fun bp p0 s0 => hws_raw strPtr bp 0 [] sPtr dqAddr nameBytes p0 s0))
+    have hws_dot : AbiCallOk onExit writeStrFn mainCtx
+        (directWriteStrSpec wsSn recv1 recv2 strPtr ((pl.atomAddr str1_1_off10eAtom.id + 1#64) + 1#64) .discarded [0x2e#8]) :=
+      string_write_str_to_direct m writeStrFn strPtr c1 nameBytes
+        ((pl.atomAddr str1_1_off10eAtom.id + 1#64) + 1#64) .discarded [0x2e#8] (pa - p1) (sa - s1)
+        hc2_m hpa_ok.2.1 hsa_ok.2.1
+        (fun bp p0 s0 => hws_raw strPtr bp c1 nameBytes ((pl.atomAddr str1_1_off10eAtom.id + 1#64) + 1#64) .discarded [0x2e#8] p0 s0)
+    have hcb1 : ∀ fp : BitVec 64, fp.toNat % 8 = 0 → fp.toNat + 24 ≤ 2 ^ 64 →
+        AbiCallOk onExit (pl.symAddr deviceIdFmtSym) mainCtx
+          (directFmtArgSpec (208 + Nat.max 160 wsSn) (ptsToU8 (addrPtr + 24#64) dqAddr (dev32.truncate 8))
+            recv2 recv3 (addrPtr + 24#64) fp strPtr vtPtr) := fun fp hfAl hfBd =>
+      direct_device_id_display_ok wsSn recv2 recv3 (addrPtr + 24#64) fp strPtr vtPtr writeStrFn
+        dqAddr (dev32.truncate 8) hp24_1 hfAl hfBd hpl.protocolFull.core hpl.protocolFull.ext
+        hpfmt hpl.panicHook hph_ctx hplFmt.sym_display_u8 hpl.extra.alias_lanon_203
+        hcode_u8 hvt_al24 hvt_slot
+        (fun dPtr => by
+          have hlen2 : (nameBytes ++ [0x2e#8]).length = nameBytes.length + 1 := by simp
+          have h := string_write_str_to_direct m writeStrFn strPtr c2 (nameBytes ++ [0x2e#8])
+            dPtr .full decBs (pa - p1 - p2) (sa - s1 - s2)
+            (by rw [hlen2]; exact hc3_m) (by rw [hlen2]; exact hpa_ok.2.2.1) (by rw [hlen2]; exact hsa_ok.2.2.1)
+            (fun bp p0 s0 => hws_raw strPtr bp c2 (nameBytes ++ [0x2e#8]) dPtr .full decBs p0 s0)
+          rwa [hlen2] at h)
+    exact direct_fmt_write_proto_addr_ok wsSn
+      (RustVecU8Own m.Block addrPtr dqAddr nameBytes) (ptsToU8 (addrPtr + 24#64) dqAddr (dev32.truncate 8))
+      recv0 recv1 recv2 recv3 strPtr vtPtr writeStrFn ap addrPtr (pl.atomAddr coreStringFmtAtom.id)
+      (addrPtr + 24#64) (pl.symAddr deviceIdFmtSym) hvt_al24 hvt_slot hro10e hpl.panicHook hph_ctx hcb0 hws_dot hcb1
+  let symAddr : SymId → BitVec 64
+    | 0 => pl.atomAddr coreStringFmtAtom.id
+    | 1 => pl.symAddr deviceIdFmtSym
+    | 2 => pl.atomAddr str1_1_off10eAtom.id
+    | 3 => pl.symAddr coreFmtWriteSym
+    | _ => pl.atomAddr protocolAddressFmtAtom.id
+  let stackOf : SymId → Nat
+    | 3 => fwStack
+    | _ => 48 + fwStack
+  let fwPre : FwIdx → List (BitVec 64) → SepProp := fun idx xs => match xs with
+    | [x0, x1, x2, x3] =>
+      ⌜x0 = strPtr ∧ x1 = vtPtr ∧ x2 = pl.atomAddr str1_1_off10eAtom.id ∧ x3 = idx.1 ∧ idx.1.toNat % 8 = 0⌝ ∗
+      ptsTo idx.1 .full (leBytes64 addrPtr ++ leBytes64 (pl.atomAddr coreStringFmtAtom.id)) ∗
+      ptsTo (idx.1 + 16#64) .full (leBytes64 (addrPtr + 24#64) ++ leBytes64 (pl.symAddr deviceIdFmtSym)) ∗
+      RustVecU8Own m.Block addrPtr dqAddr nameBytes ∗
+      ptsToU8 (addrPtr + 24#64) dqAddr (dev32.truncate 8) ∗ recv0
+    | _ => ⌜False⌝
+  let fwPost : FwIdx → List (BitVec 64) → List (BitVec 64) → SepProp := fun idx _ rs => match rs with
+    | [r0] =>
+      ptsTo idx.1 .full (leBytes64 addrPtr ++ leBytes64 (pl.atomAddr coreStringFmtAtom.id)) ∗
+      ptsTo (idx.1 + 16#64) .full (leBytes64 (addrPtr + 24#64) ++ leBytes64 (pl.symAddr deviceIdFmtSym)) ∗
+      RustVecU8Own m.Block addrPtr dqAddr nameBytes ∗
+      ptsToU8 (addrPtr + 24#64) dqAddr (dev32.truncate 8) ∗ ⌜r0.truncate 32 = 0#32⌝ ∗ recv3
+    | _ => ⌜False⌝
+  let ext : Arm64EnvCtx := (Arm64EnvCtx.empty symAddr protoCoreFmt4_ccTable).withCallFam 3 1
+    (fun idx => mkV4GprSpec 1 4 1 (fwPre idx) (fwPost idx))
+  have hExt : Arm64ExtSound onExit mainCtx ext stackOf .sysv :=
+    arm64ExtSound_withCallFam_abiCallOk_gpr
+      (arm64ExtSound_empty symAddr protoCoreFmt4_ccTable stackOf)
+      rfl (fun _ => Nat.le_refl _)
+      (fun _ _ => Entails.rfl) (fun _ _ _ => Entails.rfl) hfw_of
+  let abPred := FrameChunksAbLayout protoCoreFmt4_hints.frameSize protoCoreFmt4_hints.chunks
+  let P := MidProg.add MidProg.empty 4 { fn := protoCoreFmt4_l2, cc := 0, abPred := abPred }
+  have hven : mainCtx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded protocolAddressFmtAtom pl :=
+    Entails.trans (by sep_cancel) (AtomSep.ABI.V2.atomVeneersLoaded_of_noVeneers (hpl.protocolFull.core.no_veneers protocolAddressFmtAtom.id))
+  have hLinked : Arm64ProgLinked onExit mainCtx P ext stackOf .sysv := by
+    refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) rfl fun envCtx hSym _ _ hCalls => ?_
+    exact protoCoreFmt4_lowerSoundWith onExit pl mainCtx envCtx fwStack (fun _ => fwStack)
+      hcode hven (fun _ _ => Nat.le_refl _)
+      (fun desc calleeCc sig spec hMem hLk hSig hCall => by
+        simp only [protoCoreFmt4_hints, List.mem_singleton] at hMem; subst hMem
+        refine ⟨rfl, ?_⟩
+        have hc := hCalls 3 1 calleeCc sig spec hLk hSig hCall
+        simpa [ext, Arm64EnvCtx.withCallFam, Arm64EnvCtx.empty, symAddr, coreFmtWriteSym,
+          AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase] using hc)
+      (fun desc hMem => by
+        simp only [protoCoreFmt4_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
+        rcases hMem with rfl | rfl | rfl
+        · rw [hSym]
+          dsimp only [ext, Arm64EnvCtx.withCallFam, Arm64EnvCtx.empty, symAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]
+          simp only [BitVec.ofInt_ofNat, BitVec.add_zero]; rfl
+        · rw [hSym]; simp [ext, Arm64EnvCtx.withCallFam, Arm64EnvCtx.empty, symAddr, deviceIdFmtSym,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase, BitVec.add_zero]
+        · rw [hSym]
+          dsimp only [ext, Arm64EnvCtx.withCallFam, Arm64EnvCtx.empty, symAddr,
+            AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]
+          simp only [BitVec.ofInt_ofNat, BitVec.add_zero]; rfl)
+  have hStackLe : stackOf 4 ≤ cliProtocolOps.callStack := by
+    change 48 + fwStack ≤ cliProtocolOps.callStack
+    dsimp only [fwStack, wsSn, cliProtocolOps]; rw [hms.1, hms.2]
+    simp only [Nat.max_def]; repeat (split <;> try omega)
+  refine abiCallOk_of_wpProgCall_gpr (sym := 4) (ccId := 0) (nArgs := 2) (nRets := 1) (tp := 0#64)
+    hLinked rfl hStackLe
+    (fun xs => match xs with
+      | [x0, x1] =>
+        ⌜x0 = addrPtr ∧ x1 = fmtPtr ∧
+          fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧
+          strPtr.toNat % 8 = 0 ∧ strPtr.toNat + 24 ≤ 2 ^ 64 ∧
+          (vtPtr = pl.atomAddr lanon_0e93aae8a0e82aa84a1b3de7af9ca450_161Atom.id ∨
+            vtPtr = pl.atomAddr lanon_f338034f43cf1bed19add95adef97012_115Atom.id) ∧
+          nameBytes.length ≤ 1048576 ∧
+          cliProtocolOps.callPhys ≤ pa ∧ cliProtocolOps.callSlots ≤ sa⌝ ∗
+        ProtocolAddressOwn m.Block addrPtr dqAddr nameBytes dev32 ∗
+        ptsToU64 fmtPtr .full strPtr ∗ ptsToU64 (fmtPtr + 8#64) .full vtPtr ∗
+        ptsToU64 (fmtPtr + 16#64) .full 0x60000020#64 ∗
+        ptsToU64 strPtr .full 0#64 ∗ ptsToU64 (strPtr + 8#64) .full 1#64 ∗
+        ptsToU64 (strPtr + 16#64) .full 0#64 ∗ m.Heap pa sa
+      | _ => ⌜False⌝)
+    (fun _ rs => match rs with
+      | [r0] =>
+        ∃ₛ (pa' sa' : Nat) (fmtBytes : List (BitVec 8)),
+          ⌜r0.truncate 32 = 0#32 ∧
+            pa - cliProtocolOps.callPhys ≤ pa' ∧ sa - cliProtocolOps.callSlots ≤ sa'⌝ ∗
+          ProtocolAddressOwn m.Block addrPtr dqAddr nameBytes dev32 ∗
+          ptsToUninit fmtPtr 24 ∗ RustVecU8Own m.Block strPtr .full fmtBytes ∗ m.Heap pa' sa'
+      | _ => ⌜False⌝)
+    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro xs hlen
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | _⟩⟩ <;> simp at hlen
+  dsimp only
+  refine Entails.trans (sepConj_mono_left _ hdup_vt) ?_
+  refine Entails.trans (by sep_perm : _ ⊢
+    ⌜(vtPtr + 0x18#64).toNat % 8 = 0⌝ ∗ _) ?_
+  refine pure_sepConj_elim_left fun hvt_al24 => ?_
+  refine Entails.trans (by sep_perm : _ ⊢
+    ⌜x0 = addrPtr ∧ x1 = fmtPtr ∧
+      fmtPtr.toNat % 8 = 0 ∧ fmtPtr.toNat + 24 ≤ 2 ^ 64 ∧
+      strPtr.toNat % 8 = 0 ∧ strPtr.toNat + 24 ≤ 2 ^ 64 ∧
+      (vtPtr = pl.atomAddr lanon_0e93aae8a0e82aa84a1b3de7af9ca450_161Atom.id ∨
+        vtPtr = pl.atomAddr lanon_f338034f43cf1bed19add95adef97012_115Atom.id) ∧
+      nameBytes.length ≤ 1048576 ∧
+      cliProtocolOps.callPhys ≤ pa ∧ cliProtocolOps.callSlots ≤ sa⌝ ∗ _) ?_
+  refine pure_sepConj_elim_left fun ⟨hx0, hx1, hfmt_al, hfmt_bd, hstr_al, hstr_bd, _, _, hpa, hsa⟩ => ?_
+  subst x0 x1
+  have hpa_ok : p1 ≤ pa ∧ p2 ≤ pa - p1 ∧ p3 ≤ pa - p1 - p2 ∧ pa - cliProtocolOps.callPhys ≤ pa - p1 - p2 - p3 := by
+    dsimp only [p1, p2, p3, c1, c2, decBs, cliProtocolOps] at hpa ⊢; omega
+  have hsa_ok : s1 ≤ sa ∧ s2 ≤ sa - s1 ∧ s3 ≤ sa - s1 - s2 ∧ sa - cliProtocolOps.callSlots ≤ sa - s1 - s2 - s3 := by
+    dsimp only [s1, s2, s3, c1, c2, decBs, cliProtocolOps] at hsa ⊢; omega
+  sep_rw [protocolAddressOwn_expose m.Block addrPtr dqAddr nameBytes dev32]
+  rw [sepExists_sepConj_left]; refine sepExists_elim fun pad => ?_
+  refine Entails.trans (by sep_perm : _ ⊢
+    ⌜addrPtr.toNat + 32 ≤ 2 ^ 64 ∧ (addrPtr + 24#64).toNat + 4 ≤ 2 ^ 64 ∧
+      (addrPtr + 24#64).toNat + 1 ≤ 2 ^ 64 ∧ pad.length = 4⌝ ∗ _) ?_
+  refine pure_sepConj_elim_left fun ⟨hp32, hp24_4, hp24_1, hpad4⟩ => ?_
+  have hrecv0 := stringRecvAt_empty_intro m strPtr pa sa hstr_al hstr_bd
+  have hfmt_eq := merge_formatter_u64s fmtPtr strPtr vtPtr
+  prog_inline; intro ab hAb
+  have habAl : (ab 0).toNat % 8 = 0 := by
+    rcases hAb with ⟨sp0, hsp0, rfl⟩
+    have hval : ProofLib.V4.L1.intToBv64
+        ((frameChunkAllocaOffAux (-↑protoCoreFmt4_hints.frameSize) 0 protoCoreFmt4_hints.chunks).getD
+          (-↑protoCoreFmt4_hints.frameSize)) = BitVec.ofNat 64 (2 ^ 64 - 48) := by decide
+    dsimp only [frameChunksAb]; rw [hval, BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
+  have halloc : protoCoreFmt4_l2.allocas = [{ size := 32, align := 16 }] := rfl
+  conv_lhs => rw [halloc, ProofLib.Core.V5.midAllocaRes_singleton]
+  dsimp only [List.map]; prog_enter
+  refine Entails.trans (by sep_perm : _ ⊢ ⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗ _) ?_
+  refine pure_sepConj_elim_left fun hab32 => ?_
+  have hab_sp : ptsToUninit (ab 0) 32 =
+      (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8 ∗
+       ptsToUninit (ab 0 + 16#64) 8 ∗ ptsToUninit (ab 0 + 24#64) 8) := by
+    have h1 := ptsToUninit_add (addr := ab 0) (m := 8) (n := 24) (by decide)
+    have h2 := ptsToUninit_add (addr := ab 0 + 8#64) (m := 8) (n := 16) (by decide)
+    have h3 := ptsToUninit_add (addr := ab 0 + 16#64) (m := 8) (n := 8) (by decide)
+    have ha1 : ab 0 + 8#64 + 8#64 = ab 0 + 16#64 := by bv_omega
+    have ha2 : ab 0 + 16#64 + 8#64 = ab 0 + 24#64 := by bv_omega
+    rw [ha1] at h2; rw [ha2] at h3; rw [h1, h2, h3]
+  rw [hab_sp]
+  prog_steps_block
+  have h16_8 : ab 0 + 16#64 + 8#64 = ab 0 + 24#64 := by bv_omega
+  have hargs0 : (ptsTo (ab 0) .full (Val.encodeLE .w64 (Val.int .w64 addrPtr)) ∗
+      ptsTo (ab 0 + 8#64) .full (Val.encodeLE .w64 (Val.int .w64 (pl.atomAddr coreStringFmtAtom.id)))) =
+      ptsTo (ab 0) .full (leBytes64 addrPtr ++ leBytes64 (pl.atomAddr coreStringFmtAtom.id)) := by
+    dsimp only [Val.encodeLE]
+    have hp := ptsTo_append (addr := ab 0) (dq := .full)
+      (bs1 := leBytes64 addrPtr) (bs2 := leBytes64 (pl.atomAddr coreStringFmtAtom.id)) (by simp)
+    rw [length_leBytes64] at hp; exact hp.symm
+  have hargs1 : (ptsTo (ab 0 + 16#64) .full (Val.encodeLE .w64 (Val.int .w64 (addrPtr + 24#64))) ∗
+      ptsTo (ab 0 + 24#64) .full (Val.encodeLE .w64 (Val.int .w64 (pl.symAddr deviceIdFmtSym)))) =
+      ptsTo (ab 0 + 16#64) .full (leBytes64 (addrPtr + 24#64) ++ leBytes64 (pl.symAddr deviceIdFmtSym)) := by
+    dsimp only [Val.encodeLE]
+    have hp := ptsTo_append (addr := ab 0 + 16#64) (dq := .full)
+      (bs1 := leBytes64 (addrPtr + 24#64)) (bs2 := leBytes64 (pl.symAddr deviceIdFmtSym)) (by simp)
+    rw [length_leBytes64, h16_8] at hp; exact hp.symm
+  have hsym0 : (progArch arm64V4Arch .erased P ext { } fun o _ => onExit o).symAddr ext 0 =
+      pl.atomAddr coreStringFmtAtom.id := rfl
+  have hsym1 : (progArch arm64V4Arch .erased P ext { } fun o _ => onExit o).symAddr ext 1 =
+      pl.symAddr deviceIdFmtSym := rfl
+  have hsym2 : (progArch arm64V4Arch .erased P ext { } fun o _ => onExit o).symAddr ext 2 =
+      pl.atomAddr str1_1_off10eAtom.id := rfl
+  rw [hsym0, hsym1, hsym2]
+  let idx : FwIdx := ⟨ab 0, hvt_al24, hp24_1, hpa, hsa⟩
+  have hFwCall : ext.calls 3 1 (mkV4GprSpec 1 4 1 (fwPre idx) (fwPost idx)) :=
+    Or.inl ⟨rfl, rfl, ⟨idx, rfl⟩⟩
+  refine Entails.trans (by sep_perm : _ ⊢
+    (ptsTo (ab 0) .full (Val.encodeLE .w64 (Val.int .w64 addrPtr)) ∗
+      ptsTo (ab 0 + 8#64) .full (Val.encodeLE .w64 (Val.int .w64 (pl.atomAddr coreStringFmtAtom.id)))) ∗
+    (ptsTo (ab 0 + 16#64) .full (Val.encodeLE .w64 (Val.int .w64 (addrPtr + 24#64))) ∗
+      ptsTo (ab 0 + 24#64) .full (Val.encodeLE .w64 (Val.int .w64 (pl.symAddr deviceIdFmtSym)))) ∗
+    (ptsToU64 strPtr .full 0#64 ∗ ptsToU64 (strPtr + 8#64) .full 1#64 ∗
+      ptsToU64 (strPtr + 16#64) .full 0#64 ∗ m.Heap pa sa) ∗ _) ?_
+  rw [hargs0, hargs1]
+  refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ hrecv0))) ?_
+  have _hfw_pure : strPtr = strPtr ∧ vtPtr = vtPtr ∧ pl.atomAddr str1_1_off10eAtom.id = pl.atomAddr str1_1_off10eAtom.id ∧
+      idx.1 = idx.1 ∧ idx.1.toNat % 8 = 0 := ⟨rfl, rfl, rfl, rfl, habAl⟩
+  prog_ext_call! hFwCall => fwRet
+  refine Entails.trans (by sep_perm : _ ⊢ ⌜fwRet.truncate 32 = 0#32⌝ ∗ _) ?_
+  refine pure_sepConj_elim_left fun hw0_zero => ?_
+  prog_steps_block
+  dsimp only [matchGprList]
   have hwk_recv : recv3 ⊢ ∃ₛ (pa' sa' : Nat) (fmtBytes : List (BitVec 8)),
       ⌜pa - cliProtocolOps.callPhys ≤ pa' ∧ sa - cliProtocolOps.callSlots ≤ sa'⌝ ∗
       RustVecU8Own m.Block strPtr .full fmtBytes ∗ m.Heap pa' sa' :=
     Entails.trans (stringRecvAt_weaken_budget m strPtr _ _
         (paMin' := pa - cliProtocolOps.callPhys) (saMin' := sa - cliProtocolOps.callSlots) hpa_ok.2.2.2 hsa_ok.2.2.2)
       (stringRecvAt_to_rustVecU8Own m strPtr _ _ _ _)
-  sep_rw [protocolAddressOwn_repack m.Block rb.x0 dqAddr nameBytes dev32 pad hp32 hp24_4 hpad4, hwk_recv]
-  refine Entails.trans ?_ (bupd_intro _)
+  have hab_reclaim :
+      (ptsTo (ab 0) .full (leBytes64 addrPtr ++ leBytes64 (pl.atomAddr coreStringFmtAtom.id)) ∗
+       ptsTo (ab 0 + 16#64) .full (leBytes64 (addrPtr + 24#64) ++ leBytes64 (pl.symAddr deviceIdFmtSym))) ⊢
+      |==> ptsToUninit (ab 0) 32 := by
+    have h1 := ptsTo_uninit_of_full (ab 0) (leBytes64 addrPtr ++ leBytes64 (pl.atomAddr coreStringFmtAtom.id))
+    have h2 := ptsTo_uninit_of_full (ab 0 + 16#64) (leBytes64 (addrPtr + 24#64) ++ leBytes64 (pl.symAddr deviceIdFmtSym))
+    simp only [List.length_append, length_leBytes64] at h1 h2
+    refine Entails.trans (AtomSep.sepConj_mono h1 h2) ?_
+    refine Entails.trans (bupd_frame_r _ _) ?_
+    refine Entails.trans (AtomSep.bupd_mono (bupd_frame_l _ _)) ?_
+    refine Entails.trans (Entails.of_eq (AtomSep.bupd_trans _)) ?_
+    refine AtomSep.bupd_mono ?_
+    rw [← ptsToUninit_add (addr := ab 0) (m := 16) (n := 16) (by decide)]; exact Entails.rfl
+  have hfmt_reclaim :
+      (ptsToU64 fmtPtr .full strPtr ∗ ptsToU64 (fmtPtr + 8#64) .full vtPtr ∗
+        ptsToU64 (fmtPtr + 16#64) .full 0x60000020#64) ⊢ |==> ptsToUninit fmtPtr 24 := by
+    rw [hfmt_eq]
+    have hf := ptsTo_uninit_of_full fmtPtr (formatterBytes strPtr vtPtr defaultFmtFlags 0#16 0#16)
+    simpa [formatterBytes, leBytes64, leBytes32, leBytes16] using hf
+  have hrepack := protocolAddressOwn_repack m.Block addrPtr dqAddr nameBytes dev32 pad hp32 hp24_4 hpad4
+  refine Entails.trans (by sep_perm : _ ⊢
+    (ptsTo (ab 0) .full (leBytes64 addrPtr ++ leBytes64 (pl.atomAddr coreStringFmtAtom.id)) ∗
+      ptsTo (ab 0 + 16#64) .full (leBytes64 (addrPtr + 24#64) ++ leBytes64 (pl.symAddr deviceIdFmtSym))) ∗
+    (ptsToU64 fmtPtr .full strPtr ∗ ptsToU64 (fmtPtr + 8#64) .full vtPtr ∗
+      ptsToU64 (fmtPtr + 16#64) .full 0x60000020#64) ∗
+    (RustVecU8Own m.Block addrPtr dqAddr nameBytes ∗
+      ptsToU8 (addrPtr + 24#64) dqAddr (dev32.truncate 8) ∗
+      ptsTo (addrPtr + 25#64) dqAddr (leBytes32 dev32).tail ∗
+      ptsTo (addrPtr + 28#64) dqAddr pad) ∗
+    recv3 ∗ _) ?_
+  refine Entails.trans (AtomSep.sepConj_mono hab_reclaim (AtomSep.sepConj_mono hfmt_reclaim
+    (AtomSep.sepConj_mono hrepack (AtomSep.sepConj_mono hwk_recv Entails.rfl)))) ?_
+  refine Entails.trans (bupd_frame_r _ _) ?_
+  refine Entails.trans (AtomSep.bupd_mono (sepConj_mono_right _ (bupd_frame_r _ _))) ?_
+  refine Entails.trans (AtomSep.bupd_mono (bupd_frame_l _ _)) ?_
+  refine Entails.trans (Entails.of_eq (AtomSep.bupd_trans _)) ?_
+  refine AtomSep.bupd_mono ?_
+  rw [halloc, ProofLib.Core.V5.midAllocaRes_singleton]
+  refine AtomSep.sepConj_mono (pure_sepConj_intro_left hab32 (by
+    change ptsToUninit (ab 0) 32 ⊢ ptsToUninit (ab 0) 32 ∗ emp; sep_perm)) ?_
+  refine Entails.trans (by sep_perm : _ ⊢
+    (∃ₛ (pa' sa' : Nat) (fmtBytes : List (BitVec 8)),
+      ⌜pa - cliProtocolOps.callPhys ≤ pa' ∧ sa - cliProtocolOps.callSlots ≤ sa'⌝ ∗
+      RustVecU8Own m.Block strPtr .full fmtBytes ∗ m.Heap pa' sa') ∗ _) ?_
   rw [sepExists_sepConj_left]; refine sepExists_elim fun pa' => ?_
   rw [sepExists_sepConj_left]; refine sepExists_elim fun sa' => ?_
   rw [sepExists_sepConj_left]; refine sepExists_elim fun fmtBytes => ?_
-  rw [sepConj_assoc]; refine pure_sepConj_elim_left fun ⟨hpa', hsa'⟩ => ?_
-  refine Entails.trans ?_ (sepExists_intro _ pa'); refine Entails.trans ?_ (sepExists_intro _ sa')
+  refine Entails.trans (by sep_perm : _ ⊢
+    ⌜pa - cliProtocolOps.callPhys ≤ pa' ∧ sa - cliProtocolOps.callSlots ≤ sa'⌝ ∗ _) ?_
+  refine pure_sepConj_elim_left fun ⟨hpa', hsa'⟩ => ?_
+  refine Entails.trans ?_ (sepExists_intro _ pa')
+  refine Entails.trans ?_ (sepExists_intro _ sa')
   refine Entails.trans ?_ (sepExists_intro _ fmtBytes)
-  exact pure_sepConj_intro_left ⟨hw0_zero, hpa', hsa'⟩ (by sep_perm)
+  exact pure_sepConj_intro_left ⟨hw0_zero, hpa', hsa'⟩ (by sep_cancel)
 
 end CliFmtMainCtxNoMlKem
 

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
@@ -122,8 +122,15 @@ theorem cli_decode_varint_slow_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
 
 private theorem sha256StateBytes_eq_shaStateBytes (st : CryptoGames.HMAC.ShaState) :
     Crypto.Sha2.Compress256.sha256StateBytes st = Spqr.KdfPure.shaStateBytes st := by
-  rcases st with ⟨l, hl⟩; iterate 8 (rcases l with _ | ⟨_, l⟩; try cases hl)
-  rcases l with _ | ⟨_, _⟩ <;> [rfl; cases hl]
+  rcases st with ⟨l, hl⟩
+  match l, hl with
+  | [_, _, _, _, _, _, _, _], _ => rfl
+
+private theorem reaches_open_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {A B C R : SepProp} {φ : Prop} {Q : BitVec 64 → SepProp}
+    (h : φ → AtomSep.Reaches onExit pc (A ∗ B ∗ C ∗ R) Q) :
+    AtomSep.Reaches onExit pc (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ R)) Q :=
+  AtomSep.Reaches.mono_pre (by sep_perm) (AtomSep.Reaches.pure_left h)
 
 /-- `onExit`-polymorphic `sha256CompressSpec` over `CliNonProtocolNoMlKemLoaded` (`stackNeed = 208`). -/
 theorem cli_sha256_compress_spqr_of_nonProtocolNoMlKem {onExit : ProcessOutcome → Prop}
@@ -138,7 +145,7 @@ theorem cli_sha256_compress_spqr_of_nonProtocolNoMlKem {onExit : ProcessOutcome 
     AbiCallOk onExit (pl.symAddr Spqr.Defs.extSha256CompressSym) ctx
       (Spqr.KdfPure.sha256CompressSpec realCrypto.F (cliShaHwStorageInv pl) stPtr blkPtr dq st bs 208) := by
   apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [Spqr.KdfPure.sha256CompressSpec]
-  sym_open_inv as ⟨hx0, _, _, hx1, hlen, _, _⟩
+  refine reaches_open_pure_4th fun ⟨hx0, _, _, hx1, hlen, _, _⟩ => ?_
   have hok := ((Crypto.Top.crypto_full_satisfies hfull.cryptoFull).sym.compress256_ok stPtr blkPtr dq st bs rb.x2.toNat
     (noMlKem_to_cryptoSym hstat) (by decide)
     (LinkExtSpqrHwcapAes.cli_getauxval_hwcap_callee_emp_of_nonProtocolNoMlKem hfull i sp0 γ hstat hm)).frame

@@ -13,7 +13,7 @@ public import LibsignalBinary.Proofs.Cli.SpqrSendOwn -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.SpqrV1.ProtoRepr.Defs -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Spqr.ProtoVarintBase
 import LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf
-import ProofLib.ABI.FrameAuto
+import ProofLib.Arm64.ABI.FrameAuto
 
 /-!
 # SPQR `prost::Message::encoded_len` `AbiSpec`, `CLZ` Helpers, & Pure `Proto` Bridges (`Cli.SpqrSendEncodedLenBridge`)

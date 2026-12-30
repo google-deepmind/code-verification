@@ -178,9 +178,9 @@ elab "det_ite_omega" : tactic => withMainContext do
   for _ in [0:64] do
     let some cond := findIteEqCond skipped (← instantiateMVars (← (← getMainGoal).getType)) | break
     if let some pf ← proveByOmega? (← mkAppM ``Not #[cond]) then
-      evalTactic (← `(tactic| simp only [$(← Term.exprToSyntax (← mkAppM ``if_neg #[pf])):term]))
+      evalTactic (← `(tactic| simp only [$(← Term.exprToSyntax (← mkAppM ``ite_eq_right #[pf])):term]))
     else if let some pf ← proveByOmega? cond then
-      evalTactic (← `(tactic| simp only [$(← Term.exprToSyntax (← mkAppM ``if_pos #[pf])):term]))
+      evalTactic (← `(tactic| simp only [$(← Term.exprToSyntax (← mkAppM ``ite_eq_left #[pf])):term]))
     else skipped := skipped.insert cond
 
 syntax "exec_simp" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic

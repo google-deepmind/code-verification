@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.Curve25519
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Field

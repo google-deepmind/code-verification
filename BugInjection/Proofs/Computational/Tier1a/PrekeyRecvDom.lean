@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.LinkBase
 public import LibsignalBinary.Proofs.Runtime.Spec
@@ -157,7 +157,7 @@ open BugInjection.Proofs.Computational.Tier1a.Bug02Accept
 open BugInjection.Proofs.Computational.Tier1a.SmallSubgroupAccept
 open BugInjection.Proofs.Computational.Tier1a.Bug19CreateChain
 open BugInjection.Proofs.Computational.Tier1a.Bug22ConsumeMk
-open BugInjection.Proofs.Computational.Tier1a.Bug22ConsumeMkDecomp
+open BugInjection.Proofs.Computational.Tier1a.MutantAtoms
 open BugInjection.Proofs.Computational.Tier1a.RecvMutPure
 open BugInjection.Proofs.Computational.Tier1a.PrekeyRecvExec
 open BugInjection.Proofs.Computational.Tier1a.Witnesses
@@ -1456,18 +1456,18 @@ theorem tryDecryptHs_ok_of_fast {pops : CliProtocolModelOps}
   | err => rw [hres] at hok; cases hok
   | panic => rw [hres] at hok; cases hok
 
-theorem cliRun_recv_3 (hops : CliHrmModelOps) (entries : FsPath → Option FsEntry)
+theorem cliRun_recv_3 (hops : CliHrmModelOps) (tree : FsTree)
     (rName lName : List (BitVec 8)) (rDev lDev : BitVec 8) (body tape : List (BitVec 8))
-    (hres : resolveOwnAddress? entries [] = some (lName, lDev)) :
-    cliRunDom hops entries (.recv rName rDev) {} (3#8 :: body) tape =
-      (DirValidRead entries [] [] addressFileBytes ∧
+    (hres : resolveOwnAddress? tree.entries [] = some (lName, lDev)) :
+    cliRunDom hops tree (.recv rName rDev) {} (3#8 :: body) tape =
+      (DirValidRead tree [] [] addressFileBytes ∧
         ∀ pm, pksmParse body = some pm →
-          hops.decPrekeyDom entries pm rName rDev lName lDev [] [] [] [] [] [] [] tape) ∧
-    cliRunEval hops entries (.recv rName rDev) {} (3#8 :: body) tape =
+          hops.decPrekeyDom tree pm rName rDev lName lDev [] [] [] [] [] [] [] tape) ∧
+    cliRunEval hops tree.entries (.recv rName rDev) {} (3#8 :: body) tape =
       (match pksmParse body with
        | none => .err
        | some pm =>
-         match hops.decPrekeyEval entries pm rName rDev lName lDev [] [] [] [] [] [] [] tape with
+         match hops.decPrekeyEval tree.entries pm rName rDev lName lDev [] [] [] [] [] [] [] tape with
          | .panic => .panic | .err => .err
          | .ok (pt, c1, c2, c3, c4, c5, c6) =>
            .ok ({ identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
@@ -1482,49 +1482,52 @@ theorem cliExec_recv_prekey_ok {hops : CliHrmModelOps} {fs0 : FsState}
     (hcap : (wirePrekey :: body).length ≤ stdinCapBytes)
     (hparse : pksmParse body = some pm)
     (hown : resolveOwnAddress? fs0.entries [] = some (bobAddrName, bobAddrDev))
-    (hdvr_addr : DirValidRead fs0.entries [] [] addressFileBytes)
-    (hdom_dec : hops.decPrekeyDom fs0.entries pm aliceAddrName aliceAddrDev
+    (hdvr_addr : DirValidRead fs0.tree [] [] addressFileBytes)
+    (hdom_dec : hops.decPrekeyDom fs0.tree pm aliceAddrName aliceAddrDev
       bobAddrName bobAddrDev [] [] [] [] [] [] [] (keyToBytes32 rc))
     (heval_dec : hops.decPrekeyEval fs0.entries pm aliceAddrName aliceAddrDev
       bobAddrName bobAddrDev [] [] [] [] [] [] [] (keyToBytes32 rc) =
       .ok (pt, c1, c2, c3, c4, c5, c6))
-    (hcv : CommitStoresValid fs0.entries
+    (hcv : CommitStoresValid fs0.tree
       { identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
         kyberLastResort := c4, oneTime := c5, sessions := c6 }) :
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 rc) (wirePrekey :: body) ∧
+      fs0.tree (keyToBytes32 rc) (wirePrekey :: body) ∧
     cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
       (keyToBytes32 rc) (wirePrekey :: body) =
       .exited 0 pt (fsView { fs0 with
-        entries := commitStoresEntries fs0.entries
+        tree := commitStoresTree fs0.tree
           { identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
             kyberLastResort := c4, oneTime := c5, sessions := c6 } }) := by
-  obtain ⟨hdom3, hev3⟩ := cliRun_recv_3 hops fs0.entries aliceAddrName bobAddrName
+  obtain ⟨hdom3, hev3⟩ := cliRun_recv_3 hops fs0.tree aliceAddrName bobAddrName
     aliceAddrDev bobAddrDev body (keyToBytes32 rc) hown
+  have heval_dec_t : hops.decPrekeyEval fs0.tree.entries pm aliceAddrName aliceAddrDev
+      bobAddrName bobAddrDev [] [] [] [] [] [] [] (keyToBytes32 rc) =
+      .ok (pt, c1, c2, c3, c4, c5, c6) := heval_dec
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run (rd := cliRunDom hops) (re := cliRunEval hops)
     (.recv (partyAddress .A)) (partyAddress .A) fs0 (keyToBytes32 rc) (wirePrekey :: body)
     (validCliAddress_of_pair validAddressPair_partyAddress .A) rfl (by simp [keyToBytes32]; decide)
     (by dsimp only [cmdWithinStdinCap]; exact decide_eq_true hcap)
     (by simp [cmdIsSend])
     (by dsimp only [cmdToCallVal, cmdEffInput, wirePrekey]
-        change cliRunDom hops fs0.entries (.recv aliceAddrName aliceAddrDev) {}
+        change cliRunDom hops fs0.tree (.recv aliceAddrName aliceAddrDev) {}
           (3#8 :: body) (keyToBytes32 rc)
         rw [hdom3, hparse]
         exact ⟨hdvr_addr, fun pm' hpm' => Option.some.inj hpm' ▸ hdom_dec⟩)
     (by intro st' out' hok
         dsimp only [cmdToCallVal, cmdEffInput, wirePrekey] at hok
-        change cliRunEval hops fs0.entries (.recv aliceAddrName aliceAddrDev) {}
+        change cliRunEval hops fs0.tree.entries (.recv aliceAddrName aliceAddrDev) {}
           (3#8 :: body) (keyToBytes32 rc) = _ at hok
-        rw [hev3, hparse] at hok; dsimp only at hok; rw [heval_dec] at hok
+        rw [hev3, hparse] at hok; dsimp only at hok; rw [heval_dec_t] at hok
         injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩; exact hcv)
   refine ⟨hpre, ?_⟩
   rw [hev]; dsimp only [cmdToCallVal, cmdEffInput, wirePrekey]
-  change (match cliRunEval hops fs0.entries (.recv aliceAddrName aliceAddrDev) {}
+  change (match cliRunEval hops fs0.tree.entries (.recv aliceAddrName aliceAddrDev) {}
       (3#8 :: body) (keyToBytes32 rc) with
     | .panic => Outcome.aborted | .err => .exited 1 [] (fsView fs0)
     | .ok (st', out) => .exited 0 out (fsView { fs0 with
-        entries := commitStoresEntries fs0.entries st' })) = _
-  rw [hev3, hparse]; dsimp only; rw [heval_dec]
+        tree := commitStoresTree fs0.tree st' })) = _
+  rw [hev3, hparse]; dsimp only; rw [heval_dec_t]
 
 def spk7Rec : PqSignedKey := ⟨spk7Priv, spk7Sig, 0#64⟩
 
@@ -1591,27 +1594,27 @@ theorem pqRecv_bobFs_basic {st : PqParty}
       (cmd := .recv (partyAddress .A)) (coins := keyToBytes32 rc)
       (stdin := wirePrekey :: body) nil_dirs_bundle bundleFlat_nil hg' hne
 
-/-- Shared `DirValidRead` and `SpkFileBounded` facts on `fs0.entries`. -/
+/-- Shared `DirValidRead` and `SpkFileBounded` facts on `fs0`. -/
 theorem pqRecv_bobFs_valid {st : PqParty} (hparty : st.party = .B)
     (hdom : PqxdhPartyInSpecDomain realPEParams st)
     (body : List (BitVec 8)) (rc : BitVec 256) :
     let inp := pqRecvInputs realPEParams st (wirePrekey :: body) rc
     let fs0 := initFsState (cliProcessInputs inp)
-    DirValidRead fs0.entries [] [] addressFileBytes ∧
-    DirValidRead fs0.entries sessionsDirBytes [] (addressTextBytes aliceAddrName aliceAddrDev) ∧
-    DirValidRead fs0.entries identitiesDirBytes [] aliceAddrName ∧
-    DirValidRead fs0.entries [] [] idKeyPairFileBytes ∧
-    DirValidRead fs0.entries [] [] regIdFileBytes ∧
+    DirValidRead fs0.tree [] [] addressFileBytes ∧
+    DirValidRead fs0.tree sessionsDirBytes [] (addressTextBytes aliceAddrName aliceAddrDev) ∧
+    DirValidRead fs0.tree identitiesDirBytes [] aliceAddrName ∧
+    DirValidRead fs0.tree [] [] idKeyPairFileBytes ∧
+    DirValidRead fs0.tree [] [] regIdFileBytes ∧
     (∀ id : BitVec 32,
-      DirValidRead fs0.entries signedPreKeysDirBytes [] (decimalBytes id.toNat) ∧
+      DirValidRead fs0.tree signedPreKeysDirBytes [] (decimalBytes id.toNat) ∧
       SpkFileBounded fs0.entries signedPreKeysDirBytes [] (decimalBytes id.toNat)) ∧
-    (∀ id : BitVec 32, DirValidRead fs0.entries oneTimePreKeysDirBytes [] (decimalBytes id.toNat)) ∧
+    (∀ id : BitVec 32, DirValidRead fs0.tree oneTimePreKeysDirBytes [] (decimalBytes id.toNat)) ∧
     (∀ id : BitVec 32,
-      DirValidRead fs0.entries oneTimeKyberDirBytes [] (decimalBytes id.toNat) ∧
+      DirValidRead fs0.tree oneTimeKyberDirBytes [] (decimalBytes id.toNat) ∧
       SpkFileBounded fs0.entries oneTimeKyberDirBytes [] (decimalBytes id.toNat) ∧
-      DirValidRead fs0.entries lastResortKyberDirBytes [] (decimalBytes id.toNat) ∧
+      DirValidRead fs0.tree lastResortKyberDirBytes [] (decimalBytes id.toNat) ∧
       SpkFileBounded fs0.entries lastResortKyberDirBytes [] (decimalBytes id.toNat) ∧
-      DirValidRead fs0.entries lastResortKyberDirBytes []
+      DirValidRead fs0.tree lastResortKyberDirBytes []
         (decimalBytes id.toNat ++ baseKeysSuffixBytes)) := by
   intro inp fs0
   have hpair := validAddressPair_partyAddress
@@ -1763,7 +1766,7 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
       bobSd pm.message .preKey aliceAddrName (aliceAddrDev.zeroExtend 32)
       bobAddrName (bobAddrDev.zeroExtend 32) (keyToBytes32 rc)
     cliExecPre (cliRunDom hops) (cliRunEval hops) (.recv (partyAddress .A))
-      fs0.entries (keyToBytes32 rc) (wirePrekey :: body) ∧
+      fs0.tree (keyToBytes32 rc) (wirePrekey :: body) ∧
     (match tryRes with
      | .err =>
        cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
@@ -1773,7 +1776,7 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
          cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
            (keyToBytes32 rc) (wirePrekey :: body) =
            .exited 0 pt (fsView { fs0 with
-             entries := commitStoresEntries fs0.entries
+             tree := commitStoresTree fs0.tree
                { identityPeers := [(aliceAddrName, aliceIk0.publicKey.serialize)]
                  kyberLastResort := [(decimalBytes 9 ++ baseKeysSuffixBytes,
                    leBytes32 7#32 ++ pm.baseKey.serialize)]
@@ -1782,7 +1785,7 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
                    | none => []
                  sessions := [(addressTextBytes aliceAddrName aliceAddrDev, serBs)] } }) ∧
          (fsView { fs0 with
-           entries := commitStoresEntries fs0.entries
+           tree := commitStoresTree fs0.tree
              { identityPeers := [(aliceAddrName, aliceIk0.publicKey.serialize)]
                kyberLastResort := [(decimalBytes 9 ++ baseKeysSuffixBytes,
                  leBytes32 7#32 ++ pm.baseKey.serialize)]
@@ -1880,8 +1883,21 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
   have hready := sessionTargetReady_and_post_of_parts_noExcuse bobSd rc hbob_parts.1
     hcap hparse hops_ok (trExtract_inv_of_bobParts hops_ok.trEx hbob_parts.2.1 hbob_parts.2.2.2)
     hspqr_term hcmk_hit hcmk_step hpost
+  have hload_none_t : evalLoadSession recvMutStoresSpqrOps.sessDec fs0.tree.entries []
+      aliceAddrName aliceAddrDev = some none := hload_none
+  have hproc_eq_t : handshakeProcessPrekeyEval pops fs0.tree.entries pm aliceAddrName
+      bobAddrName [] [] [] [] [] [] none = some ([], bobSd, some (9#32, 7#32), m.opkId) := hproc_eq
+  have hfs_idKp_t : evalGetIdentityKeyPair fs0.tree.entries [] = some (bobIk0, bobIdSk0) := hfs_idKp
+  have hfs_spk_t : evalGetSignedPreKey fs0.tree.entries [] 7#32 =
+      some ⟨7#32, djbKey (keyPairOf realCrypto spk7Priv).publicKey.bytes,
+        spk7Priv.toList, spk7Sig.toList, 0#64⟩ := hfs_spk
+  have hfs_kpk_t : evalGetKyberPreKey fs0.tree.entries [] [] 9#32 =
+      some ⟨9#32, kyberKey kpk9.pub, 0x08#8 :: kpk9.sec.toList, kpk9.sig.toList, kpk9.timestamp⟩ := hfs_kpk
+  have hfs_opk_t : ∀ j, m.opkId = some j →
+      evalGetPreKey fs0.tree.entries [] j =
+      some ⟨⟨j, djbKey (keyPairOf realCrypto opk3Priv).publicKey.bytes, opk3Priv.toList⟩⟩ := hfs_opk
   have hdom_pk : handshakeDecPrekeyDom realCrypto.F realPqxdhPrims.K pops recvMutStoresSpqrOps
-      fs0.entries pm aliceAddrName aliceAddrDev bobAddrName bobAddrDev
+      fs0.tree pm aliceAddrName aliceAddrDev bobAddrName bobAddrDev
       [] [] [] [] [] [] [] (keyToBytes32 rc) := by
     have hcap_val : stdinCapBytes = 1048576 := rfl
     simp only [List.length_cons] at hcap
@@ -1895,12 +1911,12 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
       hdvr_s, hdvr_p, hdvr_id, hdvr_reg, (hdvr_spk pm.signedPreKeyId).1, (hdvr_spk pm.signedPreKeyId).2,
       fun opkId _ => hdvr_opk opkId, fun kp _ => hdvr_kpk kp.preKeyId,
       by decide, by decide, by decide, by decide, by decide, hds_sess, ?_, ?_, Or.inr ?_, ?_⟩
-    · intro _ _ hls; rw [hload_none] at hls; cases hls
+    · intro _ _ hls; rw [hload_none_t] at hls; cases hls
     · intro curr hcurr
       have hc_none : curr = none := by
         rcases hcurr with ⟨_, rfl⟩ | ⟨_, hls⟩
         · rfl
-        · rw [hload_none] at hls; cases hls
+        · rw [hload_none_t] at hls; cases hls
       subst hc_none
       refine ⟨by rw [hops_ok.pmb]; exact hlaws.promoteMatchingBounded_nil none hlaws.archiveCurrBounded_none,
         fun matched prev' curr' hpm => by
@@ -1911,29 +1927,29 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
             by rw [hops_ok.pp, hlaws.promotePrev_nil_none]; decide,
             by rw [hops_ok.pp, hlaws.promotePrev_nil_none]; nofun⟩⟩,
         fun prevFinal sd kyberUsedOpt opkUsedOpt hpr => by
-          rw [hproc_eq] at hpr; injection hpr with h'
+          rw [hproc_eq_t] at hpr; injection hpr with h'
           rcases Prod.mk.inj h' with ⟨rfl, h''⟩; rcases Prod.mk.inj h'' with ⟨rfl, _⟩
           exact ⟨hready.1, fun pt sd'' hev =>
             hlaws.sessSerBounded_of_bounded [] sd'' (Nat.zero_le _) nofun (hready.2 pt sd'' hev),
             Or.inl rfl⟩⟩
     · intro kp kpkRec kpkPub kpkSec hkp hkRec hkOpt
       rw [hkyb_eq, hm_kpk] at hkp; injection hkp with hkp'; subst hkp'
-      rw [hfs_kpk] at hkRec; injection hkRec with hr'; subst hr'
+      rw [hfs_kpk_t] at hkRec; injection hkRec with hr'; subst hr'
       rw [kemKeyPairOpt_kyberKey] at hkOpt
       injection hkOpt with hk'; rcases Prod.mk.inj hk' with ⟨_, rfl⟩
       exact kyber1024DecapsTerminates_compSk
     · intro ourIk ourIdSk ourSpkKp kp kpkRec kpkPub kpkSec ourOpkKp
         hid hspkE hkp hkRec hkOpt hopkE
-      rw [hfs_idKp] at hid; injection hid with h'; rcases Prod.mk.inj h' with ⟨rfl, rfl⟩
+      rw [hfs_idKp_t] at hid; injection hid with h'; rcases Prod.mk.inj h' with ⟨rfl, rfl⟩
       rcases hspkE with ⟨spkRec, hsRec, hsDec⟩
-      rw [hspk_eq, hm_spk, hfs_spk] at hsRec; injection hsRec with hs'; subst hs'
+      rw [hspk_eq, hm_spk, hfs_spk_t] at hsRec; injection hsRec with hs'; subst hs'
       rw [curveKeyPairDecode_keyPairOf, RecvMutPure.keyPairOf_spk7Priv] at hsDec
       injection hsDec with hkpS; subst hkpS
       rw [hkyb_eq, hm_kpk] at hkp; injection hkp with hkp'; subst hkp'
       have hopk_eq' : ourOpkKp = m.opkId.map fun _ => bobOpkKp0 := by
         rcases hopkE with ⟨hn, rfl⟩ | ⟨opkId, opkRec, kp0, hs, hget, hdec, rfl⟩
         · rw [hopk_eq] at hn; rw [hn]; rfl
-        · rw [hopk_eq] at hs; rw [hfs_opk opkId hs] at hget; injection hget with ho'; subst ho'
+        · rw [hopk_eq] at hs; rw [hfs_opk_t opkId hs] at hget; injection hget with ho'; subst ho'
           rw [curveKeyPairDecode_keyPairOf, RecvMutPure.keyPairOf_opk3Priv] at hdec
           injection hdec with hkp0; subst hkp0; rw [hs]; rfl
       rw [hopk_eq', hik_eq, hm_id, hbk_eq]; exact hop_bobPre
@@ -1942,7 +1958,7 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
         if i = 9#32 then (i, k, seen ++ [(m.spkId, m.baseKey)]) else (i, k, seen) } := by
     unfold markKyberUsed; rw [hm_kpk, hst.hkot, hst.hklr]; simp
   have heval_pk : handshakeDecPrekeyEval realCrypto.F realPqxdhPrims.K pops
-      recvMutStoresSpqrOps fs0.entries pm aliceAddrName aliceAddrDev
+      recvMutStoresSpqrOps fs0.tree.entries pm aliceAddrName aliceAddrDev
       bobAddrName bobAddrDev [] [] [] [] [] [] [] (keyToBytes32 rc) =
       match tryRes with
       | .panic => .panic | .err => .err
@@ -1954,7 +1970,7 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
             [(decimalBytes 9 ++ baseKeysSuffixBytes, leBytes32 7#32 ++ pm.baseKey.serialize)],
             (match m.opkId with | some j => [(decimalBytes j.toNat, [])] | none => []),
             [(addressTextBytes aliceAddrName aliceAddrDev, serBs)]) := by
-    unfold handshakeDecPrekeyEval; rw [hload_none]; dsimp only; rw [hproc_eq]; dsimp only
+    unfold handshakeDecPrekeyEval; rw [hload_none_t]; dsimp only; rw [hproc_eq_t]; dsimp only
     have hver_eq : ((if bobSd.sessionVersion == 0#32 then 2#32 else bobSd.sessionVersion) !=
         pm.message.messageVersion.zeroExtend 32) = false := by
       rw [hbob_parts.2.2.1, hmv_inner]; decide
@@ -1968,7 +1984,9 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
       have hk_mark := pqRecv_markKyberUsed_ok hst.hparty hst.hdom hst.hkot hst.hklr
         body rc pm.baseKey (by decide) (by decide) (by simp [baseKeysBytes, hasChunk37])
       simp only [baseKeysBytes, List.map_nil, List.flatten_nil, List.nil_append] at hk_mark
-      rw [hk_mark]; simp only [↓reduceIte]; rw [hik_eq, hm_id]
+      have hk_mark_t : evalMarkKyberUsed fs0.tree.entries [] [] 9#32 7#32 pm.baseKey =
+          (true, [], [(decimalBytes 9 ++ baseKeysSuffixBytes, leBytes32 7#32 ++ pm.baseKey.serialize)]) := hk_mark
+      rw [hk_mark_t]; simp only [↓reduceIte]; rw [hik_eq, hm_id]
       have hopk_del : (match m.opkId with
           | none => [] | some opkId => dirUpsert [] (decimalBytes opkId.toNat) []) =
           (match m.opkId with | some j => [(decimalBytes j.toNat, [])] | none => []) := by
@@ -1997,18 +2015,18 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
       (g' := ⟨.B, SessionState.new 4#8 bobIk0 aliceIk0 0#256 [], 1, [1]⟩)
       (serBs := serBs) hpair hdom' hmk_kyb hkyb_ch
       (fun j hj => ⟨opk3Priv, hopk_st j hj⟩) hser_le
-  obtain ⟨hdom3, hev3⟩ := cliRun_recv_3 hops fs0.entries aliceAddrName bobAddrName
+  obtain ⟨hdom3, hev3⟩ := cliRun_recv_3 hops fs0.tree aliceAddrName bobAddrName
     aliceAddrDev bobAddrDev body (keyToBytes32 rc) hfs_own
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run (rd := cliRunDom hops) (re := cliRunEval hops)
     (.recv (partyAddress .A)) (partyAddress .A) fs0 (keyToBytes32 rc) (wirePrekey :: body)
     (validCliAddress_of_pair hpair .A) rfl (by simp [keyToBytes32]; decide)
     (by dsimp only [cmdWithinStdinCap]; exact decide_eq_true hcap) (by simp [cmdIsSend])
     (by dsimp only [cmdToCallVal, cmdEffInput, wirePrekey]
-        change cliRunDom hops fs0.entries (.recv aliceAddrName aliceAddrDev) {} (3#8 :: body) (keyToBytes32 rc)
+        change cliRunDom hops fs0.tree (.recv aliceAddrName aliceAddrDev) {} (3#8 :: body) (keyToBytes32 rc)
         rw [hdom3, hparse]; exact ⟨hdvr_addr, fun pm' hpm' => Option.some.inj hpm' ▸ hdom_pk⟩)
     (by intro st' out hok
         dsimp only [cmdToCallVal, cmdEffInput, wirePrekey] at hok
-        change cliRunEval hops fs0.entries (.recv aliceAddrName aliceAddrDev) {} (3#8 :: body) (keyToBytes32 rc) = _ at hok
+        change cliRunEval hops fs0.tree.entries (.recv aliceAddrName aliceAddrDev) {} (3#8 :: body) (keyToBytes32 rc) = _ at hok
         rw [hev3, hparse] at hok; dsimp only [hops, recvPrekeyOnlyHrmOps] at hok; rw [heval_pk] at hok
         cases htr : tryRes with
         | panic => rw [htr] at hok; cases hok
@@ -2033,11 +2051,11 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
                     oneTime := match m.opkId with | some j => [(decimalBytes j.toNat, [])] | none => [],
                     sessions := [(addressTextBytes aliceAddrName aliceAddrDev, serBs)] } : StoresState), pt)) with
       | .panic => Outcome.aborted | .err => .exited 1 [] (fsView fs0)
-      | .ok (st', out) => .exited 0 out (fsView { fs0 with entries := commitStoresEntries fs0.entries st' }) := by
+      | .ok (st', out) => .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' }) := by
     rw [hev]; dsimp only [cmdToCallVal, cmdEffInput, wirePrekey]
-    change (match cliRunEval hops fs0.entries (.recv aliceAddrName aliceAddrDev) {} (3#8 :: body) (keyToBytes32 rc) with
+    change (match cliRunEval hops fs0.tree.entries (.recv aliceAddrName aliceAddrDev) {} (3#8 :: body) (keyToBytes32 rc) with
       | .panic => Outcome.aborted | .err => .exited 1 [] (fsView fs0)
-      | .ok (st', out) => .exited 0 out (fsView { fs0 with entries := commitStoresEntries fs0.entries st' })) = _
+      | .ok (st', out) => .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' })) = _
     rw [hev3, hparse]; dsimp only [hops, recvPrekeyOnlyHrmOps]; rw [heval_pk]
     cases tryRes with
     | panic => rfl | err => rfl

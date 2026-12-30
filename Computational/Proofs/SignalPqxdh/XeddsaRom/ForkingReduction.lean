@@ -16,7 +16,7 @@ public import VCVio.CryptoFoundations.FiatShamir.Sigma.Fork
 public import VCVio.OracleComp.Constructions.SampleableType.Measure
 public import VCVio.ProgramLogic.Relational.SimulateQ.UntilBad
 import Mathlib.Algebra.Field.ZMod
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Forking-lemma reduction from `GapSigEufCmaRo` to standalone `GapDH`
@@ -87,7 +87,7 @@ private theorem simulateQ_comp_ofLift_unif {ι α : Type} {spec : OracleSpec ι}
     simulateQ impl (simulateQ (QueryImpl.ofLift unifSpec (OracleComp spec)) oa) = oa := by
   rw [← QueryImpl.simulateQ_compose]
   have hid : impl ∘ₛ QueryImpl.ofLift unifSpec (OracleComp spec) = QueryImpl.id' unifSpec :=
-    funext fun n => by rw [QueryImpl.apply_compose]; exact h n
+    QueryImpl.ext fun n => by rw [QueryImpl.apply_compose]; exact h n
   rw [hid, simulateQ_id']
 
 private theorem isQueryBoundP_ofLift_unif {ι α : Type} {spec : OracleSpec ι}
@@ -95,7 +95,7 @@ private theorem isQueryBoundP_ofLift_unif {ι α : Type} {spec : OracleSpec ι}
     (hpred : ∀ n, OracleComp.IsQueryBoundP (QueryImpl.ofLift unifSpec (OracleComp spec) n) pred 0) :
     OracleComp.IsQueryBoundP (simulateQ (QueryImpl.ofLift unifSpec (OracleComp spec)) oa) pred 0 := by
   induction oa using OracleComp.inductionOn with
-  | pure _ => trivial
+  | pure a => exact isQueryBoundP_pure pred a 0
   | query_bind n _ ih =>
     rw [simulateQ_query_bind]
     exact (OracleComp.isQueryBoundP_bind (n := 0) (m := 0) (hpred n) fun u _ => ih u).mono (by bound_solve)
@@ -293,7 +293,8 @@ private def primEval (P : Primitives) : (q : PrimQuery) → primSpec.Range q
   | .aeadDec mk ad ct      => P.aeadDec mk ad ct
 
 private def sideImpl (P : Primitives) (isValidDhTriple : Bytes → Bytes → Bytes → Bool) :
-    QueryImpl ForkSpec (OracleComp ChalZModSpec)
+    QueryImpl ForkSpec (OracleComp ChalZModSpec) where
+  toFun
   | .inl (.inl (.inl n))  => PFunctor.FreeM.lift (P := ChalZModSpec.toPFunctor) (Sum.inl n)
   | .inl (.inl (.inr p))  => pure (primEval P p)
   | .inl (.inr (X, Y, Z)) => pure (isValidDhTriple X Y Z)
@@ -312,7 +313,7 @@ private def elimSide (P : Primitives) (isValidDhTriple : Bytes → Bytes → Byt
 private theorem simulateQ_sideImpl_eq_elimSide (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool)
     {α : Type} (m : OracleComp ForkSpec α) :
     simulateQ (sideImpl P ddh) m = elimSide P ddh m := by
-  change PFunctor.FreeM.liftM (sideImpl P ddh) m = elimSide P ddh m
+  change PFunctor.FreeM.liftM (sideImpl P ddh).toFun m = elimSide P ddh m
   induction m using PFunctor.FreeM.rec with
   | pure _ => rfl
   | liftBind a _ ih =>
@@ -322,29 +323,38 @@ private theorem simulateQ_sideImpl_eq_elimSide (P : Primitives) (ddh : Bytes →
     · exact ih (ddh X Y Z)
     · exact congrArg (PFunctor.FreeM.liftBind (P := ChalZModSpec.toPFunctor) (Sum.inr ())) (funext ih)
 
-private def answerChalOnBase : QueryImpl ForkSpec (OracleComp (PrimBaseSpec + gapDhOracleSpec))
+private def answerChalOnBase : QueryImpl ForkSpec (OracleComp (PrimBaseSpec + gapDhOracleSpec)) where
+  toFun
   | .inl q  => liftM ((PrimBaseSpec + gapDhOracleSpec).query q)
   | .inr () => simulateQ (QueryImpl.ofLift unifSpec (OracleComp (PrimBaseSpec + gapDhOracleSpec))) ($ᵗ (ZMod l25519))
 
 private theorem evalSide_comp_answerChalOnBase (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool) :
-    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (ddh X Y Z)
+    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) => pure (ddh X Y Z)
     (primBaseImpl P + ddhImpl) ∘ₛ answerChalOnBase = evalChalZMod ∘ₛ sideImpl P ddh := by
-  intro ddhImpl; funext t
+  intro ddhImpl; apply QueryImpl.ext; intro t
   rcases t with (((n | p) | ⟨X, Y, Z⟩) | ⟨⟩)
-  · rw [QueryImpl.apply_compose, QueryImpl.apply_compose, answerChalOnBase, simulateQ_spec_query]; rfl
-  · rw [QueryImpl.apply_compose, QueryImpl.apply_compose, answerChalOnBase, sideImpl, simulateQ_spec_query,
-      simulateQ_pure]
+  · rw [QueryImpl.apply_compose, QueryImpl.apply_compose]
+    change simulateQ (primBaseImpl P + ddhImpl) (liftM ((PrimBaseSpec + gapDhOracleSpec).query (.inl (.inl n)))) = _
+    rw [simulateQ_spec_query]; rfl
+  · rw [QueryImpl.apply_compose, QueryImpl.apply_compose]
+    change simulateQ (primBaseImpl P + ddhImpl) (liftM ((PrimBaseSpec + gapDhOracleSpec).query (.inl (.inr p)))) =
+      simulateQ evalChalZMod (pure (primEval P p))
+    rw [simulateQ_spec_query, simulateQ_pure]
     change primImpl P p = pure (primEval P p); cases p <;> rfl
-  · rw [QueryImpl.apply_compose, QueryImpl.apply_compose, answerChalOnBase, sideImpl, simulateQ_spec_query,
-      simulateQ_pure]; rfl
-  · rw [QueryImpl.apply_compose, QueryImpl.apply_compose, answerChalOnBase, sideImpl,
-      simulateQ_comp_ofLift_unif (primBaseImpl P + ddhImpl)
+  · rw [QueryImpl.apply_compose, QueryImpl.apply_compose]
+    change simulateQ (primBaseImpl P + ddhImpl) (liftM ((PrimBaseSpec + gapDhOracleSpec).query (.inr (X, Y, Z)))) =
+      simulateQ evalChalZMod (pure (ddh X Y Z))
+    rw [simulateQ_spec_query, simulateQ_pure]; rfl
+  · rw [QueryImpl.apply_compose, QueryImpl.apply_compose]
+    change simulateQ (primBaseImpl P + ddhImpl)
+        (simulateQ (QueryImpl.ofLift unifSpec (OracleComp (PrimBaseSpec + gapDhOracleSpec))) ($ᵗ (ZMod l25519))) =
+      simulateQ evalChalZMod (liftM (ChalZModSpec.query (Sum.inr ())))
+    rw [simulateQ_comp_ofLift_unif (primBaseImpl P + ddhImpl)
         (fun n => by
           change simulateQ (primBaseImpl P + ddhImpl)
             (liftM ((PrimBaseSpec + gapDhOracleSpec).query (Sum.inl (Sum.inl n)))) = _
-          rw [simulateQ_spec_query]; rfl)]
-    change ($ᵗ (ZMod l25519)) = simulateQ evalChalZMod (liftM (ChalZModSpec.query (Sum.inr ())))
-    rw [simulateQ_spec_query]
+          rw [simulateQ_spec_query]; rfl),
+      simulateQ_spec_query]
     exact (uniformSampleImpl_apply (spec := (Unit →ₒ ZMod l25519)) ()).symm
 
 section SideElim
@@ -692,7 +702,7 @@ private theorem evalChalZMod_liftUnifChal {α : Type} (oa : ProbComp α) :
 private def mkTrackedRoImpl {ι : Type} {spec : OracleSpec ι}
     (liftUnif : ∀ {α : Type}, ProbComp α → OracleComp spec α) (chalQ : OracleComp spec (ZMod l25519)) :
     QueryImpl sha512RoSpec (StateT SimState3 (OracleComp spec)) :=
-  fun bs => do
+  QueryImpl.mk fun bs => do
     let (msgs, cache, qlog) ← get
     match cache bs with
     | some w => pure w
@@ -711,17 +721,18 @@ private noncomputable def trackedRoImpl3 : QueryImpl sha512RoSpec (StateT SimSta
 private noncomputable def trackedInnerImpl (P : Primitives) (pk : Bytes) (bSim : UInt8) :
     QueryImpl InnerSpec (StateT SimState3 (OracleComp ChalZModSpec)) :=
   ((QueryImpl.ofLift unifSpec (OracleComp ChalZModSpec)).liftTarget (StateT SimState3 (OracleComp ChalZModSpec)) +
-    (fun q => StateT.mk fun st => pure (progSignStep P pk bSim q st) :
+    (QueryImpl.mk fun q => StateT.mk fun st => pure (progSignStep P pk bSim q st) :
       QueryImpl ProgSignSpec (StateT SimState3 (OracleComp ChalZModSpec)))) + trackedRoImpl3
 
 private noncomputable def advToInnerImpl (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool) :
-    QueryImpl XeddsaRomOracleSpec (OracleComp InnerSpec)
+    QueryImpl XeddsaRomOracleSpec (OracleComp InnerSpec) where
+  toFun
   | .inl (.inl (.inl n)) => liftM (InnerSpec.query (Sum.inl (Sum.inl n)))
-  | .inl (.inl (.inr p)) => simulateQ (fun bs => liftM (InnerSpec.query (Sum.inr bs))) (primRoStep P p)
+  | .inl (.inl (.inr p)) => simulateQ (QueryImpl.mk fun bs => liftM (InnerSpec.query (Sum.inr bs))) (primRoStep P p)
   | .inl (.inr bs) => liftM (InnerSpec.query (Sum.inr bs))
   | .inr (.inl (.sign m)) => do
-      let sVal ← simulateQ (fun n => liftM (InnerSpec.query (Sum.inl (Sum.inl n)))) ($ᵗ (ZMod l25519))
-      let hDigest ← simulateQ (fun n => liftM (InnerSpec.query (Sum.inl (Sum.inl n)))) sampleRandom64
+      let sVal ← simulateQ (QueryImpl.mk fun n => liftM (InnerSpec.query (Sum.inl (Sum.inl n)))) ($ᵗ (ZMod l25519))
+      let hDigest ← simulateQ (QueryImpl.mk fun n => liftM (InnerSpec.query (Sum.inl (Sum.inl n)))) sampleRandom64
       liftM (InnerSpec.query (Sum.inl (Sum.inr (sVal, m, hDigest))))
   | .inr (.inr (X, Y, Z)) => pure (ddh X Y Z)
 
@@ -749,13 +760,15 @@ private noncomputable def wrappedTrace (P : Primitives) (ddh : Bytes → Bytes �
 private def rawRoImpl3 : QueryImpl sha512RoSpec (StateT SimState3 (OracleComp ForkSpec)) :=
   mkTrackedRoImpl liftUnifFork (liftM (ForkSpec.query (Sum.inr ())))
 
-private def rawPrimImpl3 (P : Primitives) : QueryImpl primSpec (StateT SimState3 (OracleComp ForkSpec))
+private def rawPrimImpl3 (P : Primitives) : QueryImpl primSpec (StateT SimState3 (OracleComp ForkSpec)) where
+  toFun
   | .sigSign sk m rand  => simulateQ rawRoImpl3 (xeddsaSignRo P sk m rand)
   | .sigVerify pk m sig => simulateQ rawRoImpl3 (xeddsaVerifyRo P pk m sig)
   | q                   => liftM (m := OracleComp ForkSpec) (ForkSpec.query (Sum.inl (Sum.inl (Sum.inr q))))
 
 private def rawAdvImpl (P : Primitives) (pk : Bytes) (bSim : UInt8) :
-    QueryImpl XeddsaRomOracleSpec (StateT SimState3 (OracleComp ForkSpec))
+    QueryImpl XeddsaRomOracleSpec (StateT SimState3 (OracleComp ForkSpec)) where
+  toFun
   | .inl (.inl (.inl n)) => liftM (m := OracleComp ForkSpec) (ForkSpec.query (Sum.inl (Sum.inl (Sum.inl n))))
   | .inl (.inl (.inr p)) => rawPrimImpl3 P p
   | .inl (.inr bs) => rawRoImpl3 bs
@@ -789,9 +802,10 @@ private theorem elimSide_rawRoImpl3_run (P : Primitives) (ddh : Bytes → Bytes 
 
 private theorem simulateQ_trackedInnerImpl_liftRo {α : Type} (P : Primitives) (pk : Bytes) (bSim : UInt8)
     (oa : OracleComp sha512RoSpec α) (st : SimState3) :
-    (simulateQ (trackedInnerImpl P pk bSim) (simulateQ (fun bs => liftM (InnerSpec.query (Sum.inr bs))) oa)).run st =
+    (simulateQ (trackedInnerImpl P pk bSim) (simulateQ (QueryImpl.mk fun bs => liftM (InnerSpec.query (Sum.inr bs))) oa)).run st =
       (simulateQ trackedRoImpl3 oa).run st := by
-  rw [← QueryImpl.simulateQ_compose]; congr 2; funext bs; rw [QueryImpl.apply_compose, simulateQ_spec_query]; rfl
+  rw [← QueryImpl.simulateQ_compose]; congr 2; apply QueryImpl.ext; intro bs
+  rw [QueryImpl.apply_compose, QueryImpl.mk_apply, simulateQ_spec_query]; rfl
 
 private theorem elimSide_rawTrace_eq (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool)
     (pk : Bytes) (bSim : UInt8) (A : GapSigEufCmaRoAdv) :
@@ -850,12 +864,12 @@ private theorem isQueryBoundP_innerFull (P : Primitives) (ddh : Bytes → Bytes 
     OracleComp.IsQueryBoundP (innerFull P ddh pk A) (fun q => isNonH1Inner q = true)
       (xeddsaChalBudget A.q_ro A.q_verify A.q_prim_sigSign + 1) := by
   have hliftU : ∀ {α : Type} (oa : ProbComp α),
-      OracleComp.IsQueryBoundP (simulateQ (fun n => liftM (InnerSpec.query (.inl (.inl n)))) oa)
+      OracleComp.IsQueryBoundP (simulateQ (QueryImpl.mk fun n => liftM (InnerSpec.query (.inl (.inl n)))) oa)
         (fun q => isNonH1Inner q = true) 0 := fun oa => by
     induction oa using OracleComp.inductionOn with
     | pure _ => simp [simulateQ_pure]
     | query_bind n _ ih =>
-      rw [simulateQ_bind, simulateQ_spec_query]
+      rw [simulateQ_bind, simulateQ_spec_query, QueryImpl.mk_apply]
       exact (OracleComp.isQueryBoundP_bind (n := 0) (m := 0)
         (by rw [OracleComp.isQueryBoundP_query_iff]; simp [isNonH1Inner]) fun u _ => ih u).mono (by bound_solve)
   have hroQ (bs : Bytes) (k : ℕ) (hk : isH1 bs = false → 0 < k) :
@@ -930,7 +944,7 @@ private theorem wrappedTrace_isQueryBoundP (P : Primitives) (ddh : Bytes → Byt
   · simp only [isNonH1Inner, Bool.false_eq_true, ↓reduceIte, trackedInnerImpl, QueryImpl.add_apply_inl,
       QueryImpl.liftTarget_apply, QueryImpl.ofLift_apply, OracleComp.liftM_run_StateT]
     change OracleComp.IsQueryBoundP (liftM (ChalZModSpec.query (.inl n)) >>= fun u => pure (u, st)) _ 0
-    rw [OracleComp.isQueryBoundP_query_bind_iff]; exact ⟨Or.inl (by simp), fun _ => trivial⟩
+    rw [OracleComp.isQueryBoundP_query_bind_iff]; exact ⟨Or.inl (by simp), fun u => isQueryBoundP_pure _ (u, st) 0⟩
   · simp [trackedInnerImpl, isNonH1Inner]
   · rcases st with ⟨msgs, cache, qlog⟩
     simp only [trackedInnerImpl, QueryImpl.add_apply_inr, trackedRoImpl3, mkTrackedRoImpl, StateT.run_bind,
@@ -953,7 +967,7 @@ private theorem wrappedTrace_isQueryBoundP (P : Primitives) (ddh : Bytes → Byt
           by simp).mono (by bound_solve)
 
 private def roStateImpl (sampleChal : ProbComp Bytes) : QueryImpl sha512RoSpec (StateT SimState3 ProbComp) :=
-  fun bs => do
+  QueryImpl.mk fun bs => do
     let (msgs, cache, qlog) ← get
     match cache bs with
     | some w => pure w
@@ -968,7 +982,7 @@ private def roStateImpl (sampleChal : ProbComp Bytes) : QueryImpl sha512RoSpec (
 private def innerStateImpl (P : Primitives) (pk : Bytes) (bSim : UInt8) (sampleChal : ProbComp Bytes) :
     QueryImpl InnerSpec (StateT SimState3 ProbComp) :=
   ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT SimState3 ProbComp) +
-    (fun q => StateT.mk fun st => pure (progSignStep P pk bSim q st) :
+    (QueryImpl.mk fun q => StateT.mk fun st => pure (progSignStep P pk bSim q st) :
       QueryImpl ProgSignSpec (StateT SimState3 ProbComp))) + roStateImpl sampleChal
 
 private theorem evalChalZMod_wrappedTrace_eq (P : Primitives) (ddh : Bytes → Bytes → Bytes → Bool)
@@ -979,7 +993,7 @@ private theorem evalChalZMod_wrappedTrace_eq (P : Primitives) (ddh : Bytes → B
           (innerFull P ddh pk A)).run ([], ∅, []) := by
   have hmap : evalChalZMod.mapStateTBase (trackedInnerImpl P pk bSim) =
       innerStateImpl P pk bSim (do let h ← $ᵗ (ZMod l25519); liftChalTo64 h) := by
-    funext t; apply StateT.ext; intro ⟨msgs, cache, qlog⟩
+    apply QueryImpl.ext; intro t; apply StateT.ext; intro ⟨msgs, cache, qlog⟩
     simp only [QueryImpl.mapStateTBase, StateT.run_mk]
     rcases t with ((n | q) | bs)
     · simp only [trackedInnerImpl, innerStateImpl, QueryImpl.add_apply_inl, QueryImpl.liftTarget_apply,
@@ -1048,12 +1062,13 @@ private theorem innerStateImpl_real_eq_simExp (P : Primitives) (ddh : Bytes → 
       exact bind_congr fun u => ih u fun a ha => h a (by rw [mem_support_bind_iff]; exact ⟨u, by simp, ha⟩)
   have hliftRo : ∀ {α : Type} (oa : OracleComp sha512RoSpec α) (st : SimState3),
       (simulateQ (innerStateImpl P pk bSim sampleRandom64)
-          (simulateQ (fun bs => liftM (InnerSpec.query (.inr bs))) oa)).run st =
+          (simulateQ (QueryImpl.mk fun bs => liftM (InnerSpec.query (.inr bs))) oa)).run st =
         (simulateQ (roStateImpl sampleRandom64) oa).run st := fun oa st => by
-    rw [← QueryImpl.simulateQ_compose]; congr 2; funext bs; rw [QueryImpl.apply_compose, simulateQ_spec_query]; rfl
+    rw [← QueryImpl.simulateQ_compose]; congr 2; apply QueryImpl.ext; intro bs
+    rw [QueryImpl.apply_compose, QueryImpl.mk_apply, simulateQ_spec_query]; rfl
   have hliftU : ∀ {α : Type} (oa : ProbComp α) (st : SimState3),
       (simulateQ (innerStateImpl P pk bSim sampleRandom64)
-          (simulateQ (fun n => liftM (InnerSpec.query (.inl (.inl n)))) oa)).run st =
+          (simulateQ (QueryImpl.mk fun n => liftM (InnerSpec.query (.inl (.inl n)))) oa)).run st =
         (do let u ← oa; pure (u, st)) := by
     intro α oa; induction oa using OracleComp.inductionOn with
     | pure _ => intro st; simp [simulateQ_pure]
@@ -1065,8 +1080,8 @@ private theorem innerStateImpl_real_eq_simExp (P : Primitives) (ddh : Bytes → 
       exact bind_congr fun u => ih u st
   let proj {α : Type} : α × SimState3 → (α × List Bytes) × sha512RoSpec.QueryCache := fun z => ((z.1, z.2.1), z.2.2.1)
   let sigImplR : QueryImpl sigOracleSpec (StateT (List Bytes) Sha512RoComp) :=
-    fun (.sign m) => do let sig ← liftM (m := Sha512RoComp) (xeddsaSimSign P pk bSim m); modify (m :: ·); return sig
-  let ddhImplR : QueryImpl gapDhOracleSpec (StateT (List Bytes) Sha512RoComp) := fun (X, Y, Z) => pure (ddh X Y Z)
+    QueryImpl.mk fun (.sign m) => do let sig ← liftM (m := Sha512RoComp) (xeddsaSimSign P pk bSim m); modify (m :: ·); return sig
+  let ddhImplR : QueryImpl gapDhOracleSpec (StateT (List Bytes) Sha512RoComp) := QueryImpl.mk fun (X, Y, Z) => pure (ddh X Y Z)
   let fullImplR := (primBaseRoImpl P).liftTarget (StateT (List Bytes) Sha512RoComp) + (sigImplR + ddhImplR)
   have hstep : ∀ t st,
       proj <$> ((simulateQ (innerStateImpl P pk bSim sampleRandom64) (advToInnerImpl P ddh t)).run st) =
@@ -1200,11 +1215,11 @@ private theorem rawTrace_isQueryBoundP_gen (P : Primitives) (pk : Bytes) (bSim :
   have hstep : ∀ t st, ((rawAdvImpl P pk bSim t).run st).IsQueryBoundP pOut (if pIn t then 1 else 0) := fun t st => by
     rcases t with (((k | pq) | bs) | (sq | ⟨X, Y, Z⟩))
     · simp only [rawAdvImpl, OracleComp.liftM_run_StateT]
-      rw [OracleComp.isQueryBoundP_query_bind_iff]; exact ⟨Or.inl (hunif k), fun _ => trivial⟩
+      rw [OracleComp.isQueryBoundP_query_bind_iff]; exact ⟨Or.inl (hunif k), fun u => isQueryBoundP_pure pOut (u, st) _⟩
     · have hP (pq' : PrimQuery) :
           ((liftM (ForkSpec.query (.inl (.inl (.inr pq')))) : OracleComp ForkSpec _) >>= fun r =>
             pure (r, st)).IsQueryBoundP pOut (if pIn (.inl (.inl (.inr pq'))) then 1 else 0) := by
-        rw [OracleComp.isQueryBoundP_query_bind_iff]; refine ⟨?_, fun _ => trivial⟩
+        rw [OracleComp.isQueryBoundP_query_bind_iff]; refine ⟨?_, fun u => isQueryBoundP_pure pOut (u, st) _⟩
         by_cases hp : pOut (.inl (.inl (.inr pq')))
         · exact Or.inr (by simp [hprim _ hp])
         · exact Or.inl hp
@@ -1217,7 +1232,7 @@ private theorem rawTrace_isQueryBoundP_gen (P : Primitives) (pk : Bytes) (bSim :
         (OracleComp.isQueryBoundP_bind (n := 0) (m := 0) (hliftU _) fun _ _ =>
           by simp).mono (by bound_solve)).mono (by bound_solve)
     · simp only [rawAdvImpl, OracleComp.liftM_run_StateT]
-      rw [OracleComp.isQueryBoundP_query_bind_iff]; refine ⟨?_, fun _ => trivial⟩
+      rw [OracleComp.isQueryBoundP_query_bind_iff]; refine ⟨?_, fun u => isQueryBoundP_pure pOut (u, st) _⟩
       by_cases hd : pOut (.inl (.inr (X, Y, Z)))
       · exact Or.inr (by simp [hddh _ hd])
       · exact Or.inl hd
@@ -1943,7 +1958,7 @@ private theorem forkGapDhAdv_pointwise_ennreal {P : Primitives}
     (hWF : WellFormedPrimitivesδ P) (C : XeddsaCurveWitness P) {A : GapSigEufCmaRoAdv} (hA : A.Bounded)
     {u : Bytes} (hu_len : u.length = 32) (v : Bytes) :
     let q_H := xeddsaChalBudget A.q_ro A.q_verify A.q_prim_sigSign
-    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
     let accU := Pr{let tr ← wrappedTrace P P.isValidDhTriple (P.x25519Base u) (C.edSign (clampedScalarZMod u)) A}[tr.accepted = true]
     let runComp := simulateQ (primBaseImpl P + ddhImpl) ((forkGapDhAdv P A).run (P.x25519Base u) (P.x25519Base v))
     (2 : ℝ≥0∞)⁻¹ * (accU * (accU / ((q_H + 1 : ℕ) : ℝ≥0∞) - (l25519 : ℝ≥0∞)⁻¹)) ≤
@@ -2020,7 +2035,7 @@ private theorem gapSigEufCmaSim_forking_quad (P : Primitives) (hWF : WellFormedP
   let _ : MeasurableSpace Bytes := ⊤
   let _ : MeasurableSpace Bool := ⊤
   let q_H := xeddsaChalBudget A.q_ro A.q_verify A.q_prim_sigSign
-  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
+  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := QueryImpl.mk fun (X, Y, Z) => pure (P.isValidDhTriple X Y Z)
   let acc (u : Bytes) : ℝ≥0∞ :=
     Pr{let tr ← wrappedTrace P P.isValidDhTriple (P.x25519Base u) (C.edSign (clampedScalarZMod u)) A}[tr.accepted = true]
   let gapUV (u v : Bytes) : ProbComp Bool := do

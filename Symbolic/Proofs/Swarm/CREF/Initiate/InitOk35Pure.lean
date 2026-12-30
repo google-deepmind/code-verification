@@ -102,7 +102,7 @@ private theorem ini_sentList_append {E : Type} [ExecTraceTypes.Has E] (tr : Exec
   unfold ini_sentList; rw [TR.newIndices_nil_append, List.filterMap_append]
   have hc : List.filterMap (fun i => (tr.append e).getMessageSentAt i) (newIndices Trace.nil tr) =
       List.filterMap (fun i => tr.getMessageSentAt i) (newIndices Trace.nil tr) :=
-    List.filterMap_congr fun i hi => by
+    List.filterMap_congr rfl fun i hi => by
       simp only [newIndices, DY.Trace.length_eq_1, Nat.sub_zero, List.mem_range'_1, Nat.zero_add] at hi
       simp only [DY.Trace.getMessageSentAt_eq_1, at?_append_of_lt tr e hi.2]
   rw [hc]; simp only [List.filterMap_cons, List.filterMap_nil, DY.Trace.getMessageSentAt_eq_1,
@@ -442,7 +442,7 @@ theorem Runs.aliceHandshake {tr : ExecTrace} {a b : DY.Participant} {idH regB : 
           (Runs.bind (Runs.guard _ hv1) (Runs.bind (Runs.guard _ hv2) ?_)))))))
     dsimp only; try refine Runs.bind (Runs.ini_receiveMessage hopk) ?_
     have hlow' : (!DY.Libsignal.PQXDH.x25519LowOrder spkPk) = true := by
-      change (!x25519LowOrder spkPk) = true; rw [hlow]; rfl
+      rw [hlow]; rfl
     exact Runs.bind (Runs.pure _ _) (Runs.bind (Runs.genRand _ _)
       (Runs.bind (Runs.guard _ hlow') (Runs.bind (Runs.guard _ hlowO) (Runs.bind (Runs.genRand _ _) (by
         convert Runs.pure (iniAliceOut tr ikA ikBPk spkPk pqPk _)

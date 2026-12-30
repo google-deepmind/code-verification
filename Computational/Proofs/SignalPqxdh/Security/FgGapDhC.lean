@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SignalPqxdh.Security.FgGapDhB -- proof-setup: allow-public-import
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure
 
@@ -135,7 +135,8 @@ structure KeyIndFgCutoffState (S : Setup) where
   { base := KeyIndState.empty S secb, advRoLog := [] }
 
 @[expose] def pqxdhKeyIndFgImpl (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) where
+  toFun
   | .roQuery secrets => StateT.mk (fun hst => do
     let (resp, base') ← (pqxdhKeyIndImpl true S P (.roQuery secrets)).run hst.base
     return (resp, { base := base', advRoLog := secrets :: hst.advRoLog }))
@@ -509,7 +510,8 @@ theorem liftM_chooseInitPartnerDrKeyRand_bind {S : Setup} (P : Primitives)
 
 @[expose] def pqxdhKeyIndFgPreImpl (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ)
     (optUsk optVsk : Option Bytes) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp)
+    QueryImpl (keyIndSpec S) (StateT (KeyIndFgCutoffState S) ProbComp) where
+  toFun
   | .initPrin u => liftFgBase (fgPreInitPrin useDh1 targetIdx optUsk S P u)
   | .genSPK u j => liftFgBase (fgPreGenSPK targetSpkIdx optVsk S P u j)
   | .initiateOPK u i bundle =>
@@ -523,7 +525,7 @@ theorem liftM_chooseInitPartnerDrKeyRand_bind {S : Setup} (P : Primitives)
 theorem pqxdhKeyIndFgPreImpl_none_none_eq {S : Setup} (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ)
     (P : Primitives) :
     pqxdhKeyIndFgPreImpl useDh1 targetIdx targetSpkIdx none none S P = pqxdhKeyIndFgImpl S P := by
-  funext q
+  apply QueryImpl.ext; intro q
   cases q <;> first | rfl | (unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl liftFgBase fgPreInitiate runKeyIndInitiate; simp only [liftM_chooseInitPartnerDrKeyRand_bind]; rfl)
 
 theorem mem_support_liftFgBase {S : Setup} (m : StateT (KeyIndState S) ProbComp KeyIndResponse)

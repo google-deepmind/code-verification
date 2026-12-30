@@ -11,7 +11,7 @@ module
 
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import BugInjection.Proofs.Spec.CliExec.FastCrypto.FastPolyOps
-import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
 
 /-!
 # Closure-Free `PTree` NTT, Inverse NTT, Base Multiplication, and Vector Dot Product (`FastNtt`)

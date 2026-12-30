@@ -81,7 +81,7 @@ def compHmacKeys32 : List HwBytes :=
 theorem map_xor_xor (l : HwBytes) (p : BitVec 8) : (l.map (· ^^^ p)).map (· ^^^ p) = l := by
   induction l with
   | nil => rfl
-  | cons x xs ih => simp [ih, BitVec.xor_assoc]
+  | cons x xs ih => simp [ih]
 theorem hmacWith_untagged_key_mem (k m : HwBytes) (hk : k.length = 32) (h : (hmacWith F0 k m).take 4 ≠ compTag4) : k ∈ compHmacKeys32 := by
   have hx := kblk_length k 0x5c (by omega); obtain ⟨row, hrow, h1, h2⟩ := mem_rows_of_onTab_iv hx (hmac_outer_first_onTab k m (by omega) h)
   have hk0 : (leBytes 64 row.2.1).map (· ^^^ (0x5c : BitVec 8)) = k ++ List.replicate 32 0 := by rw [← h2, kblk, map_xor_xor, hk]

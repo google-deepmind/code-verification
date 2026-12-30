@@ -36,22 +36,26 @@ public section
 set_option autoImplicit false
 
 open Arm64 (Program State)
-open Arm64.Process (ElfImage ProcessExitsWith ProcessInputs ProcessOutcome)
+open Arm64.Process (ElfImage ProcessExitsWith ProcessInputs ProcessOutcome ProcessTerminatedOutcome)
 open CryptoVerification.SignalSession (
   CliElfAddrs CliReachesSampleNttStuckElf Inputs MlKemSampleNttStuckAtElf
   cliProcessInputs cliProgElf
 )
 open ProofLib.Arm64.FastExec (
-  Arm64PartialFastState PartialReachableSafe checkPartialAbortedNonEmptyStdout
+  Arm64PartialFastState PartialReachableSafe StepReachesSafe
+  all_running_steps_safe_of_stepReachesSafe checkPartialAbortedNonEmptyStdout
   checkPartialAbortedNonEmptyStdout_sound fastRunChunkPartialAvoidPcs fastRunExactPartialAvoidPcs
-  processRunsTo_and_safe_of_partialReachableSafe_terminated
+  processRunsTo_and_safe_of_partialReachableSafe_terminated processRunsTo_of_stepReaches_terminated
+  stepReachesSafe_bind stepReachesSafe_implies_stepReaches stepReachesSafe_mono_post
+  stepReaches_mono
 )
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (
-  exists_processExitsWith_of_processRunsTo
+  exists_processExitsWith_of_processRunsTo exists_terminatedOutcome_of_agrees
+  processTerminatedOutcome_not_running
 )
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (
   ElfFullSpecPlaced ElfFullValidElf MkPartialCkpt initPartialStateForElf
-  initPartialStateForElf_sound partialCkptInit runPartialChunkRHS
+  initPartialStateForElf_sound partialCkptInit runPartialChunkRHS runPartialForkRHS
 )
 open Symbolic.BugInjection.Proofs.CliExec.AbortNonEmptyStdoutCore (
   SampleNttAddrs SampleNttSafe checkMlkemSeed checkMlkemSeed_sound
@@ -60,7 +64,8 @@ open Symbolic.BugInjection.Proofs.CliExec.AbortNonEmptyStdoutCore (
   partialReachableSafe_of_avoidChunk partialReachableSafe_of_avoidExact
   partialReachableSafe_of_guardChunk partialReachableSafe_of_guardExact
   runPartialChunkAvoidSampleNtt runPartialChunkGuardMlkemSeed runPartialExactAvoidSampleNtt
-  runPartialExactGuardMlkemSeed sampleNttSafe_of_avoidAllPcs
+  runPartialExactGuardMlkemSeed runPartialForkAvoidSampleNtt sampleNttSafe_of_avoidAllPcs
+  stepReachesSafe_of_forkAvoidSampleNtt
 )
 
 export Symbolic.BugInjection.Proofs.CliExec.AbortNonEmptyStdoutCore (
@@ -156,6 +161,15 @@ the other 4 `SampleNTT` entry points. -/
   match initPartialStateForElf fs pinputs with
   | none => false
   | some ps0 => checkPartialExactAbortedNonEmptyStdoutAvoidSampleNtt s n (src ps0)
+
+/-- Explicit `cbz`/`cbnz` fork runner verifying `ps.fs.pc ∉ s.allPcs` for `abort_nonempty_stdout`
+calls. -/
+@[expose] def runElfForkAvoidSampleNttLHS (s : SampleNttAddrs) (fs : ElfFullSpecPlaced)
+    (pinputs : ProcessInputs) (src : MkPartialCkpt) :
+    Option (Arm64PartialFastState × Arm64PartialFastState) :=
+  match initPartialStateForElf fs pinputs with
+  | none => none
+  | some ps0 => runPartialForkAvoidSampleNtt s (src ps0)
 
 /-- Composable multi-chunk `PartialReachableSafe (SampleNttSafe s allowedSeed)` predicate from
 `initPartialStateForElf` to `dst`. -/
@@ -324,6 +338,178 @@ theorem abort_stdout_ne_nil_and_no_stuck_of_elfFinalExact
       exact abort_stdout_ne_nil_and_no_stuck_of_partialReachableSafe
         hv hsntt hSeedLen hTerm hinit
         ((hreach ps0 hinit).trans (partialReachableSafe_of_avoidExact hrun)) hok
+
+/-! ## 4. Branching `ElfCkptSafeEndsWithPlaced` Trees (Explicit `cbz` Forks + `SampleNTT` Safety) -/
+
+/-- Concrete terminal predicate certifying `SIGABRT` with non-empty `stdout`. -/
+@[expose] def AbortedNonEmptyStdoutState (sf : State) : Prop :=
+  ∃ out : ProcessOutcome,
+    ProcessTerminatedOutcome sf out ∧
+    out.exitCode = 134#64 ∧
+    out.signal = some 6 ∧
+    out.stdout ≠ []
+
+/-- Backward-inductive demonic safe-termination tree rooted at checkpoint `src`, certifying
+`SampleNttSafe s allowedSeed` along all `.Running` states and `AbortedNonEmptyStdoutState` at
+every leaf (supporting chunks, exact steps, guarded chunks, and explicit `cbz`/`cbnz` forks). -/
+@[expose] def ElfCkptSafeEndsWithPlaced (s : SampleNttAddrs) (allowedSeed : List (BitVec 8))
+    (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (src : MkPartialCkpt) : Prop :=
+  ∃ ps0 : Arm64PartialFastState,
+    initPartialStateForElf fs pinputs = some ps0 ∧
+    ∀ (ρ : Nat → BitVec 64) (u : State),
+      (src ps0).Agrees ρ u →
+      StepReachesSafe Program.pureMem (SampleNttSafe s allowedSeed) AbortedNonEmptyStdoutState u
+
+private theorem elfCkptSafeEndsWithPlaced_of_final
+    {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {src : MkPartialCkpt}
+    {stepFn : Arm64PartialFastState → Option Arm64PartialFastState}
+    (hstep_safe : ∀ {ps1 psf}, stepFn ps1 = some psf →
+      PartialReachableSafe (SampleNttSafe s allowedSeed) ps1 psf)
+    (hok : (match initPartialStateForElf fs pinputs with
+      | none => false
+      | some ps0 =>
+        match stepFn (src ps0) with
+        | none => false
+        | some psf => checkPartialAbortedNonEmptyStdout psf) = true) :
+    ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs src := by
+  cases hinit : initPartialStateForElf fs pinputs with
+  | none => rw [hinit] at hok; cases hok
+  | some ps0 =>
+    rw [hinit] at hok; dsimp only at hok
+    cases hrun : stepFn (src ps0) with
+    | none => rw [hrun] at hok; cases hok
+    | some psf =>
+      rw [hrun] at hok; dsimp only at hok
+      obtain ⟨_, hterm, hpost⟩ := checkPartialAbortedNonEmptyStdout_sound hok
+      refine ⟨ps0, hinit, fun ρ u hag => ?_⟩
+      refine stepReachesSafe_bind (hstep_safe hrun ρ u hag) fun sf ⟨ρ', hag', _⟩ => ?_
+      obtain ⟨out, hto, hoag⟩ := exists_terminatedOutcome_of_agrees hag' hterm
+      obtain ⟨hcode, hsig, hstdout⟩ := hpost out hoag
+      exact .done ⟨out, hto, hcode, hsig, hstdout⟩
+
+theorem ElfCkptSafeEndsWithPlaced.finalAvoidChunk
+    {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {k : Nat} {src : MkPartialCkpt}
+    (hok : checkElfFinalChunkAbortedNonEmptyStdoutNoSampleNtt s fs pinputs k src = true) :
+    ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs src :=
+  elfCkptSafeEndsWithPlaced_of_final (fun h => partialReachableSafe_of_avoidChunk h) hok
+
+theorem ElfCkptSafeEndsWithPlaced.finalAvoidExact
+    {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {n : Nat} {src : MkPartialCkpt}
+    (hok : checkElfFinalExactAbortedNonEmptyStdoutNoSampleNtt s fs pinputs n src = true) :
+    ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs src :=
+  elfCkptSafeEndsWithPlaced_of_final (fun h => partialReachableSafe_of_avoidExact h) hok
+
+theorem ElfCkptSafeEndsWithPlaced.stepAvoidChunk
+    {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {k : Nat} {src dst : MkPartialCkpt}
+    (hchunk : runElfChunkAvoidSampleNttLHS s fs pinputs k src = runPartialChunkRHS fs pinputs dst)
+    (hrest : ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs dst) :
+    ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs src := by
+  obtain ⟨ps0, hinit, hcont⟩ := hrest
+  unfold runElfChunkAvoidSampleNttLHS runPartialChunkRHS at hchunk
+  rw [hinit] at hchunk
+  refine ⟨ps0, hinit, fun ρ u hag => ?_⟩
+  exact stepReachesSafe_bind (partialReachableSafe_of_avoidChunk hchunk ρ u hag)
+    fun u1 ⟨ρ1, hag1, _⟩ => hcont ρ1 u1 hag1
+
+theorem ElfCkptSafeEndsWithPlaced.stepAvoidExact
+    {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {n : Nat} {src dst : MkPartialCkpt}
+    (hchunk : runElfExactAvoidSampleNttLHS s fs pinputs n src = runPartialChunkRHS fs pinputs dst)
+    (hrest : ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs dst) :
+    ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs src := by
+  obtain ⟨ps0, hinit, hcont⟩ := hrest
+  unfold runElfExactAvoidSampleNttLHS runPartialChunkRHS at hchunk
+  rw [hinit] at hchunk
+  refine ⟨ps0, hinit, fun ρ u hag => ?_⟩
+  exact stepReachesSafe_bind (partialReachableSafe_of_avoidExact hchunk ρ u hag)
+    fun u1 ⟨ρ1, hag1, _⟩ => hcont ρ1 u1 hag1
+
+theorem ElfCkptSafeEndsWithPlaced.stepGuardChunk
+    {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {k : Nat} {src dst : MkPartialCkpt}
+    (hchunk : runElfChunkGuardSeedLHS s allowedSeed fs pinputs k src = runPartialChunkRHS fs pinputs dst)
+    (hrest : ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs dst) :
+    ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs src := by
+  obtain ⟨ps0, hinit, hcont⟩ := hrest
+  unfold runElfChunkGuardSeedLHS runPartialChunkRHS at hchunk
+  rw [hinit] at hchunk
+  refine ⟨ps0, hinit, fun ρ u hag => ?_⟩
+  exact stepReachesSafe_bind (partialReachableSafe_of_guardChunk hchunk ρ u hag)
+    fun u1 ⟨ρ1, hag1, _⟩ => hcont ρ1 u1 hag1
+
+theorem ElfCkptSafeEndsWithPlaced.stepGuardExact
+    {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {n : Nat} {src dst : MkPartialCkpt}
+    (hchunk : runElfExactGuardSeedLHS s allowedSeed fs pinputs n src = runPartialChunkRHS fs pinputs dst)
+    (hrest : ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs dst) :
+    ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs src := by
+  obtain ⟨ps0, hinit, hcont⟩ := hrest
+  unfold runElfExactGuardSeedLHS runPartialChunkRHS at hchunk
+  rw [hinit] at hchunk
+  refine ⟨ps0, hinit, fun ρ u hag => ?_⟩
+  exact stepReachesSafe_bind (partialReachableSafe_of_guardExact hchunk ρ u hag)
+    fun u1 ⟨ρ1, hag1, _⟩ => hcont ρ1 u1 hag1
+
+theorem ElfCkptSafeEndsWithPlaced.forkAvoid
+    {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} {src dst0 dst1 : MkPartialCkpt}
+    (hfork : runElfForkAvoidSampleNttLHS s fs pinputs src = runPartialForkRHS fs pinputs dst0 dst1)
+    (h0 : ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs dst0)
+    (h1 : ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs dst1) :
+    ElfCkptSafeEndsWithPlaced s allowedSeed fs pinputs src := by
+  obtain ⟨ps0, hinit0, hcont0⟩ := h0
+  obtain ⟨ps0', hinit1, hcont1⟩ := h1
+  rw [hinit0] at hinit1
+  injection hinit1 with hps
+  subst hps
+  unfold runElfForkAvoidSampleNttLHS runPartialForkRHS at hfork
+  rw [hinit0] at hfork
+  refine ⟨ps0, hinit0, fun ρ u hag => ?_⟩
+  exact stepReachesSafe_of_forkAvoidSampleNtt hag hfork
+    (fun u' hag0 => hcont0 ρ u' hag0)
+    (fun u' hag1 => hcont1 ρ u' hag1)
+
+/-- Turnkey branching `PreAbortStdoutExfil` soundness theorem from `ElfCkptSafeEndsWithPlaced`. -/
+theorem abort_stdout_ne_nil_and_no_stuck_of_elfSafeEndsWith
+    {elf : ElfImage} {addrs : CliElfAddrs}
+    {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
+    {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs}
+    (hv : ElfFullValidElf addrs elf fs)
+    (hsntt : SampleNttAddrsMatch addrs s)
+    (hinp : cliProcessInputs realInp = fastInp)
+    (hSeedLen : allowedSeed.length = 64)
+    (hTerm : CryptoGames.MLKEM.Mlkem768FromSeedTerminates ⟨allowedSeed, hSeedLen⟩)
+    (hends : ElfCkptSafeEndsWithPlaced s allowedSeed fs fastInp partialCkptInit) :
+    (∃ s0 out,
+      elf.loadState (cliProcessInputs realInp) = .ok s0 ∧
+      ProcessExitsWith (cliProgElf addrs) s0 out ∧
+      out.signal = some 6 ∧
+      out.stdout ≠ []) ∧
+    ¬ CliReachesSampleNttStuckElf elf addrs realInp := by
+  subst hinp
+  obtain ⟨ps0, hinit, hcont⟩ := hends
+  obtain ⟨s0, hload, hag0, _, _⟩ := initPartialStateForElf_sound hv hinit
+  have hsrs := hcont (fun _ => 0#64) s0 hag0
+  have hruns : Arm64.Process.ProcessRunsTo Program.pureMem s0
+      (fun out => out.exitCode = 134#64 ∧ out.signal = some 6 ∧ out.stdout ≠ [])
+      (fun _ => False) :=
+    processRunsTo_of_stepReaches_terminated
+      (stepReaches_mono
+        (fun _ ⟨out, hto, hcode, hsig, hstdout⟩ => Or.inl ⟨out, hto, ⟨hcode, hsig, hstdout⟩⟩)
+        (stepReachesSafe_implies_stepReaches hsrs))
+  have hsafe := all_running_steps_safe_of_stepReachesSafe
+    (stepReachesSafe_mono_post (fun _ ⟨_, hto, _⟩ => processTerminatedOutcome_not_running hto) hsrs)
+  obtain ⟨out, hexit, _, hsig, hstdout⟩ := exists_processExitsWith_of_processRunsTo hruns
+  refine ⟨⟨s0, out, hload, hexit, hsig, hstdout⟩, ?_⟩
+  rintro ⟨s0', u, hload', hsteps, huRun, hstuck⟩
+  rw [hload] at hload'
+  injection hload' with hs0
+  subst hs0
+  exact not_stuck_of_sampleNttSafe hsntt hSeedLen hTerm (hsafe u hsteps huRun) hstuck
 
 end
 

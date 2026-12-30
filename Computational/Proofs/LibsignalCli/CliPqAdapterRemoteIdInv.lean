@@ -587,7 +587,7 @@ theorem deq_support_snd_imp {α β : Type}
     have := congrArg (fun ν => ν {true}) (hDeq (fun z => pure (decide (¬ P z))))
     simpa [map_eq_bind_pure_comp, bind_assoc, pure_bind] using this
   have hrhs : 𝒟[c_ad >>= fun z => pure (decide (¬ P z))] {true} = 0 := by
-    rw [SignalPqxdh.Security.evalDist_bind_true_eq_probExpect, ← le_zero_iff]
+    rw [SignalPqxdh.Security.evalDist_bind_true_eq_probExpect, ← nonpos_iff_eq_zero]
     calc SignalPqxdh.Security.probExpect c_ad (fun z => 𝒟[(pure (decide (¬ P z)) : ProbComp Bool)] {true})
         ≤ SignalPqxdh.Security.probExpect c_ad (fun _ => 0) :=
           SignalPqxdh.Security.probExpect_mono_of_support _ _ _ (fun z hz => by simp [hP z hz])

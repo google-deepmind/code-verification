@@ -10,8 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Compile.AutoCodec.Micro -- proof-setup: allow-public-import
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-! # Composable `iteCode` WP Combinators (`AutoCodec/Ite`) -/
 

@@ -92,7 +92,8 @@ export Computational.Proofs.CryptoGames.FSAEAD.Theorem5Out (advBit outKeyFree_ad
 OT-CCA queries answered by the slot world `O` on per-slot states `ℕ → S`. -/
 @[expose] def fsSlotImpl (N : ℕ) (la : Bool) {S : Type}
     (O : QueryImpl (IndexedOtccaSpec AD M C) (StateT S ProbComp)) :
-    QueryImpl (fsSpec CK MK AD M C) (StateT (HSt CK MK AD M C × (ℕ → S)) ProbComp) := fun t =>
+    QueryImpl (fsSpec CK MK AD M C) (StateT (HSt CK MK AD M C × (ℕ → S)) ProbComp) :=
+  QueryImpl.mk fun t =>
   StateT.mk fun s => do
     let r ← (simulateQ (slotLift O)
       ((multiOraclesWith ideal ae G maxSkip (hp N 0 la) N (DG G) (some (otOpsWith ideal)) t).run
@@ -172,8 +173,8 @@ theorem fsSlot_stack (N : ℕ) (la : Bool) {α : Type}
         simulateQ_bind, StateT.run_bind, slotLift_liftM_run, bind_map_left, simulateQ_pure,
         StateT.run_pure]
       exact bind_congr fun u => ih u h σ
-    · simp only [multiImplWith, fwd_inr, QueryImpl.add_apply_inr, fsSlotImpl, StateT.run_mk,
-        simulateQ_bind, StateT.run_bind, bind_assoc, pure_bind, bind_map_left]
+    · simp only [multiImplWith, fwd_inr, QueryImpl.add_apply_inr, fsSlotImpl, QueryImpl.mk_apply,
+        StateT.run_mk, simulateQ_bind, StateT.run_bind, bind_assoc, pure_bind, bind_map_left]
       exact bind_congr fun z => ih z.1.1 z.1.2 z.2
 
 /-- Slot side. A single session against `fsSlotImpl O`, from fresh states, is the multi-slot

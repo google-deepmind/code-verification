@@ -10,17 +10,17 @@ limitations under the License.
 module
 
 public import Arm64 -- proof-setup: allow-public-import
-public import ProofLib -- proof-setup: allow-public-import
+public import ProofLib.Arm64 -- proof-setup: allow-public-import
 public import VerifiedLibraries.Mallocng -- proof-setup: allow-public-import
 public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
 public import GeneratedLean.BugInjectionMutantAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 import VerifiedLibraries.RustStd
-import ProofLib.VDec.IR.Tactics
-import ProofLib.VDec.IR.Ergonomics
-import ProofLib.VDec.Lift.FnSound
-import ProofLib.VDec.Lift.AbiBridge
+import ProofLib.Arm64.VDec.IR.Tactics
+import ProofLib.Arm64.VDec.IR.Ergonomics
+import ProofLib.Arm64.VDec.Lift.FnSound
+import ProofLib.Arm64.VDec.Lift.AbiBridge
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import BugInjection.Proofs.Computational.SynSkipKey.Bug15MkCloneDecomp
 

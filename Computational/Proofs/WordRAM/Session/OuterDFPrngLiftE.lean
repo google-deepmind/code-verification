@@ -83,11 +83,6 @@ private theorem reSampC_renameM' {O : Ops S} {I : Iface S T} (f : SampFn I)
     reSampC f (c.renameM ξ) = (reSampC f c).renameM ξ := by
   induction c generalizing Δ <;> first | rfl | simp_all [Comp.renameM, reSampC]
 
-private theorem noSamp_rename' {O : Ops S} {I : Iface S T} (p : I.smp.Samp → Bool)
-    {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t)
-    (hc : noSamp p c = true) : noSamp p (c.renameM ξ) = true := by
-  induction c generalizing Δ <;> simp_all [Comp.renameM, noSamp]
-
 private theorem env_eval_var0 {O : Ops S} {a : Ty S} {Γ : List (Ty S)} (ρ : Env (a :: Γ)) :
     (Expr.var (O := O) (.zero : Var (a :: Γ) a)).eval ρ = envHd ρ := by cases ρ; rfl
 
@@ -168,7 +163,7 @@ private theorem and_t {a b : Bool} (ha : a = true) (hb : b = true) : (a && b) = 
 omit [BitCodec Pt] in
 private theorem noSamp_ren {Γ Δ t} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {c : Comp SOp sPtI Γ t}
     (hc : noSamp isSamplePt c = true) : noSamp isSamplePt (c.renameM ξ) = true :=
-  noSamp_rename' (I := sPtI) isSamplePt ξ c hc
+  (LiftCompileSessPt.noSamp_renameM isSamplePt ξ c).trans hc
 
 private theorem reSamp_drop_ren {Γ Δ : List (Ty sSig)} {t : Ty sSig}
     (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp SOp sPtI Γ t)
@@ -245,7 +240,7 @@ theorem qFree_extract {Γ : List (Ty sSig)} {t : Ty sSig} {P : Env Γ → Prop} 
   rw [heq] at hf hpo hd
   refine ⟨(exprFitsW_liftReX C K Dh encPt encT decT lam enc e ρ).mp hf,
     hpo (by change e.eval ρ ∈ gsupp _ A (pure ((RX e).eval ρ))
-            rw [liftReX_eval C K Dh encPt encT decT lam e ρ]; exact Set.mem_singleton _), ?_⟩
+            rw [liftReX_eval C K Dh encPt encT decT lam e ρ]; simp [gsupp]), ?_⟩
   change exprWork Wd.f (RX e) ρ ≤ B at hd
   rwa [exprWork_liftReX C K Dh encPt encT decT lam Wd.f e ρ] at hd
 
@@ -719,33 +714,6 @@ private theorem bind_query_var0 {Γ : List (Ty sSig)} {P : Env Γ → Prop} (gg 
     (fun ρ h hρ => by rcases ρ with _ | ⟨x, ρ⟩; exact ⟨trivial, le_rfl, hwq ρ x h.1 h.2 hρ.1⟩)
     (fun ρ h hρ y hy => by rcases ρ with _ | ⟨x, ρ⟩; exact hans ρ x y h.1 h.2 hρ.1 hy)) <~ (Nat.zero_add Bq).le)
 
-/-- `ite` for `liftReE` when `t` and `f` are bounded unconditionally (`qFree`-agnostic). -/
-theorem liftReE_ite {Γ : List (Ty sSig)} {a : Ty sSig} {P : Env Γ → Prop}
-    {c : Expr AOp Γ .bool} {t f : Expr AOp Γ a} {Qc : Env Γ → Bool → Prop}
-    {Q : Env Γ → a.denote → Prop} {Bc Bbody : ℕ} (hc : SOK P (RE c) Qc Bc)
-    (ht : SOK P (RE t) Q Bbody) (hf : SOK P (RE f) Q Bbody) : SOK P (RE (.ite c t f)) Q (Bc + Bbody) := by
-  by_cases hq : LQF (.ite c t f)
-  · simp only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] at hq
-    refine liftReE_of_qFree (.ite c t f) (by simp [LiftQFree, liftReX, inlOpsE, qFree, hq]) ?_ ?_ ?_
-    · intro ρ hp hρ; refine ⟨(qFree_extract hq.1.1 hc hp hρ).1, ?_⟩
-      cases c.eval ρ <;> simp only [Bool.false_eq_true, ↓reduceIte]
-      · exact (qFree_extract hq.2 hf hp hρ).1
-      · exact (qFree_extract hq.1.2 ht hp hρ).1
-    · intro ρ hp hρ; change Q ρ (if c.eval ρ then t.eval ρ else f.eval ρ)
-      cases c.eval ρ <;> simp only [Bool.false_eq_true, ↓reduceIte]
-      · exact (qFree_extract hq.2 hf hp hρ).2.1
-      · exact (qFree_extract hq.1.2 ht hp hρ).2.1
-    · intro ρ hp hρ
-      exact Nat.add_le_add (qFree_extract hq.1.1 hc hp hρ).2.2
-        (max_le (qFree_extract hq.1.2 ht hp hρ).2.2 (qFree_extract hq.2 hf hp hρ).2.2)
-  · have hcomp : RE (.ite c t f) = .bind (RE c) (.ite (.var .zero) (RE t).wk1 (RE f).wk1) :=
-      reSamp_bind_ren2_eq (w := w) (hw0 := hw0) (fun _ v => .succ v) (fun _ v => .succ v)
-        (.ite (.var .zero)) (.ite (.var .zero)) (fun _ _ => rfl) (fun _ _ _ _ => rfl)
-        (lE_guardQ (I := I) (.ite c t f) _ rfl hq) _ (lE_noSamp c) (lE_noSamp t) (lE_noSamp f)
-    rw [hcomp]
-    exact bind_ite_var0 hc (ht.conseq (fun _ h => h.1) (fun _ _ _ hy => hy) le_rfl)
-      (hf.conseq (fun _ h => h.1) (fun _ _ _ hy => hy) le_rfl)
-
 /-- Guarded `ite` for `liftReE` when `.ite c t f` is NOT `qFree`. -/
 theorem liftReE_ite_notQFree {Γ : List (Ty sSig)} {a : Ty sSig} {P : Env Γ → Prop}
     {c : Expr AOp Γ .bool} {t f : Expr AOp Γ a} {Qc : Env Γ → Bool → Prop}
@@ -758,6 +726,51 @@ theorem liftReE_ite_notQFree {Γ : List (Ty sSig)} {a : Ty sSig} {P : Env Γ →
       (lE_guardQ (I := I) (.ite c t f) _ rfl (Bool.eq_false_iff.mp hnq)) _
       (lE_noSamp c) (lE_noSamp t) (lE_noSamp f)
   rw [hcomp]; exact bind_ite_var0 hc ht hf
+
+/-- Guarded `ite` for `liftReE` (`qFree`-agnostic): works when `t`/`f` assume `Qc ρ true`/`false`
+and carry dynamic work bounds `htDyn`/`hfDyn` on the `qFree` path. -/
+theorem liftReE_ite_cond {Γ : List (Ty sSig)} {a : Ty sSig} {P : Env Γ → Prop}
+    {c : Expr AOp Γ .bool} {t f : Expr AOp Γ a} {Qc : Env Γ → Bool → Prop}
+    {Q : Env Γ → a.denote → Prop} {Bc Bbody : ℕ} (hc : SOK P (RE c) Qc Bc)
+    (ht : SOK (fun ρ => P ρ ∧ Qc ρ true) (RE t) Q Bbody)
+    (hf : SOK (fun ρ => P ρ ∧ Qc ρ false) (RE f) Q Bbody)
+    (htDyn : LQF (.ite c t f) → ∀ ρ, P ρ → EnvFitsW w enc ρ → exprWork opW t ρ ≤ Bbody)
+    (hfDyn : LQF (.ite c t f) → ∀ ρ, P ρ → EnvFitsW w enc ρ → exprWork opW f ρ ≤ Bbody) :
+    SOK P (RE (.ite c t f)) Q (Bc + Bbody) := by
+  by_cases hq : LQF (.ite c t f)
+  · have hqabc := hq
+    simp only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] at hqabc
+    refine liftReE_of_qFree (.ite c t f) hq ?_ ?_ ?_
+    · intro ρ hp hρ
+      have h1 := qFree_extract hqabc.1.1 hc hp hρ
+      refine ⟨h1.1, ?_⟩
+      cases hcv : c.eval ρ
+      · exact (qFree_extract hqabc.2 hf ⟨hp, hcv ▸ h1.2.1⟩ hρ).1
+      · exact (qFree_extract hqabc.1.2 ht ⟨hp, hcv ▸ h1.2.1⟩ hρ).1
+    · intro ρ hp hρ
+      have h1 := qFree_extract hqabc.1.1 hc hp hρ
+      change Q ρ (if c.eval ρ then t.eval ρ else f.eval ρ)
+      cases hcv : c.eval ρ
+      · exact (qFree_extract hqabc.2 hf ⟨hp, hcv ▸ h1.2.1⟩ hρ).2.1
+      · exact (qFree_extract hqabc.1.2 ht ⟨hp, hcv ▸ h1.2.1⟩ hρ).2.1
+    · intro ρ hp hρ
+      exact Nat.add_le_add (qFree_extract hqabc.1.1 hc hp hρ).2.2
+        (max_le (htDyn hq ρ hp hρ) (hfDyn hq ρ hp hρ))
+  · exact liftReE_ite_notQFree (Bool.eq_false_iff.mpr hq) hc ht hf
+
+/-- `ite` for `liftReE` when `t` and `f` are bounded unconditionally (`qFree`-agnostic). -/
+theorem liftReE_ite {Γ : List (Ty sSig)} {a : Ty sSig} {P : Env Γ → Prop}
+    {c : Expr AOp Γ .bool} {t f : Expr AOp Γ a} {Qc : Env Γ → Bool → Prop}
+    {Q : Env Γ → a.denote → Prop} {Bc Bbody : ℕ} (hc : SOK P (RE c) Qc Bc)
+    (ht : SOK P (RE t) Q Bbody) (hf : SOK P (RE f) Q Bbody) : SOK P (RE (.ite c t f)) Q (Bc + Bbody) :=
+  liftReE_ite_cond hc (ht.conseq (fun _ h => h.1) (fun _ _ _ hy => hy) le_rfl)
+    (hf.conseq (fun _ h => h.1) (fun _ _ _ hy => hy) le_rfl)
+    (fun hq ρ hp hρ => by
+      simp only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] at hq
+      exact (qFree_extract hq.1.2 ht hp hρ).2.2)
+    (fun hq ρ hp hρ => by
+      simp only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] at hq
+      exact (qFree_extract hq.2 hf hp hρ).2.2)
 
 theorem liftReE_caseOpt {Γ : List (Ty sSig)} {a t : Ty sSig} {P : Env Γ → Prop}
     {e : Expr AOp Γ (.opt a)} {n : Expr AOp Γ t} {s : Expr AOp (a :: Γ) t}

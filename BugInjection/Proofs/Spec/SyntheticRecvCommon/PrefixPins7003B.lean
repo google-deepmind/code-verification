@@ -73,7 +73,7 @@ theorem aliceTr_bobDone_eq (tr : ExecTrace) (a b : Participant) (ikA ikB spk pqp
     · subst h5; simp
     · rw [if_neg' h5, at?_ge_length_eq tr (by omega)]
   rw [htail, List.append_nil]
-  refine List.filterMap_congr fun i hi => ?_
+  refine List.filterMap_congr rfl fun i hi => ?_
   rw [List.mem_range] at hi
   dsimp only [f, tr', aliceTr, aliceTrOpt]
   rw [DY.Trace.getEventAt_eq_1, DY.Trace.getEventAt_eq_1]
@@ -104,7 +104,7 @@ theorem encTrCl_bobDone_eq (tr : ExecTrace) (me : Participant) (stH : Nat)
     repeat rw [at?_append_other_eq (E₂ := DY.ProtocolEvent.ExecEntryT PQXDHEvent) rfl]
     rw [at?_ge_length_eq tr (by omega)]
   rw [htail, List.append_nil]
-  refine List.filterMap_congr fun i hi => ?_
+  refine List.filterMap_congr rfl fun i hi => ?_
   dsimp only [f, tr', encTrCl]
   rw [DY.Trace.getEventAt_eq_1, DY.Trace.getEventAt_eq_1]
   repeat rw [at?_append_other_eq (E₂ := DY.ProtocolEvent.ExecEntryT PQXDHEvent) rfl]

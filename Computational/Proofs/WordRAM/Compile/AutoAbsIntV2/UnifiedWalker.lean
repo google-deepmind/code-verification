@@ -16,8 +16,8 @@ public import Computational.Proofs.WordRAM.Compile.AutoAbsIntV2.RelAbsDomain
 public meta import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
-import ProofLib.Solvers
-meta import ProofLib.Solvers
+import ProofLib.Arm64.Solvers
+meta import ProofLib.Arm64.Solvers
 
 /-!
 # Unified Proof-Producing `MetaM` Abstract-Interpretation Walker (`Compile/AutoAbsIntV2/UnifiedWalker`)

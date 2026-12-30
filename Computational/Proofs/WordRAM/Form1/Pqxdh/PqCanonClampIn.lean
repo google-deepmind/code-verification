@@ -119,9 +119,9 @@ equivalent to `*InHonest` on all fixed-width `PB` challenger inputs. -/
     (clampFixedE t e).eval ρ = clampFixedVal t (e.eval ρ) := by
   induction t with
   | base s =>
-      cases s <;>
-        simp [clampFixedE, clampFixedVal, Expr.eval, pqAtomicOps, ReductionDsl.atomicPureOps,
-          AtomicPureOp.eval]
+      cases s with
+      | pbytes k => rfl
+      | _ => rfl
   | prod a b iha ihb =>
       simp only [clampFixedE, clampFixedVal, Expr.eval]
       exact Prod.ext (iha (.fst e)) (ihb (.snd e))

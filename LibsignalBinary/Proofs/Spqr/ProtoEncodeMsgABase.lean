@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib
+public import ProofLib.Arm64
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
 public import LibsignalBinary.Proofs.SpqrV1.ProtoRepr.Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-import
@@ -69,7 +69,7 @@ private theorem countLeadingZeros_loop_eq_clzAuxRec (bv : BitVec 64) (n : Nat) (
 
 theorem countLeadingZeros64_bitvec_eq_clz (bv : BitVec 64) :
     BitVec.ofNat 64 (Arm64.countLeadingZeros bv) = bv.clz := by
-  rw [BitVec.clz.eq_1]; exact countLeadingZeros_loop_eq_clzAuxRec bv 63 (by decide)
+  rw [BitVec.clz_eq_clzAuxRec]; exact countLeadingZeros_loop_eq_clzAuxRec bv 63 (by decide)
 
 private theorem zext32_or_one (v : BitVec 32) :
     BitVec.zeroExtend 64 (v ||| 1#32) = v.zeroExtend 64 ||| 1#64 := by
